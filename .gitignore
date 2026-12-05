@@ -20,3 +20,4 @@ dist/
 **/rustx-framework*
 **/clean**
 aidd_docs/
+**/.playwright**
