@@ -10,8 +10,8 @@ description = "The counter of the design document, written in .rsx."
 rustx = { package = "rustx-app", path = "../../crates/rustx", default-features = false }
 
 [features]
-default = ["webview"]
-webview = ["rustx/webview"]
-# `cargo run --no-default-features --features native`: drawn by rustx itself
-# (Blitz + Vello), no webview linked.
+default = ["native"]
+# Drawn by rustx itself (Blitz + Vello), no webview linked.
 native = ["rustx/native"]
+# `cargo run --no-default-features --features webview`: the system webview.
+webview = ["rustx/webview"]

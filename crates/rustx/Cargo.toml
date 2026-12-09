@@ -35,12 +35,14 @@ rustx-native = { path = "../rustx-native", version = "0.5.3", optional = true }
 tokio = { version = "1.47", features = ["full"] }
 
 [features]
-default = ["webview"]
-# The system webview draws the window (on by default).
-webview = ["rustx-webview/webview"]
-# rustx draws the window itself (Blitz + Vello). With `default-features = false`
-# and only this, the program links no webview at all.
+default = ["native"]
+# rustx draws the window itself (Blitz + Vello, QuickJS for React): the
+# default. Links no webview: faster to build, lighter to run.
 native = ["dep:rustx-native"]
+# The system webview draws the window instead, for pages that need a full
+# browser: `default-features = false, features = ["webview"]`. With both
+# features on, the native engine draws.
+webview = ["rustx-webview/webview"]
 
 [dev-dependencies]
 # Pour lire les exemples du README et les compiler. Un exemple faux dans
