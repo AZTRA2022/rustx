@@ -17,6 +17,7 @@ window.__rustx_react = {
     b.innerHTML = '<span class="l">' + props.label + '</span><!-- x --><svg viewBox="0 0 1 1"><path d="M0 0"/></svg>&amp;';
     b.addEventListener("click", () => { b.textContent = "clicked " + b.getBoundingClientRect().width + " " + getComputedStyle(b).color; });
     container.appendChild(b);
+    new ResizeObserver((entries) => { b.setAttribute("data-w", String(Math.round(entries[0].contentRect.width))); }).observe(b);
   },
   unmount(container) { container.textContent = ""; },
 };
@@ -35,6 +36,8 @@ fn react_nodes_are_built_in_the_window_and_get_its_events() {
         inner.get_node(app).unwrap().text_content()
     };
     assert_eq!(text(&doc), "Hi&");
+    doc.run_js(); // the next frame: the observer has seen the button's size
+    assert!(doc.id_of_selector("button[data-w]").is_some(), "ResizeObserver never called back");
     assert!(doc.id_of_selector("button span.l").is_some() && doc.id_of_selector("button svg path").is_some());
     {
         let inner = doc.inner();

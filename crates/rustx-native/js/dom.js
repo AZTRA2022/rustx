@@ -238,7 +238,8 @@
     get isConnected() {
       let n = this;
       while (n.parentNode) n = n.parentNode;
-      return n === document;
+      // A node the runtime made (React's container) is in the window.
+      return n === document || !!n._adopted;
     }
     hasChildNodes() { return this.childNodes.length > 0; }
     contains(other) {
@@ -811,6 +812,7 @@
   function adopt(id, tag) {
     if (byId.has(id)) return byId.get(id);
     const el = makeElement(tag || host.tag(id) || "div", HTML_NS, id);
+    el._adopted = true;
     return el;
   }
 
@@ -826,6 +828,45 @@
       el.dispatchEvent(new FocusEvent("focus", { relatedTarget: old }));
       el.dispatchEvent(new FocusEvent("focusin", { bubbles: true, relatedTarget: old }));
     }
+  }
+
+  // Sizes observed are read again after each frame's layout; a change calls
+  // back, as a browser does between layout and paint.
+  const resizeObservers = new Set();
+  class ResizeObserver {
+    constructor(cb) {
+      this.cb = cb;
+      this.targets = new Map();
+    }
+    observe(el) {
+      this.targets.set(el, null);
+      resizeObservers.add(this);
+      host.wake(0);
+    }
+    unobserve(el) {
+      this.targets.delete(el);
+    }
+    disconnect() {
+      this.targets.clear();
+      resizeObservers.delete(this);
+    }
+    _check() {
+      const entries = [];
+      for (const [el, last] of this.targets) {
+        if (!el.isConnected) continue;
+        const r = el.getBoundingClientRect();
+        if (last && last.width === r.width && last.height === r.height) continue;
+        this.targets.set(el, { width: r.width, height: r.height });
+        const box = [{ inlineSize: r.width, blockSize: r.height }];
+        entries.push({ target: el, contentRect: r, borderBoxSize: box, contentBoxSize: box, devicePixelContentBoxSize: box });
+      }
+      if (entries.length) {
+        try { this.cb(entries, this); } catch (e) { reportError(e); }
+      }
+    }
+  }
+  function checkResizes() {
+    for (const o of Array.from(resizeObservers)) o._check();
   }
 
   // ----------------------------------------------------------------- window
@@ -894,7 +935,7 @@
     },
     matchMedia: (q) => ({ matches: /prefers-color-scheme:\s*dark/.test(q) ? false : /min-width/.test(q), media: q, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, onchange: null }),
     getSelection: () => ({ rangeCount: 0, removeAllRanges() {}, addRange() {}, toString: () => "", getRangeAt: () => document.createRange() }),
-    ResizeObserver: class { constructor(cb) { this.cb = cb; } observe(el) { const r = el.getBoundingClientRect(); try { this.cb([{ target: el, contentRect: r, borderBoxSize: [{ inlineSize: r.width, blockSize: r.height }], contentBoxSize: [{ inlineSize: r.width, blockSize: r.height }] }], this); } catch (e) { reportError(e); } } unobserve() {} disconnect() {} },
+    ResizeObserver,
     IntersectionObserver: class { constructor(cb) { this.cb = cb; } observe(el) { try { this.cb([{ target: el, isIntersecting: true, intersectionRatio: 1, boundingClientRect: el.getBoundingClientRect() }], this); } catch (e) { reportError(e); } } unobserve() {} disconnect() {} takeRecords() { return []; } },
     MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
     CSS: { supports: (a, b) => host.supports(b === undefined ? String(a) : "(" + a + ": " + b + ")"), escape: (s) => String(s).replace(/[^\w-]/g, (c) => "\\" + c) },
@@ -1053,6 +1094,7 @@
         else timers.delete(id);
         try { t.fn(...(t.args || [])); } catch (e) { reportError(e); }
       }
+      checkResizes();
       settle();
       let next = frames.length ? 16 : -1;
       for (const t of timers.values()) {
