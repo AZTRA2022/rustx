@@ -61,8 +61,14 @@ fn base64(bytes: &[u8]) -> String {
 /// whatever order its stylesheets come, is outside every layer and so always
 /// wins over these. The framework's look is a default, never an override.
 pub fn css() -> String {
+    css_with(true)
+}
+
+/// The stylesheet, with or without its embedded Inter faces: an engine that
+/// already has the system's fonts can leave out the 300 KB of `woff2`.
+pub fn css_with(inter: bool) -> String {
     let mut faces = String::new();
-    for (bytes, range) in SUBSETS {
+    for (bytes, range) in SUBSETS.iter().filter(|_| inter) {
         faces.push_str(&format!(
             "@font-face{{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;             src:url(data:font/woff2;base64,{}) format('woff2');unicode-range:{range}}}",
             base64(bytes)

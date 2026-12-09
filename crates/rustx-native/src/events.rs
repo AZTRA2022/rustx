@@ -1,0 +1,208 @@
+//! Input from the window, to the handlers the page listens with.
+//!
+//! Blitz runs the default actions (focus, text editing, scrolling, hover);
+//! for every node on the event's path that the page listens on, the short
+//! record the webview's interpreter would have sent is queued and handed to
+//! the runtime once Blitz is done.
+
+use std::collections::{HashMap, HashSet};
+
+use blitz_dom::{Document, EventDriver, EventHandler, NodeId};
+use blitz_traits::events::{DomEvent, DomEventData, EventState, UiEvent};
+use keyboard_types::Modifiers;
+use serde_json::{Value as Json, json};
+
+use crate::apply::{Fired, NativeDoc};
+
+struct Collect<'a> {
+    rids: &'a HashMap<NodeId, u64>,
+    js_types: &'a HashSet<String>,
+    adopted: &'a HashSet<u64>,
+    js_out: &'a mut Vec<(u64, String, Json)>,
+    seqs: &'a mut HashMap<NodeId, u64>,
+    last_seq: &'a mut u64,
+    listening: &'a HashSet<(u64, String)>,
+    out: &'a mut Vec<Fired>,
+}
+
+impl EventHandler for Collect<'_> {
+    fn handle_event(&mut self, chain: &[NodeId], event: &mut DomEvent, doc: &mut dyn Document, _state: &mut EventState) {
+        let name = event.name();
+        // The page's JavaScript: the nearest node it knows gets the event,
+        // and its DOM runs capture and bubbling itself.
+        if self.js_types.contains(name) {
+            let known = chain.iter().find_map(|n| {
+                let id = *self.rids.get(n)?;
+                (id >= crate::apply::JS_BASE || self.adopted.contains(&id)).then_some((*n, id))
+            });
+            if let Some((node, id)) = known {
+                let rec = record(&doc.inner(), event, node);
+                self.js_out.push((id, name.to_string(), rec));
+            }
+        }
+        let wanted: Vec<(NodeId, u64)> = chain
+            .iter()
+            .filter_map(|n| self.rids.get(n).map(|id| (*n, *id)))
+            .filter(|(_, id)| self.listening.contains(&(*id, name.to_string())))
+            .collect();
+        if wanted.is_empty() {
+            return;
+        }
+        // A field's input gets the next number; what the page writes back
+        // to it carries that number (see `sp`).
+        let seq = if name == "input" {
+            *self.last_seq += 1;
+            self.seqs.insert(event.target, *self.last_seq);
+            *self.last_seq
+        } else {
+            0
+        };
+        let doc = doc.inner();
+        for (node, id) in wanted {
+            let record = record(&doc, event, node);
+            self.out.push(Fired { node: id, name: name.to_string(), record, seq });
+        }
+    }
+}
+
+fn mods_json(m: Modifiers) -> (bool, bool, bool, bool) {
+    (m.contains(Modifiers::SHIFT), m.contains(Modifiers::CONTROL), m.contains(Modifiers::ALT), m.contains(Modifiers::META))
+}
+
+/// The interpreter's `record(kind, event)`, from Blitz's event.
+fn record(doc: &blitz_dom::BaseDocument, event: &DomEvent, current: NodeId) -> Json {
+    let attr = |n: NodeId, a: blitz_dom::LocalName| doc.get_node(n).and_then(|n| n.attr(a)).unwrap_or("").to_string();
+    let rect = doc.get_client_bounding_rect(current);
+    let (mut x, mut y, mut button, mut dx, mut dy, mut key) = (0.0f64, 0.0f64, 0u8, 0.0f64, 0.0f64, String::new());
+    let mut mods = Modifiers::default();
+    let mut value = crate::apply::field_value(doc, event.target).unwrap_or_default();
+    match &event.data {
+        DomEventData::Click(p)
+        | DomEventData::DoubleClick(p)
+        | DomEventData::ContextMenu(p)
+        | DomEventData::MouseDown(p)
+        | DomEventData::MouseUp(p)
+        | DomEventData::MouseMove(p)
+        | DomEventData::PointerDown(p)
+        | DomEventData::PointerUp(p)
+        | DomEventData::PointerMove(p)
+        | DomEventData::MouseEnter(p)
+        | DomEventData::MouseLeave(p)
+        | DomEventData::PointerEnter(p)
+        | DomEventData::PointerLeave(p) => {
+            (x, y, button, mods) = (p.coords.client_x as f64, p.coords.client_y as f64, p.button as u8, p.mods);
+        }
+        DomEventData::Wheel(w) => {
+            (x, y, mods) = (w.coords.client_x as f64, w.coords.client_y as f64, w.mods);
+            if let blitz_traits::events::BlitzWheelDelta::Pixels(px, py) = w.delta {
+                (dx, dy) = (-px, -py);
+            }
+        }
+        DomEventData::KeyDown(k) | DomEventData::KeyUp(k) | DomEventData::KeyPress(k) => {
+            key = k.key.to_string();
+            mods = k.modifiers;
+        }
+        DomEventData::Input(i) => value = i.value.clone(),
+        _ => {}
+    }
+    let (shift, control, alt, meta) = mods_json(mods);
+    let (left, top, width, height) = rect.map_or((0.0, 0.0, 0.0, 0.0), |r| (r.x, r.y, r.width, r.height));
+    json!({
+        "kind": event.name(),
+        "x": x, "y": y,
+        "local_x": x - left, "local_y": y - top,
+        "width": width, "height": height,
+        "button": button,
+        "delta_x": dx, "delta_y": dy,
+        "current_id": attr(current, blitz_dom::local_name!("id")),
+        "value": value,
+        "id": attr(event.target, blitz_dom::local_name!("id")),
+        "key": key,
+        "checked": crate::apply::field_checked(doc, event.target),
+        "shift": shift, "control": control, "alt": alt, "meta": meta,
+    })
+}
+
+pub(crate) fn handle(doc: &mut NativeDoc, event: UiEvent) {
+    let NativeDoc { html, rids, listening, fired, seqs, last_seq, js_types, adopted, js_fired, .. } = doc;
+    {
+        let mut inner = html.inner_mut();
+        let collect = Collect { rids, js_types, adopted, js_out: js_fired, seqs, last_seq, listening, out: fired };
+        EventDriver::new(&mut *inner, collect).handle_ui_event(event);
+    }
+    deliver(doc);
+}
+
+/// Hand what happened to the runtime (its handlers run now, on this thread),
+/// and to the page's JavaScript.
+pub(crate) fn deliver(doc: &mut NativeDoc) {
+    if !doc.js_fired.is_empty() {
+        doc.run_js();
+    }
+    for f in std::mem::take(&mut doc.fired) {
+        let Ok(value) = rustx_webview::protocol::json_to_value(&f.record, 0) else { continue };
+        rustx_webview::engine::event(f.node, &f.name, &value, f.seq);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use blitz_traits::{events::EventDispatchSource, time::Timestamp};
+    use serde_json::json;
+
+    #[test]
+    fn a_click_on_a_listened_child_reaches_the_runtime_with_the_interpreters_record() {
+        let html = blitz_html::HtmlDocument::from_html("<html><body><div id=app></div></body></html>", Default::default());
+        let mut doc = NativeDoc::new(html);
+        doc.apply(&[
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "button"]),
+            json!(["sa", 2, "id", "go"]),
+            json!(["tx", 3, "+1"]),
+            json!(["ap", 2, 3]),
+            json!(["ap", 1, 2]),
+            json!(["on", 1, "click"]),
+        ]);
+        assert_eq!(doc.element_ids(), ["app", "go"]);
+        let button = doc.ids[&2];
+        let data = doc.html.inner().get_node(button).unwrap().synthetic_click_event_data(Modifiers::SHIFT);
+        let event = DomEvent::new(button, DomEventData::Click(data), EventDispatchSource::UserAgent, Timestamp::ZERO);
+        {
+            let NativeDoc { html, rids, listening, fired, seqs, last_seq, js_types, adopted, js_fired, .. } = &mut doc;
+            let mut inner = html.inner_mut();
+            EventDriver::new(&mut *inner, Collect { rids, js_types, adopted, js_out: js_fired, seqs, last_seq, listening, out: fired }).handle_dom_event(event);
+        }
+        assert_eq!(doc.fired.len(), 1, "bubbled to the listener on #app only");
+        let f = &doc.fired[0];
+        assert_eq!((f.node, f.name.as_str()), (1, "click"));
+        assert_eq!(f.record["id"], "go");
+        assert_eq!(f.record["current_id"], "app");
+        assert_eq!(f.record["shift"], true);
+        assert!(rustx_webview::protocol::json_to_value(&f.record, 0).is_ok());
+    }
+
+    #[test]
+    fn a_stale_value_does_not_overwrite_what_is_typed() {
+        let html = blitz_html::HtmlDocument::from_html("<html><body><div id=app></div></body></html>", Default::default());
+        let mut doc = NativeDoc::new(html);
+        doc.apply(&[json!(["by", 1, "app"]), json!(["el", 2, "input"]), json!(["ap", 1, 2]), json!(["sp", 2, "value", "ab", 0])]);
+        let field = doc.ids[&2];
+        assert_eq!(crate::apply::field_value(&doc.html.inner(), field).as_deref(), Some("ab"));
+        doc.seqs.insert(field, 5);
+        doc.apply(&[json!(["sp", 2, "value", "old", 4])]);
+        assert_eq!(crate::apply::field_value(&doc.html.inner(), field).as_deref(), Some("ab"));
+        doc.apply(&[json!(["sp", 2, "value", "new", 5])]);
+        assert_eq!(crate::apply::field_value(&doc.html.inner(), field).as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn removing_a_node_forgets_it_and_its_listeners() {
+        let html = blitz_html::HtmlDocument::from_html("<html><body><div id=app></div></body></html>", Default::default());
+        let mut doc = NativeDoc::new(html);
+        doc.apply(&[json!(["by", 1, "app"]), json!(["el", 2, "p"]), json!(["ap", 1, 2]), json!(["on", 2, "click"]), json!(["rm", 2])]);
+        assert!(!doc.ids.contains_key(&2) && doc.listening.is_empty());
+        assert_eq!(doc.apply(&[json!(["st", 1, "hi"])]), 1);
+        assert_eq!(doc.html.inner().get_node(doc.ids[&1]).unwrap().text_content(), "hi");
+    }
+}

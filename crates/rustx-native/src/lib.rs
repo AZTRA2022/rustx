@@ -1,0 +1,42 @@
+//! A rustx window drawn by rustx itself.
+//!
+//! The rustx runtime is unchanged: it renders, diffs and writes the page as
+//! the commands of `rustx_webview::dom` (`el`, `tx`, `by`, `st`, `sa`, `ra`,
+//! `sp`, `ap`, `ib`, `rm`, `on`, `fm`, `fu`). The webview host sends them to a
+//! JavaScript interpreter in another process; this engine applies them in
+//! process to a [`blitz_dom`] document (Stylo for CSS, Taffy for layout,
+//! Parley for text), painted by Vello on the CPU into the window through
+//! softbuffer. Events go back through `rustx_webview::engine::event`, with the
+//! same short record the interpreter builds, so a page cannot tell the
+//! difference.
+//!
+//! Not here yet (docs/architecture/rendering-engine-evaluation.md, phases 3-5):
+//! nodes React owns (`fm`/`fu`) and the JavaScript they need, canvas, and a
+//! GPU renderer. A page that uses them stays on the webview (`RUSTX_ENGINE=webview`).
+
+mod apply;
+mod events;
+mod fonts;
+mod host;
+#[cfg(feature = "js")]
+mod js;
+#[cfg(feature = "mem-trace")]
+mod memtrace;
+mod net;
+mod page;
+mod render;
+mod window;
+
+pub use apply::NativeDoc;
+
+/// Make `App::run` start this engine unless `RUSTX_ENGINE=webview`.
+pub fn install() {
+    rustx_webview::engine::set_runner(host::run);
+}
+
+/// A start-up step, for `--features mem-trace`.
+#[inline]
+pub(crate) fn mark(_step: &str) {
+    #[cfg(feature = "mem-trace")]
+    memtrace::mark(_step);
+}

@@ -4,14 +4,18 @@
 //! owns the window. The page is a small interpreter: what the code writes
 //! to the DOM is a list of commands, sent once per frame; what comes back
 //! is an event, addressed to the node the host built. See [`dom`] and
-#![allow(clippy::type_complexity)]
 //! [`protocol`].
+#![allow(clippy::type_complexity)]
+// Without the webview engine, what only its loop calls (page messages,
+// drops, foreign calls) has no caller in this crate.
+#![cfg_attr(not(feature = "webview"), allow(dead_code))]
 
 mod app;
 pub mod assets;
 pub mod base;
 pub mod dom;
 pub mod dropped;
+pub mod engine;
 mod error;
 pub mod files;
 pub mod foreign;

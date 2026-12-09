@@ -103,7 +103,10 @@ impl App {
         config.scripts.extend(crate::renderer::scripts());
 
         // `run` returns only an error: `Ok` holds an `Infallible`.
-        let Err(error) = crate::host::run(config, hooks);
+        let Err(error) = match crate::engine::runner() {
+            Some(run) => run(config, hooks),
+            None => crate::host::run(config, hooks),
+        };
         Err(EngineError::EngineInit(error.to_string()))
     }
 }

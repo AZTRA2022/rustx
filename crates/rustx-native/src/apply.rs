@@ -1,0 +1,382 @@
+//! The page's commands, applied to a Blitz document.
+
+use std::collections::{HashMap, HashSet};
+
+use blitz_dom::{Document, DocGuard, DocGuardMut, DocumentMutator, LocalName, Namespace, NodeId, QualName, ns};
+use blitz_html::HtmlDocument;
+use serde_json::Value as Json;
+
+pub(crate) struct Fired {
+    pub node: u64,
+    pub name: String,
+    pub record: Json,
+    /// The field's input number (`input` events only), as the interpreter counts them.
+    pub seq: u64,
+}
+
+pub struct NativeDoc {
+    pub(crate) html: HtmlDocument,
+    /// rustx node ids to Blitz node ids, and back.
+    pub(crate) ids: HashMap<u64, NodeId>,
+    pub(crate) rids: HashMap<NodeId, u64>,
+    /// (rustx id, event kind) somebody listens to.
+    pub(crate) listening: HashSet<(u64, String)>,
+    /// Events the last input produced, for the runtime.
+    pub(crate) fired: Vec<Fired>,
+    /// Input number of each field (Blitz node), and the last one handed out.
+    pub(crate) seqs: HashMap<NodeId, u64>,
+    pub(crate) last_seq: u64,
+    /// The page's `<title>` as last given to the window.
+    title: Option<String>,
+    /// Event kinds the page's JavaScript listens to, anywhere.
+    pub(crate) js_types: HashSet<String>,
+    /// Containers React got and page nodes JS names (ids it knows).
+    pub(crate) adopted: HashSet<u64>,
+    next_adopted: u64,
+    /// `fm`/`fu` of this frame, run once its commands are applied.
+    pending_js: Vec<JsTask>,
+    /// Events for the JavaScript DOM: target id, kind, record.
+    pub(crate) js_fired: Vec<(u64, String, Json)>,
+    /// The page's scripts, run when the engine starts (first `fm`).
+    pub(crate) scripts: Vec<String>,
+    /// The application's files, for a script the page loads.
+    pub(crate) root: std::path::PathBuf,
+    /// Commands applied so far, from any side: a frame compares it.
+    pub(crate) applied: u64,
+    #[cfg(feature = "js")]
+    js: Option<crate::js::Js>,
+    #[cfg(feature = "js")]
+    js_failed: bool,
+}
+
+enum JsTask {
+    Mount { id: u64, name: String, props: Json, children: Json },
+    Unmount(u64),
+}
+
+/// Ids of the page's own nodes JavaScript names (html, head, body): above
+/// every id the runtime hands out, below those `js/dom.js` makes.
+pub(crate) const ADOPTED_BASE: u64 = 1 << 39;
+pub(crate) const JS_BASE: u64 = 1 << 40;
+
+const SVG_TAGS: &[&str] = &[
+    "svg", "g", "defs", "symbol", "use", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "tspan",
+    "textPath", "image", "linearGradient", "radialGradient", "stop", "pattern", "clipPath", "mask", "marker", "filter",
+    "foreignObject", "feBlend", "feColorMatrix", "feComposite", "feFlood", "feGaussianBlur", "feMerge", "feMergeNode", "feOffset",
+];
+
+fn qual(name: &str, svg: bool) -> QualName {
+    let ns: Namespace = if svg { ns!(svg) } else { ns!(html) };
+    QualName::new(None, ns, LocalName::from(name))
+}
+
+fn attr_name(name: &str) -> QualName {
+    QualName::new(None, ns!(), LocalName::from(name))
+}
+
+impl NativeDoc {
+    pub fn new(html: HtmlDocument) -> Self {
+        Self { html, ids: HashMap::new(), rids: HashMap::new(), listening: HashSet::new(), fired: Vec::new(), seqs: HashMap::new(),
+            last_seq: 0,
+            title: None,
+            js_types: HashSet::new(),
+            adopted: HashSet::new(),
+            next_adopted: 0,
+            pending_js: Vec::new(),
+            js_fired: Vec::new(),
+            scripts: Vec::new(),
+            root: std::path::PathBuf::new(),
+            applied: 0,
+            #[cfg(feature = "js")]
+            js: None,
+            #[cfg(feature = "js")]
+            js_failed: false,
+        }
+    }
+
+    /// The ids of the document's elements, as the interpreter's `ready` sends them.
+    pub fn element_ids(&self) -> Vec<String> {
+        let doc = self.html.inner();
+        doc.query_selector_all("[id]")
+            .map(|found| found.iter().filter_map(|&n| doc.get_node(n)?.attr(blitz_dom::local_name!("id")).map(str::to_string)).collect())
+            .unwrap_or_default()
+    }
+
+    /// The page's title when it changed since the last call: a `<title>`
+    /// anywhere in the tree names the window, one per route.
+    pub(crate) fn new_title(&mut self) -> Option<String> {
+        let now = {
+            let doc = self.html.inner();
+            let found = doc.query_selector("title").ok().flatten()?;
+            doc.get_node(found)?.text_content().trim().to_string()
+        };
+        (self.title.as_deref() != Some(now.as_str())).then(|| {
+            self.title = Some(now.clone());
+            now
+        })
+    }
+
+    /// The page's own `<tag>` (html, head, body), named for JavaScript.
+    pub(crate) fn adopt_tag(&mut self, tag: &str) -> Option<u64> {
+        let node = self.html.inner().query_selector(tag).ok().flatten()?;
+        if let Some(id) = self.rids.get(&node) {
+            return Some(*id);
+        }
+        self.next_adopted += 1;
+        let id = ADOPTED_BASE + self.next_adopted;
+        self.bind(id, node);
+        self.adopted.insert(id);
+        Some(id)
+    }
+
+    /// Run what this frame gave React, starting the engine if needed; then
+    /// hand it the events the window had for it, and its due timers.
+    #[cfg(feature = "js")]
+    pub fn run_js(&mut self) {
+        let tasks = std::mem::take(&mut self.pending_js);
+        let events = std::mem::take(&mut self.js_fired);
+        if self.js.is_none() && !tasks.is_empty() && !self.js_failed {
+            let scripts = std::mem::take(&mut self.scripts);
+            self.js = crate::js::Js::start(self, &scripts);
+            self.js_failed = self.js.is_none();
+        }
+        let Some(js) = self.js.take() else { return };
+        for task in tasks {
+            match task {
+                JsTask::Mount { id, name, props, children } => js.mount(self, id, &name, &props, &children),
+                JsTask::Unmount(id) => js.unmount(self, id),
+            }
+        }
+        for (target, kind, record) in events {
+            js.event(self, target, &kind, &record);
+        }
+        js.tick(self);
+        self.js = Some(js);
+    }
+
+    #[cfg(not(feature = "js"))]
+    pub fn run_js(&mut self) {
+        if !self.pending_js.is_empty() {
+            eprintln!("rustx-native: this program was built without JavaScript (feature `js`): React nodes stay empty");
+        }
+        self.pending_js.clear();
+        self.js_fired.clear();
+    }
+
+    /// Bytes the JavaScript engine holds, once it runs.
+    pub fn js_memory(&self) -> Option<i64> {
+        #[cfg(feature = "js")]
+        return self.js.as_ref().map(|j| j.memory());
+        #[cfg(not(feature = "js"))]
+        None
+    }
+
+    /// The scripts the engine runs when it starts (tests, embedders).
+    pub fn set_scripts(&mut self, scripts: Vec<String>) {
+        self.scripts = scripts;
+    }
+
+    /// The rustx id of the first element `selector` matches.
+    pub fn id_of_selector(&self, selector: &str) -> Option<u64> {
+        let node = self.html.inner().query_selector(selector).ok().flatten()?;
+        self.rids.get(&node).copied()
+    }
+
+    /// An event for the page's JavaScript, as the window would give it.
+    pub fn push_js_event(&mut self, target: u64, kind: &str, record: Json) {
+        self.js_fired.push((target, kind.to_string(), record));
+    }
+
+    fn bind(&mut self, id: u64, node: NodeId) {
+        self.ids.insert(id, node);
+        self.rids.insert(node, id);
+    }
+
+    /// Apply one frame's commands. Returns how many were applied.
+    pub fn apply(&mut self, ops: &[Json]) -> usize {
+        let mut applied = 0;
+        for op in ops {
+            match self.apply_one(op) {
+                Ok(()) => {
+                    applied += 1;
+                    self.applied += 1;
+                }
+                Err(why) => eprintln!("rustx-native: {why}: {op}"),
+            }
+        }
+        applied
+    }
+
+    fn node(&self, op: &Json, at: usize) -> Result<NodeId, String> {
+        let id = op.get(at).and_then(Json::as_u64).ok_or("no node id")?;
+        self.ids.get(&id).copied().ok_or_else(|| format!("unknown node {id}"))
+    }
+
+    fn apply_one(&mut self, op: &Json) -> Result<(), String> {
+        let verb = op.get(0).and_then(Json::as_str).ok_or("not a command")?;
+        let id = op.get(1).and_then(Json::as_u64).unwrap_or(0);
+        let text = |at: usize| op.get(at).and_then(Json::as_str).unwrap_or("").to_string();
+        match verb {
+            "el" => {
+                let tag = text(2);
+                let svg = SVG_TAGS.contains(&tag.as_str());
+                let node = DocumentMutator::new(&mut self.html.inner_mut()).create_element(qual(&tag, svg), Vec::new());
+                self.bind(id, node);
+            }
+            "tx" => {
+                let node = DocumentMutator::new(&mut self.html.inner_mut()).create_text_node(&text(2));
+                self.bind(id, node);
+            }
+            "by" => {
+                let found = self.html.inner().get_element_by_id(&text(2)).ok_or_else(|| format!("no element #{}", text(2)))?;
+                self.bind(id, found);
+            }
+            "st" => {
+                let node = self.node(op, 1)?;
+                let children: Vec<NodeId> = self.html.inner().get_node(node).map(|n| n.children.to_vec()).unwrap_or_default();
+                let mut dropped = Vec::new();
+                {
+                    let mut doc = self.html.inner_mut();
+                    let mut m = DocumentMutator::new(&mut doc);
+                    for c in children {
+                        m.remove_and_drop_node_with(c, &mut |n| dropped.push(n));
+                    }
+                    let t = m.create_text_node(&text(2));
+                    m.append_children(node, &[t]);
+                }
+                for n in dropped {
+                    self.forget_one(n);
+                }
+            }
+            "sa" => {
+                let node = self.node(op, 1)?;
+                let value = match op.get(3) {
+                    Some(Json::String(s)) => s.clone(),
+                    Some(other) => other.to_string(),
+                    None => String::new(),
+                };
+                DocumentMutator::new(&mut self.html.inner_mut()).set_attribute(node, attr_name(&text(2)), &value);
+            }
+            "ra" => {
+                let node = self.node(op, 1)?;
+                DocumentMutator::new(&mut self.html.inner_mut()).clear_attribute(node, attr_name(&text(2)));
+            }
+            "sp" => {
+                // A live property: value and checked are the ones a page writes.
+                let node = self.node(op, 1)?;
+                let name = text(2);
+                if name == "value" {
+                    if let Some(Json::String(v)) = op.get(3) {
+                        // As the interpreter: an answer to an older keystroke, or the
+                        // value already there, would only move the caret.
+                        let ack = op.get(4).and_then(Json::as_u64).unwrap_or(0);
+                        if ack < self.seqs.get(&node).copied().unwrap_or(0) || field_value(&self.html.inner(), node).as_deref() == Some(v) {
+                            return Ok(());
+                        }
+                    }
+                }
+                let mut doc = self.html.inner_mut();
+                let mut m = DocumentMutator::new(&mut doc);
+                match op.get(3) {
+                    Some(Json::Bool(true)) => m.set_attribute(node, attr_name(&name), ""),
+                    Some(Json::Bool(false)) => m.clear_attribute(node, attr_name(&name)),
+                    Some(Json::String(s)) => m.set_attribute(node, attr_name(&name), s),
+                    Some(other) => m.set_attribute(node, attr_name(&name), &other.to_string()),
+                    None => {}
+                }
+            }
+            "ap" => {
+                let (parent, child) = (self.node(op, 1)?, self.node(op, 2)?);
+                DocumentMutator::new(&mut self.html.inner_mut()).append_children(parent, &[child]);
+            }
+            "ib" => {
+                let (parent, child) = (self.node(op, 1)?, self.node(op, 2)?);
+                let before = match op.get(3) {
+                    Some(Json::Null) | None => None,
+                    Some(_) => Some(self.node(op, 3)?),
+                };
+                let mut doc = self.html.inner_mut();
+                let mut m = DocumentMutator::new(&mut doc);
+                match before {
+                    Some(anchor) => m.insert_nodes_before(anchor, &[child]),
+                    None => m.append_children(parent, &[child]),
+                }
+            }
+            "rm" => {
+                // Gone for good: the Blitz nodes are freed with their ids.
+                let Ok(node) = self.node(op, 1) else { return Ok(()) };
+                let mut dropped = Vec::new();
+                DocumentMutator::new(&mut self.html.inner_mut()).remove_and_drop_node_with(node, &mut |n| dropped.push(n));
+                for n in dropped {
+                    self.forget_one(n);
+                }
+            }
+            "dt" => {
+                // Out of the tree, kept: the page's DOM may put it back.
+                let node = self.node(op, 1)?;
+                DocumentMutator::new(&mut self.html.inner_mut()).remove_node(node);
+            }
+            "td" => {
+                let node = self.node(op, 1)?;
+                DocumentMutator::new(&mut self.html.inner_mut()).set_node_text(node, &text(2));
+            }
+            "on" => {
+                self.listening.insert((id, text(2)));
+            }
+            "fm" => {
+                self.adopted.insert(id);
+                self.pending_js.push(JsTask::Mount {
+                    id,
+                    name: text(2),
+                    props: op.get(3).cloned().unwrap_or(Json::Null),
+                    children: op.get(4).cloned().unwrap_or(Json::Null),
+                });
+            }
+            "fu" => self.pending_js.push(JsTask::Unmount(id)),
+            other => return Err(format!("unknown command `{other}`")),
+        }
+        Ok(())
+    }
+
+    fn forget_one(&mut self, n: NodeId) {
+        if let Some(id) = self.rids.remove(&n) {
+            self.ids.remove(&id);
+            self.listening.retain(|(i, _)| *i != id);
+        }
+        self.seqs.remove(&n);
+    }
+}
+
+impl Document for NativeDoc {
+    fn inner(&self) -> DocGuard<'_> {
+        self.html.inner()
+    }
+
+    fn inner_mut(&mut self) -> DocGuardMut<'_> {
+        self.html.inner_mut()
+    }
+
+    fn handle_ui_event(&mut self, event: blitz_traits::events::UiEvent) {
+        crate::events::handle(self, event);
+    }
+
+    fn poll(&mut self, _task_context: Option<std::task::Context<'_>>) -> bool {
+        crate::host::frame(self)
+    }
+}
+
+/// What a field holds now: the text being edited, else its `value` attribute.
+pub(crate) fn field_value(doc: &blitz_dom::BaseDocument, node: NodeId) -> Option<String> {
+    let el = doc.get_node(node)?.element_data()?;
+    match el.text_input_data() {
+        Some(t) => Some(t.editor.raw_text().to_string()),
+        None => el.attr(blitz_dom::local_name!("value")).map(str::to_string),
+    }
+}
+
+/// Whether a checkbox or radio is checked now.
+pub(crate) fn field_checked(doc: &blitz_dom::BaseDocument, node: NodeId) -> bool {
+    doc.get_node(node).and_then(|n| n.element_data()).is_some_and(|el| {
+        el.checkbox_input_checked().unwrap_or_else(|| el.attr(blitz_dom::local_name!("checked")).is_some())
+    })
+}

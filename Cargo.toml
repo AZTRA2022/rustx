@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["apps/catalogue", "apps/capture", "apps/hybrid", "apps/counter", "apps/monitor", "apps/zoo", "apps/agent-manager", "apps/data-intel", "apps/vault-storage", "apps/ops-monitor", "apps/multitask-hub", "apps/utility-hub", "apps/nemo-design", "apps/video-editor", "crates/rustx", "crates/rustx-compiler", "crates/rustx-dom", "crates/rustx-cli",
- "crates/rustx-lsp", "crates/rustx-macros", "crates/rustx-os", "crates/rustx-webview"]
+ "crates/rustx-lsp", "crates/rustx-macros", "crates/rustx-os", "crates/rustx-webview", "crates/rustx-native"]
 
 [workspace.package]
 version = "0.5.2"
@@ -20,3 +20,13 @@ authors = ["aztra"]
 # backtraces and breakpoints by line, and make `target` and linking much smaller.
 [profile.dev]
 debug = "line-tables-only"
+
+# The smallest program: what a native window maps and touches is mostly its
+# own code (Stylo is large), so size is memory. `cargo build --profile lean`.
+# Unwinding stays: the runtime catches a panicking handler (panics.rs).
+[profile.lean]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true

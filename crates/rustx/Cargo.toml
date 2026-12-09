@@ -16,11 +16,13 @@ categories = ["gui", "web-programming"]
 rustx-dom = { path = "../rustx-dom", version = "0.5.2" }
 # The system webview. The facade names it `rustx_engine`, so an application and
 # the code the compiler writes need no change.
-rustx-webview = { path = "../rustx-webview", version = "0.5.2" }
+rustx-webview = { path = "../rustx-webview", version = "0.5.2", default-features = false }
 rustx-macros = { package = "rustx-macro", path = "../rustx-macros", version = "0.5.2" }
 # Ce que le web ne sait pas faire : le presse-papiers, les dialogues, les
 # appareils. Un répertoire par système, à l'intérieur.
 rustx-os = { path = "../rustx-os", version = "0.5.2" }
+# The window drawn by rustx itself (Blitz + Vello), instead of the webview.
+rustx-native = { path = "../rustx-native", version = "0.5.2", optional = true }
 # Reexporte, pas utilise : une page ecrit `rustx::time::sleep` et ne
 # nomme jamais tokio dans son `Cargo.toml`. C'est le meme runtime que
 # celui de `rustx-engine`, par la meme version du workspace.
@@ -31,6 +33,14 @@ rustx-os = { path = "../rustx-os", version = "0.5.2" }
 # trois lui repondait « could not find `fs` in `tokio` » a propos
 # d'une caisse qu'il n'a jamais nommee.
 tokio = { version = "1.47", features = ["full"] }
+
+[features]
+default = ["webview"]
+# The system webview draws the window (on by default).
+webview = ["rustx-webview/webview"]
+# rustx draws the window itself (Blitz + Vello). With `default-features = false`
+# and only this, the program links no webview at all.
+native = ["dep:rustx-native"]
 
 [dev-dependencies]
 # Pour lire les exemples du README et les compiler. Un exemple faux dans

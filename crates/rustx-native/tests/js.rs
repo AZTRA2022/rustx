@@ -1,0 +1,117 @@
+//! The page's JavaScript in a native window: a node handed to "React"
+//! (here a tiny stand-in with the same `window.__rustx_react` contract) is
+//! built through `js/dom.js` into the Blitz document, and a window event
+//! reaches the listener the script put on it.
+#![cfg(feature = "js")]
+
+use blitz_dom::Document as _;
+use serde_json::json;
+
+const BRIDGE: &str = r#"
+window.__rustx_react = {
+  mount(name, container, props) {
+    if (name !== "Hello") return false;
+    const b = document.createElement("button");
+    b.className = "big";
+    b.style.color = "red";
+    b.innerHTML = '<span class="l">' + props.label + '</span><!-- x --><svg viewBox="0 0 1 1"><path d="M0 0"/></svg>&amp;';
+    b.addEventListener("click", () => { b.textContent = "clicked " + b.getBoundingClientRect().width + " " + getComputedStyle(b).color; });
+    container.appendChild(b);
+  },
+  unmount(container) { container.textContent = ""; },
+};
+"#;
+
+#[test]
+fn react_nodes_are_built_in_the_window_and_get_its_events() {
+    let html = blitz_html::HtmlDocument::from_html("<html><head></head><body><div id=app></div></body></html>", Default::default());
+    let mut doc = rustx_native::NativeDoc::new(html);
+    doc.set_scripts(vec![BRIDGE.to_string()]);
+    doc.apply(&[json!(["by", 1, "app"]), json!(["fm", 1, "Hello", {"label": "Hi"}, []])]);
+    doc.run_js();
+    let text = |doc: &rustx_native::NativeDoc| {
+        let inner = doc.inner();
+        let app = inner.get_element_by_id("app").unwrap();
+        inner.get_node(app).unwrap().text_content()
+    };
+    assert_eq!(text(&doc), "Hi&");
+    assert!(doc.id_of_selector("button span.l").is_some() && doc.id_of_selector("button svg path").is_some());
+    {
+        let inner = doc.inner();
+        let button = inner.query_selector("button.big").unwrap().expect("the button is in the Blitz document");
+        assert_eq!(inner.get_node(button).unwrap().attr(blitz_dom::local_name!("style")), Some("color:red"));
+    }
+    // A click the window found on the button.
+    let button_id = doc.id_of_selector("button.big").unwrap();
+    doc.push_js_event(button_id, "click", json!({"x": 1, "y": 1, "button": 0}));
+    doc.run_js();
+    assert!(text(&doc).starts_with("clicked ") && text(&doc).contains("rgb(255, 0, 0)"), "{}", text(&doc));
+    // Given back: React's cleanup empties it.
+    doc.apply(&[json!(["fu", 1])]);
+    doc.run_js();
+    assert_eq!(text(&doc), "");
+}
+
+/// The real thing: React 19, the framework's runtime and an application's
+/// bundle in QuickJS, a component mounted into the Blitz document.
+/// `RUSTX_BUNDLE=.../rustx-bundle.js RUSTX_COMPONENT=Button cargo test -- --ignored real_react`
+#[test]
+#[ignore]
+fn real_react() {
+    let bundle = std::fs::read_to_string(std::env::var("RUSTX_BUNDLE").expect("RUSTX_BUNDLE")).unwrap();
+    let runtime = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../rustx/assets/runtime.js")).unwrap();
+    let name = std::env::var("RUSTX_COMPONENT").unwrap_or_else(|_| "Button".into());
+    let props: serde_json::Value = serde_json::from_str(&std::env::var("RUSTX_PROPS").unwrap_or_else(|_| "{}".into())).unwrap();
+    let children: serde_json::Value = serde_json::from_str(&std::env::var("RUSTX_CHILDREN").unwrap_or_else(|_| "[\"Hello\"]".into())).unwrap();
+    let html = blitz_html::HtmlDocument::from_html("<html><head></head><body><div id=app></div></body></html>", Default::default());
+    let mut doc = rustx_native::NativeDoc::new(html);
+    doc.set_scripts(vec![runtime, bundle]);
+    let t = std::time::Instant::now();
+    doc.apply(&[json!(["by", 1, "app"]), json!(["fm", 1, name, props, children])]);
+    doc.run_js();
+    eprintln!("start + mount: {} ms", t.elapsed().as_millis());
+    for _ in 0..20 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        doc.run_js();
+    }
+    if let Ok(selector) = std::env::var("RUSTX_CLICK") {
+        let target = doc.id_of_selector(&selector).expect("RUSTX_CLICK matches nothing");
+        for kind in ["pointerdown", "mousedown", "pointerup", "mouseup", "click"] {
+            doc.push_js_event(target, kind, json!({"x": 5, "y": 5, "button": 0, "local_x": 1, "local_y": 1}));
+            doc.run_js();
+        }
+        for _ in 0..5 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            doc.run_js();
+        }
+        eprintln!("-- after a click on {selector}");
+    }
+    let inner = doc.inner();
+    let app = inner.get_element_by_id("app").unwrap();
+    let mut out = String::new();
+    dump(&inner, app, 0, &mut out);
+    eprintln!("{out}");
+    if let Some(bytes) = doc.js_memory() {
+        eprintln!("QuickJS memory: {} KB", bytes / 1024);
+    }
+    assert!(!inner.get_node(app).unwrap().children.is_empty(), "React rendered nothing");
+}
+
+fn dump(doc: &blitz_dom::BaseDocument, node: blitz_dom::NodeId, depth: usize, out: &mut String) {
+    let n = doc.get_node(node).unwrap();
+    if depth > 8 {
+        return;
+    }
+    let pad = "  ".repeat(depth);
+    if let Some(el) = n.element_data() {
+        let class = el.attr(blitz_dom::local_name!("class")).unwrap_or("");
+        let state = el.attr(blitz_dom::LocalName::from("data-state")).map(|s| format!(" data-state={s}")).unwrap_or_default();
+        let aria = el.attr(blitz_dom::LocalName::from("aria-checked")).map(|s| format!(" aria-checked={s}")).unwrap_or_default();
+        out.push_str(&format!("{pad}<{}{state}{aria} class=\"{}\">\n", el.name.local, &class[..class.len().min(40)]));
+    } else if let blitz_dom::NodeData::Text(t) = &n.data {
+        out.push_str(&format!("{pad}{:?}\n", t.content));
+    }
+    for c in n.children.iter() {
+        dump(doc, *c, depth + 1, out);
+    }
+}

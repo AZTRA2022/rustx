@@ -1,0 +1,377 @@
+//! The JavaScript side of a native window: QuickJS-NG, started the first
+//! time the runtime hands a node to React (`fm`), with `js/dom.js` as the
+//! DOM `react-dom` writes to, then the page's own scripts (the React bundle
+//! and `window.__rustx_react`).
+//!
+//! Everything runs on the window's thread. The host functions JS calls
+//! (`__host.*`) reach the document through [`with_doc`], which holds it only
+//! while Rust is inside a call into JS.
+
+use std::cell::Cell;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use blitz_dom::Document as _;
+use rquickjs::{CatchResultExt, Context, Ctx, Function, Object, Runtime};
+use serde_json::Value as Json;
+
+use crate::apply::NativeDoc;
+
+const DOM_JS: &str = include_str!("../js/dom.js");
+
+thread_local! {
+    static DOC: Cell<*mut NativeDoc> = const { Cell::new(std::ptr::null_mut()) };
+}
+
+/// The document, for a host function, while Rust is in a call into JS.
+fn with_doc<R>(f: impl FnOnce(&mut NativeDoc) -> R) -> Option<R> {
+    let ptr = DOC.with(Cell::get);
+    // SAFETY: set by `Js::call` to a `&mut NativeDoc` it holds, and only
+    // for the length of the call; every use is on this thread, one at a time.
+    (!ptr.is_null()).then(|| f(unsafe { &mut *ptr }))
+}
+
+fn start_time() -> Instant {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    *START.get_or_init(Instant::now)
+}
+
+fn now_ms() -> f64 {
+    start_time().elapsed().as_secs_f64() * 1000.0
+}
+
+/// A frame `ms` from now, asked by a timer or an animation frame. One
+/// sleeper per new earliest deadline.
+fn wake_in(ms: f64) {
+    static NEXT: Mutex<Option<Instant>> = Mutex::new(None);
+    let at = Instant::now() + Duration::from_secs_f64(ms.max(0.0) / 1000.0);
+    {
+        let mut next = NEXT.lock().unwrap_or_else(|p| p.into_inner());
+        if next.is_some_and(|n| n <= at && n > Instant::now()) {
+            return;
+        }
+        *next = Some(at);
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(at.saturating_duration_since(Instant::now()));
+        rustx_webview::host::wake();
+    });
+}
+
+/// Scripts for the page from any thread (`rustx_webview::host::script`):
+/// run at the next frame.
+static SCRIPTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub(crate) fn install() {
+    rustx_webview::engine::set_script_handler(|code| {
+        SCRIPTS.lock().unwrap_or_else(|p| p.into_inner()).push(code);
+        rustx_webview::host::wake();
+    });
+}
+
+pub struct Js {
+    // Field order: the context goes before its runtime.
+    ctx: Context,
+    rt: Runtime,
+}
+
+impl Js {
+    /// Start the engine: the DOM, then `scripts` in order.
+    pub(crate) fn start(doc: &mut NativeDoc, scripts: &[String]) -> Option<Js> {
+        crate::mark("js: before engine");
+        let rt = Runtime::new().ok()?;
+        rt.set_max_stack_size(1024 * 1024);
+        let ctx = Context::full(&rt).ok()?;
+        let js = Js { ctx, rt };
+        let ok = js.call(doc, |ctx| {
+            install_host(&ctx)?;
+            eval_stripped(&ctx, DOM_JS)?;
+            for script in scripts {
+                if let Err(e) = eval_stripped(&ctx, script).catch(&ctx) {
+                    eprintln!("rustx-native: a page script failed: {e}");
+                }
+            }
+            Ok(())
+        });
+        crate::mark("js: page scripts run");
+        ok.map(|_| js)
+    }
+
+    /// Run `f` in the engine with `doc` reachable from the host functions;
+    /// then the promise jobs it queued, then what the DOM still holds.
+    pub(crate) fn call<R>(&self, doc: &mut NativeDoc, f: impl FnOnce(Ctx<'_>) -> rquickjs::Result<R>) -> Option<R> {
+        let previous = DOC.with(|d| d.replace(doc as *mut NativeDoc));
+        let out = self.ctx.with(|ctx| {
+            let out = match f(ctx.clone()).catch(&ctx) {
+                Ok(v) => Some(v),
+                Err(e) => {
+                    eprintln!("rustx-native: JavaScript: {e}");
+                    None
+                }
+            };
+            if let Err(e) = ctx.drain_jobs() {
+                eprintln!("rustx-native: a promise job failed: {e:?}");
+            }
+            let _ = bridge(&ctx).and_then(|b| b.get::<_, Function>("flush")).and_then(|f| f.call::<_, ()>(()));
+            out
+        });
+        DOC.with(|d| d.set(previous));
+        out
+    }
+
+    pub(crate) fn mount(&self, doc: &mut NativeDoc, id: u64, name: &str, props: &Json, children: &Json) {
+        let (props, children) = (props.to_string(), children.to_string());
+        self.call(doc, |ctx| bridge(&ctx)?.get::<_, Function>("mount")?.call::<_, ()>((id as f64, name, props, children)));
+    }
+
+    pub(crate) fn unmount(&self, doc: &mut NativeDoc, id: u64) {
+        self.call(doc, |ctx| bridge(&ctx)?.get::<_, Function>("unmount")?.call::<_, ()>((id as f64,)));
+    }
+
+    pub(crate) fn event(&self, doc: &mut NativeDoc, target: u64, kind: &str, record: &Json) {
+        let record = record.to_string();
+        self.call(doc, |ctx| bridge(&ctx)?.get::<_, Function>("event")?.call::<_, ()>((target as f64, kind, record)));
+    }
+
+    /// Timers and animation frames that are due, and scripts sent from
+    /// other threads; asks for the next frame.
+    pub(crate) fn tick(&self, doc: &mut NativeDoc) {
+        let queued = std::mem::take(&mut *SCRIPTS.lock().unwrap_or_else(|p| p.into_inner()));
+        if !queued.is_empty() {
+            self.call(doc, |ctx| {
+                for code in queued {
+                    ctx.eval::<(), _>(code)?;
+                }
+                Ok(())
+            });
+        }
+        let next = self.call(doc, |ctx| bridge(&ctx)?.get::<_, Function>("tick")?.call::<_, f64>((now_ms(),)));
+        if let Some(ms) = next.filter(|ms| *ms >= 0.0) {
+            wake_in(ms);
+        }
+    }
+
+    /// Bytes the engine holds.
+    pub(crate) fn memory(&self) -> i64 {
+        self.rt.memory_usage().memory_used_size
+    }
+}
+
+/// Where compiled scripts are kept between runs: the user's cache.
+fn cache_file(code: &str) -> Option<std::path::PathBuf> {
+    if code.len() < 64 * 1024 || std::env::var_os("RUSTX_JS_NO_CACHE").is_some() {
+        return None; // small scripts compile faster than a file is read
+    }
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache")))?;
+    // FNV-1a over the text, with its length and the engine's version.
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in code.bytes().chain(env!("CARGO_PKG_VERSION").bytes()) {
+        hash = (hash ^ b as u64).wrapping_mul(0x100000001b3);
+    }
+    Some(base.join("rustx/js").join(format!("{hash:016x}-{}.qjsbc", code.len())))
+}
+
+/// Run a classic script, keeping only its stripped bytecode: compiled (or
+/// read from the cache of a previous run), written without source text or
+/// debug information, read back and run. QuickJS would otherwise hold the
+/// whole text of every function (for `Function.prototype.toString`), several
+/// MB for an application bundle.
+fn eval_stripped(ctx: &Ctx<'_>, code: &str) -> rquickjs::Result<()> {
+    use rquickjs::qjs;
+    let raw = ctx.as_raw().as_ptr();
+    let cached = cache_file(code);
+    let bytes: Vec<u8> = match cached.as_ref().and_then(|f| std::fs::read(f).ok()) {
+        Some(bytes) => bytes,
+        None => {
+            let source = std::ffi::CString::new(code).map_err(|_| rquickjs::Error::new_from_js("script", "text without NUL"))?;
+            // SAFETY: plain QuickJS C API on this context; every value made
+            // here is freed here, and `js_free` releases what
+            // `JS_WriteObject` allocated.
+            let bytes = unsafe {
+                let compiled = qjs::JS_Eval(
+                    raw,
+                    source.as_ptr(),
+                    code.len() as _,
+                    c"page".as_ptr(),
+                    (qjs::JS_EVAL_TYPE_GLOBAL | qjs::JS_EVAL_FLAG_COMPILE_ONLY) as i32,
+                );
+                if qjs::JS_IsException(compiled) {
+                    return Err(rquickjs::Error::Exception);
+                }
+                let mut size = 0;
+                let written = qjs::JS_WriteObject(
+                    raw,
+                    &mut size,
+                    compiled,
+                    (qjs::JS_WRITE_OBJ_BYTECODE | qjs::JS_WRITE_OBJ_STRIP_SOURCE | qjs::JS_WRITE_OBJ_STRIP_DEBUG) as i32,
+                );
+                qjs::JS_FreeValue(raw, compiled);
+                if written.is_null() {
+                    return Err(rquickjs::Error::Exception);
+                }
+                let copy = std::slice::from_raw_parts(written, size as usize).to_vec();
+                qjs::js_free(raw, written.cast());
+                copy
+            };
+            if let Some(file) = &cached {
+                let _ = std::fs::create_dir_all(file.parent().unwrap_or(std::path::Path::new(".")));
+                let _ = std::fs::write(file, &bytes);
+            }
+            bytes
+        }
+    };
+    // SAFETY: as above; `bytes` outlives the read.
+    unsafe {
+        let function = qjs::JS_ReadObject(raw, bytes.as_ptr(), bytes.len() as _, qjs::JS_READ_OBJ_BYTECODE as i32);
+        drop(bytes);
+        if qjs::JS_IsException(function) {
+            return Err(rquickjs::Error::Exception);
+        }
+        let result = qjs::JS_EvalFunction(raw, function);
+        let failed = qjs::JS_IsException(result);
+        qjs::JS_FreeValue(raw, result);
+        if failed { Err(rquickjs::Error::Exception) } else { Ok(()) }
+    }
+}
+
+fn bridge<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
+    ctx.globals().get("__rustx_js")
+}
+
+fn node_of(doc: &NativeDoc, id: f64) -> Option<blitz_dom::NodeId> {
+    doc.ids.get(&(id as u64)).copied()
+}
+
+fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
+    let host = Object::new(ctx.clone())?;
+    host.set(
+        "apply",
+        Function::new(ctx.clone(), |batch: String| {
+            if let Ok(Json::Array(ops)) = serde_json::from_str::<Json>(&batch) {
+                with_doc(|doc| doc.apply(&ops));
+            }
+        })?,
+    )?;
+    host.set(
+        "rect",
+        Function::new(ctx.clone(), |id: f64| -> String {
+            with_doc(|doc| {
+                let node = node_of(doc, id)?;
+                let mut inner = doc.html.inner_mut();
+                inner.resolve_frame(blitz_traits::time::Timestamp::ZERO);
+                let r = inner.get_client_bounding_rect(node)?;
+                Some(format!("[{},{},{},{}]", r.x, r.y, r.width, r.height))
+            })
+            .flatten()
+            .unwrap_or_else(|| "[0,0,0,0]".into())
+        })?,
+    )?;
+    host.set(
+        "focus",
+        Function::new(ctx.clone(), |id: f64| {
+            with_doc(|doc| {
+                if let Some(node) = node_of(doc, id) {
+                    doc.html.inner_mut().set_focus_to(node);
+                }
+            });
+        })?,
+    )?;
+    host.set(
+        "blur",
+        Function::new(ctx.clone(), |id: f64| {
+            with_doc(|doc| {
+                let node = node_of(doc, id);
+                let mut inner = doc.html.inner_mut();
+                if node.is_some() && inner.get_focussed_node_id() == node {
+                    inner.clear_focus();
+                }
+            });
+        })?,
+    )?;
+    host.set(
+        "computed",
+        Function::new(ctx.clone(), |id: f64, property: String| -> String {
+            with_doc(|doc| {
+                let node = node_of(doc, id)?;
+                let mut inner = doc.html.inner_mut();
+                inner.resolve_frame(blitz_traits::time::Timestamp::ZERO);
+                Some(inner.resolved_style_value(node, &property))
+            })
+            .flatten()
+            .unwrap_or_default()
+        })?,
+    )?;
+    host.set(
+        "supports",
+        Function::new(ctx.clone(), |condition: String| -> bool {
+            with_doc(|doc| doc.html.inner().css_supports_condition(&condition)).unwrap_or(false)
+        })?,
+    )?;
+    host.set("now", Function::new(ctx.clone(), now_ms)?)?;
+    host.set("wake", Function::new(ctx.clone(), wake_in)?)?;
+    host.set(
+        "log",
+        Function::new(ctx.clone(), |level: String, text: String| {
+            if level != "log" && level != "info" || std::env::var_os("RUSTX_JS_LOG").is_some() {
+                eprintln!("js {level}: {text}");
+            }
+        })?,
+    )?;
+    host.set(
+        "callback",
+        Function::new(ctx.clone(), |id: f64, args: String| -> String {
+            let args = serde_json::from_str(&args).unwrap_or(Json::Null);
+            rustx_webview::engine::callback(id as u64, &args);
+            "null".into()
+        })?,
+    )?;
+    host.set(
+        "listen",
+        Function::new(ctx.clone(), |kind: String| {
+            with_doc(|doc| doc.js_types.insert(kind));
+        })?,
+    )?;
+    host.set(
+        "tag",
+        Function::new(ctx.clone(), |id: f64| -> String {
+            with_doc(|doc| {
+                let node = node_of(doc, id)?;
+                let inner = doc.html.inner();
+                Some(inner.get_node(node)?.element_data()?.name.local.to_string())
+            })
+            .flatten()
+            .unwrap_or_default()
+        })?,
+    )?;
+    host.set(
+        "find",
+        Function::new(ctx.clone(), |tag: String| -> f64 {
+            with_doc(|doc| doc.adopt_tag(&tag)).flatten().map_or(-1.0, |id| id as f64)
+        })?,
+    )?;
+    host.set(
+        "load",
+        Function::new(ctx.clone(), |src: String| -> Option<String> {
+            let root = with_doc(|doc| doc.root.clone())?;
+            let path = src.split("://").last().unwrap_or(&src).trim_start_matches("app").to_string();
+            let served = rustx_webview::assets::serve(&root, &path);
+            (served.status == 200).then(|| String::from_utf8_lossy(&served.body).into_owned())
+        })?,
+    )?;
+    host.set(
+        "native",
+        Function::new(ctx.clone(), |name: String, args: String| -> String {
+            let args = serde_json::from_str(&args).unwrap_or(Json::Null);
+            rustx_webview::engine::call_native(&name, &args).to_string()
+        })?,
+    )?;
+    host.set(
+        "run",
+        Function::new(ctx.clone(), |ctx: Ctx<'_>, code: String| -> rquickjs::Result<()> { eval_stripped(&ctx, &code) })?,
+    )?;
+    host.set("ipc", Function::new(ctx.clone(), |message: String| rustx_webview::engine::page_message(&message))?)?;
+    ctx.globals().set("__host", host)?;
+    Ok(())
+}
