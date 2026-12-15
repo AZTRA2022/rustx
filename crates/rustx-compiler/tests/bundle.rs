@@ -10,7 +10,7 @@ use rustx_compiler::bundle::{build, entry_for};
 fn an_entry_imports_every_dependency_under_a_usable_name() {
     let entry = entry_for(&["recharts".to_string()]);
     assert!(
-        entry.contains("import * as recharts from \"recharts\""),
+        entry.contains("lazy(libraries, \"recharts\", () => require(\"recharts\"))"),
         "got {entry}"
     );
     // React itself, which every boundary needs and no page names.
@@ -19,7 +19,7 @@ fn an_entry_imports_every_dependency_under_a_usable_name() {
     assert!(entry.contains("from \"react-dom/client\""), "got {entry}");
     assert!(entry.contains("window.rustxLibraries"), "got {entry}");
     assert!(
-        entry.contains("recharts,") || entry.contains("recharts }"),
+        entry.contains("\"recharts\""),
         "got {entry}"
     );
 }
@@ -30,7 +30,7 @@ fn a_scoped_package_gets_a_camel_case_name() {
     // writes is `<radixUiReactDialog::Root />`, or just `<Root />`.
     let entry = entry_for(&["@radix-ui/react-dialog".to_string()]);
     assert!(
-        entry.contains("import * as radixUiReactDialog from \"@radix-ui/react-dialog\""),
+        entry.contains("lazy(libraries, \"radixUiReactDialog\", () => require(\"@radix-ui/react-dialog\"))"),
         "got {entry}"
     );
 }
@@ -85,7 +85,7 @@ fn an_applications_own_components_are_a_library_too() {
 
     let index = rustx_compiler::bundle::index_for(&into).expect("an index for the components");
     assert!(
-        index.contains("export * from \"../components/ui/button.tsx\""),
+        index.contains("lazy(() => require(\"../components/ui/button.tsx\"), [[\"Button\", \"Button\"], [\"buttonVariants\", \"buttonVariants\"]])"),
         "every component file is re-exported: {index}"
     );
     assert!(
@@ -95,7 +95,7 @@ fn an_applications_own_components_are_a_library_too() {
 
     let entry = entry_for_project(&into);
     assert!(
-        entry.contains("import * as ui from \"./ui.ts\""),
+        entry.contains("import ui from \"./ui.ts\""),
         "the application's own components are imported: {entry}"
     );
     assert!(entry.contains("ui,"), "and handed to the runtime: {entry}");
@@ -269,7 +269,7 @@ fn a_scoped_build_tool_is_not_a_library_of_the_page() {
     // esbuild refused the whole build.
     let entry = entry_for(&["@tailwindcss/cli".to_string(), "recharts".to_string()]);
     assert!(!entry.contains("tailwindcssCli"), "got {entry}");
-    assert!(entry.contains("import * as recharts"), "got {entry}");
+    assert!(entry.contains("require(\"recharts\")"), "got {entry}");
 }
 
 #[test]
@@ -358,7 +358,7 @@ fn a_components_file_outside_ui_is_a_tag_as_well() {
     // And the default export, under the name of its file, because
     // `export *` does not carry a default.
     assert!(
-        index.contains("export { default as Editor }"),
+        index.contains("[\"Editor\", \"default\"]"),
         "got {index}"
     );
 }
@@ -429,7 +429,7 @@ fn a_library_the_manifest_says_is_not_a_tag_is_not_imported_whole() {
     .unwrap();
     let declared = ["recharts".to_string(), "@phosphor-icons/react".to_string()];
     let entry = rustx_compiler::bundle::entry_for_in(&declared, &project);
-    assert!(entry.contains("import * as recharts"), "{entry}");
+    assert!(entry.contains("require(\"recharts\")"), "{entry}");
     assert!(!entry.contains("phosphor"), "{entry}");
     // Without the line, every library is a tag, as before.
     std::fs::write(project.join("package.json"), "{}").unwrap();
@@ -496,4 +496,31 @@ fn a_package_whose_only_entry_is_a_conditional_exports_map_is_importable() {
             "{package}"
         );
     }
+}
+
+#[test]
+fn the_names_a_component_file_exports_are_read_from_its_source() {
+    use rustx_compiler::bundle::exported_names;
+    let text = "import * as React from \"react\";\n\
+        export function Button() {}\n\
+        export async function load() {}\n\
+        export const buttonVariants = cva();\n\
+        export class Store {}\n\
+        export enum Size { A }\n\
+        export type Props = {};\n\
+        export interface Other {}\n\
+        const Card = () => null, CardTitle = () => null;\n\
+        export {\n  Card,\n  CardTitle as Title,\n  type Hidden,\n};\n\
+        export * as icons from \"./icons\";\n\
+        export default Card;\n\
+        const text = \"export const NotThis = 1\";\n";
+    let names = exported_names(text).expect("names");
+    for wanted in ["Button", "load", "buttonVariants", "Store", "Size", "Card", "Title", "icons", "default"] {
+        assert!(names.contains(&wanted.to_string()), "{wanted} missing from {names:?}");
+    }
+    for unwanted in ["Props", "Other", "Hidden", "CardTitle"] {
+        assert!(!names.contains(&unwanted.to_string()), "{unwanted} in {names:?}");
+    }
+    // A whole other module re-exported: its names are not written here.
+    assert_eq!(exported_names("export * from \"./button\";\n"), None);
 }

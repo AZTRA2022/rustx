@@ -19,7 +19,7 @@
 //! numbers of the `.rsx` (§7.3), so the error lands where they are
 //! looking.
 
-use rustx_compiler::build::modules_of;
+
 use std::path::{Path, PathBuf};
 
 use proc_macro::TokenStream;
@@ -148,11 +148,14 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
         // functions and types of its modules are a page's vocabulary
         // too — without the application writing a `use` line for each
         // one in a file whose only job is a title and a size.
-        let opened: Vec<TokenStream2> = modules_of(&manifest)
+        let opened: Vec<TokenStream2> = rustx_compiler::build::modules_with_cfg_of(&manifest)
             .iter()
-            .map(|module| {
+            .map(|(module, cfgs)| {
                 let module = proc_macro2::Ident::new(module, proc_macro2::Span::call_site());
+                // The module's own `#[cfg(…)]`, so it is opened when it exists.
+                let cfgs: Vec<TokenStream2> = cfgs.iter().filter_map(|cfg| cfg.parse().ok()).collect();
                 quote! {
+                    #(#cfgs)*
                     #[allow(unused_imports)]
                     pub(crate) use super::#module::*;
                 }
@@ -1204,11 +1207,19 @@ pub mod kinds;
 // mod commented;
 mod inline { }
 mod pages;
+#[cfg(feature = \"webview\")]
+mod tuned;
 ",
         )
         .expect("a main.rs");
 
-        let found = modules_of(&directory);
+        let found = rustx_compiler::build::modules_of(&directory);
+        let with_cfg = rustx_compiler::build::modules_with_cfg_of(&directory);
+        assert!(
+            with_cfg.contains(&("tuned".to_string(), vec!["#[cfg(feature = \"webview\")]".to_string()])),
+            "a module behind a feature is opened behind it: {with_cfg:?}"
+        );
+        assert!(with_cfg.contains(&("kinds".to_string(), vec![])), "{with_cfg:?}");
 
         assert!(found.contains(&"pages".to_string()), "{found:?}");
         assert!(

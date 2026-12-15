@@ -17,6 +17,7 @@
 mod apply;
 mod events;
 mod fonts;
+pub mod headless;
 mod host;
 #[cfg(feature = "js")]
 mod js;
@@ -30,8 +31,14 @@ mod window;
 pub use apply::NativeDoc;
 
 /// Make `App::run` start this engine unless `RUSTX_ENGINE=webview`.
+/// With `RUSTX_HEADLESS` set, no window: the page runs that script
+/// ([`headless`]) and the process exits with its verdict.
 pub fn install() {
-    rustx_webview::engine::set_runner(host::run);
+    if std::env::var_os("RUSTX_HEADLESS").is_some() {
+        rustx_webview::engine::set_runner(headless::run);
+    } else {
+        rustx_webview::engine::set_runner(host::run);
+    }
 }
 
 /// A start-up step, for `--features mem-trace`.

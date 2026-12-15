@@ -38,9 +38,11 @@
   const roots = new WeakMap();
 
   /// What the application said it uses.
+  /// By descriptor, not by value: a library the bundle loads on first
+  /// use is a getter, and reading it here would load every one of them.
   const use = (modules) => {
-    for (const [name, module] of Object.entries(modules ?? {})) {
-      libraries[name] = module;
+    for (const [name, descriptor] of Object.entries(Object.getOwnPropertyDescriptors(modules ?? {}))) {
+      Object.defineProperty(libraries, name, { ...descriptor, configurable: true, enumerable: true });
     }
   };
 

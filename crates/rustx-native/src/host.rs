@@ -30,11 +30,18 @@ thread_local! {
 /// One rustx frame on `doc`: the runtime runs, its commands are applied.
 /// Returns whether the document changed.
 pub(crate) fn frame(doc: &mut NativeDoc) -> bool {
+    frame_with(doc, &|| {
+        ON_TICK.with(|t| match t.borrow().as_ref() {
+            Some(tick) => tick(),
+            None => rustx_webview::frame::tick(),
+        })
+    })
+}
+
+/// The same with the application's per-frame hook given (headless runs).
+pub(crate) fn frame_with(doc: &mut NativeDoc, tick: &dyn Fn()) -> bool {
     rustx_webview::engine::frame_begun();
-    ON_TICK.with(|t| match t.borrow().as_ref() {
-        Some(tick) => tick(),
-        None => rustx_webview::frame::tick(),
-    });
+    tick();
     let ops = rustx_webview::engine::take_ops();
     let mut changed = doc.apply(&ops) > 0;
     // What React was given, the window's events for it, its timers: their

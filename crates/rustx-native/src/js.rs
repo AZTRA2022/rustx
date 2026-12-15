@@ -89,7 +89,7 @@ impl Js {
             eval_stripped(&ctx, DOM_JS)?;
             for script in scripts {
                 if let Err(e) = eval_stripped(&ctx, script).catch(&ctx) {
-                    eprintln!("rustx-native: a page script failed: {e}");
+                    crate::headless::failed(format_args!("a page script failed: {e}"));
                 }
             }
             Ok(())
@@ -106,12 +106,12 @@ impl Js {
             let out = match f(ctx.clone()).catch(&ctx) {
                 Ok(v) => Some(v),
                 Err(e) => {
-                    eprintln!("rustx-native: JavaScript: {e}");
+                    crate::headless::failed(format_args!("JavaScript: {e}"));
                     None
                 }
             };
             if let Err(e) = ctx.drain_jobs() {
-                eprintln!("rustx-native: a promise job failed: {e:?}");
+                crate::headless::failed(format_args!("a promise job failed: {e:?}"));
             }
             let _ = bridge(&ctx).and_then(|b| b.get::<_, Function>("flush")).and_then(|f| f.call::<_, ()>(()));
             out
@@ -401,7 +401,9 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     host.set(
         "log",
         Function::new(ctx.clone(), |level: String, text: String| {
-            if level != "log" && level != "info" || std::env::var_os("RUSTX_JS_LOG").is_some() {
+            if level == "error" {
+                crate::headless::failed(format_args!("console.error: {text}"));
+            } else if level != "log" && level != "info" || std::env::var_os("RUSTX_JS_LOG").is_some() {
                 eprintln!("js {level}: {text}");
             }
         })?,

@@ -201,7 +201,7 @@ impl NativeDoc {
                     applied += 1;
                     self.applied += 1;
                 }
-                Err(why) => eprintln!("rustx-native: {why}: {op}"),
+                Err(why) => crate::headless::failed(format_args!("{why}: {op}")),
             }
         }
         applied
@@ -210,6 +210,40 @@ impl NativeDoc {
     fn node(&self, op: &Json, at: usize) -> Result<NodeId, String> {
         let id = op.get(at).and_then(Json::as_u64).ok_or("no node id")?;
         self.ids.get(&id).copied().ok_or_else(|| format!("unknown node {id}"))
+    }
+
+    /// A text node or a comment has no children: Blitz panics on one, a
+    /// browser throws. Refused here, as a command the page got wrong.
+    /// What `appendChild` and `insertBefore` check before they move a node
+    /// (HierarchyRequestError, NotFoundError): Blitz assumes it, and panics
+    /// or makes a cycle when it is not so.
+    fn check_insert(&self, parent: NodeId, child: NodeId, anchor: Option<NodeId>) -> Result<(), String> {
+        let doc = self.html.inner();
+        let node = doc.get_node(parent).ok_or("no parent")?;
+        if node.is_text_node() || matches!(node.data, blitz_dom::node::NodeData::Comment { .. }) {
+            return Err("a text node or comment cannot have children".into());
+        }
+        let moved = doc.get_node(child).ok_or("no child")?;
+        if matches!(moved.data, blitz_dom::node::NodeData::Document(_)) {
+            return Err("the document cannot be moved".into());
+        }
+        // The child may not be the parent or one of its ancestors.
+        let mut at = Some(parent);
+        while let Some(id) = at {
+            if id == child {
+                return Err("a node cannot be put inside itself".into());
+            }
+            at = doc.get_node(id).and_then(|n| n.parent);
+        }
+        if let Some(anchor) = anchor {
+            if anchor == child {
+                return Err("a node cannot be inserted before itself".into());
+            }
+            if doc.get_node(anchor).and_then(|n| n.parent) != Some(parent) {
+                return Err("the anchor is not a child of the parent".into());
+            }
+        }
+        Ok(())
     }
 
     fn apply_one(&mut self, op: &Json) -> Result<(), String> {
@@ -233,6 +267,12 @@ impl NativeDoc {
             }
             "st" => {
                 let node = self.node(op, 1)?;
+                // `textContent` of a text node is its data: no child to add
+                // (Blitz panics on children under a text node).
+                if self.html.inner().get_node(node).is_some_and(|n| n.is_text_node()) {
+                    DocumentMutator::new(&mut self.html.inner_mut()).set_node_text(node, &text(2));
+                    return Ok(());
+                }
                 let children: Vec<NodeId> = self.html.inner().get_node(node).map(|n| n.children.to_vec()).unwrap_or_default();
                 let mut dropped = Vec::new();
                 {
@@ -287,6 +327,7 @@ impl NativeDoc {
             }
             "ap" => {
                 let (parent, child) = (self.node(op, 1)?, self.node(op, 2)?);
+                self.check_insert(parent, child, None)?;
                 DocumentMutator::new(&mut self.html.inner_mut()).append_children(parent, &[child]);
             }
             "ib" => {
@@ -295,6 +336,7 @@ impl NativeDoc {
                     Some(Json::Null) | None => None,
                     Some(_) => Some(self.node(op, 3)?),
                 };
+                self.check_insert(parent, child, before)?;
                 let mut doc = self.html.inner_mut();
                 let mut m = DocumentMutator::new(&mut doc);
                 match before {
