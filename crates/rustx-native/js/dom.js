@@ -15,6 +15,30 @@
   const g = globalThis;
   let nextId = 2 ** 40; // ids the runtime never hands out
   let ops = [];
+  // Geometry interfaces (CSSWG Geometry Interfaces 1).
+  class DOMRectReadOnly {
+    constructor(x = 0, y = 0, width = 0, height = 0) { this._x = +x; this._y = +y; this._w = +width; this._h = +height; }
+    static fromRect(r = {}) { return new this(r.x, r.y, r.width, r.height); }
+    get x() { return this._x; } get y() { return this._y; }
+    get width() { return this._w; } get height() { return this._h; }
+    get left() { return Math.min(this._x, this._x + this._w); }
+    get right() { return Math.max(this._x, this._x + this._w); }
+    get top() { return Math.min(this._y, this._y + this._h); }
+    get bottom() { return Math.max(this._y, this._y + this._h); }
+    toJSON() { return { x: this.x, y: this.y, width: this.width, height: this.height, top: this.top, right: this.right, bottom: this.bottom, left: this.left }; }
+  }
+  class DOMRect extends DOMRectReadOnly {
+    get x() { return this._x; } set x(v) { this._x = +v; }
+    get y() { return this._y; } set y(v) { this._y = +v; }
+    get width() { return this._w; } set width(v) { this._w = +v; }
+    get height() { return this._h; } set height(v) { this._h = +v; }
+  }
+  class DOMPointReadOnly {
+    constructor(x = 0, y = 0, z = 0, w = 1) { this.x = +x; this.y = +y; this.z = +z; this.w = +w; }
+    static fromPoint(p = {}) { return new this(p.x, p.y, p.z, p.w); }
+    toJSON() { return { x: this.x, y: this.y, z: this.z, w: this.w }; }
+  }
+  class DOMPoint extends DOMPointReadOnly {}
   // Containers handed to React (see `adopt`); declared first: `adopt` runs during start-up.
   const adoptedRoots = new Set();
   const byId = new Map();
@@ -597,7 +621,7 @@
     getBoundingClientRect() {
       flush();
       const [x, y, width, height] = JSON.parse(host.rect(this._id));
-      return { x, y, width, height, left: x, top: y, right: x + width, bottom: y + height, toJSON() { return this; } };
+      return new DOMRect(x, y, width, height);
     }
     getClientRects() { const r = this.getBoundingClientRect(); return r.width || r.height ? [r] : []; }
     get offsetWidth() { return this.getBoundingClientRect().width; }
@@ -928,6 +952,16 @@
     canvases.clear();
   }
   for (const name of ["Option", "Select", "Canvas"]) Object.defineProperty(htmlClasses[name], "name", { value: "HTML" + name + "Element" });
+  // In a browser `value` and `checked` are the form controls' own accessors:
+  // React and Radix set a value through
+  // `Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set`.
+  for (const [cls, names] of [[htmlClasses.Input, ["value", "checked", "defaultValue", "defaultChecked", "selectionStart", "selectionEnd"]], [htmlClasses.TextArea, ["value", "defaultValue", "selectionStart", "selectionEnd"]]]) {
+    for (const name of names) {
+      let proto = Element.prototype, d;
+      while (proto && !(d = Object.getOwnPropertyDescriptor(proto, name))) proto = Object.getPrototypeOf(proto);
+      if (d) Object.defineProperty(cls.prototype, name, d);
+    }
+  }
 
   const TAG_CLASS = { div: "Div", span: "Span", button: "Button", input: "Input", textarea: "TextArea", select: "Select", option: "Option", a: "Anchor", img: "Image", label: "Label", form: "Form", ul: "UList", li: "LI", p: "Paragraph", h1: "Heading", h2: "Heading", h3: "Heading", h4: "Heading", h5: "Heading", h6: "Heading", canvas: "Canvas", body: "Body", head: "Head", html: "Html", style: "Style", script: "Script", template: "Template", dialog: "Dialog", table: "Table", iframe: "IFrame", video: "Video", audio: "Audio" };
 
@@ -1549,7 +1583,7 @@
     getSelection: () => ({ rangeCount: 0, removeAllRanges() {}, addRange() {}, toString: () => "", getRangeAt: () => document.createRange() }),
     ResizeObserver,
     IntersectionObserver,
-    CanvasRenderingContext2D, Path2D, NodeFilter, TreeWalker, NodeIterator,
+    CanvasRenderingContext2D, Path2D, DOMRect, DOMRectReadOnly, DOMPoint, DOMPointReadOnly, NodeFilter, TreeWalker, NodeIterator,
     MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
     CSS: { supports: (a, b) => host.supports(b === undefined ? String(a) : "(" + a + ": " + b + ")"), escape: (s) => String(s).replace(/[^\w-]/g, (c) => "\\" + c) },
     // React's scheduler prefers `setImmediate`; this is the fallback it never needs.

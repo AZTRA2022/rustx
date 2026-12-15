@@ -184,6 +184,15 @@ fn eval_stripped(ctx: &Ctx<'_>, code: &str) -> rquickjs::Result<()> {
     // `RUSTX_JS_DEBUG=1`: plain source, so an error has its file, line and
     // column (stripped bytecode keeps neither).
     if std::env::var_os("RUSTX_JS_DEBUG").is_some() {
+        // `RUSTX_JS_DUMP=<folder>`: each script also written there, numbered
+        // in the order run, to read an error's `eval_script:line:column`.
+        if let Some(dir) = std::env::var_os("RUSTX_JS_DUMP") {
+            use std::sync::atomic::{AtomicUsize, Ordering};
+            static N: AtomicUsize = AtomicUsize::new(0);
+            let _ = std::fs::create_dir_all(&dir);
+            let file = std::path::Path::new(&dir).join(format!("script-{}.js", N.fetch_add(1, Ordering::Relaxed)));
+            let _ = std::fs::write(file, code);
+        }
         return ctx.eval::<(), _>(code);
     }
     let raw = ctx.as_raw().as_ptr();

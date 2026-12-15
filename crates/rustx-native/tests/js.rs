@@ -28,6 +28,11 @@ window.__rustx_react = {
     while (w.nextNode()) seen.push(w.currentNode.localName);
     b.setAttribute("data-walk", seen.join(",") + "|" + (document.getElementById(":r1:") ? "id" : "no-id"));
     tree.remove();
+    // Radix and React set values through the prototype's own accessor.
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    const field = document.createElement("input");
+    setter.call(field, "via-proto");
+    b.setAttribute("data-proto-value", field.value + "," + typeof Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked").set + "," + typeof Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").get);
     const canvas = document.createElement("canvas");
     canvas.width = 100; canvas.height = 100;
     container.appendChild(canvas);
@@ -88,6 +93,7 @@ fn react_nodes_are_built_in_the_window_and_get_its_events() {
     }
     assert!(doc.id_of_selector("button[data-webgl=null]").is_some(), "no WebGL: getContext answers null");
     assert!(doc.id_of_selector("button[data-oninput=true]").is_some(), "on* handler properties exist");
+    assert!(doc.id_of_selector("button[data-proto-value='via-proto,function,function']").is_some(), "value and checked are the controls' own accessors");
     assert!(doc.id_of_selector("button[data-walk='a,button,input|id']").is_some(), "TreeWalker: skip enters, reject does not; ids with ':': {:?}", { use blitz_dom::Document as _; let inner = doc.inner(); let id = inner.query_selector("button.big").ok().flatten().unwrap(); inner.get_node(id).and_then(|n| n.attr(blitz_dom::LocalName::from("data-walk")).map(String::from)) });
     assert!(doc.id_of_selector("button[data-seen=true]").is_some(), "IntersectionObserver never called back");
     assert!(doc.id_of_selector("button[data-fetch='ok!']").is_some(), "fetch of a data: URL failed: {:?}", { use blitz_dom::Document as _; let inner = doc.inner(); let id = inner.query_selector("button").ok().flatten().unwrap(); inner.get_node(id).and_then(|n| n.attr(blitz_dom::LocalName::from("data-fetch")).map(String::from)) });
