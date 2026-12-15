@@ -272,6 +272,15 @@ fn fetch_file<'js>(ctx: Ctx<'js>, url: String) -> rquickjs::Result<rquickjs::Obj
     Ok(out)
 }
 
+/// `getImageData`: what the canvas shows now, straight-alpha RGBA.
+fn canvas_read<'js>(ctx: Ctx<'js>, id: f64, x: f64, y: f64, w: f64, h: f64) -> rquickjs::Result<rquickjs::ArrayBuffer<'js>> {
+    let (w, h) = (w.max(0.0) as u32, h.max(0.0) as u32);
+    let pixels = with_doc(|doc| node_of(doc, id).map(|n| crate::canvas::read(&doc.html.inner(), n, x as i64, y as i64, w, h)))
+        .flatten()
+        .unwrap_or_else(|| vec![0; (w as usize) * (h as usize) * 4]);
+    rquickjs::ArrayBuffer::new(ctx, pixels)
+}
+
 fn bridge<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     ctx.globals().get("__rustx_js")
 }
@@ -372,16 +381,45 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     // A canvas's drawing since it was last cleared whole: painted, then shown.
     host.set(
         "canvas",
-        Function::new(ctx.clone(), |id: f64, width: f64, height: f64, ops: String| {
+        Function::new(ctx.clone(), |id: f64, width: f64, height: f64, ops: String, sources: rquickjs::prelude::Opt<rquickjs::Array<'_>>| {
             let Ok(Json::Array(ops)) = serde_json::from_str::<Json>(&ops) else { return };
             let (w, h) = (width.max(1.0) as u32, height.max(1.0) as u32);
-            let pixels = crate::canvas::paint(w, h, &ops);
+            // Each source: a node id (an <img> or canvas) or {w, h, data}.
+            let mut list: Vec<Option<crate::canvas::Source>> = Vec::new();
+            if let Some(sources) = sources.0 {
+                for item in sources.iter::<rquickjs::Value<'_>>().flatten() {
+                    if let Some(node) = item.as_number() {
+                        list.push(with_doc(|doc| node_of(doc, node).and_then(|n| crate::canvas::source_of(&doc.html.inner(), n))).flatten());
+                    } else if let Some(obj) = item.as_object() {
+                        let sw: u32 = obj.get("w").unwrap_or(0);
+                        let sh: u32 = obj.get("h").unwrap_or(0);
+                        let data = obj.get::<_, rquickjs::Object<'_>>("data").ok().and_then(rquickjs::ArrayBuffer::from_object).and_then(|b| {
+                            // SAFETY: copied at once on the thread that owns the buffer, before any JavaScript runs.
+                            unsafe { b.as_bytes() }.map(<[u8]>::to_vec)
+                        });
+                        list.push(data.filter(|d| d.len() >= (sw as usize) * (sh as usize) * 4 && sw > 0 && sh > 0).map(|d| crate::canvas::Source { width: sw, height: sh, rgba: std::sync::Arc::new(d) }));
+                    } else {
+                        list.push(None);
+                    }
+                }
+            }
+            let pixels = crate::canvas::paint(w, h, &ops, &list);
             with_doc(|doc| {
                 if let Some(node) = doc.ids.get(&(id as u64)).copied() {
                     crate::canvas::show(&mut doc.html.inner_mut(), node, w, h, pixels);
                 }
             });
         })?,
+    )?;
+    host.set(
+        "imageSize",
+        Function::new(ctx.clone(), |id: f64| -> Vec<u32> {
+            with_doc(|doc| node_of(doc, id).and_then(|n| crate::canvas::size_of(&doc.html.inner(), n))).flatten().map(|(w, h)| vec![w, h]).unwrap_or_default()
+        })?,
+    )?;
+    host.set(
+        "canvasRead",
+        Function::new(ctx.clone(), canvas_read)?,
     )?;
     host.set(
         "focus",

@@ -39,6 +39,17 @@ window.__rustx_react = {
     const g = canvas.getContext("2d");
     g.fillStyle = "red"; g.fillRect(0, 0, 50, 50);
     g.save(); g.translate(75, 75); g.beginPath(); g.arc(0, 0, 20, 0, Math.PI * 2); g.fillStyle = "rgb(0, 0, 255)"; g.fill(); g.restore();
+    // Pixels back, a pixel replaced (straight alpha), a canvas drawn scaled into another.
+    const read = g.getImageData(10, 10, 1, 1).data;
+    g.putImageData(new ImageData(new Uint8ClampedArray([0, 128, 0, 128]), 1, 1), 30, 30);
+    const back = g.getImageData(30, 30, 1, 1).data;
+    const small = document.createElement("canvas");
+    small.width = 10; small.height = 10;
+    container.appendChild(small);
+    const g2 = small.getContext("2d");
+    g2.drawImage(canvas, 0, 0, 50, 50, 0, 0, 10, 10);
+    const scaled = g2.getImageData(5, 5, 1, 1).data;
+    b.setAttribute("data-pixels", [...read, ...back, ...scaled].join(","));
     b.setAttribute("data-webgl", String(canvas.getContext("webgl")));
     // React reads `"oninput" in document` to know the input event exists.
     b.setAttribute("data-oninput", String("oninput" in document && "onclick" in b));
@@ -90,6 +101,14 @@ fn react_nodes_are_built_in_the_window_and_get_its_events() {
         assert_eq!(px(10, 10), [255, 0, 0, 255], "red square");
         assert_eq!(px(75, 75), [0, 0, 255, 255], "blue disc");
         assert_eq!(px(75, 20)[3], 0, "transparent elsewhere");
+    }
+    {
+        use blitz_dom::Document as _;
+        let inner = doc.inner();
+        let id = inner.query_selector("button").ok().flatten().unwrap();
+        let pixels: Vec<i32> = inner.get_node(id).and_then(|n| n.attr(blitz_dom::LocalName::from("data-pixels")).map(String::from)).unwrap_or_default().split(',').filter_map(|v| v.parse().ok()).collect();
+        let want = [255, 0, 0, 255, 0, 128, 0, 128, 255, 0, 0, 255];
+        assert!(pixels.len() == 12 && pixels.iter().zip(want).all(|(a, b)| (a - b).abs() <= 2), "getImageData, putImageData, drawImage: {pixels:?}");
     }
     assert!(doc.id_of_selector("button[data-webgl=null]").is_some(), "no WebGL: getContext answers null");
     assert!(doc.id_of_selector("button[data-oninput=true]").is_some(), "on* handler properties exist");

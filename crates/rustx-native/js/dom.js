@@ -780,6 +780,7 @@
     constructor(canvas) { this.canvas = canvas; this._reset(); }
     _reset() {
       this._ops = [];
+      this._sources = [];
       this._stack = [];
       this._s = { m: [1, 0, 0, 1, 0, 0], fill: "#000", stroke: "#000", lineWidth: 1, lineCap: "butt", lineJoin: "miter", miterLimit: 10, alpha: 1, font: "10px sans-serif", textAlign: "start", textBaseline: "alphabetic", clips: 0, dash: [] };
       this._path = [];
@@ -901,7 +902,7 @@
       if (m[1] === 0 && m[2] === 0 && this._s.clips === 0) {
         const [x0, y0] = this._pt(x, y), [x1, y1] = this._pt(x + w, y + h);
         if (Math.min(x0, x1) <= 0 && Math.min(y0, y1) <= 0 && Math.max(x0, x1) >= this.canvas.width && Math.max(y0, y1) >= this.canvas.height) {
-          this._ops = []; this._dirty(); return;
+          this._ops = []; this._sources = []; this._dirty(); return;
         }
       }
       this._ops.push(["clear", this._rectPath(x, y, w, h)]); this._dirty();
@@ -921,15 +922,92 @@
     }
     fillText() {}
     strokeText() {}
-    drawImage() {}
-    createImageData(w, h) { return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; }
-    getImageData(x, y, w, h) { return this.createImageData(w, h); }
-    putImageData() {}
+    // Pictures. A source is an <img>, a canvas, an ImageBitmap or ImageData;
+    // its pixels are read by the host when the canvas is painted.
+    _source(image) {
+      if (image instanceof ImageData) return { ref: { w: image.width, h: image.height, data: image.data.buffer.slice(image.data.byteOffset, image.data.byteOffset + image.width * image.height * 4) }, w: image.width, h: image.height };
+      if (image && image._bitmap) return this._source(image._bitmap);
+      if (image && image._id !== undefined) {
+        flush();
+        if (image._ctx) image._ctx._flush();
+        const size = image instanceof htmlClasses.Canvas ? [image.width, image.height] : host.imageSize(image._id);
+        if (!size.length) return null;
+        return { ref: image._id, w: size[0], h: size[1] };
+      }
+      return null;
+    }
+    _image(src, alpha, copy, m, sx, sy, sw, sh, dx, dy, dw, dh) {
+      if (!this._sources) this._sources = [];
+      this._sources.push(src.ref);
+      this._ops.push(["image", this._sources.length - 1, alpha, !!this.imageSmoothingEnabled, copy, m, sx, sy, sw, sh, dx, dy, dw, dh]);
+      this._dirty();
+    }
+    drawImage(image, ...a) {
+      const src = this._source(image);
+      if (!src) return;
+      let sx = 0, sy = 0, sw = src.w, sh = src.h, dx, dy, dw = src.w, dh = src.h;
+      if (a.length === 2) [dx, dy] = a;
+      else if (a.length === 4) [dx, dy, dw, dh] = a;
+      else if (a.length === 8) [sx, sy, sw, sh, dx, dy, dw, dh] = a;
+      else throw new TypeError("drawImage: 3, 5 or 9 arguments");
+      this._image(src, this._s.alpha, false, this._s.m.slice(), +sx, +sy, +sw, +sh, +dx, +dy, +dw, +dh);
+    }
+    createImageData(w, h) {
+      if (w instanceof ImageData) return new ImageData(w.width, w.height);
+      return new ImageData(Math.abs(w | 0), Math.abs(h | 0));
+    }
+    getImageData(x, y, w, h) {
+      flush();
+      this._flush();
+      const c = this.canvas;
+      const buf = c._id === undefined ? new ArrayBuffer(w * h * 4) : host.canvasRead(c._id, x, y, w, h);
+      return new ImageData(new Uint8ClampedArray(buf), w, h);
+    }
+    // Replaces the pixels, ignoring the transform, alpha and compositing.
+    putImageData(data, dx, dy, sx = 0, sy = 0, sw = data.width, sh = data.height) {
+      const src = this._source(data);
+      this._image(src, 1, true, [1, 0, 0, 1, 0, 0], +sx, +sy, +sw, +sh, +dx + +sx, +dy + +sy, +sw, +sh);
+    }
     _flush() {
       const c = this.canvas;
       if (c._id === undefined) return;
-      host.canvas(c._id, c.width, c.height, JSON.stringify(this._ops));
+      host.canvas(c._id, c.width, c.height, JSON.stringify(this._ops), this._sources || []);
+      // A canvas drawn every frame (a video, a chart) would keep every
+      // command it was ever given: past a few hundred, its own pixels
+      // become the one command to start from. Not inside a clip, whose
+      // matching unclip is still to come.
+      if (this._ops.length > 256 && this._s.clips === 0 && this._stack.every((st) => st.clips === 0)) {
+        this._ops = [];
+        this._sources = [];
+        this._image({ ref: c._id }, 1, true, [1, 0, 0, 1, 0, 0], 0, 0, c.width, c.height, 0, 0, c.width, c.height);
+        canvases.delete(this);
+      }
     }
+  }
+  class ImageData {
+    constructor(a, b, c) {
+      if (a instanceof Uint8ClampedArray) { this.data = a; this.width = b >>> 0; this.height = c === undefined ? a.length / 4 / this.width : c >>> 0; }
+      else { this.width = a >>> 0; this.height = b >>> 0; this.data = new Uint8ClampedArray(this.width * this.height * 4); }
+      this.colorSpace = "srgb";
+    }
+  }
+  class ImageBitmap {
+    constructor(bitmap, w, h) { this._bitmap = bitmap; this.width = w; this.height = h; }
+    close() { this._bitmap = null; }
+  }
+  // A copy of the pixels at the time of the call, as a browser takes it.
+  function createImageBitmap(image, sx, sy, sw, sh) {
+    try {
+      const probe = CanvasRenderingContext2D.prototype._source.call({}, image);
+      if (!probe) return Promise.reject(Object.assign(new Error("createImageBitmap: the source has no pixels yet"), { name: "InvalidStateError" }));
+      const w = sw ?? probe.w, h = sh ?? probe.h;
+      const data = image instanceof ImageData ? image : null;
+      let pixels;
+      if (data && sx === undefined) pixels = new ImageData(new Uint8ClampedArray(data.data), data.width, data.height);
+      else if (image._id !== undefined) pixels = new ImageData(new Uint8ClampedArray(host.canvasRead(image._id, sx || 0, sy || 0, w, h)), w, h);
+      else pixels = new ImageData(new Uint8ClampedArray(data.data), data.width, data.height);
+      return Promise.resolve(new ImageBitmap(pixels, w, h));
+    } catch (e) { return Promise.reject(e); }
   }
   function canvasGradient(spec) {
     return { _grad: spec, _stops: [], addColorStop(offset, color) { this._stops.push([Number(offset), String(color)]); } };
@@ -947,6 +1025,58 @@
     };
   }
   Path2D.prototype.addPath = function (p) { if (p && p._path) this._path.push(...p._path); };
+  // <img>: its pixels are decoded by the window; `load` is sent here once
+  // they are there, as a page waits for before drawing it into a canvas.
+  const pendingImages = new Map();
+  htmlClasses.Image = class extends HTMLElement {
+    get src() { return this.getAttribute("src") || ""; }
+    set src(v) { this.setAttribute("src", v); }
+    get alt() { return this.getAttribute("alt") || ""; }
+    set alt(v) { this.setAttribute("alt", v); }
+    get crossOrigin() { return this.getAttribute("crossorigin"); }
+    set crossOrigin(v) { v == null ? this.removeAttribute("crossorigin") : this.setAttribute("crossorigin", v); }
+    get decoding() { return this.getAttribute("decoding") || "auto"; }
+    set decoding(v) { this.setAttribute("decoding", v); }
+    get loading() { return this.getAttribute("loading") || "eager"; }
+    set loading(v) { this.setAttribute("loading", v); }
+    get width() { return Number(this.getAttribute("width")) || this.naturalWidth; }
+    set width(v) { this.setAttribute("width", String(v)); }
+    get height() { return Number(this.getAttribute("height")) || this.naturalHeight; }
+    set height(v) { this.setAttribute("height", String(v)); }
+    _size() { if (this._id === undefined) return []; flush(); return host.imageSize(this._id); }
+    get naturalWidth() { return this._size()[0] || 0; }
+    get naturalHeight() { return this._size()[1] || 0; }
+    get complete() { return !this.src || this._size().length > 0 || this._failed === this.src; }
+    get currentSrc() { return this.src; }
+    decode() {
+      if (this._size().length) return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        const done = () => { this.removeEventListener("error", fail); resolve(); };
+        const fail = () => { this.removeEventListener("load", done); reject(Object.assign(new Error("the image could not be decoded"), { name: "EncodingError" })); };
+        this.addEventListener("load", done, { once: true });
+        this.addEventListener("error", fail, { once: true });
+      });
+    }
+    setAttribute(name, value) {
+      super.setAttribute(name, value);
+      if (name === "src") { this._failed = null; if (value) { pendingImages.set(this, host.now()); host.wake(0); } }
+    }
+  };
+  // How long a picture of the application's own files may take to decode
+  // before it is reported as failed.
+  const IMAGE_TIMEOUT_MS = 10000;
+  function checkImages(now) {
+    for (const [img, since] of pendingImages) {
+      if (img._size().length) {
+        pendingImages.delete(img);
+        img.dispatchEvent(new Event("load"));
+      } else if (now - since > IMAGE_TIMEOUT_MS) {
+        pendingImages.delete(img);
+        img._failed = img.src;
+        img.dispatchEvent(new Event("error"));
+      }
+    }
+  }
   function flushCanvases() {
     for (const ctx of canvases) ctx._flush();
     canvases.clear();
@@ -1583,7 +1713,7 @@
     getSelection: () => ({ rangeCount: 0, removeAllRanges() {}, addRange() {}, toString: () => "", getRangeAt: () => document.createRange() }),
     ResizeObserver,
     IntersectionObserver,
-    CanvasRenderingContext2D, Path2D, DOMRect, DOMRectReadOnly, DOMPoint, DOMPointReadOnly, NodeFilter, TreeWalker, NodeIterator,
+    CanvasRenderingContext2D, Path2D, ImageData, ImageBitmap, createImageBitmap, DOMRect, DOMRectReadOnly, DOMPoint, DOMPointReadOnly, NodeFilter, TreeWalker, NodeIterator,
     MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
     CSS: { supports: (a, b) => host.supports(b === undefined ? String(a) : "(" + a + ": " + b + ")"), escape: (s) => String(s).replace(/[^\w-]/g, (c) => "\\" + c) },
     // React's scheduler prefers `setImmediate`; this is the fallback it never needs.
@@ -1676,6 +1806,14 @@
   for (const name of Object.keys(htmlClasses)) win["HTML" + name + "Element"] = htmlClasses[name];
   win.HTMLAnchorElement = htmlClasses.Anchor;
   win.HTMLImageElement = htmlClasses.Image;
+  // `new Image(width, height)`.
+  win.Image = function Image(width, height) {
+    const img = document.createElement("img");
+    if (width !== undefined) img.width = width;
+    if (height !== undefined) img.height = height;
+    return img;
+  };
+  win.Image.prototype = htmlClasses.Image.prototype;
   win.HTMLTextAreaElement = htmlClasses.TextArea;
   win.HTMLIFrameElement = htmlClasses.IFrame;
   // Descriptors, not values: `innerWidth` and `scrollY` stay live getters.
@@ -1750,9 +1888,11 @@
       }
       checkResizes();
       settle();
+      checkImages(now);
       // After the DOM's commands: the canvas exists in the window by now.
       flushCanvases();
       let next = frames.length ? 16 : -1;
+      if (pendingImages.size) next = next < 0 ? 50 : Math.min(next, 50);
       for (const t of timers.values()) {
         const ms = Math.max(0, t.at - host.now());
         if (next < 0 || ms < next) next = ms;
