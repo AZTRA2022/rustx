@@ -19,8 +19,8 @@ let where_ = system::locale()?;            // "en-GB", "fr-FR"
 let reach = net::network()?;               // Offline | Local | Online, and the link
 ```
 
-Both modules are reached through `rustx::os` — see
-[the system](/docs/the-system).
+Both modules are on the facade under their short name, and under
+`rustx::os` too — see [the system](/docs/the-system).
 
 <Callout title="Nothing is guessed">
 Each read a platform cannot do is refused by naming the platform and the

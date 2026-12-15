@@ -1,0 +1,118 @@
+---
+title: "Cargo features"
+description: "Every Cargo feature of every rustx crate, what it compiles in, and how an application turns one on."
+---
+
+A Cargo feature is a switch in a crate's `Cargo.toml` that compiles a part of it
+in or out. This page lists every feature of every crate in the workspace, read
+from their manifests. Crates not listed in a table have no features.
+
+## `rustx-app` (the crate an application names)
+
+```toml
+[features]
+default = ["native"]
+native = ["dep:rustx-native"]
+parallel-paint = ["native", "rustx-native/parallel-paint"]
+webview = ["rustx-webview/webview"]
+```
+
+| feature | default | what it compiles in |
+|---|---|---|
+| `native` | **on** | the native engine, `rustx-native`: Blitz for HTML and CSS, Vello on the CPU for pixels, winit for the window, QuickJS-NG for npm libraries. `App::run` installs it, and it draws the window unless `RUSTX_ENGINE=webview` |
+| `webview` | off | the system web view through wry and tao: WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux. Without it, no web view library is linked |
+| `parallel-paint` | off | turns `native` on, and lets Vello paint on every core but one. For large windows at full frame rate; each worker thread costs a few hundred KB |
+
+With `native` and `webview` both on, the native engine draws, and
+`RUSTX_ENGINE=webview` switches to the web view for one run. With neither,
+the window cannot open: the error says that no engine was set. See
+[engines](/docs/getting-started/engines).
+
+```toml
+# the default: native only
+rustx = { package = "rustx-app", version = "0.5" }
+
+# webview only
+rustx = { package = "rustx-app", version = "0.5", default-features = false, features = ["webview"] }
+
+# both
+rustx = { package = "rustx-app", version = "0.5", features = ["webview"] }
+
+# native, painting on several cores
+rustx = { package = "rustx-app", version = "0.5", features = ["parallel-paint"] }
+```
+
+## `rustx-native`
+
+```toml
+[features]
+default = ["js"]
+js = ["dep:rquickjs"]
+a11y = ["blitz-shell/accessibility"]
+mem-trace = []
+parallel-paint = ["anyrender_vello_cpu/multithreading"]
+```
+
+| feature | default | what it compiles in |
+|---|---|---|
+| `js` | **on** | QuickJS-NG and the JavaScript DOM (`js/dom.js`), canvas 2D included. Without it, a node handed to React stays empty and the program says once, on stderr: "this program was built without JavaScript (feature `js`): React nodes stay empty" |
+| `a11y` | off | Blitz's AccessKit tree, so screen readers can read the window. Off because it costs memory a counter-sized window does not need |
+| `mem-trace` | off | the live heap at each start-up step, printed on stderr. For measuring, not for shipping |
+| `parallel-paint` | off | Vello's worker threads. `rustx-app`'s `parallel-paint` turns this on |
+
+`rustx-app` does not forward `a11y` or `mem-trace`. Cargo merges the features
+every dependent asks for, so an application turns them on by naming the crate
+itself, beside `rustx`:
+
+```toml
+[dependencies]
+rustx = { package = "rustx-app", version = "0.5" }
+rustx-native = { version = "0.5", features = ["a11y"] }
+```
+
+Blitz itself is compiled with `svg`, `woff`, `system-fonts`, `scrollbars` and
+`autofocus`, and without its ICU data, its file input and its custom widgets.
+Those are fixed in `rustx-native`'s manifest: there is no switch for them.
+
+## `rustx-webview`
+
+```toml
+[features]
+default = ["webview"]
+webview = ["dep:wry", "dep:tao"]
+```
+
+| feature | default | what it compiles in |
+|---|---|---|
+| `webview` | **on** in the crate, **off** as `rustx-app` uses it | wry and tao: the web view host. Without it the crate is the runtime alone (render, diff, router, state, tasks), for an engine installed with `engine::set_runner`, which is what `rustx-native` does |
+
+`rustx-app` depends on `rustx-webview` with `default-features = false`, and its
+own `webview` feature turns this one back on.
+
+## The other crates
+
+`rustx-os`, `rustx-dom`, `rustx-compiler`, `rustx-macro`, `rustx-cli` and
+`rustx-lsp` have no features. `rustx-os` picks its platform with
+`#[cfg(target_os = …)]`, not with a feature: see [platforms](/docs/the-system/platforms).
+
+## Profiles
+
+Not features, but the other switch in a `Cargo.toml`. The workspace declares a
+`lean` profile for the smallest native program:
+
+```toml
+[profile.lean]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
+```
+
+`cargo build --profile lean`. A profile belongs to the workspace that builds,
+so an application outside the rustx repository copies these lines into its own
+`Cargo.toml`. With it, `apps/counter` measured 4.9 MB of private memory in the
+native engine (`docs/architecture/rendering-engine-evaluation.md`, §13.1).
+
+The workspace also sets `debug = "line-tables-only"` for `dev`, which keeps
+backtraces by line and makes `target/` much smaller.

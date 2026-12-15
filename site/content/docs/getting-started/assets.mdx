@@ -12,7 +12,8 @@ by the page, as they are.
 | | |
 |---|---|
 | `index.html` | the document the pages are mounted in. Optional |
-| `icon.ico` | the window and executable icon, found without being declared |
+| `icon.ico` | the webview window's icon and the `.exe`'s, found without being declared |
+| `icon.png` | the native window's icon, and the Linux package's, found by its name |
 | `tailwind.css` | your style sheet, if you use Tailwind |
 | `rustx-bundle.js` | **written by the build** from `package.json`. Do not edit or commit it |
 | anything else | yours: images, fonts, data |
@@ -25,21 +26,28 @@ The `.gitignore` it writes excludes `/target`, `/node_modules`,
 
 ## How a path resolves
 
-The page is loaded from a `file://` URL: the real `assets/index.html` on disk.
-A relative URL in the page is resolved against that folder by the web view, like in
-any local HTML file.
+`assets/` is the **root** the page is served from, in both engines:
+
+| | the page's address | `assets/logo.png` is |
+|---|---|---|
+| webview, Windows | `http://rustx.localhost/index.html` | `http://rustx.localhost/logo.png` |
+| webview, macOS and Linux | `rustx://localhost/index.html` | `rustx://localhost/logo.png` |
+| native | `rustx://app/` | `rustx://app/logo.png` |
+
+So a relative path and a path from the root both reach the file:
 
 ```rust
-return <img src="logo.png" alt="" width="48" height="48" />;
+return <img src="logo.png" alt="" width="48" height="48" />;   // assets/logo.png
+return <img src="/icons/save.svg" alt="Save" />;               // assets/icons/save.svg
 ```
 
-That reads `assets/logo.png`.
+A path that climbs out of `assets/` (`../secret.txt`) is refused with a 403, and
+a file that is not there is a 404.
 
 An application with **no** `assets/index.html` is given a generated document,
-written in the system's temporary folder — and it carries a
-`<base href="file:///…/assets/">`, so a relative path still resolves against
-your `assets/` and `logo.png` above still works. Write the document when you
-want a `<meta>`, a `<link>` or a title of your own:
+served from memory with the same root, so `logo.png` above still works. Its
+exact text is on [every default](/docs/getting-started/defaults#the-document).
+Write the document when you want a `<meta>`, a `<link>` or a title of your own:
 
 ```html
 <!doctype html>
@@ -58,53 +66,38 @@ want a `<meta>`, a `<link>` or a title of your own:
 `Config::host`. The framework adds the Tailwind style sheet and the
 bundle to this document itself, so it needs no `<link>` or `<script>`.
 
-No application in the repository loads an image through `src` yet, so try your
-own path before you build on it.
+The native engine reads the document before the window opens: it inlines each
+`<link rel="stylesheet">` as a `<style>`, and keeps the `<script>`s for the
+JavaScript engine, which runs them when a page first mounts a library
+component. See [styling](/docs/getting-started/styling).
 
 ## Fonts
 
-A desktop application should use the system's font. It is already installed
-and it is the one people recognize. The Tailwind page sets
-`--font-sans` to the system stack in `@theme inline`. See
-[Tailwind](/docs/javascript-libraries/tailwind).
-
-To ship a font, put it in `assets/fonts/` and declare it in the style sheet:
+A font file in `assets/` is declared with `@font-face` and read from disk, with
+no network:
 
 ```css
 @font-face {
   font-family: "Inter";
-  src: url("fonts/Inter.woff2") format("woff2");
+  src: url("/fonts/Inter.woff2") format("woff2");
 }
+html { font-family: "Inter", system-ui, sans-serif; }
 ```
 
-The style sheet is put in the document as a `<style>` element, so `url(…)` is
-relative to the document, not to the CSS file. With the `assets/index.html`
-above, that is `assets/fonts/Inter.woff2`. A font needs no network, because it
-is read from disk.
-
-<Callout type="info" title="This did not work until recently">
-A page is a `file://` document, and the web view gives every `file://`
-document an origin of its own — so a *fetch* from one is cross-origin
-and refused. A stylesheet loads, an `<img src>` loads, and a font does
-not, because a font is fetched with CORS and an image is not. The result
-was the fallback family on screen and nothing in the console. The engine
-now passes `allow-file-access-from-files`, so a shipped font loads, and
-so does a `fetch` of a file beside the document.
-</Callout>
-
-The generic families — what `sans-serif`, `serif` and `monospace` mean —
-are set to this platform's own: `Segoe UI`, `Helvetica Neue`,
-`DejaVu Sans`. Left unset, the web view's fallback for every one of them is
-Times New Roman, on every platform.
+Which fonts each engine finds without one, where a relative `url(…)` points,
+which formats are read and how fallback works are on
+[fonts](/docs/getting-started/fonts).
 
 ## Images
 
-The web view decodes PNG, JPEG, WebP, AVIF and SVG. The framework does not touch
-them, so:
+The webview decodes what the system's web view decodes: PNG, JPEG, GIF, WebP
+and SVG everywhere, AVIF where the web view supports it. The native engine
+decodes PNG, JPEG, GIF, WebP and SVG, and not AVIF. The framework does not
+touch them, so:
 
 - save an image at the size it is shown, or at twice that for a high-density
   screen. A 4000-pixel photo shown at 200 pixels is decoded in full;
-- prefer WebP or AVIF for photographs, SVG for icons and drawings;
+- prefer WebP for photographs, SVG for icons and drawings;
 - there is no lazy-loading helper. `loading="lazy"` is an attribute of the tag
   like any other.
 
@@ -121,7 +114,8 @@ an icon library such as `lucide-react`, which is a JavaScript library like the
 others. See [JavaScript libraries](/docs/javascript-libraries).
 
 The window's logo is a different thing: an `.ico`, named with
-`Config::icon("assets/icon.ico")`. See
+`Config::icon("assets/icon.ico")`, for the webview and the `.exe`; the native
+window reads `assets/icon.png` by its name. See
 [the logo and identity](/docs/the-window/the-logo-and-identity).
 
 ## When you ship
@@ -136,8 +130,9 @@ At run time the framework looks in this order:
 1. `assets/` beside the executable, if it is there — which is what
    `rustx package` copies, and what lets somebody swap a logo or patch the
    document in a shipped release without a compiler;
-2. the copy inside the binary, unpacked once into the engine's own folder and
-   rewritten only when the bytes differ;
+2. the copy inside the binary, unpacked once into
+   `%LOCALAPPDATA%\rustx\<title>\assets` (the system's temporary folder
+   where `LOCALAPPDATA` is not set) and rewritten only when the bytes differ;
 3. the project folder, which is the `rustx dev` case.
 
 This used to be the third line only, and it was the worst defect this page

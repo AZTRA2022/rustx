@@ -23,7 +23,7 @@ export function SiteFooter() {
           </nav>
           <p>
             <span className="font-medium text-foreground">rustx</span> —
-            native software, written in Rust, drawn by a browser engine.
+            native software, written in Rust, drawn by its own engine.
           </p>
           <p>
             Licensed under MIT or Apache-2.0, at your option. The packages are{" "}

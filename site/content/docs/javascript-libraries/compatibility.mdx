@@ -34,6 +34,48 @@ installed component reaches Rust; a Radix dialog opens and closes; a Tailwind
 class written in a page reaches the screen; leaving the page takes what the
 library drew with it.
 
+## In the native engine
+
+The table above was measured in the webview. The native engine runs the same
+bundle in QuickJS-NG, against a DOM written for it
+(`crates/rustx-native/js/dom.js`). Every example application under `apps/`,
+`hybrid` and `zoo` included, runs headless in the native engine in CI, with 200
+random clicks each, and fails on any JavaScript error or `console.error`. In
+the repository's own measurements, the shadcn `Button` and the Radix
+`Checkbox` render from a 4.8 MB bundle with React 19, and a click toggles the
+checkbox.
+
+What decides whether a library works there is the browser surface it touches.
+What exists, what is a stand-in, and what is missing:
+
+| | native engine |
+|---|---|
+| DOM nodes, attributes, `style`, `classList`, `dataset`, events with capture and bubbling, `querySelector(All)`, `innerHTML` | yes |
+| `getBoundingClientRect`, focus and blur, scrolling, `scrollIntoView` | yes, read from the layout |
+| `getComputedStyle`, `CSS.supports` | yes, read from Stylo |
+| `ResizeObserver`, `IntersectionObserver` | yes, computed before each frame |
+| `TreeWalker`, `NodeIterator`, `DOMRect`, `DOMPoint` | yes |
+| timers, `requestAnimationFrame`, `requestIdleCallback`, `queueMicrotask`, `MessageChannel` | yes |
+| canvas 2D | yes, except text, patterns, shadows and composite modes |
+| `fetch` | `GET` and `HEAD` of the application's own files and `data:` URLs only |
+| `Intl` | a small English implementation |
+| `matchMedia`, `MutationObserver`, `navigator.clipboard`, `getSelection`, `element.animate()`, `history`, `location` | stand-ins: present, so a library loads, but they do not do the real thing |
+| WebGL, `localStorage`, `sessionStorage`, `XMLHttpRequest`, `WebSocket`, `Worker`, `indexedDB` | **no** |
+
+So, in practice:
+
+- component libraries built on React and Radix (shadcn/ui), icon libraries,
+  Markdown renderers and charts drawn with SVG (`recharts`) are the kind that
+  works;
+- a library that persists in `localStorage` (a theme switcher such as
+  `next-themes`), talks to a server from JavaScript (a Supabase or Convex
+  client), draws with WebGL (Three.js, map renderers) or relies on
+  `MutationObserver` does not, or not fully. Use the
+  [webview](/docs/getting-started/engines) for that page, or move the part
+  that talks to the outside into Rust.
+
+Each row is detailed on [engines](/docs/getting-started/engines).
+
 ## Supported by the code, not measured
 
 | | |

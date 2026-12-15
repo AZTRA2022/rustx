@@ -16,7 +16,7 @@ shell::open_url("https://rustx.dev")?; // hand a link to the user's browser
 shell::register_scheme(&scheme)?;     // answer myapp://…
 ```
 
-`shell` is reached through `rustx::os` — see
+`shell` is on the facade as `rustx::shell`, and under `rustx::os` too — see
 [the system](/docs/the-system). It is not the same thing as
 [`terminal`](/docs/the-system/the-terminal), which runs a script; this
 one talks to the desktop's file manager.

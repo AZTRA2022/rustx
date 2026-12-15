@@ -1,6 +1,6 @@
 ---
 title: "Debugging"
-description: "Where errors are reported, what to turn on, how to find the right process, and what has no tool yet."
+description: "Where errors are reported, what to turn on in each engine, which process to attach to, and what has no tool yet."
 ---
 
 [Troubleshooting](/docs/tooling/troubleshooting) lists the messages you may
@@ -15,7 +15,8 @@ are the lines to know:
 
 | | |
 |---|---|
-| `page error: … (file:line)` | the page's JavaScript wrote to its console, or threw. Warnings and plain logs have the same form, `page warning:` and `page log:` |
+| `page error: … (file:line)` | webview: the page's JavaScript wrote to its console, or threw. Warnings and plain logs have the same form, `page warning:` and `page log:` |
+| `rustx-native: JavaScript: …`, `rustx-native: console.error: …`, `rustx-native: a promise job failed: …`, `rustx-native: a page script failed: …` | native engine: the same, from QuickJS-NG. `js warn: …` is a warning; `js log: …` appears with `RUSTX_JS_LOG=1` |
 | `rustx: an event handler panicked; the engine carried on` | a handler of yours panicked. Rust's own panic message is printed just before |
 | `rustx: a frame callback panicked; the frame loop carried on` | a panic during drawing, with no `error.rsx` above the page to catch it |
 | `rustx: a background task panicked; the application carried on` | a `task` or an `async` block panicked |
@@ -50,6 +51,9 @@ target/rustx-pages/
 
 ## Tracing
 
+The webview engine prints when the page is ready, why the window was shown,
+and each order a second window obeys:
+
 ```sh
 RUSTX_TRACE=1 cargo run
 ```
@@ -60,36 +64,40 @@ On PowerShell:
 $env:RUSTX_TRACE = "1"; cargo run
 ```
 
-It prints each page context as it is created, with the **process id and thread**
-it is in, and the messages between the window and the page: what left, what
-arrived, and what no one is listening to. Use it when a dropped file, a second
-window or a window command does nothing.
+## The native engine
 
-## The profile and its log
+The native engine has no developer tools. What it has instead:
 
-The engine writes `engine.log` in the profile folder:
+| | |
+|---|---|
+| `RUSTX_JS_DEBUG=1` | scripts keep their source, so a JavaScript error names a line and a column. Without it, they run as stripped bytecode and an error has no position |
+| `RUSTX_JS_DUMP=/tmp/js` | with `RUSTX_JS_DEBUG`, each script is written there as `script-<n>.js`, in the order run, to open the line an error names |
+| `RUSTX_JS_LOG=1` | `console.log` and `console.info` are printed too |
+| `RUSTX_HEADLESS="print"` | runs the application without a window and prints the page's text |
+| `RUSTX_HEADLESS="shot /tmp/a.png"` | paints the page into a PNG, as the window paints it |
+| `--features mem-trace` on `rustx-native` | the live heap at each start-up step |
 
-```text
-%LOCALAPPDATA%\rustx\<title in lowercase, joined by dashes>\engine.log
+```sh
+RUSTX_JS_DEBUG=1 RUSTX_JS_DUMP=/tmp/js RUSTX_JS_LOG=1 cargo run
 ```
 
-The page's own errors are written to the application's standard error: `rustx: the page could not run a command: …`.
+Everything runs in **one process, on one thread**: the window, your pages, your
+handlers and the JavaScript. A debugger attached to the process you started
+sees all of it; the async workers are threads named `rustx-async`. A
+breakpoint freezes the window, as a long handler does. See
+[headless testing](/docs/tooling/headless) to turn a bug into a script that
+fails.
 
-## Which process to attach to
+## Which process to attach to (webview)
 
-A native debugger sees several processes. Your pages, handlers and tasks run in
-the **renderer**. The window handles are in the **browser** process, the one
-the user started. See [where your code runs](/docs/getting-started/where-code-runs).
+With the webview engine, your pages, handlers, state and tasks run in **your
+process**, the one the user started. The web view runs the page's JavaScript
+and draws in processes of its own (WebView2's, WebKit's), which a Rust
+debugger does not need. Threads are named: `rustx-async` for the async
+workers, `rustx-watchdog` for the watchdog.
 
-- the renderer is the process whose command line holds `--type=renderer`;
-- `RUSTX_TRACE=1` prints the id of the renderer process for each page;
-- threads are named: `rustx-async` for the async workers, `rustx-watchdog` for
-  the watchdog. A stack that says so is easier to read than one that does not.
-
-Each window has its own renderer, so two windows are two processes to attach to.
-
-A debugger stopped at a breakpoint in the renderer freezes that window, as a long
-component does.
+A second window is the same executable started again: another process to
+attach to. See [where your code runs](/docs/getting-started/where-code-runs).
 
 ## What a test says
 
@@ -99,7 +107,7 @@ application beside the missing value. See [testing](/docs/tooling/testing).
 
 ## What is not there
 
-- **DevTools are on in a debug build only.** Right-click, Inspect; a release build has none.
+- **DevTools are on in a debug build of the webview only.** Right-click, Inspect; a release build has none, and the native engine has none at all.
 - **No `.rsx` breakpoints.** Rust debuggers see the generated file, in which a
   block of markup of several lines is one line of Rust.
 - **No source maps for the bundle.** It is built with esbuild's `--minify` and

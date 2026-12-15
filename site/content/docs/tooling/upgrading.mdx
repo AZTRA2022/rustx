@@ -5,8 +5,8 @@ description: "What a version number promises before 1.0, how to move a project t
 
 ## What a version says
 
-The workspace is at `0.5.0`, in `[workspace.package]` of the repository's
-`Cargo.toml`, in one place for all eight packages. A `0.x` version says that
+The workspace is at `0.5.3`, in `[workspace.package]` of the repository's
+`Cargo.toml`, in one place for all nine crates. A `0.x` version says that
 the API may still move. `1.0.0` will say that it will not. What remains to be
 written (macOS, Linux, media, parts of async) will still touch signatures before
 then.
@@ -54,9 +54,38 @@ report.
 
 - Close every window of the application, and any `rustx dev` that is still
   running. They hold the executable, and the build says which file is held.
-- The engine is the system's web view: there is nothing to fetch, and an
-  upgrade does not change the browser the application runs in.
+- The engine is compiled into your program (the native engine) or is the
+  system's web view: either way there is nothing to fetch at run time.
 - Rust 1.88 or later is required.
+
+## To the native engine (0.5.3)
+
+`rustx-app` now has `default = ["native"]`: a project that depends on it with
+its default features is drawn by the native engine, and **no web view is
+compiled in**. Nothing in your `.rsx`, your `main.rs` or your `package.json`
+has to change. What can change is what the window does:
+
+| if your application… | then |
+|---|---|
+| is `.rsx` with plain CSS | nothing to do. Check the font: name one on `html` or `body` (see [fonts](/docs/getting-started/fonts)) |
+| styles `.rsx` pages with Tailwind and mounts no npm component | the utility classes do not reach a native window yet: stay on the webview for now (see [styling](/docs/getting-started/styling)) |
+| relies on a `<script>` in `assets/index.html` | it runs only once a library component is mounted |
+| calls a server from page JavaScript (`fetch`, a client library) | move the call into Rust (see [the Rust bridge](/docs/javascript-libraries/rust-bridge#network-goes-through-a-native)) |
+| uses `localStorage`, `WebSocket`, a `Worker` or WebGL | stay on the webview |
+| sets `Config::min_size`, `position`, `centered`, `always_on_top`, `remember_window` or `background` | they are not applied when a native window opens |
+| uses dropped files or prints the window | stay on the webview |
+| has an `assets/icon.ico` | add an `assets/icon.png` for the native window's icon |
+
+To keep the web view exactly as before:
+
+```toml
+rustx = { package = "rustx-app", version = "0.5", default-features = false, features = ["webview"] }
+```
+
+To have both and choose per run, `features = ["webview"]` and
+`RUSTX_ENGINE=webview`. On Linux, the native build needs
+`libfontconfig1-dev` and `libxkbcommon-dev` instead of the WebKitGTK
+packages. See [engines](/docs/getting-started/engines).
 
 ## From 0.4 to 0.5
 

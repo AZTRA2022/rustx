@@ -1,0 +1,285 @@
+---
+title: "Themes and dark mode"
+description: "The default palette as CSS variables, how light and dark follow the system in each engine, and a theme switch the user controls, remembered between runs."
+---
+
+A theme in rustx is CSS: variables on an element, and rules that read them.
+There is no theme object in Rust and no provider. This page covers the palette
+the framework gives every window, how it follows the system, and how an
+application lets the user choose, at run time, and keeps the choice.
+
+## The default palette
+
+Every window starts with six CSS variables, set on `:root` inside the layer
+`rustx-base` (`crates/rustx-webview/src/base.rs`):
+
+| variable | light | dark | what the framework's screens use it for |
+|---|---|---|---|
+| `--rx-bg` | `#fff` | `#000` | the background |
+| `--rx-fg` | `#000` | `#fff` | the text |
+| `--rx-muted` | `#666` | `#a1a1a1` | secondary text |
+| `--rx-border` | `#eaeaea` | `#333` | hairlines and borders |
+| `--rx-accent` | `#0070f3` | `#3291ff` | links and the primary action |
+| `--rx-danger` | `#c62a2f` | `#ff6369` | errors |
+
+They are Next.js's own default colours: black on white, or white on black.
+The framework's screens use them: the seven pages of `system/` (install,
+update, uninstall, licence, permissions, about, settings), the default
+not-found screen (`404 | This page could not be found.`) and the default error
+screen (`Application error: …`). Your pages may use them too, so that your
+screens and the framework's look alike:
+
+```rust
+fn Card(title: String) -> Element {
+    return <section style={{
+        background: "var(--rx-bg)",
+        color: "var(--rx-fg)",
+        border: "1px solid var(--rx-border)",
+        borderRadius: "8px",
+        padding: "16px",
+    }}>
+        <h2>{title}</h2>
+        <p style={{ color: "var(--rx-muted)" }}>Updated a minute ago</p>
+    </section>;
+}
+```
+
+The whole rule, as the framework writes it:
+
+```css
+@layer rustx-base {
+  :root { --rx-bg: #fff; --rx-fg: #000; --rx-muted: #666; --rx-border: #eaeaea; --rx-accent: #0070f3; --rx-danger: #c62a2f }
+  @media (prefers-color-scheme: dark) {
+    :root { --rx-bg: #000; --rx-fg: #fff; --rx-muted: #a1a1a1; --rx-border: #333; --rx-accent: #3291ff; --rx-danger: #ff6369 }
+  }
+  :root[data-rx-theme=light] { /* the light values */ }
+  :root[data-rx-theme=dark]  { /* the dark values */ }
+}
+```
+
+Note what it does **not** do: it does not set `background` or `color` on
+`body`. A page that wants the palette on its background says so:
+
+```css
+body { margin: 0; background: var(--rx-bg); color: var(--rx-fg); }
+```
+
+That is what `apps/counter/assets/index.html` does.
+
+### Changing the palette
+
+Set the same names in your own stylesheet. Your rule is outside every layer, so
+it wins over the framework's whatever the order:
+
+```css
+/* assets/index.html or assets/tailwind.css */
+:root {
+  --rx-bg: #fafaf9;
+  --rx-fg: #1c1917;
+  --rx-accent: #7f5af0;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --rx-bg: #0b0b10;
+    --rx-fg: #f4f4f5;
+    --rx-accent: #a78bfa;
+  }
+}
+```
+
+The framework's screens then use your colours too.
+
+## Light or dark: who decides
+
+By default, **the system**. The palette changes through the CSS media query
+`prefers-color-scheme`, and what that query answers depends on the engine:
+
+| | webview | native |
+|---|---|---|
+| `@media (prefers-color-scheme: dark)` in CSS | the system's setting, through the web view | the window's theme as the system reports it to winit when the window opens, **light** if the system says nothing. A change while the window is open is followed |
+| `matchMedia("(prefers-color-scheme: dark)")` in JavaScript | the system's setting, and its `change` event | always `false`, and no `change` event |
+| a [headless run](/docs/tooling/headless) | — | always light |
+| `RUSTX_THEME=light` or `RUSTX_THEME=dark` | forces the default palette (sets `data-rx-theme` on `<html>`) | works only once the JavaScript engine has started (a page that mounts a library component). In a window made only of `.rsx` it does nothing |
+
+`RUSTX_THEME` is for looking at both palettes without changing the system's
+setting. It is not a way to ship a theme: the user does not set environment
+variables.
+
+Rust can also ask the system directly, with [`rustx::system::theme()`](/docs/the-system/the-machine):
+
+```rust
+use rustx::system::{self, Theme};
+
+let dark = matches!(system::theme(), Ok(Theme::Dark));
+```
+
+| platform | how it is read | when it fails |
+|---|---|---|
+| Windows | the registry: `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, `AppsUseLightTheme` | — |
+| macOS | `defaults read -g AppleInterfaceStyle` | `OsError::Platform` if `defaults` cannot run |
+| Linux | `gsettings get org.gnome.desktop.interface color-scheme`, then the `gtk-theme` name (a name ending in `-dark` or `_dark` is dark) | `OsError::Unsupported` without `gsettings` (a desktop outside the GNOME family) |
+
+It is read when you call it; nothing tells your page when it changes.
+
+## A theme switch the user controls
+
+What the user chooses is application state. Keep it in a `let mut`, put it on
+an element as a class, and let CSS do the rest. This works the same in both
+engines, because it is only `.rsx` and CSS.
+
+### 1. The CSS
+
+Three cases: the system's choice (no class), forced light, forced dark.
+
+```css
+/* assets/index.html, in the <style> */
+:root {
+  --bg: #ffffff;
+  --fg: #111111;
+  --muted: #666666;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0b0b10; --fg: #f4f4f5; --muted: #a1a1aa; }
+}
+.theme-light { --bg: #ffffff; --fg: #111111; --muted: #666666; }
+.theme-dark  { --bg: #0b0b10; --fg: #f4f4f5; --muted: #a1a1aa; }
+
+.shell {
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--fg);
+}
+body { margin: 0; }
+```
+
+The variables are inherited, so a class on the outermost element of your
+application recolours everything inside it. The wrapper paints its own
+background, because the class does not reach `<body>` or `<html>`.
+
+### 2. The state, in the root layout
+
+A `layout.rsx` at the root of `app/` wraps every screen and is not rebuilt when
+the user navigates, so it is the place for a switch that every screen shares.
+
+```rust
+// app/layout.rsx
+
+// "system", "light" or "dark". Shared by the application.
+let mut theme = String::from("system");
+
+fn Layout(children: Element) -> Element {
+    // Once, when the layout first appears: the choice from the last run.
+    effect((), move || {
+        if let Ok(Some(saved)) = rustx::data::read_text("theme") {
+            theme = saved;
+        }
+    });
+
+    let class = match theme.as_str() {
+        "light" => "shell theme-light",
+        "dark" => "shell theme-dark",
+        _ => "shell",
+    };
+
+    return <div className={class}>
+        <nav>
+            <button onClick={move |_| {
+                theme = "system".to_string();
+                let _ = rustx::data::write_text("theme", "system");
+            }}>System</button>
+            <button onClick={move |_| {
+                theme = "light".to_string();
+                let _ = rustx::data::write_text("theme", "light");
+            }}>Light</button>
+            <button onClick={move |_| {
+                theme = "dark".to_string();
+                let _ = rustx::data::write_text("theme", "dark");
+            }}>Dark</button>
+        </nav>
+        {children}
+    </div>;
+}
+```
+
+- `let mut theme` at the top of the file is shared state: every reader sees
+  the same value, and a write redraws on the next frame. See
+  [state](/docs/getting-started/state).
+- `effect((), …)` runs once, when the layout first appears. Writing state
+  there is allowed; writing it during the render is not. See
+  [keep, effect, task](/docs/getting-started/keep-effect-task).
+- `rustx::data::write_text` writes a file in the application's own data
+  folder, atomically. See [app data](/docs/the-system/app-data).
+
+This layout, as written here, was compiled against the repository and driven
+headless in the native engine: each button put its class on the wrapper, and
+the choice was written to the data folder (in a headless run, a folder of its
+own: see [headless testing](/docs/tooling/headless)).
+
+### 3. Persisting the choice
+
+`rustx::data` is the place, in both engines. Two things that look like the
+answer are not:
+
+- **`localStorage`** does not exist in the native engine, and in the webview it
+  lives in the web view's profile, which the engine may clear and Rust cannot
+  read. A library that keeps its theme there (such as `next-themes`) does not
+  work in the native engine.
+- **A cookie**: the same profile, the same problem.
+
+### With Tailwind and shadcn/ui
+
+The stylesheet `rustx new` writes declares shadcn's variables on `:root` and
+their dark values on `.dark`. The class does the same job as `.theme-dark`
+above. Put it on your wrapper with the colours of the theme:
+
+```rust
+// app/layout.rsx
+let mut dark = false;
+
+fn Layout(children: Element) -> Element {
+    return <div className={if dark { "dark min-h-screen bg-background text-foreground" } else { "min-h-screen bg-background text-foreground" }}>
+        <button onClick={move |_| dark = !dark}>Toggle theme</button>
+        {children}
+    </div>;
+}
+```
+
+For `dark:` utilities (`dark:bg-zinc-900`) to follow the class rather than the
+system, declare the variant in `assets/tailwind.css`:
+
+```css
+@custom-variant dark (&:is(.dark *));
+```
+
+See [Tailwind](/docs/javascript-libraries/tailwind) for the `@theme inline`
+block, without which `bg-background` is not a class at all.
+
+### What a wrapper does not reach
+
+- **The framework's own screens** read `--rx-*` from `:root`. A screen your
+  layout does not wrap (the not-found or error screen, the pages of `system/`)
+  keeps following the system. To restyle them, set `--rx-*` in your
+  stylesheet, or write your own: `Config::not_found`, `Config::on_error`, and
+  your own `system/*.rsx`.
+- **The window's frame**: the title bar is drawn by the system, in the
+  system's colours. A frameless window draws its own: see
+  [frameless](/docs/the-window/frameless).
+- **The first frame** of a webview window: `Config::background(r, g, b)` is the
+  colour behind the page while it loads, so a dark application does not flash
+  white. The native engine does not apply it (see
+  [engines](/docs/getting-started/engines)).
+
+## With JavaScript, in the webview
+
+The framework's palette also answers to `data-rx-theme` on `<html>`. A script
+in the page can set it:
+
+```html
+<script>
+  document.documentElement.setAttribute("data-rx-theme", "dark");
+</script>
+```
+
+This forces `--rx-*` only, not your own variables. In the native engine a page
+script runs only after a library component has been mounted, which is why the
+`.rsx` switch above is the one to use in both.

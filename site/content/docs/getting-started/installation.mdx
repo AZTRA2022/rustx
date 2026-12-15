@@ -7,12 +7,27 @@ description: "Install `rustx-cli`, write a project, and open a window."
 cargo install rustx-cli      # rustx new, dev, build, run
 ```
 
-You need <Brand name="rust">Rust</Brand> 1.88 or later. Nothing else:
-the window is drawn by the webview the system already has, so no engine is
-downloaded, and an application that uses no npm library needs neither <Brand name="node" /> nor <Brand name="npm" />.
+You need <Brand name="rust">Rust</Brand> 1.88 or later. The window is drawn by
+rustx's own engine, compiled into your program, so nothing is downloaded at
+run time and an application that uses no npm library needs neither
+<Brand name="node" /> nor <Brand name="npm" />.
 
 For JavaScript libraries, you need <Brand name="node" /> and
 <Brand name="npm" />, as for any project that uses them.
+
+## What the system needs
+
+| | to build | to run |
+|---|---|---|
+| Linux, native engine (default) | `libfontconfig1-dev` and `libxkbcommon-dev` (Debian and Ubuntu names), as the CI job `native` installs | an X11 or Wayland session, fontconfig, and at least one font |
+| Linux, webview engine | `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxdo-dev` | WebKitGTK 4.1 |
+| Windows | Rust with the MSVC toolchain (Visual Studio Build Tools) | nothing for the native engine; the WebView2 Runtime for the webview, which Windows 11 and current Windows 10 already have |
+| macOS | the Xcode command line tools (`xcode-select --install`) | the webview uses WKWebView, which is part of macOS; the native engine has not been run on a Mac |
+
+The native engine is run in CI on Linux only. It is built on winit and
+softbuffer, which support Windows and macOS, but nobody has run it there yet.
+To use the system's web view instead, or as well, see
+[engines](/docs/getting-started/engines).
 
 ## A project
 
@@ -67,6 +82,13 @@ fn main() -> Result<(), rustx::Error> {
 
     app.run()
 }
+```
+
+The dependency line asks for `rustx-app` with its default features, which
+means the native engine. For the web view:
+
+```toml
+rustx = { package = "rustx-app", version = "0.5", default-features = false, features = ["webview"] }
 ```
 
 `#[rustx::main]` does all the rest: it compiles the `.rsx` files in `app/` into

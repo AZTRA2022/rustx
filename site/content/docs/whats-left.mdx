@@ -32,6 +32,41 @@ below, and the largest of it is not code.
 - **Half-closed: global shortcuts, the tray and window control on Linux and macOS.** The clipboard, notifications, autostart, a single instance, the camera list, and the file dialog are now real on both; these three still need a desktop portal over D-Bus (Linux) or `AppKit`/Carbon (macOS), which is a live attachment rather than a program to shell out to. See [What is not written](#what-is-not-written).
 - **Open, and the largest of them: nothing has been used on a real Mac or Linux desktop.** The web view suite, the install, update and uninstall of the packaged application, the seven `system/` screens, the frameless window's controls and the update check run on Windows, Ubuntu (under Xvfb) and macOS runners on every push, and a picture of each screen is uploaded. That proves they start and answer a script. It does not prove they look right on a person's desktop, that a drag works, or that a signed build passes Gatekeeper. Running the application on the system it was written for, and saying what happened, is still the most useful contribution. See [platforms](/docs/the-system/platforms).
 
+## The native engine
+
+The native engine became the default in December 2026. What it does not do
+yet, each read from `crates/rustx-native` (the list with the reasons is on
+[engines](/docs/getting-started/engines)):
+
+- **Page scripts wait for the first library component.** The JavaScript engine
+  starts when a page mounts a component of an npm library, and the scripts of
+  `assets/index.html` and those the framework injects run then. A window made
+  only of `.rsx` runs none of them, which means **no compiled Tailwind
+  stylesheet**, no `Config::without_scrollbars()` and no `RUSTX_THEME` there.
+  This is the largest gap, because it is silent.
+- **The framework's default font.** In headless runs on Linux, text that only
+  inherited the framework's `html` font was sometimes drawn in the serif
+  fallback (in a page that declared its own `@font-face`), and `RUSTX_INTER`
+  did not make `Inter` resolve. Naming a font on `html` or `body` avoids both.
+  See [fonts](/docs/getting-started/fonts).
+- **No WebGL**, no canvas text, no canvas patterns, shadows or composite modes.
+- **No network from JavaScript**: `fetch` reads the application's own files and
+  `data:` URLs. Network goes through Rust. No `localStorage`, `WebSocket`,
+  `XMLHttpRequest` or `Worker`.
+- **`Config`'s window placement** (`min_size`, `max_size`, `resizable`,
+  `centered`, `position`, `always_on_top`, `remember_window`, `background`) is
+  not applied when the window opens; `window::center()`, skipping the taskbar
+  and printing do nothing.
+- **Dropped files** are not delivered, and there are **no developer tools**.
+- **Run on Linux only.** Windows is type-checked in CI, macOS is not compiled
+  in CI, and neither has been run.
+- **The `.deb` still depends on WebKitGTK.** `rustx package` declares
+  `libgtk-3-0, libwebkit2gtk-4.1-0` for every application, including one built
+  with the native engine only, which needs neither.
+- **The command line still speaks of the browser.** `rustx --help` says the
+  window is "drawn by a browser engine" and that a release build says "what
+  Chromium needs beside that binary"; neither is true of the native engine.
+
 ## What is not written
 
 These are not defects: they are things that no application has yet demanded hard enough to decide their shape.
@@ -42,7 +77,7 @@ These are not defects: they are things that no application has yet demanded hard
   The other direction works and gives the real paths; this one requires an object that the window's process must hold for the whole gesture.
 - **Closing to the system tray.** The icon does not keep the application alive: the message loop stops with the last window. The "minimize to the tray" behavior requires keeping a hidden window, and that is not written.
 - **Video recording** beyond what the web view already gives — `MediaRecorder`, `getDisplayMedia`. A still image of the screen **is** written now: see [screens and capture](/docs/the-system/screens-and-capture).
-- **A theme for your own pages.** The framework now has one for its own screens (Next.js's, with Inter, as CSS variables: see [the not-found screen](/docs/the-router/the-not-found-screen)), and your pages may use the variables. `rustx new` still does not write a complete style sheet for an application; the minimal Tailwind block is [documented](/docs/javascript-libraries/tailwind).
+- **A theme helper for your own pages.** The framework has a palette for its own screens (Next.js's, as CSS variables), and your pages may use the variables; a theme switch is a few lines of `.rsx` and CSS, written out on [themes](/docs/getting-started/themes). There is no Rust API to set an attribute on `<html>`, so an application-level theme lives on a wrapper element, and the framework's own screens keep following the system.
 - **A sign-in helper.** No OAuth flow, no loopback listener, no state parameter, no code exchange. The two pieces such a flow needs now exist — [`shell::open_url`](/docs/the-system/the-file-manager) and [`shell::register_scheme`](/docs/the-system/the-file-manager) — and nothing wires them together. See [security](/docs/the-system/security).
 - **A context menu on Linux.** [`menu::popup`](/docs/the-system/menus) is written for Windows and macOS; on Linux it refuses, because there is no menu in X11 or Wayland and a toolkit draws one. This one is unlikely to change: linking GTK to draw a grey rectangle would cost the whole of GTK and a second event loop. Draw it in the page.
 - **A menu bar on Windows and Linux.** `menu::application()` installs the standard macOS one, and does nothing on the other two: a menu bar there belongs to a window, and the window is the web view's. Draw it in the page.

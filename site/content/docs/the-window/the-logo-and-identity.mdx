@@ -27,6 +27,20 @@ Both sizes are set: the title bar reads the small one (16×16) and
 the taskbar the large one (32×32). An `.ico` that contains both
 gives a sharp logo in both places.
 
+### In the native engine
+
+The native window does not read the `.ico`. It reads **`assets/icon.png`**, by
+its name, with no declaration: any PNG (grey, RGB or with alpha), used for the
+title bar, the taskbar and Alt+Tab. A 256×256 PNG is also what the Linux
+package uses, so one file serves both. Without it the window has the system's
+default icon. The `.ico` is still what stamps the `.exe` on Windows.
+
+```text
+assets/
+  icon.ico    the webview window, and the .exe
+  icon.png    the native window, and the .deb
+```
+
 <Callout title="Making an .ico">
 `magick icon.png -define icon:auto-resize=16,32,48,256 icon.ico` with
 ImageMagick, or any online converter. What matters is that it contains several sizes.

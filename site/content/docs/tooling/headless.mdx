@@ -1,0 +1,237 @@
+---
+title: "Headless testing"
+description: "Run any rustx application with no window, driven by a script of clicks and checks, in CI or on your machine, without it touching the machine it runs on."
+---
+
+With `RUSTX_HEADLESS` set, the native engine runs your application **without
+opening a window**. Everything else is the real thing: the same document, the
+same runtime, the same JavaScript and React, the same events, the same CSS
+layout and painting. A short script plays the part of the person in front of
+the screen, and the process exits with `0` when every step passed and `1`
+otherwise. Nothing has to be added to the application.
+
+```sh
+RUSTX_HEADLESS="expect button 'Clicked 0 times'; click button; expect button 'Clicked 1 times'" cargo run
+```
+
+```text
+rustx-native headless: files go to /tmp/rustx-headless-48213
+rustx-native headless: ok
+```
+
+It needs the `native` feature, which is the default. A build with only the
+`webview` feature ignores the script and opens a window; the system guards
+below still apply to it.
+
+The source is `crates/rustx-native/src/headless.rs`; the repository's own
+summary is `docs/testing-headless.md`.
+
+## The script
+
+Steps are separated by `;` or by new lines. Blank steps are ignored. A
+selector is a CSS selector, matched against the document as it is at that
+moment; when several elements match, the first one is used.
+
+| step | what it does | fails when |
+|---|---|---|
+| `click <selector>` | runs a frame, moves the pointer to the centre of the element, presses and releases the main button, runs two frames | nothing matches, or the element has no box or a zero width or height |
+| `type <selector> '<text>'` | clicks the element, then presses and releases one key per character, then runs two frames | as `click` |
+| `key <name>` | presses and releases a key on the focused element, then runs a frame. Names: `Enter`, `Tab`, `Escape`, `Backspace`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Space`; anything else is typed as that character | never |
+| `expect <selector> '<text>'` | checks that the element's text **contains** the text | nothing matches, or the text is not in it. The message gives what it read |
+| `absent <selector>` | checks that nothing matches | something matches |
+| `count <selector> <n>` | checks that exactly `n` elements match | another number matches |
+| `go <path>` | navigates to a route, as `router::navigate` does, then runs three frames | never: an unknown route shows the not-found screen, which you can `expect` |
+| `frames <n>` | runs `n` frames: timers, animation frames, CSS animations and tasks that posted work | — |
+| `wait <ms>` | runs frames 16 ms apart for that many milliseconds of real time | — |
+| `shot <file.png>` | writes the window's pixels to a PNG, painted by the same Vello renderer as the window, on a white background | the file cannot be written |
+| `bench <n> [selector]` | runs `n` frames (clicking the selector before each, if given), paints each, and prints `bench: <n> frames: median <x> ms, worst <y> ms` | the selector fails |
+| `monkey <n> [seed]` | `n` clicks on what a person could click (below), chosen with a fixed seed | a click makes the page fail; the message names the element |
+| `print` | prints the text of `body` on stdout | — |
+
+The text of `type` and `expect` runs from the first `'` of the step to the
+`'` that ends it, so it may contain apostrophes (`expect h1 'It's here'`). It
+cannot contain a `;` or a new line, which end the step.
+
+A step that is not one of these fails the run, and the message lists the
+thirteen.
+
+### What the page's failures are
+
+Besides a step that fails, the run fails on any of these, including those that
+happen while the page opens, before the first step:
+
+- a script error or a promise rejected without a handler;
+- a `console.error` (React reports its errors there);
+- a command the document refused, such as inserting a node into itself;
+- a **panic**, even one the runtime caught and survived.
+
+After every step the run checks whether one of these happened during it, and
+stops at that step: `click #save: the page failed (above)`, with the reason
+printed just before. On a failure the run also prints the page's text after
+`--- the page's text:`, which is usually enough to see where it stood.
+
+### `monkey`
+
+A random click test with a memory. The candidates are every element with a
+visible box that matches
+
+```css
+button, a, summary, label, select, input[type=checkbox], input[type=radio],
+input[type=submit], [role=button], [role=tab], [role=menuitem], [role=checkbox],
+[role=switch], [role=option], [tabindex]
+```
+
+plus every element the page listens to for `click`, `pointerdown`,
+`mousedown` or `pointerup`. The list is taken again before each click, so a
+dialog that opens adds its buttons, and the run ends early, successfully, if
+nothing is left to click. The seed defaults to `0x5eed`: the same
+script picks the same elements in the same order on every run, so a failure
+found once is found again.
+
+```text
+frames 3
+monkey 200
+```
+
+## The environment
+
+| variable | default | what it does |
+|---|---|---|
+| `RUSTX_HEADLESS` | unset | the script. Set, even to an empty string, it replaces the window: `RUSTX_HEADLESS= cargo run` opens the page, runs no step, and still fails if the page failed while opening |
+| `RUSTX_HEADLESS_SIZE` | the `Config` size | the window's size in pixels, `<width>x<height>`: `1920x1080` |
+| `RUSTX_HEADLESS_TIMEOUT` | `60` | seconds without a single frame before the run fails with "no frame for 60 s: the page waits for something (a dialog, a lock, a loop)" |
+| `RUSTX_JS_DEBUG` | unset | keeps the JavaScript source, so an error has a file, a line and a column. Without it, scripts run as stripped bytecode, which keeps neither |
+| `RUSTX_JS_DUMP=<folder>` | unset | with `RUSTX_JS_DEBUG`, writes each script the engine runs to `<folder>/script-<n>.js`, numbered in the order run, to read an error's `eval_script:line:column` |
+| `RUSTX_JS_LOG` | unset | prints `console.log` and `console.info` too, as `js log: …`. `console.warn` is always printed, `console.debug` never, and `console.error` is always a failure |
+| `RUSTX_JS_NO_CACHE` | unset | compiles every script from source instead of reading the bytecode cache |
+| `RUSTX_HEADLESS_PARENT` | set by the run | marks a process started by a headless run. Do not set it yourself |
+
+## A headless run does not touch the machine
+
+A run that clicks every button must not change the computer it runs on. With
+`RUSTX_HEADLESS` set:
+
+| | what happens instead |
+|---|---|
+| files | the working directory, `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and `XDG_STATE_HOME` point into a folder of its own, `<temp>/rustx-headless-<pid>/`, named on the first line of output. On Linux, `rustx::data` writes there |
+| file dialogs (`dialog::open`, `save`, `folder`) | answer `Cancelled` at once, and print `rustx headless: would ask with a file dialog (cancelled)` |
+| notifications | `notify::show` shows nothing and succeeds; `notify::ask` answers `None` |
+| the clipboard | is the process's own: `set_text` then `text` round-trips, and the person's clipboard is untouched |
+| `shell::open_url` | prints the link instead of starting a browser |
+| `window::open` | opens no second window |
+| install, uninstall, applying an update, restarting, launching the installed copy | refused with `not in a headless run: …` |
+| a process the run starts (this program again) | exits at once, so a run cannot multiply itself |
+
+The folder redirection is by the XDG variables, which Linux reads. On Windows
+and macOS the data folder is not redirected, and the run writes where the
+application would.
+
+<Callout type="warn" title="Your own commands">
+These guards cover the framework. A native command of your own with lasting
+effects (powering off, writing system settings, sending an email, deleting a
+file outside the data folder) has to check `std::env::var_os("RUSTX_HEADLESS")`
+itself before a `monkey` run is pointed at it.
+</Callout>
+
+```rust
+fn power_off() -> Result<(), String> {
+    if std::env::var_os("RUSTX_HEADLESS").is_some() {
+        eprintln!("headless: would power off");
+        return Ok(());
+    }
+    // the real thing
+    Ok(())
+}
+```
+
+## A `headless.txt` per application
+
+The repository keeps one script per example application, in
+`apps/<name>/headless.txt`: one step per line, and lines that start with `#`
+are comments. `apps/counter/headless.txt`:
+
+```text
+# Run by scripts/headless.sh: the native engine, no window.
+expect body 'RustX'
+count button 13
+go /counter
+expect #first button '0'
+click #first button
+click #first button
+expect #first button '2'
+expect #second button '0'
+click #rows li:nth-child(1) button
+expect #rows li:nth-child(1) button '1'
+click #rotate
+expect #rows li:nth-child(2) button '1'
+expect #rows li:nth-child(1) button '0'
+monkey 200
+```
+
+`scripts/headless.sh` runs every `apps/*/headless.txt`, or only the
+applications named on its command line, and ends with `all passed: …` or
+`FAILED: …` and exit code 1:
+
+```sh
+./scripts/headless.sh             # every application
+./scripts/headless.sh counter zoo # these two
+```
+
+It strips the comment lines, passes the rest as `RUSTX_HEADLESS` to
+`cargo run -q -p <app>`, writes the whole output to
+`/tmp/rustx-headless-<app>.log` and shows its last lines.
+
+For your own project, the same thing is one line:
+
+```sh
+RUSTX_HEADLESS="$(grep -v '^\s*#' headless.txt)" cargo run
+```
+
+## In CI
+
+The repository's job `native` (`.github/workflows/ci.yml`, on `ubuntu-latest`)
+installs what the native engine needs to build and draw text, then runs the
+engine's own tests and every application's script:
+
+```yaml
+- name: Fonts and what winit links
+  run: |
+    sudo apt-get update
+    sudo apt-get install -y --no-install-recommends fonts-dejavu-core fontconfig libfontconfig1-dev libxkbcommon-dev
+- name: rustx-native, its tests
+  run: cargo test -p rustx-native
+- name: Every application, headless
+  run: ./scripts/headless.sh
+```
+
+No display server is needed: a headless run opens no window. A font must be
+installed, or text has no glyphs to measure. `cargo test -p rustx-native`
+includes 300 random sequences of DOM commands and input events that must never
+panic.
+
+## Pictures and timings
+
+`shot` paints with the window's own renderer, so the PNG is what a person
+would see, at `RUSTX_HEADLESS_SIZE`. The run's working directory is its
+sandbox folder, so give `shot` an **absolute** path to find the file
+afterwards:
+
+```sh
+RUSTX_HEADLESS="go /settings; shot $PWD/settings.png" cargo run
+```
+
+`bench` measures style, layout and paint, the full CPU cost of a frame. In the
+repository, a click with restyle, layout and paint measured 3.9 ms median and
+6 ms worst at 900 by 640 in a release build.
+
+## What it does not cover
+
+- **The webview.** A headless run is the native engine; a page that only works
+  in the webview (WebGL, remote content) is tested with
+  [scenarios](/docs/tooling/testing) instead.
+- **The system's own windows.** Dialogs are cancelled and notifications are
+  not shown, so their contents are not tested.
+- **Pixel-exact comparisons.** `shot` writes a picture; comparing it with a
+  reference is up to you.
+- **Hover.** A `click` moves the pointer, but there is no step that only moves
+  it.

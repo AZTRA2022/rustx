@@ -13,7 +13,7 @@ An application imports one crate, `rustx`, and these modules are on it.
 
 | | |
 |---|---|
-| `App::new(config: Config) -> Result<App, rustx::Error>` | checks the configuration. In a helper process it exits instead of returning |
+| `App::new(config: Config) -> Result<App, rustx::Error>` | checks the configuration. Run with `--install --silent` or `--uninstall --silent`, it does that and exits instead of returning |
 | `App::run(self) -> Result<(), rustx::Error>` | opens the window and runs until it closes |
 | `Config::new(title: impl Into<String>) -> Config` | 1024 by 768. The other methods are in [configuration](/docs/getting-started/configuration) |
 | `#[rustx::main]`, `#[rustx::main(pages)]` | the attribute on `main` |
@@ -24,7 +24,7 @@ An application imports one crate, `rustx`, and these modules are on it.
 |---|---|
 | `IndexNotFound(PathBuf)` | the document does not exist on disk |
 | `RemoteContentForbidden` | the document is a remote URL |
-| `EngineInit(String)` | the system's web view could not start (on Windows, is the WebView2 runtime installed?) |
+| `EngineInit(String)` | the engine could not start; displayed as `could not initialize the engine: …`. Native: winit could not open a window (`the native window could not run: …`), usually no display. Webview: the web view could not start (on Windows, is the WebView2 runtime installed?). Either: no engine compiled in, or `RUSTX_ENGINE=webview` in a build without the `webview` feature |
 | `NoPage` | a window was asked for from somewhere with no page |
 
 ## `router`

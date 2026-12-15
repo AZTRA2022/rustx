@@ -136,8 +136,7 @@ Like the file dialogs, it is modal and it waits for the answer, so it is
 called from a thread that can wait — a handler is fine; a long job is
 not.
 
-`color` is reached through `rustx::os` and not under a short name on the
-facade:
+`color` is on the facade as `rustx::color`, and under `rustx::os` too:
 
 ```rust
 <button onClick={move |_| {

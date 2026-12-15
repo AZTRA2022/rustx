@@ -52,7 +52,27 @@ With `RUSTX_HEADLESS` set:
   the installed copy are refused;
 - `window::open` opens no second window;
 - a process started by a headless run exits at once, so the run cannot
-  multiply itself.
+  multiply itself;
+- file, folder and message dialogs answer as if cancelled, without
+  opening;
+- notifications are not shown, and a notification that asks answers
+  nothing;
+- the clipboard is the process's own: what the run copies is read back,
+  and the desktop's clipboard is never touched;
+- the working folder and `XDG_DATA_HOME`, `XDG_CONFIG_HOME` and
+  `XDG_STATE_HOME` point to a fresh `<temp>/rustx-headless-<pid>`, so what
+  the application writes does not land in the user's folders.
+
+The run is configured by:
+
+| variable | default | |
+|---|---|---|
+| `RUSTX_HEADLESS` | | the script, `;` or newline between steps |
+| `RUSTX_HEADLESS_SIZE` | the `Config` size | the viewport, `<width>x<height>` |
+| `RUSTX_HEADLESS_TIMEOUT` | `60` | seconds without a frame before the run fails |
+
+The full reference is in the site's documentation, under Tooling,
+Headless testing (`site/content/docs/tooling/headless.mdx`).
 
 An application that has native commands of its own with lasting effects
 (powering off, writing system settings) must guard them in the same way

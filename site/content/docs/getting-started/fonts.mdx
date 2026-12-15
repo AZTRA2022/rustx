@@ -1,0 +1,253 @@
+---
+title: "Fonts"
+description: "Which font a window uses when you say nothing, what each engine finds on the machine, how to ship a font with @font-face, and how fallback works."
+---
+
+A font is chosen by CSS, in both engines: `font-family` on an element, a list of
+names tried in order, ending with a generic family (`sans-serif`, `serif`,
+`monospace`, `system-ui`). What differs between the engines is **which fonts
+exist** for that list to find.
+
+## The short version
+
+Name your font yourself, on `html` or `body`, and end the list with a generic
+family:
+
+```css
+/* assets/index.html, in a <style>, or assets/tailwind.css */
+html {
+  font-family: "Inter", system-ui, sans-serif;
+}
+code, pre, kbd {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+}
+```
+
+To be sure the font is there on every machine, ship it in `assets/` and declare
+it with `@font-face` (below). That is the only way to get the same letters on
+every system and under both engines.
+
+## What the framework sets when you say nothing
+
+Every window gets one rule from the framework, in a CSS layer named
+`rustx-base` (`crates/rustx-webview/src/base.rs`):
+
+```css
+@layer rustx-base {
+  html {
+    font-family: Inter, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+}
+```
+
+A rule your application writes is outside every layer, so it **always wins**
+over this one, whatever the order of the stylesheets. Only `html` gets the
+font: an element that names its own keeps it.
+
+Other places set a font too, and they are all ordinary CSS you can override:
+
+| where | what it says |
+|---|---|
+| the default document, when `assets/index.html` does not exist | `body { font-family: system-ui, sans-serif; margin: 0; }` |
+| the first page `rustx new` writes (`app/page.rsx`) | `fontFamily: "system-ui, sans-serif"` on its `<main>` |
+| the `assets/tailwind.css` `rustx new` writes | `--font-sans: "Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui, -apple-system, sans-serif`, put on `body` by `@layer base`; `--font-mono: ui-monospace, "Cascadia Mono", Consolas, "Liberation Mono", monospace` |
+| the native engine's user-agent sheet (Blitz) | `input`, `select`, `button`: `system-ui, sans-serif`; `textarea`: `monospace` |
+
+## What each engine finds
+
+### The webview
+
+The webview carries **Inter** inside the binary: the variable font (weights 100
+to 900), in five subsets (latin, latin-ext, cyrillic, greek, vietnamese), under
+the SIL Open Font License, as `data:` URIs with their `unicode-range`. No
+request is made and the window works offline; the web view decodes only the
+subsets the page's text needs. So the rule above gives Inter in every webview
+window.
+
+Everything else is the system's: the web view looks up any other family name
+among the fonts installed on the machine, and falls back to its own defaults
+for the generic families and for scripts Inter does not cover (Arabic, Hebrew,
+CJK).
+
+### The native engine
+
+The native engine does **not** carry Inter by default: the 300 KB of `woff2`
+are left out of its copy of the stylesheet. `Inter` in the rule above is then
+found only if Inter is installed on the machine; otherwise the list goes on to
+`system-ui`, which is the system's interface font.
+
+The fonts it can use are, in this order of preference:
+
+1. the faces the page declares with `@font-face`;
+2. **every font installed on the machine**, read through the system's font
+   list (fontconfig on Linux), with fallback for any script that has an
+   installed font. A machine with no CJK font draws no CJK text;
+3. nothing else: there is no bundled fallback font.
+
+Two environment variables change this:
+
+| | |
+|---|---|
+| `RUSTX_FONTS=/a.ttf:/b.ttf` | the window uses **only** these files, and not the system's list. The first file's family becomes `sans-serif`, `system-ui`, `ui-sans-serif` and `serif`; any family whose name contains `Mono` becomes `monospace` and `ui-monospace` (the sans one if none does). A file that cannot be read is skipped with `rustx-native: cannot read font <path>` on stderr. For a device whose fonts are known: the smallest memory a window gets |
+| `RUSTX_INTER` | set to anything, the native engine puts the five embedded Inter faces in its stylesheet, as the webview does |
+
+<Callout type="warn" title="Observed on Linux, 2026-12-15">
+Three things were seen in headless runs of the native engine that a page should
+not depend on until they are fixed:
+
+- with `RUSTX_INTER` set, an element that named `Inter` was still drawn in the
+  fallback face;
+- in a page that declared its own `@font-face`, text that only **inherited**
+  the framework's `html` font was drawn in the default serif face, while
+  elements that named a family were right;
+- a family name the engine cannot find, with no generic family after it in
+  the list, is drawn in the default **serif** face.
+
+The rule at the top of this page avoids all three: name the family on `html`
+or `body` yourself, ship the font with `@font-face` if it matters, and end
+every list with a generic family.
+</Callout>
+
+## Shipping a font with `@font-face`
+
+Put the file in `assets/`, and declare it. This is what
+`apps/video-editor` does with two weights of Inter:
+
+```text
+assets/
+  fonts/
+    inter-400.woff2
+    inter-600.woff2
+  index.html
+  tailwind.css
+```
+
+```css
+/* apps/video-editor/assets/tailwind.css */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url("fonts/inter-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 600;
+  font-display: block;
+  src: url("fonts/inter-600.woff2") format("woff2");
+}
+
+html { font-family: "Inter", system-ui, sans-serif; }
+```
+
+`#[rustx::main]` puts every file under `assets/` inside the binary, so the font
+travels with the application without anything to declare (see
+[assets](/docs/getting-started/assets)). No network is used, in either engine.
+
+### Where `url(…)` points
+
+| the stylesheet is | a relative `url("fonts/x.woff2")` is read from |
+|---|---|
+| a `<style>` in `assets/index.html` | `assets/fonts/x.woff2` |
+| `assets/tailwind.css`, compiled by the framework | `assets/fonts/x.woff2`: the compiled sheet is put in the document as a `<style>` |
+| a `<link rel="stylesheet" href="css/app.css">`, **webview** | `assets/css/fonts/x.woff2`: relative to the CSS file, as in a browser |
+| the same `<link>`, **native** | `assets/fonts/x.woff2`: the native engine inlines linked stylesheets as `<style>` |
+
+A URL that starts with `/` is read from the root of `assets/` in every case:
+`url("/fonts/x.woff2")` is the spelling that means the same thing everywhere.
+
+### Formats and descriptors
+
+| | webview | native |
+|---|---|---|
+| WOFF2, WOFF | yes | yes |
+| TTF, OTF | yes | yes, recognised by `format()`, by the file extension, or by the first bytes of the file |
+| `src: local("…")` | yes | **no**: skipped, so put a `url()` in the same `src` list |
+| a remote `https://` URL | as the web view allows | **no**: the native engine loads no remote resource |
+| a `data:` URL | yes | yes |
+| `font-weight: 100 900` (a variable font) | yes | yes |
+| `font-style`, `font-weight` per face | yes | yes: the face is registered under the family name and the weight and style the rule declares |
+
+Declare one `@font-face` per file. For a variable font, one rule with a weight
+range is enough.
+
+## Fallback, character by character
+
+Each character is drawn with the first family in the list that has it. A
+`font-family: "Inter", system-ui, sans-serif` on Japanese text draws the Latin
+letters in Inter and the Japanese ones in whatever `system-ui` resolves to that
+has Japanese, or in any installed font that has them.
+
+- In the **webview**, the system's fallback is the browser's: broad on every
+  desktop.
+- In the **native engine**, it is the installed fonts. With `RUSTX_FONTS`, it is
+  only the listed files: a character none of them has is not drawn.
+
+If a script matters to your users, ship a font that covers it, or test on a
+machine set up like theirs.
+
+## With Tailwind
+
+Tailwind 4 reads `--font-sans` and `--font-mono` from `@theme`. Declaring the
+token is not enough on its own: the class `font-sans` must be on an element, or
+a rule must put the variable on `body`. The stylesheet `rustx new` writes does
+the second:
+
+```css
+@theme inline {
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+  }
+}
+```
+
+See [Tailwind](/docs/javascript-libraries/tailwind) and [styling](/docs/getting-started/styling).
+
+## In a `.rsx` page
+
+`style` takes the CSS property in its JSX spelling:
+
+```rust
+fn Page() -> Element {
+    return <main style={{ fontFamily: "Inter, system-ui, sans-serif" }}>
+        <h1 style={{ fontWeight: "600", letterSpacing: "-0.02em" }}>Hello.</h1>
+        <code style={{ fontFamily: "ui-monospace, monospace" }}>cargo run</code>
+    </main>;
+}
+```
+
+A class and a stylesheet are better for anything used twice. See
+[attributes and events](/docs/getting-started/attributes-and-events).
+
+## Checking which font you got
+
+- **Native engine:** a [headless run](/docs/tooling/headless) with a `shot`
+  step writes the window's pixels to a PNG, painted the way the window paints
+  them: `RUSTX_HEADLESS="shot /tmp/page.png" cargo run`.
+- **Webview, in a debug build:** the developer tools are on; the computed
+  style of an element names the font actually used.
+- **Linux:** `fc-match system-ui`, `fc-match sans-serif` and `fc-match
+  monospace` say what fontconfig resolves those names to.
+
+## Canvas text
+
+The 2D canvas of the native engine does not draw text yet (`fillText` and
+`strokeText` do nothing), so the canvas `font` property has no visible effect
+there. See [engines](/docs/getting-started/engines).
+
+## Licences
+
+A font you ship is a file you distribute: check that its licence allows it.
+Inter and most of Google Fonts are under the SIL Open Font License, which does.
+The framework's own copy of Inter carries its licence in
+`crates/rustx-webview/assets/Inter-OFL.txt`.

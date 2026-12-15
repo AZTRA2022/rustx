@@ -19,8 +19,8 @@ for each in screen::screens()? {
 let shot = capture::desktop()?;        // an Image: width, height, bgra
 ```
 
-Both are reached through `rustx::os` and not under a short name on the
-facade — see [the system](/docs/the-system).
+Both are on the facade under their short name (`rustx::screen`,
+`rustx::capture`), and under `rustx::os` too — see [the system](/docs/the-system).
 
 ## The screens
 

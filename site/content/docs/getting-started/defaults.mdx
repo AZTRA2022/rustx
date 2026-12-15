@@ -1,0 +1,141 @@
+---
+title: "Every default"
+description: "What a rustx application gets when it says nothing: the engine, the window, the document, the font, the colours, the folders and the features, each with the value the code sets."
+---
+
+Every value on this page is read from the source, with the file it comes from.
+When a default differs between the two [engines](/docs/getting-started/engines),
+both are given.
+
+## The engine and the features
+
+| | default | where it is set |
+|---|---|---|
+| the engine | **native** (Blitz, Vello on the CPU) | `default = ["native"]` in `crates/rustx/Cargo.toml` |
+| the webview | not compiled in | `webview` is an opt-in feature of `rustx-app` |
+| `RUSTX_ENGINE` | unset: the native engine draws when it is compiled in | `crates/rustx-webview/src/engine.rs` |
+| JavaScript in the native engine | QuickJS-NG, started at the first library component a page mounts | `rustx-native`'s `js` feature, on by default |
+| painting threads | one: the window's | `parallel-paint` is off |
+| accessibility tree (native) | off | `rustx-native`'s `a11y` feature is off |
+
+Every feature is on [Cargo features](/docs/tooling/features).
+
+## `Config`
+
+`Config::new(title)` (`crates/rustx/src/lib.rs`) sets:
+
+| | default |
+|---|---|
+| title | the argument. It is also the application's name: the data folder, the About screen, the installed copy |
+| size | **1024 by 768** logical pixels |
+| minimum, maximum size | none |
+| resizable | yes |
+| position | the system's choice (`centered` is off) |
+| always on top | no |
+| remember the window's place | no |
+| background while loading | the system's (webview only) |
+| frame | the system's frame (`Dressing::System`); `frameless()` removes it |
+| scrollbars | drawn |
+| document | `assets/index.html`; when it does not exist, the default document below |
+| host element | `app` |
+| start route | `/` (`RUSTX_START` overrides it, for looking at one screen) |
+| not-found screen | the framework's: `404 \| This page could not be found.` |
+| error screen | the framework's: `Application error: …` with what the page said |
+| redirects | none |
+| natives the page may call | all of them (`capabilities` restricts them) |
+| permissions listed | none |
+| updates | none: no update row on the settings screen |
+| portable | no: a binary stamped by `rustx package` installs itself when run outside its install location |
+| icon | webview: `assets/icon.ico` if it exists. Native window: `assets/icon.png` if it exists |
+| version, description, publisher | `Cargo.toml`'s `version`, `description` and first `authors` entry |
+
+Every method is on [configuration](/docs/getting-started/configuration).
+
+The project `rustx new` writes asks for `Config::new("<Name>").size(900, 640)`,
+where `<Name>` is the project's name with dashes and underscores as spaces and
+the first letter capitalised: `my-app` gives `My app`
+(`crates/rustx-cli/src/new.rs`).
+
+## The document
+
+With no `assets/index.html`, the framework serves this one from memory
+(`default_page` in `crates/rustx/src/lib.rs`):
+
+```html
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>{the title}</title>
+    <style>
+      :root { color-scheme: light dark; }
+      body { font-family: system-ui, sans-serif; margin: 0; }
+    </style>
+  </head>
+  <body>
+    <!-- The screens go here. They are written in app/. -->
+    <div id="app"></div>
+  </body>
+</html>
+```
+
+`rustx new` does not write an `index.html`, so a new project uses this one.
+
+## Font and colours
+
+| | default |
+|---|---|
+| font of `html` | `Inter, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`, in `@layer rustx-base` |
+| Inter | carried by the webview (5 subsets, weights 100 to 900). Not carried by the native engine unless `RUSTX_INTER` is set: there, `system-ui` is used unless Inter is installed |
+| buttons and fields, native | `system-ui, sans-serif`; `textarea`: `monospace` (Blitz's user-agent sheet) |
+| palette | `--rx-bg`, `--rx-fg`, `--rx-muted`, `--rx-border`, `--rx-accent`, `--rx-danger`: Next.js's black on white, white on black in dark mode |
+| light or dark | the system's (`prefers-color-scheme`). Native: what the system tells the window, light when it says nothing; headless: light |
+| `body` background | not set by the framework. Set it from `--rx-bg` or your own variable |
+
+The values and how to change them: [fonts](/docs/getting-started/fonts),
+[themes](/docs/getting-started/themes).
+
+## The project `rustx new` writes
+
+| file | default content |
+|---|---|
+| `Cargo.toml` | `rustx = { package = "rustx-app", version = "0.<minor of rustx-cli>" }`, edition 2024, version `0.1.0` |
+| `src/main.rs` | `Config::new("<Name>").size(900, 640)`, and `windows_subsystem = "windows"` in release builds so Windows opens no console |
+| `app/page.rsx` | a counter: `let mut clicks = 0;`, dark background `#0b0b10`, text `#f4f4f5`, a violet button `#7f5af0`, `system-ui, sans-serif` |
+| `assets/tailwind.css` | Tailwind 4 with `tw-animate-css`, shadcn/ui's variables at base colour zinc on `:root` and `.dark`, `--radius: 0.625rem` |
+| `package.json` | React and React DOM `18.3.1`, `class-variance-authority`, `clsx`, `tailwind-merge`; dev: `@tailwindcss/cli`, `tailwindcss`, `tw-animate-css`, `esbuild 0.28.2`, `typescript`, the React types |
+| `.gitignore` | `/target`, `/node_modules`, `/.rustx/`, `/assets/rustx-bundle.js` |
+
+See [installation](/docs/getting-started/installation).
+
+## Folders on the user's machine
+
+| | default |
+|---|---|
+| the application's data | `rustx::data::directory()`: `%APPDATA%\<name>`, `~/Library/Application Support/<name>`, `$XDG_DATA_HOME/<name>` or `~/.local/share/<name>`. See [app data](/docs/the-system/app-data) |
+| `assets/` unpacked from the binary | `%LOCALAPPDATA%\rustx\<title in lowercase, dashes>\assets`, or the system's temporary folder when `LOCALAPPDATA` is not set. Skipped when an `assets/` folder sits beside the executable |
+| the webview's profile (Windows) | `%LOCALAPPDATA%\<title, characters other than letters, digits, - and _ replaced by _>\webview`. On macOS and Linux, wry's own choice |
+| compiled JavaScript (native) | `$XDG_CACHE_HOME/rustx/js`, or `~/.cache/rustx/js`, for scripts of 64 KB or more |
+
+## The window at run time
+
+| | default |
+|---|---|
+| developer tools (webview) | on in a debug build, off in a release build |
+| developer tools (native) | none |
+| the frame loop's floor | a frame at least every 100 ms when nothing asks for one, so work no event announces still lands |
+| a component that never returns | after 5 seconds the engine prints which component has been drawing since |
+| `<title>` in a page | names the window while the page is shown |
+| a second window | the same executable, started again: its own process and its own state |
+
+## Headless runs
+
+| | default |
+|---|---|
+| size | the `Config` size, unless `RUSTX_HEADLESS_SIZE=<w>x<h>` |
+| timeout | 60 seconds without a frame, then the run fails (`RUSTX_HEADLESS_TIMEOUT`) |
+| `monkey` seed | `0x5eed` |
+| files the run writes | a folder of its own under the system's temporary folder |
+| light or dark | light |
+
+See [headless testing](/docs/tooling/headless).

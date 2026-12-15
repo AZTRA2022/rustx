@@ -1,19 +1,30 @@
 ---
 title: "The packages"
-description: "The eight packages on crates.io, and the one an application names."
+description: "The crates of the workspace, the one an application names, and the engine each one belongs to."
 ---
 
-| on crates.io | what it does |
+| crate | what it does |
 |---|---|
-| [`rustx-app`](https://crates.io/crates/rustx-app) | the facade: `App`, `Config`, `#[rustx::main]` — written `rustx::` |
-| [`rustx-cli`](https://crates.io/crates/rustx-cli) | `rustx new`, `dev`, `build`, `run` |
-| [`rustx-lsp`](https://crates.io/crates/rustx-lsp) | what an editor asks about a `.rsx` file |
-| [`rustx-compiler`](https://crates.io/crates/rustx-compiler) | `.rsx` → `.rs`, and the position map |
+| [`rustx-app`](https://crates.io/crates/rustx-app) | the facade: `App`, `Config`, `#[rustx::main]` — written `rustx::`. Its features choose the engine |
+| `rustx-native` | the native engine, the default: Blitz (Stylo, Taffy, Parley), Vello on the CPU, winit, QuickJS-NG and the JavaScript DOM, headless runs |
+| [`rustx-webview`](https://crates.io/crates/rustx-webview) | the runtime both engines share (render, diff, router, state, tasks, the frame loop), and, behind its `webview` feature, the system web view host (wry, tao) |
+| [`rustx-os`](https://crates.io/crates/rustx-os) | the clipboard, the dialogs, the system tray and the rest of [the system](/docs/the-system), one folder per operating system |
 | [`rustx-dom`](https://crates.io/crates/rustx-dom) | the tree, the state, the diff, the routes |
-| [`rustx-webview`](https://crates.io/crates/rustx-webview) | the web view host, the frame loop, the router |
-| [`rustx-os`](https://crates.io/crates/rustx-os) | the clipboard, the dialogs, the system tray |
+| [`rustx-compiler`](https://crates.io/crates/rustx-compiler) | `.rsx` → `.rs`, the position map, the JavaScript bundle and the Tailwind build |
 | [`rustx-macro`](https://crates.io/crates/rustx-macro) | `#[rustx::main]`, `#[derive(ToValue)]` |
+| [`rustx-cli`](https://crates.io/crates/rustx-cli) | `rustx new`, `dev`, `build`, `run`, `package` |
+| [`rustx-lsp`](https://crates.io/crates/rustx-lsp) | what an editor asks about a `.rsx` file |
 
-An application names only one: `rustx-app`. The others come with it.
-An application that goes beyond the facade can call `rustx_engine`
-directly: nothing is hidden, and every line that the attribute adds is code that could have been written by hand.
+An application names only one: `rustx-app`. The others come with it, and which
+engine is compiled in is a feature of `rustx-app`: see
+[Cargo features](/docs/tooling/features) and
+[engines](/docs/getting-started/engines).
+
+`rustx-native` is a workspace crate that `rustx-app` depends on by version. The
+repository's `PUBLISHING.md` does not list it in the publishing order yet, so
+check crates.io before you depend on a released `rustx-app` with its default
+features.
+
+An application that goes beyond the facade can call `rustx_engine` (the
+facade's name for `rustx-webview`) directly: nothing is hidden, and every line
+that the attribute adds is code that could have been written by hand.

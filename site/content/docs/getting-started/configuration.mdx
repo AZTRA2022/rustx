@@ -54,10 +54,27 @@ fn main() -> Result<(), rustx::Error> {
 | `.mount(id, component)` | a component placed by hand in an element | none |
 | `.on_context_created(hook)` | work to do when the page's JavaScript context appears | none |
 
-The defaults are read from `Config::new`. The page for each one has the detail:
-[the window](/docs/the-window), [fonts and theme](/docs/getting-started/fonts-and-theme),
-[routes](/docs/getting-started/routes) and
-[the Rust bridge](/docs/javascript-libraries/rust-bridge).
+The defaults are read from `Config::new`, and all of them, with the rest of what
+an application gets when it says nothing, are on
+[every default](/docs/getting-started/defaults). The page for each one has the
+detail: [the window](/docs/the-window), [fonts](/docs/getting-started/fonts),
+[themes](/docs/getting-started/themes), [routes](/docs/getting-started/routes)
+and [the Rust bridge](/docs/javascript-libraries/rust-bridge).
+
+### Under the native engine
+
+The native engine, the default, applies `Config` when the window opens as
+follows (`crates/rustx-native/src/host.rs`):
+
+| | native |
+|---|---|
+| the title, `.size()`, `.frameless()` | applied |
+| `.icon(path)` | not used: the native window's icon is `assets/icon.png`, found by its name. The `.ico` still stamps the `.exe` |
+| `.min_size`, `.max_size`, `.resizable`, `.centered`, `.position`, `.always_on_top`, `.remember_window`, `.background` | **not applied when the window opens**. The same calls through `rustx::window` at run time work, except `center()` |
+| `.without_scrollbars()` | applied by a script, so only once a page has mounted a library component |
+| `.index`, `.host`, `.start`, `.not_found`, `.on_error`, `.redirect`, `.capabilities`, `.permissions`, `.updates`, `.portable`, `.mount`, `.on_context_created`, `.version`, `.description`, `.publisher` | the same as under the webview: they belong to the runtime, not to the engine |
+
+See [engines](/docs/getting-started/engines) for the rest of the differences.
 
 `.version()`, `.description()` and `.publisher()` are optional: `#[rustx::main]` hands the
 framework what `Cargo.toml` says (`version`, `description`, the first of `authors`), and
@@ -151,5 +168,9 @@ The environment variables the framework reads are on one page:
 - the sandbox, which is off by design. See [security](/docs/the-system/security);
 - the profile folder, which is derived from the title;
 - the web view's own switches;
+- the engine: it is a Cargo feature (`native`, the default, or `webview`), and
+  `RUSTX_ENGINE=webview` picks the web view at run time when both are
+  compiled in. See [engines](/docs/getting-started/engines) and
+  [Cargo features](/docs/tooling/features);
 - a bundle identifier, an installer, a signing identity. There is no packaging
   configuration. See [packaging](/docs/tooling/packaging).

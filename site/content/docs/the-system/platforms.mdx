@@ -114,7 +114,7 @@ translated. Match on the variant rather than on the prose.
 </Callout>
 
 An application that wants to know **before** it draws a button asks
-`supported()` — on the ten modules that have one:
+`supported()` — on the modules that have one:
 
 ```rust
 if !tray::supported() {
@@ -122,11 +122,21 @@ if !tray::supported() {
 }
 ```
 
-`about`, `autostart`, `clipboard`, `dialog`, `instance`, `notify`,
+`about`, `autostart`, `clipboard`, `dialog`, `instance`, `menu`, `notify`,
 `shortcut`, `tray` and `window` have it, and it is the platform's own
 answer: each `<os>/<capability>.rs` declares an `AVAILABLE` constant.
 The twelve newest capabilities and `terminal` have **no** `supported()`;
 they answer with a `Result`, and the refusal is the answer.
+
+## The engines
+
+The table above is `rustx-os`. What draws the window is a separate question,
+answered per [engine](/docs/getting-started/engines):
+
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| native engine (default) | type-checked by the Windows CI job (`cargo check --workspace`); **never run** | run in CI on `ubuntu-latest`, headless, against every example application; measured on an X11 desktop | not compiled in CI; **never run** |
+| webview engine | written and run (WebView2) | run on Ubuntu runners under Xvfb (WebKitGTK) | run on macOS runners (WKWebView) |
 
 ## The window
 

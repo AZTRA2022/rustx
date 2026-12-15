@@ -10,7 +10,7 @@ import {
 export const metadata: Metadata = {
   title: "FAQ",
   description:
-    "Is rustx ready, which platforms work, does it need Node, how big is an application, and where the state lives. Answered from the repository, limits included.",
+    "Is rustx ready, what draws the window, which platforms work, does it need Node, fonts and dark mode, testing, and where the state lives. Answered from the repository, limits included.",
 }
 
 type Answer = { question: string; paragraphs: string[]; links?: [string, string][] }
@@ -19,30 +19,40 @@ const ANSWERS: Answer[] = [
   {
     question: "Is it ready for production?",
     paragraphs: [
-      "Yep. But the version is 0.2.0 and the API may still change. Windows is the only platform written and measured. There is no installer, no code signing and no updater, and the framework neither produces nor checks any of them.",
-      "What has been tested is a set of real applications, written from the outside against the framework's sources. The repository keeps two logs of what broke and what is still open. Two entries are open today, and both are stated by the compiler instead of hidden.",
-      "The packaging page also says that nothing there has been tested on a second machine. Copy your release folder to a machine where the project does not exist before you ship it.",
+      "Not yet without care. The workspace is at 0.5.3 and the API may still change. The native engine, now the default, is run in CI on Linux against every example application; nobody has run it on Windows or macOS. The webview engine is written and measured on Windows and run on Ubuntu and macOS runners.",
+      "rustx package produces a folder, a .zip, a manifest with a digest per file, and the platform's installer; the application installs, updates and uninstalls itself. Signing is written for Windows and macOS; macOS notarisation has never been run against Apple's service.",
+      "What has been tested is a set of real applications, written from the outside against the framework's sources. What is still open is on the what's left page, kept current.",
     ],
     links: [
-      ["Contribute", "/docs/tooling/contributing"],
       ["What's left", "/docs/whats-left"],
       ["Packaging", "/docs/tooling/packaging"],
       ["Changelog", "/changelog"],
     ],
   },
   {
+    question: "What draws the window?",
+    paragraphs: [
+      "By default, rustx itself: Blitz for HTML and CSS (Stylo, the CSS engine of Firefox, Taffy for layout, Parley for text), Vello on the CPU for the pixels, and QuickJS-NG for React and the other npm libraries. One process, no web view to install, and in the repository's measurement a counter uses 32 MB resident instead of 154 MB plus 189 MB with the web view.",
+      "The system's web view (WebView2, WKWebView, WebKitGTK) is the other engine, behind the webview Cargo feature, for pages that need a whole browser: WebGL, remote content from JavaScript, localStorage, dropped files, developer tools.",
+    ],
+    links: [
+      ["Engines", "/docs/getting-started/engines"],
+      ["Cargo features", "/docs/tooling/features"],
+    ],
+  },
+  {
     question: "Which platforms work?",
     paragraphs: [
-      "Windows. It is written and measured, on real windows and real devices.",
-      "macOS and Linux compile, and the tests compile all three targets on any machine. Each call that is not written refuses by naming the platform and the file to write, instead of doing nothing. The window controls, such as frameless and full screen, are the part most tied to Windows.",
+      "The native engine: Linux, run in CI and on an X11 desktop. Windows is type-checked in CI; macOS is not compiled in CI. Neither has been run.",
+      "The webview engine: Windows, written and measured; Ubuntu and macOS, run on CI runners. The system modules (clipboard, dialogs, tray, shortcuts…) are complete on Windows; on Linux and macOS most are written, and the rest refuse by naming the platform and the capability.",
     ],
     links: [["Platforms", "/docs/the-system/platforms"]],
   },
   {
     question: "Why not Tauri or Electron?",
     paragraphs: [
-      "There is no benchmark here and no claim that rustx is better. The difference is where your code sits. In rustx, your Rust runs in the same process as the page's JavaScript. An onClick is a function call, not a serialized message, and props cross to a React component as V8 values.",
-      "If you want an installer, signing and an updater today, or a platform other than Windows, those tools have them and rustx does not. The page is drawn by a browser engine, CEF, which is Chromium. Your application logic is Rust, with no Node process beside it.",
+      "There is no benchmark here and no claim that rustx is better. The difference is where your code sits. Your pages are Rust compiled into the executable, and with the native engine the window, your Rust and the page's JavaScript share one thread: an onClick is a function call.",
+      "Tauri draws with the system web view, which rustx can also do; Electron ships Chromium and Node. rustx ships neither by default.",
     ],
     links: [
       ["Where code runs", "/docs/getting-started/where-code-runs"],
@@ -52,18 +62,38 @@ const ANSWERS: Answer[] = [
   {
     question: "Does it need Node?",
     paragraphs: [
-      "Not for an application that uses no npm library. You need Rust 1.88 or newer. CEF arrives with the cef crate on the first build.",
-      "If you use React libraries, Recharts, Tailwind or shadcn, you need Node and npm, as any project that uses them does.",
+      "Not for an application that uses no npm library. You need Rust 1.88 or newer; on Linux, the native engine also needs the fontconfig and xkbcommon development packages to build.",
+      "If you use React libraries, Recharts, Tailwind or shadcn, you need Node and npm at build time, as any project that uses them does. The bundle is compiled into the executable: users need no Node.",
     ],
     links: [["Installation", "/docs/getting-started/installation"]],
   },
   {
-    question: "How big is a built application?",
+    question: "Can a page call a server?",
     paragraphs: [
-      "Large, because the browser engine ships beside the executable. In one debug build on the development machine, libcef.dll was 281 MB and the locales folder 51 MB. The repository does not give a measured size for a release build, so this page does not either.",
-      "Release output is a folder of files and an .exe with a name, a version and an icon. The executable starts itself again as the engine's helper processes, so it must stay next to those files.",
+      "Through Rust. In the native engine, page JavaScript has no network: fetch reads the application's own files and data: URLs only. A call to an API is a Rust function: a native the page calls, or a task that writes state when the answer arrives. That also keeps keys and addresses out of the JavaScript bundle.",
     ],
-    links: [["Packaging", "/docs/tooling/packaging"]],
+    links: [
+      ["Network calls", "/docs/async/network-calls"],
+      ["The Rust bridge", "/docs/javascript-libraries/rust-bridge"],
+    ],
+  },
+  {
+    question: "How do I change the font, or add a dark mode?",
+    paragraphs: [
+      "With CSS, as on the web. Every window starts with a font on html and six colour variables (--rx-bg, --rx-fg, --rx-muted, --rx-border, --rx-accent, --rx-danger) that follow the system's light or dark setting; any rule you write wins over them. Ship a font in assets/ with @font-face. A theme switch is a let mut, a class on a wrapper, and rustx::data to remember the choice.",
+    ],
+    links: [
+      ["Fonts", "/docs/getting-started/fonts"],
+      ["Themes", "/docs/getting-started/themes"],
+      ["Every default", "/docs/getting-started/defaults"],
+    ],
+  },
+  {
+    question: "How do I test it?",
+    paragraphs: [
+      "cargo test for the logic. For the whole application, RUSTX_HEADLESS runs it with no window, driven by a script of clicks and checks, and fails on any JavaScript error, rejected promise, console.error or panic. It needs no display, so it runs in CI, and it never touches the machine it runs on: dialogs are cancelled, the clipboard is its own, files go to a folder of their own.",
+    ],
+    links: [["Headless testing", "/docs/tooling/headless"]],
   },
   {
     question: "How does it compare to writing React in a browser?",
@@ -81,7 +111,7 @@ const ANSWERS: Answer[] = [
     question: "Where does the state live?",
     paragraphs: [
       "In a let mut, and where you write it sets its scope. At the top of a file it is shared by the application, and it has a name, so it survives a rustx dev rebuild. Inside a component it is private, one cell per place in the tree, freed when the component leaves the screen.",
-      "The Rust code and V8 live in the renderer process. A second window has its own renderer process, so it has its own state.",
+      "It lives in your process, on the window's thread. A second window is the same executable started again, so it has its own state.",
     ],
     links: [
       ["State", "/docs/getting-started/state"],

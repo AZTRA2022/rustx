@@ -1,12 +1,22 @@
 ---
 title: "Testing"
-description: "Testing the Rust logic with cargo, and driving a real window with a scenario the way the repository does."
+description: "Three kinds of test: the Rust logic with cargo, the whole application headless in the native engine, and a real webview window driven by a scenario."
 ---
 
-Two kinds of test cover most of an application. Plain `cargo test` covers the
-Rust that has no window. A **scenario** covers what only a window can show. The
-repository's own applications use the second kind, and this page documents that
-harness as it is.
+Three kinds of test cover an application:
+
+| | engine | what it covers | where |
+|---|---|---|---|
+| `cargo test` | none | the Rust that has no window | below |
+| a **headless run** | native | the whole application, clicked and checked by a script, with no window and no display | [headless testing](/docs/tooling/headless) |
+| a **scenario** | webview, in practice | a page in a real window, reporting from its own JavaScript | below |
+
+Start with the first two. A headless run needs nothing added to the
+application, runs in CI without a display, and fails on any JavaScript error,
+rejected promise, `console.error` or panic. Scenarios came first and are still
+how the webview is tested: their script runs inside the page, and the native
+engine runs page scripts only once a library component is mounted, so a
+scenario is a webview tool.
 
 ## Logic: `cargo test`
 
@@ -151,7 +161,7 @@ the dashes of the crate name.
 
 ## In CI
 
-`.github/workflows/ci.yml` runs the gates on Windows, compiles on macOS and Linux, and runs the webview tests on Linux under Xvfb. Only the Windows job has been run by the author; the others were written from the documentation of each system.
+`.github/workflows/ci.yml` runs the gates on Windows, compiles on macOS and Linux, runs the webview tests on Linux under Xvfb, and runs the native engine's tests and every application's `headless.txt` on `ubuntu-latest` (the job `native`). Only the Windows job has been run by the author; the others were written from the documentation of each system.
 
 For the other checks, the repository runs these:
 

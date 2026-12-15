@@ -11,16 +11,16 @@ one place. This page says where.
 
 ## One executable, one window
 
-The executable the user started holds your Rust code and the window. The window
-is drawn by the webview the system already has: WebView2 on Windows, WKWebView
-on macOS, WebKitGTK on Linux. The page that webview shows holds a small
-interpreter and the JavaScript libraries you installed, and nothing of yours
-that is written in Rust.
+The executable the user started holds your Rust code and the window. Who draws
+the window depends on the [engine](/docs/getting-started/engines):
 
-| | |
-|---|---|
-| your **process** | runs your Rust code, owns the state and the window handle |
-| the **webview** | draws the DOM and runs the page's JavaScript |
+| | native engine (default) | webview engine |
+|---|---|---|
+| your **process** | runs your Rust code, owns the state, **and** draws the window: the document (Blitz), the pixels (Vello) and the page's JavaScript (QuickJS-NG), all on the window's thread | runs your Rust code, owns the state and the window handle |
+| the **web view** | — | WebView2, WKWebView or WebKitGTK: draws the DOM and runs the page's JavaScript, in processes of its own |
+
+Either way, the page holds the JavaScript libraries you installed and nothing
+of yours that is written in Rust.
 
 `App::new` opens the window and runs until it closes. A second window is the
 same executable started again, with its own state: see
@@ -39,7 +39,8 @@ on the thread that owns the window. That is the choice the rest follows from:
   once per frame. Nothing is rendered on a server and nothing is rebuilt from
   HTML;
 - a keystroke in a field reaches your handler after a short trip to the page
-  and back. The framework numbers each input, so a value it sends back that is
+  and back (in the native engine, the trip is a function call on the same
+  thread). The framework numbers each input, so a value it sends back that is
   older than what the user has typed is ignored and never overwrites it.
 
 ## Threads
@@ -57,7 +58,9 @@ which component has been drawing since. Work that waits goes in a task. See
 
 ## Where the JavaScript libraries are
 
-React, shadcn and the other libraries run in the page. A component of a library
+React, shadcn and the other libraries run in the page: in the web view's
+JavaScript engine, or, in the native engine, in QuickJS-NG, which starts the
+first time a page mounts a library component. A component of a library
 is a node that React draws inside the tree rustx draws. What passes between the
 two is JSON: `null`, a boolean, a number, a string, a list or an object of these.
 A function crosses only as a callback: the library calls it, and your Rust closure
@@ -78,11 +81,16 @@ Code in your own `.rsx` pages is never compiled to JavaScript. See
   only the window can do, such as obeying a window command.
 
 A native registered with `register_native` runs on the window thread while the
-page waits for it, so a slow one freezes the page. Short answers are what it is
+page waits for it (in the native engine there is no request at all: the
+JavaScript engine calls your closure directly), so a slow one freezes the page. Short answers are what it is
 for. For work that takes time, register it with `register_async_native`: the
 page gets a promise, the future runs on the async runtime, and the window keeps
 drawing and answering clicks until the promise settles, as with a Server Action
 awaited from a component.
+
+In the native engine, page JavaScript has **no network**: `fetch` reads only
+the application's own files and `data:` URLs. A call to a server is a Rust
+function, a native or a task. See [network calls](/docs/async/network-calls).
 
 Two windows are two processes, so two separate states. The `let mut` at the
 top of a page is not shared between them.
