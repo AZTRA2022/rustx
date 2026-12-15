@@ -19,6 +19,12 @@ window.__rustx_react = {
     container.appendChild(b);
     fetch("data:text/plain,ok%21").then((r) => r.text()).then((t) => b.setAttribute("data-fetch", t), (e) => b.setAttribute("data-fetch", "ERR " + e));
     new IntersectionObserver((es) => b.setAttribute("data-seen", String(es[0].isIntersecting))).observe(b);
+    const box = document.createElement("div");
+    box.style.cssText = "height: 50px; overflow: auto";
+    box.innerHTML = '<div style="height: 500px"></div>';
+    container.appendChild(box);
+    box.scrollTop = 120;
+    b.setAttribute("data-scroll", box.scrollTop + "/" + box.scrollHeight + "/" + box.clientHeight + "/" + innerWidth);
     new ResizeObserver((entries) => { b.setAttribute("data-w", String(Math.round(entries[0].contentRect.width))); }).observe(b);
   },
   unmount(container) { container.textContent = ""; },
@@ -44,6 +50,8 @@ fn react_nodes_are_built_in_the_window_and_get_its_events() {
     assert_eq!(text(&doc), "Hi&");
     doc.run_js(); // the next frame: the observer has seen the button's size
     assert!(doc.id_of_selector("button[data-w]").is_some(), "ResizeObserver never called back");
+    let scroll = { use blitz_dom::Document as _; let inner = doc.inner(); let id = inner.query_selector("button").ok().flatten().unwrap(); inner.get_node(id).and_then(|n| n.attr(blitz_dom::LocalName::from("data-scroll")).map(String::from)) };
+    assert_eq!(scroll.as_deref(), Some("120/500/50/800"), "scrollTop, scrollHeight, clientHeight, innerWidth");
     assert!(doc.id_of_selector("button[data-seen=true]").is_some(), "IntersectionObserver never called back");
     assert!(doc.id_of_selector("button[data-fetch='ok!']").is_some(), "fetch of a data: URL failed: {:?}", { use blitz_dom::Document as _; let inner = doc.inner(); let id = inner.query_selector("button").ok().flatten().unwrap(); inner.get_node(id).and_then(|n| n.attr(blitz_dom::LocalName::from("data-fetch")).map(String::from)) });
     assert!(doc.id_of_selector("button span.l").is_some() && doc.id_of_selector("button svg path").is_some());

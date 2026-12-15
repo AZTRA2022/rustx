@@ -12,6 +12,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use blitz_dom::Document as _;
+use blitz_dom::{ScrollBehavior, ScrollLogicalPosition};
 use rquickjs::{CatchResultExt, Context, Ctx, Function, Object, Runtime};
 use serde_json::Value as Json;
 
@@ -287,6 +288,71 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
             })
             .flatten()
             .unwrap_or_else(|| "[0,0,0,0]".into())
+        })?,
+    )?;
+    // Scrolling: `id < 0` is the viewport (`window.scrollX`, `scrollTo`).
+    host.set(
+        "metrics",
+        Function::new(ctx.clone(), |id: f64| -> String {
+            with_doc(|doc| {
+                let mut inner = doc.html.inner_mut();
+                inner.resolve_frame(blitz_traits::time::Timestamp::ZERO);
+                let root = inner.try_root_element().map(|r| r.id);
+                let node = if id < 0.0 { root? } else { doc.ids.get(&(id as u64)).copied()? };
+                let n = inner.get_node(node)?;
+                let offset = if Some(node) == root { inner.viewport_scroll() } else { *n.scroll_offset() };
+                Some(format!(
+                    "[{},{},{},{},{},{}]",
+                    offset.x,
+                    offset.y,
+                    n.scroll_width(),
+                    n.scroll_height(),
+                    n.client_width(),
+                    n.client_height()
+                ))
+            })
+            .flatten()
+            .unwrap_or_else(|| "[0,0,0,0,0,0]".into())
+        })?,
+    )?;
+    host.set(
+        "scroll",
+        Function::new(ctx.clone(), |id: f64, x: f64, y: f64, by: bool, smooth: bool| {
+            with_doc(|doc| {
+                let mut inner = doc.html.inner_mut();
+                let node = if id < 0.0 { inner.try_root_element().map(|r| r.id) } else { doc.ids.get(&(id as u64)).copied() };
+                let Some(node) = node else { return };
+                let behavior = if smooth { ScrollBehavior::Smooth } else { ScrollBehavior::Auto };
+                if by {
+                    inner.scroll_by(node, x, y, behavior);
+                } else {
+                    inner.scroll_to(node, x, y, behavior);
+                }
+            });
+        })?,
+    )?;
+    host.set(
+        "scrollIntoView",
+        Function::new(ctx.clone(), |id: f64, block: String, inline: String, smooth: bool| {
+            let position = |p: &str, default| match p {
+                "start" => ScrollLogicalPosition::Start,
+                "center" => ScrollLogicalPosition::Center,
+                "end" => ScrollLogicalPosition::End,
+                "nearest" => ScrollLogicalPosition::Nearest,
+                _ => default,
+            };
+            with_doc(|doc| {
+                let Some(node) = doc.ids.get(&(id as u64)).copied() else { return };
+                let mut inner = doc.html.inner_mut();
+                inner.resolve_frame(blitz_traits::time::Timestamp::ZERO);
+                let behavior = if smooth { ScrollBehavior::Smooth } else { ScrollBehavior::Auto };
+                inner.scroll_into_view(
+                    node,
+                    behavior,
+                    position(&block, ScrollLogicalPosition::Start),
+                    position(&inline, ScrollLogicalPosition::Nearest),
+                );
+            });
         })?,
     )?;
     host.set(

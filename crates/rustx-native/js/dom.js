@@ -578,17 +578,26 @@
     get offsetLeft() { return this.getBoundingClientRect().left; }
     get offsetTop() { return this.getBoundingClientRect().top; }
     get offsetParent() { return this.parentElement; }
-    get clientWidth() { return this.offsetWidth; }
-    get clientHeight() { return this.offsetHeight; }
-    get scrollWidth() { return this.offsetWidth; }
-    get scrollHeight() { return this.offsetHeight; }
+    // Scrolling, from Blitz: [left, top, scrollWidth, scrollHeight, clientWidth, clientHeight].
+    _metrics() { flush(); return JSON.parse(host.metrics(this._id)); }
+    get clientWidth() { return this._metrics()[4]; }
+    get clientHeight() { return this._metrics()[5]; }
+    get scrollWidth() { return this._metrics()[2]; }
+    get scrollHeight() { return this._metrics()[3]; }
     get clientTop() { return 0; }
     get clientLeft() { return 0; }
-    scrollTop = 0;
-    scrollLeft = 0;
-    scrollIntoView() {}
-    scrollTo() {}
-    scrollBy() {}
+    get scrollLeft() { return this._metrics()[0]; }
+    set scrollLeft(v) { flush(); host.scroll(this._id, +v || 0, this.scrollTop, false, false); }
+    get scrollTop() { return this._metrics()[1]; }
+    set scrollTop(v) { flush(); host.scroll(this._id, this.scrollLeft, +v || 0, false, false); }
+    scrollIntoView(arg) {
+      flush();
+      const o = typeof arg === "object" && arg ? arg : { block: arg === false ? "end" : "start" };
+      host.scrollIntoView(this._id, o.block || "start", o.inline || "nearest", o.behavior === "smooth");
+    }
+    scrollTo(a, b) { scrollCall(this._id, a, b, false); }
+    scroll(a, b) { scrollCall(this._id, a, b, false); }
+    scrollBy(a, b) { scrollCall(this._id, a, b, true); }
     focus() {
       flush();
       host.focus(this._id);
@@ -921,6 +930,19 @@
 
   // `fetch` of the application's own files and of `data:` URLs; anything on
   // the network goes through a Rust command instead.
+  // `el.scrollTo(x, y)` or `el.scrollTo({ left, top, behavior })`; id -1 is the viewport.
+  function scrollCall(id, a, b, by) {
+    flush();
+    let x, y, smooth = false;
+    if (typeof a === "object" && a) {
+      const m = by ? [0, 0] : JSON.parse(host.metrics(id));
+      x = a.left != null ? +a.left : m[0];
+      y = a.top != null ? +a.top : m[1];
+      smooth = a.behavior === "smooth";
+    } else { x = +a || 0; y = +b || 0; }
+    host.scroll(id, x, y, by, smooth);
+  }
+
   class Headers {
     constructor(init) {
       this.map = new Map();
@@ -993,7 +1015,11 @@
     devicePixelRatio: 1,
     get innerWidth() { return host.viewport()[0]; },
     get innerHeight() { return host.viewport()[1]; },
-    scrollX: 0, scrollY: 0, pageXOffset: 0, pageYOffset: 0,
+    get scrollX() { return JSON.parse(host.metrics(-1))[0]; },
+    get scrollY() { return JSON.parse(host.metrics(-1))[1]; },
+    get pageXOffset() { return this.scrollX; },
+    get pageYOffset() { return this.scrollY; },
+    
     Node, Element, HTMLElement, SVGElement, Text, Comment, CharacterData, DocumentFragment, Document, EventTarget,
     Event, UIEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, FocusEvent, InputEvent, CustomEvent,
     setTimeout: (fn, ms, ...args) => addTimer(fn, ms, args, false),
@@ -1056,8 +1082,9 @@
     close() {},
     focus() {},
     blur() {},
-    scrollTo() {},
-    scroll() {},
+    scrollTo(a, b) { scrollCall(-1, a, b, false); },
+    scroll(a, b) { scrollCall(-1, a, b, false); },
+    scrollBy(a, b) { scrollCall(-1, a, b, true); },
     alert() {},
     confirm: () => false,
     prompt: () => null,
@@ -1131,7 +1158,10 @@
   win.HTMLImageElement = htmlClasses.Image;
   win.HTMLTextAreaElement = htmlClasses.TextArea;
   win.HTMLIFrameElement = htmlClasses.IFrame;
-  Object.assign(g, win);
+  // Descriptors, not values: `innerWidth` and `scrollY` stay live getters.
+  for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(win))) {
+    try { Object.defineProperty(g, k, { ...d, configurable: true }); } catch (_) { try { g[k] = win[k]; } catch (_) {} }
+  }
 
   // ------------------------------------------------ what the host calls
   // A window event, at the node the host found under it (`target`), with the
