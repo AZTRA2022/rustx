@@ -33,8 +33,8 @@ use std::time::{Duration, Instant};
 use blitz_dom::{Document as _, DocumentConfig, UserAgentStylesheet};
 use blitz_html::HtmlDocument;
 use blitz_traits::events::{
-    BlitzKeyEvent, BlitzPointerEvent, BlitzPointerId, KeyState, MouseEventButton, MouseEventButtons, PointerCoords,
-    PointerDetails, UiEvent, UiEventData,
+    BlitzKeyEvent, BlitzPointerEvent, BlitzPointerId, KeyState, MouseEventButton,
+    MouseEventButtons, PointerCoords, PointerDetails, UiEvent, UiEventData,
 };
 use blitz_traits::shell::Viewport;
 use keyboard_types::{Code, Key, Location, Modifiers, NamedKey};
@@ -65,17 +65,23 @@ pub struct Session {
     on_tick: Box<dyn Fn()>,
     /// The clock of CSS animations and transitions: time since opening.
     started: Instant,
+    /// Frames as the window paints them: only what changed.
+    painter: crate::damage::Painter,
+    whole: Vec<u8>,
 }
 
 impl Session {
     /// Load the application's page, mount it, run the first frame.
     pub fn open(config: &Config, hooks: Hooks, size: (u32, u32)) -> Session {
-        let (html, page_scripts) = crate::page::load(&config.root, &config.entry, config.document.as_deref());
+        let (html, page_scripts) =
+            crate::page::load(&config.root, &config.entry, config.document.as_deref());
         let html = HtmlDocument::from_html(
             &html,
             DocumentConfig {
                 base_url: Some(crate::net::ORIGIN.to_string()),
-                net_provider: Some(Arc::new(crate::net::Files { root: config.root.clone() })),
+                net_provider: Some(Arc::new(crate::net::Files {
+                    root: config.root.clone(),
+                })),
                 ua_stylesheets: vec![UserAgentStylesheet::default_sheet()],
                 font_ctx: crate::fonts::context(),
                 ..Default::default()
@@ -84,14 +90,23 @@ impl Session {
         let mut doc = NativeDoc::new(html);
         doc.scripts = config.scripts.iter().cloned().chain(page_scripts).collect();
         doc.root = config.root.clone();
-        doc.inner_mut().set_viewport(Viewport { window_size: size, ..Default::default() });
+        doc.inner_mut().set_viewport(Viewport {
+            window_size: size,
+            ..Default::default()
+        });
         crate::window::install();
         #[cfg(feature = "js")]
         crate::js::install();
         rustx_webview::engine::set_waker(|| {});
         let ids = doc.element_ids();
         rustx_webview::engine::ready(ids);
-        let mut session = Session { doc, on_tick: hooks.on_tick, started: Instant::now() };
+        let mut session = Session {
+            doc,
+            on_tick: hooks.on_tick,
+            started: Instant::now(),
+            painter: crate::damage::Painter::new(),
+            whole: Vec::new(),
+        };
         session.frames(2);
         session
     }
@@ -132,16 +147,32 @@ impl Session {
     /// The text of the first element `selector` matches.
     pub fn text(&self, selector: &str) -> Result<String, String> {
         let node = self.node(selector)?;
-        Ok(self.doc.inner().get_node(node).map(|n| n.text_content()).unwrap_or_default())
+        Ok(self
+            .doc
+            .inner()
+            .get_node(node)
+            .map(|n| n.text_content())
+            .unwrap_or_default())
     }
 
     fn pointer(&mut self, x: f32, y: f32, down: Option<bool>) {
         let event = BlitzPointerEvent {
             id: BlitzPointerId::MOUSE,
             is_primary: true,
-            coords: PointerCoords { page_x: x, page_y: y, screen_x: x, screen_y: y, client_x: x, client_y: y },
+            coords: PointerCoords {
+                page_x: x,
+                page_y: y,
+                screen_x: x,
+                screen_y: y,
+                client_x: x,
+                client_y: y,
+            },
             button: MouseEventButton::Main,
-            buttons: if down == Some(true) { MouseEventButtons::Primary } else { MouseEventButtons::None },
+            buttons: if down == Some(true) {
+                MouseEventButtons::Primary
+            } else {
+                MouseEventButtons::None
+            },
             mods: Modifiers::empty(),
             details: PointerDetails::default(),
             element: Default::default(),
@@ -165,9 +196,15 @@ impl Session {
             .get_client_bounding_rect(node)
             .ok_or_else(|| format!("`{selector}` has no box"))?;
         if rect.width <= 0.0 || rect.height <= 0.0 {
-            return Err(format!("`{selector}` is not visible ({} x {})", rect.width, rect.height));
+            return Err(format!(
+                "`{selector}` is not visible ({} x {})",
+                rect.width, rect.height
+            ));
         }
-        let (x, y) = ((rect.x + rect.width / 2.0) as f32, (rect.y + rect.height / 2.0) as f32);
+        let (x, y) = (
+            (rect.x + rect.width / 2.0) as f32,
+            (rect.y + rect.height / 2.0) as f32,
+        );
         self.pointer(x, y, None);
         self.pointer(x, y, Some(true));
         self.pointer(x, y, Some(false));
@@ -202,9 +239,17 @@ impl Session {
                 is_auto_repeating: false,
                 is_composing: false,
                 state,
-                text: if state == KeyState::Pressed { text.clone() } else { None },
+                text: if state == KeyState::Pressed {
+                    text.clone()
+                } else {
+                    None
+                },
             };
-            let data = if state == KeyState::Pressed { UiEventData::KeyDown(event) } else { UiEventData::KeyUp(event) };
+            let data = if state == KeyState::Pressed {
+                UiEventData::KeyDown(event)
+            } else {
+                UiEventData::KeyUp(event)
+            };
             self.doc.handle_ui_event(UiEvent::untimed(data));
         }
         self.frame();
@@ -232,12 +277,36 @@ impl Session {
         let mut inner = self.doc.inner_mut();
         renderer.render(
             |p| {
-                p.fill(peniko::Fill::NonZero, kurbo::Affine::IDENTITY, peniko::Color::WHITE, None, &kurbo::Rect::new(0.0, 0.0, w as f64, h as f64), AntiAliasing::Enabled);
+                p.fill(
+                    peniko::Fill::NonZero,
+                    kurbo::Affine::IDENTITY,
+                    peniko::Color::WHITE,
+                    None,
+                    &kurbo::Rect::new(0.0, 0.0, w as f64, h as f64),
+                    AntiAliasing::Enabled,
+                );
                 blitz_paint::paint_scene(p, &mut inner, scale, w, h, 0, 0);
             },
             &mut pixels,
         );
         (w, h, pixels)
+    }
+
+    /// Paint as the window does: what changed since the last frame (its
+    /// buffer keeps the rest). Returns the share of the window painted.
+    pub fn paint_changed(&mut self) -> f64 {
+        let (w, h) = self.doc.inner().viewport().window_size;
+        let scale = self.doc.inner().viewport().scale_f64();
+        self.doc.inner_mut().resolve_at_frame_time();
+        let mut inner = self.doc.inner_mut();
+        let scene = crate::damage::record(w, h, |p| blitz_paint::paint_scene(p, &mut inner, scale, w, h, 0, 0));
+        drop(inner);
+        self.whole.resize((w * h * 4) as usize, 0);
+        match self.painter.paint(scene, w, h, 1, &mut self.whole) {
+            crate::damage::Painted::Nothing => 0.0,
+            crate::damage::Painted::Whole => 1.0,
+            crate::damage::Painted::Part(r) => r.area() / (w as f64 * h as f64),
+        }
     }
 
     /// The window as a PNG file.
@@ -255,6 +324,7 @@ impl Session {
     /// given), restyle, lay out and paint: the time of one, median and worst.
     pub fn bench(&mut self, n: usize, selector: Option<&str>) -> Result<String, String> {
         let mut times = Vec::with_capacity(n);
+        let mut styles = Vec::with_capacity(n);
         for _ in 0..n {
             let start = Instant::now();
             if let Some(selector) = selector {
@@ -262,13 +332,23 @@ impl Session {
             } else {
                 self.frame();
             }
-            self.paint();
+            let resolve = Instant::now();
+            self.doc.inner_mut().resolve_at_frame_time();
+            styles.push((resolve.elapsed() + (resolve - start)).as_secs_f64() * 1000.0);
+            self.paint_changed();
             times.push(start.elapsed().as_secs_f64() * 1000.0);
         }
-        times.sort_by(f64::total_cmp);
-        let median = times[times.len() / 2];
-        let worst = times[times.len() - 1];
-        Ok(format!("{n} frames: median {median:.2} ms, worst {worst:.2} ms"))
+        let median = |v: &mut Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            v[v.len() / 2]
+        };
+        let worst = times.iter().copied().fold(0.0, f64::max);
+        let style = median(&mut styles);
+        let all = median(&mut times);
+        Ok(format!(
+            "{n} frames: median {all:.2} ms (script, style and layout {style:.2} ms; paint {:.2} ms), worst {worst:.2} ms",
+            all - style
+        ))
     }
 
     /// What a person could click: controls, links, ARIA widgets, and every
@@ -276,9 +356,15 @@ impl Session {
     fn clickables(&self) -> Vec<blitz_dom::NodeId> {
         const SELECTOR: &str = "button, a, summary, label, select, input[type=checkbox], input[type=radio], input[type=submit], [role=button], [role=tab], [role=menuitem], [role=checkbox], [role=switch], [role=option], [tabindex]";
         let inner = self.doc.inner();
-        let mut out: Vec<blitz_dom::NodeId> = inner.query_selector_all(SELECTOR).map(|v| v.into_iter().collect()).unwrap_or_default();
+        let mut out: Vec<blitz_dom::NodeId> = inner
+            .query_selector_all(SELECTOR)
+            .map(|v| v.into_iter().collect())
+            .unwrap_or_default();
         for (id, kind) in &self.doc.listening {
-            if matches!(kind.as_str(), "click" | "pointerdown" | "mousedown" | "pointerup") {
+            if matches!(
+                kind.as_str(),
+                "click" | "pointerdown" | "mousedown" | "pointerup"
+            ) {
                 if let Some(node) = self.doc.ids.get(id) {
                     out.push(*node);
                 }
@@ -286,7 +372,11 @@ impl Session {
         }
         out.sort();
         out.dedup();
-        out.retain(|n| inner.get_client_bounding_rect(*n).is_some_and(|r| r.width > 0.0 && r.height > 0.0));
+        out.retain(|n| {
+            inner
+                .get_client_bounding_rect(*n)
+                .is_some_and(|r| r.width > 0.0 && r.height > 0.0)
+        });
         out
     }
 
@@ -307,14 +397,24 @@ impl Session {
             let node = targets[(state % targets.len() as u64) as usize];
             let what = self.describe(node);
             let before = failures();
-            let rect = self.doc.inner().get_client_bounding_rect(node).ok_or("no box")?;
-            let (x, y) = ((rect.x + rect.width / 2.0) as f32, (rect.y + rect.height / 2.0) as f32);
+            let rect = self
+                .doc
+                .inner()
+                .get_client_bounding_rect(node)
+                .ok_or("no box")?;
+            let (x, y) = (
+                (rect.x + rect.width / 2.0) as f32,
+                (rect.y + rect.height / 2.0) as f32,
+            );
             self.pointer(x, y, None);
             self.pointer(x, y, Some(true));
             self.pointer(x, y, Some(false));
             self.frames(2);
             if failures() > before {
-                return Err(format!("click {} of {n} on {what} failed (above)", round + 1));
+                return Err(format!(
+                    "click {} of {n} on {what} failed (above)",
+                    round + 1
+                ));
             }
         }
         Ok(())
@@ -323,8 +423,12 @@ impl Session {
     /// `<button#id.class> "text"`, to say which element it was.
     fn describe(&self, node: blitz_dom::NodeId) -> String {
         let inner = self.doc.inner();
-        let Some(n) = inner.get_node(node) else { return "?".into() };
-        let Some(e) = n.element_data() else { return "?".into() };
+        let Some(n) = inner.get_node(node) else {
+            return "?".into();
+        };
+        let Some(e) = n.element_data() else {
+            return "?".into();
+        };
         let mut out = format!("<{}", e.name.local);
         if let Some(id) = e.attr(blitz_dom::local_name!("id")) {
             out.push_str(&format!("#{id}"));
@@ -334,7 +438,14 @@ impl Session {
                 out.push_str(&format!(".{c}"));
             }
         }
-        let text: String = n.text_content().split_whitespace().collect::<Vec<_>>().join(" ").chars().take(40).collect();
+        let text: String = n
+            .text_content()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(40)
+            .collect();
         format!("{out}> {text:?}")
     }
 
@@ -344,8 +455,12 @@ impl Session {
         let rest = rest.trim();
         // `<selector> '<text>'`: the text is the last quoted part.
         let quoted = || -> Result<(&str, &str), String> {
-            let open = rest.find('\'').ok_or_else(|| format!("`{step}`: the text goes between ' '"))?;
-            let text = rest[open + 1..].strip_suffix('\'').ok_or_else(|| format!("`{step}`: the text is not closed"))?;
+            let open = rest
+                .find('\'')
+                .ok_or_else(|| format!("`{step}`: the text goes between ' '"))?;
+            let text = rest[open + 1..]
+                .strip_suffix('\'')
+                .ok_or_else(|| format!("`{step}`: the text is not closed"))?;
             Ok((rest[..open].trim(), text))
         };
         match verb {
@@ -361,18 +476,28 @@ impl Session {
             "expect" => {
                 let (selector, wanted) = quoted()?;
                 let got = self.text(selector)?;
-                if got.contains(wanted) { Ok(()) } else { Err(format!("`{selector}` reads {got:?}, not {wanted:?}")) }
+                if got.contains(wanted) {
+                    Ok(())
+                } else {
+                    Err(format!("`{selector}` reads {got:?}, not {wanted:?}"))
+                }
             }
             "absent" => match self.node(rest) {
                 Ok(_) => Err(format!("`{rest}` is there")),
                 Err(_) => Ok(()),
             },
             "frames" => {
-                self.frames(rest.parse().map_err(|_| format!("`{step}`: a number of frames"))?);
+                self.frames(
+                    rest.parse()
+                        .map_err(|_| format!("`{step}`: a number of frames"))?,
+                );
                 Ok(())
             }
             "wait" => {
-                self.wait(rest.parse().map_err(|_| format!("`{step}`: a number of ms"))?);
+                self.wait(
+                    rest.parse()
+                        .map_err(|_| format!("`{step}`: a number of ms"))?,
+                );
                 Ok(())
             }
             "go" => {
@@ -381,21 +506,42 @@ impl Session {
                 Ok(())
             }
             "count" => {
-                let (selector, n) = rest.rsplit_once(char::is_whitespace).ok_or_else(|| format!("`{step}`: count <selector> <n>"))?;
+                let (selector, n) = rest
+                    .rsplit_once(char::is_whitespace)
+                    .ok_or_else(|| format!("`{step}`: count <selector> <n>"))?;
                 let wanted: usize = n.parse().map_err(|_| format!("`{step}`: a number"))?;
-                let got = self.doc.inner().query_selector_all(selector.trim()).map_err(|_| format!("`{selector}` is not a selector"))?.len();
-                if got == wanted { Ok(()) } else { Err(format!("{got} elements match `{selector}`, not {wanted}")) }
+                let got = self
+                    .doc
+                    .inner()
+                    .query_selector_all(selector.trim())
+                    .map_err(|_| format!("`{selector}` is not a selector"))?
+                    .len();
+                if got == wanted {
+                    Ok(())
+                } else {
+                    Err(format!("{got} elements match `{selector}`, not {wanted}"))
+                }
             }
             "shot" => self.screenshot(rest),
             "monkey" => {
                 let mut parts = rest.split_whitespace();
-                let n = parts.next().and_then(|n| n.parse().ok()).ok_or_else(|| format!("`{step}`: monkey <n> [seed]"))?;
+                let n = parts
+                    .next()
+                    .and_then(|n| n.parse().ok())
+                    .ok_or_else(|| format!("`{step}`: monkey <n> [seed]"))?;
                 let seed = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0x5eed);
                 self.monkey(n, seed)
             }
             "bench" => {
-                let (n, selector) = rest.split_once(char::is_whitespace).map(|(n, s)| (n, Some(s.trim()))).unwrap_or((rest, None));
-                let report = self.bench(n.parse().map_err(|_| format!("`{step}`: bench <n> [selector]"))?, selector)?;
+                let (n, selector) = rest
+                    .split_once(char::is_whitespace)
+                    .map(|(n, s)| (n, Some(s.trim())))
+                    .unwrap_or((rest, None));
+                let report = self.bench(
+                    n.parse()
+                        .map_err(|_| format!("`{step}`: bench <n> [selector]"))?,
+                    selector,
+                )?;
                 println!("bench: {report}");
                 Ok(())
             }
@@ -404,7 +550,9 @@ impl Session {
                 Ok(())
             }
             "" => Ok(()),
-            other => Err(format!("`{other}` is not a step (click, type, key, expect, absent, count, go, frames, wait, shot, bench, monkey, print)")),
+            other => Err(format!(
+                "`{other}` is not a step (click, type, key, expect, absent, count, go, frames, wait, shot, bench, monkey, print)"
+            )),
         }
     }
 
@@ -413,7 +561,11 @@ impl Session {
     pub fn run_script(&mut self, script: &str) -> Result<(), String> {
         // Failures while the page opened count as much as later ones.
         let before = 0;
-        for step in script.split([';', '\n']).map(str::trim).filter(|s| !s.is_empty()) {
+        for step in script
+            .split([';', '\n'])
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             let failures_before = failures();
             self.step(step).map_err(|e| format!("{step}: {e}"))?;
             if failures() > failures_before {
@@ -462,14 +614,19 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
     let script = std::env::var("RUSTX_HEADLESS").unwrap_or_default();
     // No frame for a minute: something waits for a person (a dialog, a
     // prompt, a lock), and a test must say so instead of hanging.
-    let quiet: u64 = std::env::var("RUSTX_HEADLESS_TIMEOUT").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
+    let quiet: u64 = std::env::var("RUSTX_HEADLESS_TIMEOUT")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(60);
     std::thread::spawn(move || {
         let mut last = FRAMES.load(Ordering::Relaxed);
         loop {
             std::thread::sleep(Duration::from_secs(quiet));
             let now = FRAMES.load(Ordering::Relaxed);
             if now == last {
-                eprintln!("rustx-native headless: FAILED: no frame for {quiet} s: the page waits for something (a dialog, a lock, a loop)");
+                eprintln!(
+                    "rustx-native headless: FAILED: no frame for {quiet} s: the page waits for something (a dialog, a lock, a loop)"
+                );
                 std::process::exit(1);
             }
             last = now;
@@ -484,7 +641,10 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
     // `RUSTX_HEADLESS_SIZE=1920x1080`: the window's size in pixels.
     let (w, h) = std::env::var("RUSTX_HEADLESS_SIZE")
         .ok()
-        .and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
+        .and_then(|s| {
+            s.split_once('x')
+                .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+        })
         .unwrap_or((config.size.0.max(1), config.size.1.max(1)));
     let mut session = Session::open(&config, hooks, (w, h));
     match session.run_script(&script) {
@@ -495,7 +655,10 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
         }
         Err(why) => {
             eprintln!("rustx-native headless: FAILED: {why}");
-            eprintln!("--- the page's text:\n{}", session.text("body").unwrap_or_default());
+            eprintln!(
+                "--- the page's text:\n{}",
+                session.text("body").unwrap_or_default()
+            );
             std::process::exit(1)
         }
     }

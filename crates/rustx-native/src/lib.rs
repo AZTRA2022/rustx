@@ -17,6 +17,7 @@
 mod apply;
 #[cfg(feature = "js")]
 mod canvas;
+mod damage;
 mod events;
 mod fonts;
 pub mod headless;
@@ -28,6 +29,10 @@ mod memtrace;
 mod net;
 mod page;
 mod render;
+#[cfg(feature = "webgl")]
+mod webgl;
+#[cfg(feature = "webgl")]
+mod webgl_consts;
 mod window;
 
 pub use apply::NativeDoc;

@@ -34,9 +34,22 @@ png = "0.17"
 rquickjs = { version = "0.15", optional = true }
 parley = "0.14"
 
+[dependencies.glow]
+version = "0.18"
+optional = true
+
+[dependencies.khronos-egl]
+version = "6"
+optional = true
+default-features = false
+features = ["1_5", "dynamic"]
+
 [features]
-default = ["js"]
+default = ["js", "webgl"]
 js = ["dep:rquickjs"]
+# WebGL 1 and 2 on the system's OpenGL ES 3 (EGL, loaded at run time: a
+# machine without it answers null to getContext("webgl2")).
+webgl = ["js", "dep:glow", "dep:khronos-egl"]
 a11y = ["blitz-shell/accessibility"]
 # Live heap at each start-up step, on stderr.
 mem-trace = []

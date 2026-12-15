@@ -71,14 +71,23 @@ window.__rustx_react = {
 
 #[test]
 fn react_nodes_are_built_in_the_window_and_get_its_events() {
-    let html = blitz_html::HtmlDocument::from_html("<html><head></head><body><div id=app></div></body></html>", Default::default());
+    let html = blitz_html::HtmlDocument::from_html(
+        "<html><head></head><body><div id=app></div></body></html>",
+        Default::default(),
+    );
     let mut doc = rustx_native::NativeDoc::new(html);
     {
         use blitz_dom::Document as _;
-        doc.inner_mut().set_viewport(blitz_traits::shell::Viewport { window_size: (800, 600), ..Default::default() });
+        doc.inner_mut().set_viewport(blitz_traits::shell::Viewport {
+            window_size: (800, 600),
+            ..Default::default()
+        });
     }
     doc.set_scripts(vec![BRIDGE.to_string()]);
-    doc.apply(&[json!(["by", 1, "app"]), json!(["fm", 1, "Hello", {"label": "Hi"}, []])]);
+    doc.apply(&[
+        json!(["by", 1, "app"]),
+        json!(["fm", 1, "Hello", {"label": "Hi"}, []]),
+    ]);
     doc.run_js();
     let text = |doc: &rustx_native::NativeDoc| {
         let inner = doc.inner();
@@ -87,17 +96,43 @@ fn react_nodes_are_built_in_the_window_and_get_its_events() {
     };
     assert_eq!(text(&doc), "Hi&");
     doc.run_js(); // the next frame: the observer has seen the button's size
-    assert!(doc.id_of_selector("button[data-w]").is_some(), "ResizeObserver never called back");
-    let scroll = { use blitz_dom::Document as _; let inner = doc.inner(); let id = inner.query_selector("button").ok().flatten().unwrap(); inner.get_node(id).and_then(|n| n.attr(blitz_dom::LocalName::from("data-scroll")).map(String::from)) };
-    assert_eq!(scroll.as_deref(), Some("120/500/50/800"), "scrollTop, scrollHeight, clientHeight, innerWidth");
+    assert!(
+        doc.id_of_selector("button[data-w]").is_some(),
+        "ResizeObserver never called back"
+    );
+    let scroll = {
+        use blitz_dom::Document as _;
+        let inner = doc.inner();
+        let id = inner.query_selector("button").ok().flatten().unwrap();
+        inner.get_node(id).and_then(|n| {
+            n.attr(blitz_dom::LocalName::from("data-scroll"))
+                .map(String::from)
+        })
+    };
+    assert_eq!(
+        scroll.as_deref(),
+        Some("120/500/50/800"),
+        "scrollTop, scrollHeight, clientHeight, innerWidth"
+    );
     {
         // The canvas: red square top left, blue disc centred at (75, 75), nothing between.
         use blitz_dom::Document as _;
         let inner = doc.inner();
-        let canvas = inner.query_selector("canvas").ok().flatten().expect("a canvas");
-        let image = inner.get_node(canvas).and_then(|n| n.element_data()).and_then(|e| e.raster_image_data()).expect("the canvas was painted");
+        let canvas = inner
+            .query_selector("canvas")
+            .ok()
+            .flatten()
+            .expect("a canvas");
+        let image = inner
+            .get_node(canvas)
+            .and_then(|n| n.element_data())
+            .and_then(|e| e.raster_image_data())
+            .expect("the canvas was painted");
         assert_eq!((image.width, image.height), (100, 100));
-        let px = |x: usize, y: usize| { let i = (y * 100 + x) * 4; image.data.data()[i..i + 4].to_vec() };
+        let px = |x: usize, y: usize| {
+            let i = (y * 100 + x) * 4;
+            image.data.data()[i..i + 4].to_vec()
+        };
         assert_eq!(px(10, 10), [255, 0, 0, 255], "red square");
         assert_eq!(px(75, 75), [0, 0, 255, 255], "blue disc");
         assert_eq!(px(75, 20)[3], 0, "transparent elsewhere");
@@ -106,28 +141,97 @@ fn react_nodes_are_built_in_the_window_and_get_its_events() {
         use blitz_dom::Document as _;
         let inner = doc.inner();
         let id = inner.query_selector("button").ok().flatten().unwrap();
-        let pixels: Vec<i32> = inner.get_node(id).and_then(|n| n.attr(blitz_dom::LocalName::from("data-pixels")).map(String::from)).unwrap_or_default().split(',').filter_map(|v| v.parse().ok()).collect();
+        let pixels: Vec<i32> = inner
+            .get_node(id)
+            .and_then(|n| {
+                n.attr(blitz_dom::LocalName::from("data-pixels"))
+                    .map(String::from)
+            })
+            .unwrap_or_default()
+            .split(',')
+            .filter_map(|v| v.parse().ok())
+            .collect();
         let want = [255, 0, 0, 255, 0, 128, 0, 128, 255, 0, 0, 255];
-        assert!(pixels.len() == 12 && pixels.iter().zip(want).all(|(a, b)| (a - b).abs() <= 2), "getImageData, putImageData, drawImage: {pixels:?}");
+        assert!(
+            pixels.len() == 12 && pixels.iter().zip(want).all(|(a, b)| (a - b).abs() <= 2),
+            "getImageData, putImageData, drawImage: {pixels:?}"
+        );
     }
-    assert!(doc.id_of_selector("button[data-webgl=null]").is_some(), "no WebGL: getContext answers null");
-    assert!(doc.id_of_selector("button[data-oninput=true]").is_some(), "on* handler properties exist");
-    assert!(doc.id_of_selector("button[data-proto-value='via-proto,function,function']").is_some(), "value and checked are the controls' own accessors");
-    assert!(doc.id_of_selector("button[data-walk='a,button,input|id']").is_some(), "TreeWalker: skip enters, reject does not; ids with ':': {:?}", { use blitz_dom::Document as _; let inner = doc.inner(); let id = inner.query_selector("button.big").ok().flatten().unwrap(); inner.get_node(id).and_then(|n| n.attr(blitz_dom::LocalName::from("data-walk")).map(String::from)) });
-    assert!(doc.id_of_selector("button[data-seen=true]").is_some(), "IntersectionObserver never called back");
-    assert!(doc.id_of_selector("button[data-fetch='ok!']").is_some(), "fetch of a data: URL failed: {:?}", { use blitz_dom::Document as _; let inner = doc.inner(); let id = inner.query_selector("button").ok().flatten().unwrap(); inner.get_node(id).and_then(|n| n.attr(blitz_dom::LocalName::from("data-fetch")).map(String::from)) });
-    assert!(doc.id_of_selector("button span.l").is_some() && doc.id_of_selector("button svg path").is_some());
+    assert!(
+        doc.id_of_selector("button[data-webgl=null]").is_some(),
+        "no WebGL: getContext answers null"
+    );
+    assert!(
+        doc.id_of_selector("button[data-oninput=true]").is_some(),
+        "on* handler properties exist"
+    );
+    assert!(
+        doc.id_of_selector("button[data-proto-value='via-proto,function,function']")
+            .is_some(),
+        "value and checked are the controls' own accessors"
+    );
+    assert!(
+        doc.id_of_selector("button[data-walk='a,button,input|id']")
+            .is_some(),
+        "TreeWalker: skip enters, reject does not; ids with ':': {:?}",
+        {
+            use blitz_dom::Document as _;
+            let inner = doc.inner();
+            let id = inner.query_selector("button.big").ok().flatten().unwrap();
+            inner.get_node(id).and_then(|n| {
+                n.attr(blitz_dom::LocalName::from("data-walk"))
+                    .map(String::from)
+            })
+        }
+    );
+    assert!(
+        doc.id_of_selector("button[data-seen=true]").is_some(),
+        "IntersectionObserver never called back"
+    );
+    assert!(
+        doc.id_of_selector("button[data-fetch='ok!']").is_some(),
+        "fetch of a data: URL failed: {:?}",
+        {
+            use blitz_dom::Document as _;
+            let inner = doc.inner();
+            let id = inner.query_selector("button").ok().flatten().unwrap();
+            inner.get_node(id).and_then(|n| {
+                n.attr(blitz_dom::LocalName::from("data-fetch"))
+                    .map(String::from)
+            })
+        }
+    );
+    assert!(
+        doc.id_of_selector("button span.l").is_some()
+            && doc.id_of_selector("button svg path").is_some()
+    );
     {
         let inner = doc.inner();
-        let button = inner.query_selector("button.big").unwrap().expect("the button is in the Blitz document");
-        assert_eq!(inner.get_node(button).unwrap().attr(blitz_dom::local_name!("style")), Some("color:red"));
+        let button = inner
+            .query_selector("button.big")
+            .unwrap()
+            .expect("the button is in the Blitz document");
+        assert_eq!(
+            inner
+                .get_node(button)
+                .unwrap()
+                .attr(blitz_dom::local_name!("style")),
+            Some("color:red")
+        );
     }
     // A click the window found on the button.
     let button_id = doc.id_of_selector("button.big").unwrap();
     doc.push_js_event(button_id, "click", json!({"x": 1, "y": 1, "button": 0}));
     doc.run_js();
-    assert!(doc.id_of_selector("button[data-handled='10']").is_some(), "onclick set twice runs the second only");
-    assert!(text(&doc).starts_with("clicked ") && text(&doc).contains("rgb(255, 0, 0)"), "{}", text(&doc));
+    assert!(
+        doc.id_of_selector("button[data-handled='10']").is_some(),
+        "onclick set twice runs the second only"
+    );
+    assert!(
+        text(&doc).starts_with("clicked ") && text(&doc).contains("rgb(255, 0, 0)"),
+        "{}",
+        text(&doc)
+    );
     // Given back: React's cleanup empties it.
     doc.apply(&[json!(["fu", 1])]);
     doc.run_js();
@@ -140,16 +244,32 @@ fn react_nodes_are_built_in_the_window_and_get_its_events() {
 #[test]
 #[ignore]
 fn real_react() {
-    let bundle = std::fs::read_to_string(std::env::var("RUSTX_BUNDLE").expect("RUSTX_BUNDLE")).unwrap();
-    let runtime = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../rustx/assets/runtime.js")).unwrap();
+    let bundle =
+        std::fs::read_to_string(std::env::var("RUSTX_BUNDLE").expect("RUSTX_BUNDLE")).unwrap();
+    let runtime = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../rustx/assets/runtime.js"
+    ))
+    .unwrap();
     let name = std::env::var("RUSTX_COMPONENT").unwrap_or_else(|_| "Button".into());
-    let props: serde_json::Value = serde_json::from_str(&std::env::var("RUSTX_PROPS").unwrap_or_else(|_| "{}".into())).unwrap();
-    let children: serde_json::Value = serde_json::from_str(&std::env::var("RUSTX_CHILDREN").unwrap_or_else(|_| "[\"Hello\"]".into())).unwrap();
-    let html = blitz_html::HtmlDocument::from_html("<html><head></head><body><div id=app></div></body></html>", Default::default());
+    let props: serde_json::Value =
+        serde_json::from_str(&std::env::var("RUSTX_PROPS").unwrap_or_else(|_| "{}".into()))
+            .unwrap();
+    let children: serde_json::Value = serde_json::from_str(
+        &std::env::var("RUSTX_CHILDREN").unwrap_or_else(|_| "[\"Hello\"]".into()),
+    )
+    .unwrap();
+    let html = blitz_html::HtmlDocument::from_html(
+        "<html><head></head><body><div id=app></div></body></html>",
+        Default::default(),
+    );
     let mut doc = rustx_native::NativeDoc::new(html);
     doc.set_scripts(vec![runtime, bundle]);
     let t = std::time::Instant::now();
-    doc.apply(&[json!(["by", 1, "app"]), json!(["fm", 1, name, props, children])]);
+    doc.apply(&[
+        json!(["by", 1, "app"]),
+        json!(["fm", 1, name, props, children]),
+    ]);
     doc.run_js();
     eprintln!("start + mount: {} ms", t.elapsed().as_millis());
     for _ in 0..20 {
@@ -157,9 +277,15 @@ fn real_react() {
         doc.run_js();
     }
     if let Ok(selector) = std::env::var("RUSTX_CLICK") {
-        let target = doc.id_of_selector(&selector).expect("RUSTX_CLICK matches nothing");
+        let target = doc
+            .id_of_selector(&selector)
+            .expect("RUSTX_CLICK matches nothing");
         for kind in ["pointerdown", "mousedown", "pointerup", "mouseup", "click"] {
-            doc.push_js_event(target, kind, json!({"x": 5, "y": 5, "button": 0, "local_x": 1, "local_y": 1}));
+            doc.push_js_event(
+                target,
+                kind,
+                json!({"x": 5, "y": 5, "button": 0, "local_x": 1, "local_y": 1}),
+            );
             doc.run_js();
         }
         for _ in 0..5 {
@@ -176,7 +302,10 @@ fn real_react() {
     if let Some(bytes) = doc.js_memory() {
         eprintln!("QuickJS memory: {} KB", bytes / 1024);
     }
-    assert!(!inner.get_node(app).unwrap().children.is_empty(), "React rendered nothing");
+    assert!(
+        !inner.get_node(app).unwrap().children.is_empty(),
+        "React rendered nothing"
+    );
 }
 
 fn dump(doc: &blitz_dom::BaseDocument, node: blitz_dom::NodeId, depth: usize, out: &mut String) {
@@ -187,9 +316,19 @@ fn dump(doc: &blitz_dom::BaseDocument, node: blitz_dom::NodeId, depth: usize, ou
     let pad = "  ".repeat(depth);
     if let Some(el) = n.element_data() {
         let class = el.attr(blitz_dom::local_name!("class")).unwrap_or("");
-        let state = el.attr(blitz_dom::LocalName::from("data-state")).map(|s| format!(" data-state={s}")).unwrap_or_default();
-        let aria = el.attr(blitz_dom::LocalName::from("aria-checked")).map(|s| format!(" aria-checked={s}")).unwrap_or_default();
-        out.push_str(&format!("{pad}<{}{state}{aria} class=\"{}\">\n", el.name.local, &class[..class.len().min(40)]));
+        let state = el
+            .attr(blitz_dom::LocalName::from("data-state"))
+            .map(|s| format!(" data-state={s}"))
+            .unwrap_or_default();
+        let aria = el
+            .attr(blitz_dom::LocalName::from("aria-checked"))
+            .map(|s| format!(" aria-checked={s}"))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "{pad}<{}{state}{aria} class=\"{}\">\n",
+            el.name.local,
+            &class[..class.len().min(40)]
+        ));
     } else if let blitz_dom::NodeData::Text(t) = &n.data {
         out.push_str(&format!("{pad}{:?}\n", t.content));
     }

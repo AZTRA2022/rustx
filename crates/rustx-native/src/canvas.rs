@@ -11,9 +11,12 @@ use std::sync::Arc;
 
 use anyrender::{AntiAliasing, ImageRenderer, PaintScene};
 use blitz_dom::node::{ImageData, RasterImageData, SpecialElementData};
-use kurbo::{Affine, BezPath, Cap, Join, Point, Stroke};
 use kurbo::Rect;
-use peniko::{BlendMode, Brush, Color, ColorStop, Compose, Fill, Gradient, ImageAlphaType, ImageBrush, ImageFormat, ImageQuality, ImageSampler, Mix};
+use kurbo::{Affine, BezPath, Cap, Join, Point, Stroke};
+use peniko::{
+    BlendMode, Brush, Color, ColorStop, Compose, Fill, Gradient, ImageAlphaType, ImageBrush,
+    ImageFormat, ImageQuality, ImageSampler, Mix,
+};
 
 /// A picture a drawing reads from: an `<img>`, another canvas, or the
 /// pixels of an `ImageData`, as straight-alpha RGBA.
@@ -36,7 +39,11 @@ fn image_brush(src: &Source, smooth: bool) -> ImageBrush {
         sampler: ImageSampler {
             x_extend: peniko::Extend::Pad,
             y_extend: peniko::Extend::Pad,
-            quality: if smooth { ImageQuality::Medium } else { ImageQuality::Low },
+            quality: if smooth {
+                ImageQuality::Medium
+            } else {
+                ImageQuality::Low
+            },
             alpha: 1.0,
         },
     }
@@ -52,14 +59,20 @@ fn num(v: &Json) -> f64 {
 }
 
 fn color(v: &Json, alpha: f32) -> Color {
-    let parsed = v.as_str().and_then(|s| peniko::color::parse_color(s).ok()).map(|c| c.to_alpha_color()).unwrap_or(Color::BLACK);
+    let parsed = v
+        .as_str()
+        .and_then(|s| peniko::color::parse_color(s).ok())
+        .map(|c| c.to_alpha_color())
+        .unwrap_or(Color::BLACK);
     parsed.multiply_alpha(alpha)
 }
 
 /// A paint: a CSS color, or `["lin", x0, y0, x1, y1, [[offset, color], …]]`
 /// / `["rad", x0, y0, r0, x1, y1, r1, stops]`.
 fn brush(v: &Json, alpha: f32) -> Brush {
-    let Some(parts) = v.as_array() else { return Brush::Solid(color(v, alpha)) };
+    let Some(parts) = v.as_array() else {
+        return Brush::Solid(color(v, alpha));
+    };
     let stops = |at: usize| -> Vec<ColorStop> {
         parts
             .get(at)
@@ -68,7 +81,10 @@ fn brush(v: &Json, alpha: f32) -> Brush {
                 s.iter()
                     .filter_map(|stop| {
                         let stop = stop.as_array()?;
-                        Some(ColorStop::from((num(stop.first()?) as f32, color(stop.get(1)?, alpha))))
+                        Some(ColorStop::from((
+                            num(stop.first()?) as f32,
+                            color(stop.get(1)?, alpha),
+                        )))
                     })
                     .collect()
             })
@@ -76,8 +92,11 @@ fn brush(v: &Json, alpha: f32) -> Brush {
     };
     match parts.first().and_then(Json::as_str) {
         Some("lin") => Brush::Gradient(
-            Gradient::new_linear(Point::new(num(&parts[1]), num(&parts[2])), Point::new(num(&parts[3]), num(&parts[4])))
-                .with_stops(stops(5).as_slice()),
+            Gradient::new_linear(
+                Point::new(num(&parts[1]), num(&parts[2])),
+                Point::new(num(&parts[3]), num(&parts[4])),
+            )
+            .with_stops(stops(5).as_slice()),
         ),
         Some("rad") => Brush::Gradient(
             Gradient::new_two_point_radial(
@@ -95,9 +114,16 @@ fn brush(v: &Json, alpha: f32) -> Brush {
 /// `["M", x, y, "L", x, y, "C", x1, y1, x2, y2, x, y, "Q", …, "Z"]`.
 fn path(v: &Json) -> BezPath {
     let mut out = BezPath::new();
-    let Some(items) = v.as_array() else { return out };
+    let Some(items) = v.as_array() else {
+        return out;
+    };
     let mut i = 0;
-    let p = |at: usize| Point::new(items.get(at).map(num).unwrap_or(0.0), items.get(at + 1).map(num).unwrap_or(0.0));
+    let p = |at: usize| {
+        Point::new(
+            items.get(at).map(num).unwrap_or(0.0),
+            items.get(at + 1).map(num).unwrap_or(0.0),
+        )
+    };
     while i < items.len() {
         match items[i].as_str() {
             Some("M") => {
@@ -127,7 +153,11 @@ fn path(v: &Json) -> BezPath {
 }
 
 fn rule(v: &Json) -> Fill {
-    if v.as_str() == Some("evenodd") { Fill::EvenOdd } else { Fill::NonZero }
+    if v.as_str() == Some("evenodd") {
+        Fill::EvenOdd
+    } else {
+        Fill::NonZero
+    }
 }
 
 /// Paint `ops` into a `width` × `height` RGBA buffer (straight alpha, as
@@ -148,8 +178,22 @@ pub(crate) fn paint(width: u32, height: u32, ops: &[Json], sources: &[Option<Sou
                         let b = brush(&parts[1], alpha());
                         let shape = path(&parts[4]);
                         match &b {
-                            Brush::Gradient(g) => scene.fill(rule(&parts[3]), Affine::IDENTITY, g, None, &shape, AntiAliasing::Enabled),
-                            Brush::Solid(c) => scene.fill(rule(&parts[3]), Affine::IDENTITY, *c, None, &shape, AntiAliasing::Enabled),
+                            Brush::Gradient(g) => scene.fill(
+                                rule(&parts[3]),
+                                Affine::IDENTITY,
+                                g,
+                                None,
+                                &shape,
+                                AntiAliasing::Enabled,
+                            ),
+                            Brush::Solid(c) => scene.fill(
+                                rule(&parts[3]),
+                                Affine::IDENTITY,
+                                *c,
+                                None,
+                                &shape,
+                                AntiAliasing::Enabled,
+                            ),
                             _ => {}
                         }
                     }
@@ -166,11 +210,28 @@ pub(crate) fn paint(width: u32, height: u32, ops: &[Json], sources: &[Option<Sou
                             Some("bevel") => Join::Bevel,
                             _ => Join::Miter,
                         };
-                        let stroke = Stroke::new(num(&parts[3]).max(0.0)).with_caps(cap).with_join(join).with_miter_limit(num(&parts[6]).max(1.0));
+                        let stroke = Stroke::new(num(&parts[3]).max(0.0))
+                            .with_caps(cap)
+                            .with_join(join)
+                            .with_miter_limit(num(&parts[6]).max(1.0));
                         let shape = path(&parts[7]);
                         match &b {
-                            Brush::Gradient(g) => scene.stroke(&stroke, Affine::IDENTITY, g, None, &shape, AntiAliasing::Enabled),
-                            Brush::Solid(c) => scene.stroke(&stroke, Affine::IDENTITY, *c, None, &shape, AntiAliasing::Enabled),
+                            Brush::Gradient(g) => scene.stroke(
+                                &stroke,
+                                Affine::IDENTITY,
+                                g,
+                                None,
+                                &shape,
+                                AntiAliasing::Enabled,
+                            ),
+                            Brush::Solid(c) => scene.stroke(
+                                &stroke,
+                                Affine::IDENTITY,
+                                *c,
+                                None,
+                                &shape,
+                                AntiAliasing::Enabled,
+                            ),
                             _ => {}
                         }
                     }
@@ -178,31 +239,83 @@ pub(crate) fn paint(width: u32, height: u32, ops: &[Json], sources: &[Option<Sou
                     // `drawImage`, or with `copy` `putImageData` (which replaces
                     // the pixels it covers, alpha included).
                     Some("image") => {
-                        let Some(Some(src)) = parts.get(1).and_then(Json::as_u64).and_then(|i| sources.get(i as usize)) else { continue };
+                        let Some(Some(src)) = parts
+                            .get(1)
+                            .and_then(Json::as_u64)
+                            .and_then(|i| sources.get(i as usize))
+                        else {
+                            continue;
+                        };
                         let n = |i: usize| parts.get(i).map(num).unwrap_or(0.0);
-                        let m = parts.get(5).and_then(Json::as_array).map(|m| [0, 1, 2, 3, 4, 5].map(|i| m.get(i).map(num).unwrap_or(0.0))).unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
-                        let (sx, sy, sw, sh, dx, dy, dw, dh) = (n(6), n(7), n(8), n(9), n(10), n(11), n(12), n(13));
+                        let m = parts
+                            .get(5)
+                            .and_then(Json::as_array)
+                            .map(|m| [0, 1, 2, 3, 4, 5].map(|i| m.get(i).map(num).unwrap_or(0.0)))
+                            .unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+                        let (sx, sy, sw, sh, dx, dy, dw, dh) =
+                            (n(6), n(7), n(8), n(9), n(10), n(11), n(12), n(13));
                         if sw == 0.0 || sh == 0.0 || dw == 0.0 || dh == 0.0 {
                             continue;
                         }
-                        let place = Affine::new(m) * Affine::translate((dx, dy)) * Affine::scale_non_uniform(dw / sw, dh / sh) * Affine::translate((-sx, -sy));
-                        let mut brush = image_brush(src, parts.get(3).and_then(Json::as_bool).unwrap_or(true));
+                        let place = Affine::new(m)
+                            * Affine::translate((dx, dy))
+                            * Affine::scale_non_uniform(dw / sw, dh / sh)
+                            * Affine::translate((-sx, -sy));
+                        let mut brush =
+                            image_brush(src, parts.get(3).and_then(Json::as_bool).unwrap_or(true));
                         brush.sampler.alpha = alpha();
                         let area = Rect::new(sx, sy, sx + sw, sy + sh);
                         if parts.get(4).and_then(Json::as_bool).unwrap_or(false) {
                             let covered = place.transform_rect_bbox(area);
-                            scene.push_layer(Fill::NonZero, BlendMode::new(Mix::Normal, Compose::Copy), 1.0, Affine::IDENTITY, &covered, None, None);
-                            scene.fill(Fill::NonZero, place, brush.as_ref(), None, &area, AntiAliasing::Disabled);
+                            scene.push_layer(
+                                Fill::NonZero,
+                                BlendMode::new(Mix::Normal, Compose::Copy),
+                                1.0,
+                                Affine::IDENTITY,
+                                &covered,
+                                None,
+                                None,
+                            );
+                            scene.fill(
+                                Fill::NonZero,
+                                place,
+                                brush.as_ref(),
+                                None,
+                                &area,
+                                AntiAliasing::Disabled,
+                            );
                             scene.pop_layer();
                         } else {
-                            scene.fill(Fill::NonZero, place, brush.as_ref(), None, &area, AntiAliasing::Enabled);
+                            scene.fill(
+                                Fill::NonZero,
+                                place,
+                                brush.as_ref(),
+                                None,
+                                &area,
+                                AntiAliasing::Enabled,
+                            );
                         }
                     }
                     // ["clear", path]: what it covers becomes transparent.
                     Some("clear") => {
                         let shape = path(&parts[1]);
-                        scene.push_layer(Fill::NonZero, BlendMode::new(Mix::Normal, Compose::Clear), 1.0, Affine::IDENTITY, &shape, None, None);
-                        scene.fill(Fill::NonZero, Affine::IDENTITY, Color::BLACK, None, &shape, AntiAliasing::Enabled);
+                        scene.push_layer(
+                            Fill::NonZero,
+                            BlendMode::new(Mix::Normal, Compose::Clear),
+                            1.0,
+                            Affine::IDENTITY,
+                            &shape,
+                            None,
+                            None,
+                        );
+                        scene.fill(
+                            Fill::NonZero,
+                            Affine::IDENTITY,
+                            Color::BLACK,
+                            None,
+                            &shape,
+                            AntiAliasing::Enabled,
+                        );
                         scene.pop_layer();
                     }
                     // ["clip", rule, path] until the matching ["unclip"].
@@ -240,7 +353,10 @@ fn unpremultiply(pixels: &mut [u8]) {
 }
 
 /// The size of the picture `node` shows, once it is decoded.
-pub(crate) fn size_of(doc: &blitz_dom::BaseDocument, node: blitz_dom::NodeId) -> Option<(u32, u32)> {
+pub(crate) fn size_of(
+    doc: &blitz_dom::BaseDocument,
+    node: blitz_dom::NodeId,
+) -> Option<(u32, u32)> {
     match &doc.get_node(node)?.element_data()?.special_data {
         SpecialElementData::Image(image) => match &**image {
             ImageData::Raster(r) => Some((r.width, r.height)),
@@ -255,7 +371,11 @@ pub(crate) fn source_of(doc: &blitz_dom::BaseDocument, node: blitz_dom::NodeId) 
     let element = doc.get_node(node)?.element_data()?;
     match &element.special_data {
         SpecialElementData::Image(image) => match &**image {
-            ImageData::Raster(r) => Some(Source { width: r.width, height: r.height, rgba: Arc::new(r.data.as_ref().to_vec()) }),
+            ImageData::Raster(r) => Some(Source {
+                width: r.width,
+                height: r.height,
+                rgba: Arc::new(r.data.as_ref().to_vec()),
+            }),
             _ => None,
         },
         _ => None,
@@ -263,9 +383,18 @@ pub(crate) fn source_of(doc: &blitz_dom::BaseDocument, node: blitz_dom::NodeId) 
 }
 
 /// `w` × `h` pixels at (`x`, `y`) of what `node` shows, transparent outside it.
-pub(crate) fn read(doc: &blitz_dom::BaseDocument, node: blitz_dom::NodeId, x: i64, y: i64, w: u32, h: u32) -> Vec<u8> {
+pub(crate) fn read(
+    doc: &blitz_dom::BaseDocument,
+    node: blitz_dom::NodeId,
+    x: i64,
+    y: i64,
+    w: u32,
+    h: u32,
+) -> Vec<u8> {
     let mut out = vec![0u8; (w as usize) * (h as usize) * 4];
-    let Some(src) = source_of(doc, node) else { return out };
+    let Some(src) = source_of(doc, node) else {
+        return out;
+    };
     for row in 0..h as i64 {
         let sy = y + row;
         if sy < 0 || sy >= src.height as i64 {
@@ -285,10 +414,22 @@ pub(crate) fn read(doc: &blitz_dom::BaseDocument, node: blitz_dom::NodeId, x: i6
 }
 
 /// The canvas `node` shows `pixels` from now on.
-pub(crate) fn show(doc: &mut blitz_dom::BaseDocument, node: blitz_dom::NodeId, width: u32, height: u32, pixels: Vec<u8>) {
+pub(crate) fn show(
+    doc: &mut blitz_dom::BaseDocument,
+    node: blitz_dom::NodeId,
+    width: u32,
+    height: u32,
+    pixels: Vec<u8>,
+) {
     let (w, h) = (width.clamp(1, MAX_SIDE), height.clamp(1, MAX_SIDE));
-    let Some(n) = doc.get_node_mut(node) else { return };
-    let Some(element) = n.element_data_mut() else { return };
-    element.special_data = SpecialElementData::Image(Box::new(ImageData::Raster(RasterImageData::new(w, h, Arc::new(pixels)))));
+    let Some(n) = doc.get_node_mut(node) else {
+        return;
+    };
+    let Some(element) = n.element_data_mut() else {
+        return;
+    };
+    element.special_data = SpecialElementData::Image(Box::new(ImageData::Raster(
+        RasterImageData::new(w, h, Arc::new(pixels)),
+    )));
     n.clear_layout_cache();
 }

@@ -119,7 +119,12 @@ impl ApplicationHandler for Shell {
         }
     }
 
-    fn window_event(&mut self, event_loop: &dyn ActiveEventLoop, window_id: WindowId, event: WindowEvent) {
+    fn window_event(
+        &mut self,
+        event_loop: &dyn ActiveEventLoop,
+        window_id: WindowId,
+        event: WindowEvent,
+    ) {
         let close = matches!(event, WindowEvent::CloseRequested);
         if close {
             if !rustx_webview::engine::close_requested() {
@@ -161,7 +166,8 @@ fn trim() {
 pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
     lean_malloc();
     crate::mark("start");
-    let (html, page_scripts) = crate::page::load(&config.root, &config.entry, config.document.as_deref());
+    let (html, page_scripts) =
+        crate::page::load(&config.root, &config.entry, config.document.as_deref());
     crate::mark("page read");
     let font_ctx = crate::fonts::context();
     crate::mark("fonts (if RUSTX_FONTS)");
@@ -169,7 +175,9 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
         &html,
         DocumentConfig {
             base_url: Some(crate::net::ORIGIN.to_string()),
-            net_provider: Some(std::sync::Arc::new(crate::net::Files { root: config.root.clone() })),
+            net_provider: Some(std::sync::Arc::new(crate::net::Files {
+                root: config.root.clone(),
+            })),
             ua_stylesheets: vec![UserAgentStylesheet::default_sheet()],
             font_ctx,
             ..Default::default()
@@ -195,9 +203,11 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
     });
     ON_TICK.with(|t| *t.borrow_mut() = Some(hooks.on_tick));
     // The floor under work nothing announces, as the webview host has.
-    std::thread::spawn(|| loop {
-        std::thread::sleep(FLOOR.max(Duration::from_millis(16)));
-        rustx_webview::host::wake();
+    std::thread::spawn(|| {
+        loop {
+            std::thread::sleep(FLOOR.max(Duration::from_millis(16)));
+            rustx_webview::host::wake();
+        }
     });
 
     let mut app = BlitzApplication::new(proxy, receiver);
@@ -206,8 +216,16 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
         .with_surface_size(LogicalSize::new(config.size.0 as f64, config.size.1 as f64))
         .with_decorations(config.decorations)
         .with_window_icon(crate::window::icon(&config.root));
-    app.add_window(WindowConfig::with_attributes(Box::new(native), LeanRenderer::new(), attributes));
-    let shell = Shell { app, ready: Some(ids), trim_after_paint: false };
+    app.add_window(WindowConfig::with_attributes(
+        Box::new(native),
+        LeanRenderer::new(),
+        attributes,
+    ));
+    let shell = Shell {
+        app,
+        ready: Some(ids),
+        trim_after_paint: false,
+    };
     event_loop
         .run_app(Box::new(shell))
         .map_err(|e| HostError(format!("the native window could not run: {e}")))?;

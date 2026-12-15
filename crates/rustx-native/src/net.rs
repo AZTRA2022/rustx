@@ -91,7 +91,13 @@ fn base64(s: &str) -> Option<Vec<u8>> {
 mod tests {
     #[test]
     fn data_urls_decode() {
-        assert_eq!(super::data_url("data:text/plain;base64,aGk=").unwrap(), b"hi");
-        assert_eq!(super::data_url("data:image/svg+xml,%3Csvg%3E").unwrap(), b"<svg>");
+        assert_eq!(
+            super::data_url("data:text/plain;base64,aGk=").unwrap(),
+            b"hi"
+        );
+        assert_eq!(
+            super::data_url("data:image/svg+xml,%3Csvg%3E").unwrap(),
+            b"<svg>"
+        );
     }
 }

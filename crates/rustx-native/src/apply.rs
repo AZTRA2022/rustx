@@ -2,7 +2,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use blitz_dom::{Document, DocGuard, DocGuardMut, DocumentMutator, LocalName, Namespace, NodeId, QualName, ns};
+use blitz_dom::{
+    DocGuard, DocGuardMut, Document, DocumentMutator, LocalName, Namespace, NodeId, QualName, ns,
+};
 use blitz_html::HtmlDocument;
 use serde_json::Value as Json;
 
@@ -50,7 +52,12 @@ pub struct NativeDoc {
 }
 
 enum JsTask {
-    Mount { id: u64, name: String, props: Json, children: Json },
+    Mount {
+        id: u64,
+        name: String,
+        props: Json,
+        children: Json,
+    },
     Unmount(u64),
 }
 
@@ -60,9 +67,39 @@ pub(crate) const ADOPTED_BASE: u64 = 1 << 39;
 pub(crate) const JS_BASE: u64 = 1 << 40;
 
 const SVG_TAGS: &[&str] = &[
-    "svg", "g", "defs", "symbol", "use", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "tspan",
-    "textPath", "image", "linearGradient", "radialGradient", "stop", "pattern", "clipPath", "mask", "marker", "filter",
-    "foreignObject", "feBlend", "feColorMatrix", "feComposite", "feFlood", "feGaussianBlur", "feMerge", "feMergeNode", "feOffset",
+    "svg",
+    "g",
+    "defs",
+    "symbol",
+    "use",
+    "path",
+    "rect",
+    "circle",
+    "ellipse",
+    "line",
+    "polyline",
+    "polygon",
+    "text",
+    "tspan",
+    "textPath",
+    "image",
+    "linearGradient",
+    "radialGradient",
+    "stop",
+    "pattern",
+    "clipPath",
+    "mask",
+    "marker",
+    "filter",
+    "foreignObject",
+    "feBlend",
+    "feColorMatrix",
+    "feComposite",
+    "feFlood",
+    "feGaussianBlur",
+    "feMerge",
+    "feMergeNode",
+    "feOffset",
 ];
 
 fn qual(name: &str, svg: bool) -> QualName {
@@ -76,7 +113,13 @@ fn attr_name(name: &str) -> QualName {
 
 impl NativeDoc {
     pub fn new(html: HtmlDocument) -> Self {
-        Self { html, ids: HashMap::new(), rids: HashMap::new(), listening: HashSet::new(), fired: Vec::new(), seqs: HashMap::new(),
+        Self {
+            html,
+            ids: HashMap::new(),
+            rids: HashMap::new(),
+            listening: HashSet::new(),
+            fired: Vec::new(),
+            seqs: HashMap::new(),
             last_seq: 0,
             title: None,
             js_types: HashSet::new(),
@@ -98,7 +141,16 @@ impl NativeDoc {
     pub fn element_ids(&self) -> Vec<String> {
         let doc = self.html.inner();
         doc.query_selector_all("[id]")
-            .map(|found| found.iter().filter_map(|&n| doc.get_node(n)?.attr(blitz_dom::local_name!("id")).map(str::to_string)).collect())
+            .map(|found| {
+                found
+                    .iter()
+                    .filter_map(|&n| {
+                        doc.get_node(n)?
+                            .attr(blitz_dom::local_name!("id"))
+                            .map(str::to_string)
+                    })
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -143,7 +195,12 @@ impl NativeDoc {
         let Some(js) = self.js.take() else { return };
         for task in tasks {
             match task {
-                JsTask::Mount { id, name, props, children } => js.mount(self, id, &name, &props, &children),
+                JsTask::Mount {
+                    id,
+                    name,
+                    props,
+                    children,
+                } => js.mount(self, id, &name, &props, &children),
                 JsTask::Unmount(id) => js.unmount(self, id),
             }
         }
@@ -157,7 +214,9 @@ impl NativeDoc {
     #[cfg(not(feature = "js"))]
     pub fn run_js(&mut self) {
         if !self.pending_js.is_empty() {
-            eprintln!("rustx-native: this program was built without JavaScript (feature `js`): React nodes stay empty");
+            eprintln!(
+                "rustx-native: this program was built without JavaScript (feature `js`): React nodes stay empty"
+            );
         }
         self.pending_js.clear();
         self.js_fired.clear();
@@ -209,7 +268,10 @@ impl NativeDoc {
 
     fn node(&self, op: &Json, at: usize) -> Result<NodeId, String> {
         let id = op.get(at).and_then(Json::as_u64).ok_or("no node id")?;
-        self.ids.get(&id).copied().ok_or_else(|| format!("unknown node {id}"))
+        self.ids
+            .get(&id)
+            .copied()
+            .ok_or_else(|| format!("unknown node {id}"))
     }
 
     /// A text node or a comment has no children: Blitz panics on one, a
@@ -217,7 +279,12 @@ impl NativeDoc {
     /// What `appendChild` and `insertBefore` check before they move a node
     /// (HierarchyRequestError, NotFoundError): Blitz assumes it, and panics
     /// or makes a cycle when it is not so.
-    fn check_insert(&self, parent: NodeId, child: NodeId, anchor: Option<NodeId>) -> Result<(), String> {
+    fn check_insert(
+        &self,
+        parent: NodeId,
+        child: NodeId,
+        anchor: Option<NodeId>,
+    ) -> Result<(), String> {
         let doc = self.html.inner();
         let node = doc.get_node(parent).ok_or("no parent")?;
         if node.is_text_node() || matches!(node.data, blitz_dom::node::NodeData::Comment { .. }) {
@@ -254,26 +321,42 @@ impl NativeDoc {
             "el" => {
                 let tag = text(2);
                 let svg = SVG_TAGS.contains(&tag.as_str());
-                let node = DocumentMutator::new(&mut self.html.inner_mut()).create_element(qual(&tag, svg), Vec::new());
+                let node = DocumentMutator::new(&mut self.html.inner_mut())
+                    .create_element(qual(&tag, svg), Vec::new());
                 self.bind(id, node);
             }
             "tx" => {
-                let node = DocumentMutator::new(&mut self.html.inner_mut()).create_text_node(&text(2));
+                let node =
+                    DocumentMutator::new(&mut self.html.inner_mut()).create_text_node(&text(2));
                 self.bind(id, node);
             }
             "by" => {
-                let found = self.html.inner().get_element_by_id(&text(2)).ok_or_else(|| format!("no element #{}", text(2)))?;
+                let found = self
+                    .html
+                    .inner()
+                    .get_element_by_id(&text(2))
+                    .ok_or_else(|| format!("no element #{}", text(2)))?;
                 self.bind(id, found);
             }
             "st" => {
                 let node = self.node(op, 1)?;
                 // `textContent` of a text node is its data: no child to add
                 // (Blitz panics on children under a text node).
-                if self.html.inner().get_node(node).is_some_and(|n| n.is_text_node()) {
+                if self
+                    .html
+                    .inner()
+                    .get_node(node)
+                    .is_some_and(|n| n.is_text_node())
+                {
                     DocumentMutator::new(&mut self.html.inner_mut()).set_node_text(node, &text(2));
                     return Ok(());
                 }
-                let children: Vec<NodeId> = self.html.inner().get_node(node).map(|n| n.children.to_vec()).unwrap_or_default();
+                let children: Vec<NodeId> = self
+                    .html
+                    .inner()
+                    .get_node(node)
+                    .map(|n| n.children.to_vec())
+                    .unwrap_or_default();
                 let mut dropped = Vec::new();
                 {
                     let mut doc = self.html.inner_mut();
@@ -295,11 +378,16 @@ impl NativeDoc {
                     Some(other) => other.to_string(),
                     None => String::new(),
                 };
-                DocumentMutator::new(&mut self.html.inner_mut()).set_attribute(node, attr_name(&text(2)), &value);
+                DocumentMutator::new(&mut self.html.inner_mut()).set_attribute(
+                    node,
+                    attr_name(&text(2)),
+                    &value,
+                );
             }
             "ra" => {
                 let node = self.node(op, 1)?;
-                DocumentMutator::new(&mut self.html.inner_mut()).clear_attribute(node, attr_name(&text(2)));
+                DocumentMutator::new(&mut self.html.inner_mut())
+                    .clear_attribute(node, attr_name(&text(2)));
             }
             "sp" => {
                 // A live property: value and checked are the ones a page writes.
@@ -310,7 +398,9 @@ impl NativeDoc {
                         // As the interpreter: an answer to an older keystroke, or the
                         // value already there, would only move the caret.
                         let ack = op.get(4).and_then(Json::as_u64).unwrap_or(0);
-                        if ack < self.seqs.get(&node).copied().unwrap_or(0) || field_value(&self.html.inner(), node).as_deref() == Some(v) {
+                        if ack < self.seqs.get(&node).copied().unwrap_or(0)
+                            || field_value(&self.html.inner(), node).as_deref() == Some(v)
+                        {
                             return Ok(());
                         }
                     }
@@ -346,9 +436,12 @@ impl NativeDoc {
             }
             "rm" => {
                 // Gone for good: the Blitz nodes are freed with their ids.
-                let Ok(node) = self.node(op, 1) else { return Ok(()) };
+                let Ok(node) = self.node(op, 1) else {
+                    return Ok(());
+                };
                 let mut dropped = Vec::new();
-                DocumentMutator::new(&mut self.html.inner_mut()).remove_and_drop_node_with(node, &mut |n| dropped.push(n));
+                DocumentMutator::new(&mut self.html.inner_mut())
+                    .remove_and_drop_node_with(node, &mut |n| dropped.push(n));
                 for n in dropped {
                     self.forget_one(n);
                 }
@@ -358,7 +451,9 @@ impl NativeDoc {
                 // Unknown: an ancestor was removed for good first (the
                 // runtime's `rm` runs before React's unmount), so it is out
                 // of the tree already, which is all a detach asks.
-                let Ok(node) = self.node(op, 1) else { return Ok(()) };
+                let Ok(node) = self.node(op, 1) else {
+                    return Ok(());
+                };
                 DocumentMutator::new(&mut self.html.inner_mut()).remove_node(node);
             }
             "td" => {
@@ -421,7 +516,10 @@ pub(crate) fn field_value(doc: &blitz_dom::BaseDocument, node: NodeId) -> Option
 
 /// Whether a checkbox or radio is checked now.
 pub(crate) fn field_checked(doc: &blitz_dom::BaseDocument, node: NodeId) -> bool {
-    doc.get_node(node).and_then(|n| n.element_data()).is_some_and(|el| {
-        el.checkbox_input_checked().unwrap_or_else(|| el.attr(blitz_dom::local_name!("checked")).is_some())
-    })
+    doc.get_node(node)
+        .and_then(|n| n.element_data())
+        .is_some_and(|el| {
+            el.checkbox_input_checked()
+                .unwrap_or_else(|| el.attr(blitz_dom::local_name!("checked")).is_some())
+        })
 }

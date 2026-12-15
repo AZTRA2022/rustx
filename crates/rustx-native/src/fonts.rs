@@ -13,7 +13,10 @@ use parley::fontique::{Blob, Collection, CollectionOptions, GenericFamily};
 
 pub(crate) fn context() -> Option<FontContext> {
     let list = std::env::var("RUSTX_FONTS").ok()?;
-    let mut collection = Collection::new(CollectionOptions { shared: false, system_fonts: false });
+    let mut collection = Collection::new(CollectionOptions {
+        shared: false,
+        system_fonts: false,
+    });
     let (mut sans, mut mono) = (Vec::new(), Vec::new());
     for path in list.split(':').filter(|p| !p.is_empty()) {
         let Ok(bytes) = std::fs::read(path) else {
@@ -22,17 +25,29 @@ pub(crate) fn context() -> Option<FontContext> {
         };
         for (family, _) in collection.register_fonts(Blob::new(Arc::new(bytes)), None) {
             let name = collection.family_name(family).unwrap_or("").to_string();
-            if name.contains("Mono") { mono.push(family) } else { sans.push(family) }
+            if name.contains("Mono") {
+                mono.push(family)
+            } else {
+                sans.push(family)
+            }
         }
     }
     if mono.is_empty() {
         mono = sans.clone();
     }
-    for generic in [GenericFamily::SansSerif, GenericFamily::SystemUi, GenericFamily::UiSansSerif, GenericFamily::Serif] {
+    for generic in [
+        GenericFamily::SansSerif,
+        GenericFamily::SystemUi,
+        GenericFamily::UiSansSerif,
+        GenericFamily::Serif,
+    ] {
         collection.set_generic_families(generic, sans.iter().copied());
     }
     for generic in [GenericFamily::Monospace, GenericFamily::UiMonospace] {
         collection.set_generic_families(generic, mono.iter().copied());
     }
-    Some(FontContext { collection, source_cache: Default::default() })
+    Some(FontContext {
+        collection,
+        source_cache: Default::default(),
+    })
 }

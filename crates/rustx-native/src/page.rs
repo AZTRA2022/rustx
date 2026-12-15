@@ -12,22 +12,40 @@ use std::path::Path;
 pub fn load(root: &Path, entry: &str, document: Option<&str>) -> (String, Vec<String>) {
     let html = match document {
         Some(d) => d.to_string(),
-        None => std::fs::read_to_string(root.join(entry.trim_start_matches('/'))).unwrap_or_else(|_| {
-            "<!doctype html><html><head></head><body><div id=\"app\"></div></body></html>".to_string()
-        }),
+        None => {
+            std::fs::read_to_string(root.join(entry.trim_start_matches('/'))).unwrap_or_else(|_| {
+                "<!doctype html><html><head></head><body><div id=\"app\"></div></body></html>"
+                    .to_string()
+            })
+        }
     };
     let (html, linked) = inline_links(&html, root);
     let scripts = scripts(&html, root);
     let mut html = strip(&html, "<script", "</script>");
     if !linked {
         let mut sheets: Vec<_> = std::fs::read_dir(root)
-            .map(|d| d.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "css")).collect())
+            .map(|d| {
+                d.flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.extension().is_some_and(|x| x == "css"))
+                    .collect()
+            })
             .unwrap_or_default();
         sheets.sort_by_key(|p| (p.file_name().is_none_or(|n| n != "tailwind.css"), p.clone()));
-        let css: String = sheets.iter().filter_map(|p| std::fs::read_to_string(p).ok()).map(|c| format!("<style>{c}</style>")).collect();
+        let css: String = sheets
+            .iter()
+            .filter_map(|p| std::fs::read_to_string(p).ok())
+            .map(|c| format!("<style>{c}</style>"))
+            .collect();
         html = insert_head(&html, &css);
     }
-    let html = insert_head(&html, &format!("<style>{}</style>", rustx_webview::base::css_with(std::env::var_os("RUSTX_INTER").is_some())));
+    let html = insert_head(
+        &html,
+        &format!(
+            "<style>{}</style>",
+            rustx_webview::base::css_with(std::env::var_os("RUSTX_INTER").is_some())
+        ),
+    );
     (html, scripts)
 }
 
@@ -37,9 +55,13 @@ fn scripts(html: &str, root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = html;
     while let Some(i) = rest.find("<script") {
-        let Some(open_end) = rest[i..].find('>').map(|j| i + j + 1) else { break };
+        let Some(open_end) = rest[i..].find('>').map(|j| i + j + 1) else {
+            break;
+        };
         let tag = &rest[i..open_end];
-        let Some(close) = rest[open_end..].find("</script>").map(|j| open_end + j) else { break };
+        let Some(close) = rest[open_end..].find("</script>").map(|j| open_end + j) else {
+            break;
+        };
         let src = tag.split("src=").nth(1).and_then(|v| {
             let q = v.chars().next()?;
             (q == '"' || q == '\'').then(|| v[1..].split(q).next().unwrap_or("").to_string())
@@ -81,7 +103,8 @@ fn inline_links(html: &str, root: &Path) -> (String, bool) {
         match (tag.contains("stylesheet"), href) {
             (true, Some(h)) if !h.contains("://") => {
                 any = true;
-                let css = std::fs::read_to_string(root.join(h.trim_start_matches('/'))).unwrap_or_default();
+                let css = std::fs::read_to_string(root.join(h.trim_start_matches('/')))
+                    .unwrap_or_default();
                 out.push_str(&format!("<style>{css}</style>"));
             }
             _ => out.push_str(tag),
@@ -114,8 +137,18 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.css"), "p{color:red}").unwrap();
         std::fs::write(dir.join("b.js"), "fromfile()").unwrap();
-        let (html, scripts) = super::load(&dir, "/x", Some("<html><head><link rel=\"stylesheet\" href=\"/a.css\"><script src=\"/b.js\"></script></head><body><script>bad()</script><p id=k>hi</p></body></html>"));
-        assert!(html.contains("p{color:red}") && !html.contains("bad()") && html.contains("<p id=k>hi</p>"));
+        let (html, scripts) = super::load(
+            &dir,
+            "/x",
+            Some(
+                "<html><head><link rel=\"stylesheet\" href=\"/a.css\"><script src=\"/b.js\"></script></head><body><script>bad()</script><p id=k>hi</p></body></html>",
+            ),
+        );
+        assert!(
+            html.contains("p{color:red}")
+                && !html.contains("bad()")
+                && html.contains("<p id=k>hi</p>")
+        );
         assert_eq!(scripts, ["fromfile()", "bad()"]);
         let _ = std::fs::remove_dir_all(dir);
     }

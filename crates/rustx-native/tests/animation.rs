@@ -12,8 +12,15 @@ fn at(ms: u64) -> Timestamp {
 fn opacity(doc: &mut rustx_native::NativeDoc, ms: u64) -> f32 {
     let mut inner = doc.inner_mut();
     inner.resolve_frame(at(ms));
-    let node = inner.query_selector("#box").ok().flatten().expect("the box");
-    inner.resolved_style_value(node, "opacity").parse().unwrap_or(f32::NAN)
+    let node = inner
+        .query_selector("#box")
+        .ok()
+        .flatten()
+        .expect("the box");
+    inner
+        .resolved_style_value(node, "opacity")
+        .parse()
+        .unwrap_or(f32::NAN)
 }
 
 #[test]
@@ -41,7 +48,12 @@ fn a_transition_runs_when_a_class_changes() {
         Default::default(),
     );
     let mut doc = rustx_native::NativeDoc::new(html);
-    doc.apply(&[json!(["by", 1, "app"]), json!(["el", 2, "div"]), json!(["sa", 2, "id", "box"]), json!(["ap", 1, 2])]);
+    doc.apply(&[
+        json!(["by", 1, "app"]),
+        json!(["el", 2, "div"]),
+        json!(["sa", 2, "id", "box"]),
+        json!(["ap", 1, 2]),
+    ]);
     assert!(opacity(&mut doc, 0) < 0.05);
     // What a click handler does: a class.
     doc.apply(&[json!(["sa", 2, "class", "on"])]);

@@ -2,13 +2,16 @@
 //! window system's buffer (softbuffer), and the bytes are put in the order
 //! the window wants in place. `anyrender_vello_cpu`'s own window renderer
 //! keeps a second, full-window `Vec` for that copy.
+//!
+//! Only what changed since the last frame is painted and presented
+//! (`crate::damage`): the buffer keeps the rest from the frame before.
 
 use std::{num::NonZero, sync::Arc};
 
-use anyrender::{AntiAliasing, ImageRenderer, PaintScene, RenderContext, WindowHandle, WindowRenderer};
-use anyrender_vello_cpu::VelloCpuImageRenderer;
-use kurbo::{Affine, Rect};
+use anyrender::{RenderContext, Scene, WindowHandle, WindowRenderer};
 use softbuffer::{Context, Surface};
+
+use crate::damage::{Painted, Painter};
 
 struct Active {
     // Dropped before the window handle below.
@@ -19,14 +22,20 @@ struct Active {
 pub struct LeanRenderer {
     active: Option<Active>,
     _window: Option<Arc<dyn WindowHandle>>,
-    renderer: VelloCpuImageRenderer,
+    painter: Painter,
     width: u32,
     height: u32,
 }
 
 impl LeanRenderer {
     pub fn new() -> Self {
-        Self { active: None, _window: None, renderer: VelloCpuImageRenderer::new(1, 1), width: 0, height: 0 }
+        Self {
+            active: None,
+            _window: None,
+            painter: Painter::new(),
+            width: 0,
+            height: 0,
+        }
     }
 }
 
@@ -34,7 +43,7 @@ impl RenderContext for LeanRenderer {}
 
 impl WindowRenderer for LeanRenderer {
     type ScenePainter<'a>
-        = <VelloCpuImageRenderer as ImageRenderer>::ScenePainter<'a>
+        = Scene
     where
         Self: 'a;
 
@@ -42,7 +51,13 @@ impl WindowRenderer for LeanRenderer {
         self.active.is_some()
     }
 
-    fn resume<F: FnOnce() + 'static>(&mut self, window: Arc<dyn WindowHandle>, width: u32, height: u32, on_ready: F) {
+    fn resume<F: FnOnce() + 'static>(
+        &mut self,
+        window: Arc<dyn WindowHandle>,
+        width: u32,
+        height: u32,
+        on_ready: F,
+    ) {
         let Ok(context) = Context::new(window.clone()) else {
             eprintln!("rustx-native: no display for a software surface");
             return;
@@ -51,7 +66,10 @@ impl WindowRenderer for LeanRenderer {
             eprintln!("rustx-native: no software surface for the window");
             return;
         };
-        self.active = Some(Active { _context: context, surface });
+        self.active = Some(Active {
+            _context: context,
+            surface,
+        });
         self._window = Some(window);
         self.set_size(width, height);
         on_ready();
@@ -63,36 +81,65 @@ impl WindowRenderer for LeanRenderer {
 
     fn suspend(&mut self) {
         self.active = None;
+        self.painter.forget();
     }
 
     fn set_size(&mut self, width: u32, height: u32) {
         (self.width, self.height) = (width.max(1), height.max(1));
         if let Some(active) = &mut self.active {
-            let _ = active.surface.resize(NonZero::new(self.width).unwrap(), NonZero::new(self.height).unwrap());
-            self.renderer.resize(self.width, self.height);
+            let _ = active.surface.resize(
+                NonZero::new(self.width).unwrap(),
+                NonZero::new(self.height).unwrap(),
+            );
         }
+        self.painter.forget();
     }
 
     fn render<F: FnOnce(&mut Self::ScenePainter<'_>)>(&mut self, draw_fn: F) {
-        let Some(active) = &mut self.active else { return };
-        let Ok(mut buffer) = active.surface.buffer_mut() else { return };
-        let (w, h) = (self.width as f64, self.height as f64);
+        let Some(active) = &mut self.active else {
+            return;
+        };
+        let scene = crate::damage::record(self.width, self.height, draw_fn);
+        let Ok(mut buffer) = active.surface.buffer_mut() else {
+            return;
+        };
+        let age = buffer.age();
+        let width = self.width as usize;
         let pixels: &mut [u32] = &mut buffer;
         // SAFETY: a `[u32]` is a valid `[u8]` four times as long, same memory, alignment 1.
-        let bytes = unsafe { std::slice::from_raw_parts_mut(pixels.as_mut_ptr().cast::<u8>(), pixels.len() * 4) };
-        self.renderer.render(
-            |p| {
-                p.fill(peniko::Fill::NonZero, Affine::IDENTITY, peniko::Color::WHITE, None, &Rect::new(0.0, 0.0, w, h), AntiAliasing::Enabled);
-                draw_fn(p);
-            },
-            bytes,
-        );
-        // RGBA bytes to the 0RGB words softbuffer presents.
-        for px in pixels.iter_mut() {
-            let [r, g, b, _] = px.to_ne_bytes();
-            *px = (r as u32) << 16 | (g as u32) << 8 | b as u32;
+        let bytes = unsafe {
+            std::slice::from_raw_parts_mut(pixels.as_mut_ptr().cast::<u8>(), pixels.len() * 4)
+        };
+        match self.painter.paint(scene, self.width, self.height, age, bytes) {
+            Painted::Nothing => {}
+            Painted::Whole => {
+                // RGBA bytes to the 0RGB words softbuffer presents.
+                for px in pixels.iter_mut() {
+                    *px = to_0rgb(*px);
+                }
+                let _ = buffer.present();
+            }
+            Painted::Part(r) => {
+                let (x0, y0, rw) = (r.x0 as usize, r.y0 as usize, r.width() as usize);
+                for (row, line) in self.painter.region.chunks_exact(rw * 4).enumerate() {
+                    let at = (y0 + row) * width + x0;
+                    for (px, rgba) in pixels[at..at + rw].iter_mut().zip(line.chunks_exact(4)) {
+                        *px = (rgba[0] as u32) << 16 | (rgba[1] as u32) << 8 | rgba[2] as u32;
+                    }
+                }
+                let damage = softbuffer::Rect {
+                    x: r.x0 as u32,
+                    y: r.y0 as u32,
+                    width: NonZero::new(rw as u32).unwrap_or(NonZero::<u32>::MIN),
+                    height: NonZero::new(r.height() as u32).unwrap_or(NonZero::<u32>::MIN),
+                };
+                let _ = buffer.present_with_damage(&[damage]);
+            }
         }
-        let _ = buffer.present();
-        self.renderer.reset();
     }
+}
+
+fn to_0rgb(px: u32) -> u32 {
+    let [r, g, b, _] = px.to_ne_bytes();
+    (r as u32) << 16 | (g as u32) << 8 | b as u32
 }

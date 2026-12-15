@@ -25,6 +25,12 @@ thread_local! {
 }
 
 /// The document, for a host function, while Rust is in a call into JS.
+/// [`with_doc`], for the other host modules (WebGL).
+#[allow(dead_code)]
+pub(crate) fn with_doc_pub<R>(f: impl FnOnce(&mut NativeDoc) -> R) -> Option<R> {
+    with_doc(f)
+}
+
 fn with_doc<R>(f: impl FnOnce(&mut NativeDoc) -> R) -> Option<R> {
     let ptr = DOC.with(Cell::get);
     // SAFETY: set by `Js::call` to a `&mut NativeDoc` it holds, and only
@@ -100,7 +106,11 @@ impl Js {
 
     /// Run `f` in the engine with `doc` reachable from the host functions;
     /// then the promise jobs it queued, then what the DOM still holds.
-    pub(crate) fn call<R>(&self, doc: &mut NativeDoc, f: impl FnOnce(Ctx<'_>) -> rquickjs::Result<R>) -> Option<R> {
+    pub(crate) fn call<R>(
+        &self,
+        doc: &mut NativeDoc,
+        f: impl FnOnce(Ctx<'_>) -> rquickjs::Result<R>,
+    ) -> Option<R> {
         let previous = DOC.with(|d| d.replace(doc as *mut NativeDoc));
         let out = self.ctx.with(|ctx| {
             let out = match f(ctx.clone()).catch(&ctx) {
@@ -113,25 +123,46 @@ impl Js {
             if let Err(e) = ctx.drain_jobs() {
                 crate::headless::failed(format_args!("a promise job failed: {e:?}"));
             }
-            let _ = bridge(&ctx).and_then(|b| b.get::<_, Function>("flush")).and_then(|f| f.call::<_, ()>(()));
+            let _ = bridge(&ctx)
+                .and_then(|b| b.get::<_, Function>("flush"))
+                .and_then(|f| f.call::<_, ()>(()));
             out
         });
         DOC.with(|d| d.set(previous));
         out
     }
 
-    pub(crate) fn mount(&self, doc: &mut NativeDoc, id: u64, name: &str, props: &Json, children: &Json) {
+    pub(crate) fn mount(
+        &self,
+        doc: &mut NativeDoc,
+        id: u64,
+        name: &str,
+        props: &Json,
+        children: &Json,
+    ) {
         let (props, children) = (props.to_string(), children.to_string());
-        self.call(doc, |ctx| bridge(&ctx)?.get::<_, Function>("mount")?.call::<_, ()>((id as f64, name, props, children)));
+        self.call(doc, |ctx| {
+            bridge(&ctx)?
+                .get::<_, Function>("mount")?
+                .call::<_, ()>((id as f64, name, props, children))
+        });
     }
 
     pub(crate) fn unmount(&self, doc: &mut NativeDoc, id: u64) {
-        self.call(doc, |ctx| bridge(&ctx)?.get::<_, Function>("unmount")?.call::<_, ()>((id as f64,)));
+        self.call(doc, |ctx| {
+            bridge(&ctx)?
+                .get::<_, Function>("unmount")?
+                .call::<_, ()>((id as f64,))
+        });
     }
 
     pub(crate) fn event(&self, doc: &mut NativeDoc, target: u64, kind: &str, record: &Json) {
         let record = record.to_string();
-        self.call(doc, |ctx| bridge(&ctx)?.get::<_, Function>("event")?.call::<_, ()>((target as f64, kind, record)));
+        self.call(doc, |ctx| {
+            bridge(&ctx)?
+                .get::<_, Function>("event")?
+                .call::<_, ()>((target as f64, kind, record))
+        });
     }
 
     /// Timers and animation frames that are due, and scripts sent from
@@ -146,7 +177,11 @@ impl Js {
                 Ok(())
             });
         }
-        let next = self.call(doc, |ctx| bridge(&ctx)?.get::<_, Function>("tick")?.call::<_, f64>((now_ms(),)));
+        let next = self.call(doc, |ctx| {
+            bridge(&ctx)?
+                .get::<_, Function>("tick")?
+                .call::<_, f64>((now_ms(),))
+        });
         if let Some(ms) = next.filter(|ms| *ms >= 0.0) {
             wake_in(ms);
         }
@@ -171,7 +206,10 @@ fn cache_file(code: &str) -> Option<std::path::PathBuf> {
     for b in code.bytes().chain(env!("CARGO_PKG_VERSION").bytes()) {
         hash = (hash ^ b as u64).wrapping_mul(0x100000001b3);
     }
-    Some(base.join("rustx/js").join(format!("{hash:016x}-{}.qjsbc", code.len())))
+    Some(
+        base.join("rustx/js")
+            .join(format!("{hash:016x}-{}.qjsbc", code.len())),
+    )
 }
 
 /// Run a classic script, keeping only its stripped bytecode: compiled (or
@@ -190,7 +228,8 @@ fn eval_stripped(ctx: &Ctx<'_>, code: &str) -> rquickjs::Result<()> {
             use std::sync::atomic::{AtomicUsize, Ordering};
             static N: AtomicUsize = AtomicUsize::new(0);
             let _ = std::fs::create_dir_all(&dir);
-            let file = std::path::Path::new(&dir).join(format!("script-{}.js", N.fetch_add(1, Ordering::Relaxed)));
+            let file = std::path::Path::new(&dir)
+                .join(format!("script-{}.js", N.fetch_add(1, Ordering::Relaxed)));
             let _ = std::fs::write(file, code);
         }
         return ctx.eval::<(), _>(code);
@@ -200,7 +239,8 @@ fn eval_stripped(ctx: &Ctx<'_>, code: &str) -> rquickjs::Result<()> {
     let bytes: Vec<u8> = match cached.as_ref().and_then(|f| std::fs::read(f).ok()) {
         Some(bytes) => bytes,
         None => {
-            let source = std::ffi::CString::new(code).map_err(|_| rquickjs::Error::new_from_js("script", "text without NUL"))?;
+            let source = std::ffi::CString::new(code)
+                .map_err(|_| rquickjs::Error::new_from_js("script", "text without NUL"))?;
             // SAFETY: plain QuickJS C API on this context; every value made
             // here is freed here, and `js_free` releases what
             // `JS_WriteObject` allocated.
@@ -220,7 +260,9 @@ fn eval_stripped(ctx: &Ctx<'_>, code: &str) -> rquickjs::Result<()> {
                     raw,
                     &mut size,
                     compiled,
-                    (qjs::JS_WRITE_OBJ_BYTECODE | qjs::JS_WRITE_OBJ_STRIP_SOURCE | qjs::JS_WRITE_OBJ_STRIP_DEBUG) as i32,
+                    (qjs::JS_WRITE_OBJ_BYTECODE
+                        | qjs::JS_WRITE_OBJ_STRIP_SOURCE
+                        | qjs::JS_WRITE_OBJ_STRIP_DEBUG) as i32,
                 );
                 qjs::JS_FreeValue(raw, compiled);
                 if written.is_null() {
@@ -239,7 +281,12 @@ fn eval_stripped(ctx: &Ctx<'_>, code: &str) -> rquickjs::Result<()> {
     };
     // SAFETY: as above; `bytes` outlives the read.
     unsafe {
-        let function = qjs::JS_ReadObject(raw, bytes.as_ptr(), bytes.len() as _, qjs::JS_READ_OBJ_BYTECODE as i32);
+        let function = qjs::JS_ReadObject(
+            raw,
+            bytes.as_ptr(),
+            bytes.len() as _,
+            qjs::JS_READ_OBJ_BYTECODE as i32,
+        );
         drop(bytes);
         if qjs::JS_IsException(function) {
             return Err(rquickjs::Error::Exception);
@@ -247,22 +294,44 @@ fn eval_stripped(ctx: &Ctx<'_>, code: &str) -> rquickjs::Result<()> {
         let result = qjs::JS_EvalFunction(raw, function);
         let failed = qjs::JS_IsException(result);
         qjs::JS_FreeValue(raw, result);
-        if failed { Err(rquickjs::Error::Exception) } else { Ok(()) }
+        if failed {
+            Err(rquickjs::Error::Exception)
+        } else {
+            Ok(())
+        }
     }
 }
 
 fn fetch_file<'js>(ctx: Ctx<'js>, url: String) -> rquickjs::Result<rquickjs::Object<'js>> {
     let out = rquickjs::Object::new(ctx.clone())?;
-    let (status, mime, body): (u16, String, Vec<u8>) = if let Some(data) = url.strip_prefix("data:") {
+    let (status, mime, body): (u16, String, Vec<u8>) = if let Some(data) = url.strip_prefix("data:")
+    {
         let head = data.split(',').next().unwrap_or("");
-        let mime = head.split(';').next().filter(|m| !m.is_empty()).unwrap_or("text/plain").to_string();
+        let mime = head
+            .split(';')
+            .next()
+            .filter(|m| !m.is_empty())
+            .unwrap_or("text/plain")
+            .to_string();
         (200, mime, crate::net::data_url(&url).unwrap_or_default())
     } else if url.starts_with("http://") || url.starts_with("https://") {
         (0, String::new(), Vec::new())
     } else {
         let root = with_doc(|doc| doc.root.clone()).unwrap_or_default();
-        let path = url.split("://").last().unwrap_or(&url).trim_start_matches("app").split(['?', '#']).next().unwrap_or("").to_string();
-        let path = if path.starts_with('/') { path } else { format!("/{path}") };
+        let path = url
+            .split("://")
+            .last()
+            .unwrap_or(&url)
+            .trim_start_matches("app")
+            .split(['?', '#'])
+            .next()
+            .unwrap_or("")
+            .to_string();
+        let path = if path.starts_with('/') {
+            path
+        } else {
+            format!("/{path}")
+        };
         let served = rustx_webview::assets::serve(&root, &path);
         (served.status, served.mime.to_string(), served.body)
     };
@@ -273,11 +342,21 @@ fn fetch_file<'js>(ctx: Ctx<'js>, url: String) -> rquickjs::Result<rquickjs::Obj
 }
 
 /// `getImageData`: what the canvas shows now, straight-alpha RGBA.
-fn canvas_read<'js>(ctx: Ctx<'js>, id: f64, x: f64, y: f64, w: f64, h: f64) -> rquickjs::Result<rquickjs::ArrayBuffer<'js>> {
+fn canvas_read<'js>(
+    ctx: Ctx<'js>,
+    id: f64,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+) -> rquickjs::Result<rquickjs::ArrayBuffer<'js>> {
     let (w, h) = (w.max(0.0) as u32, h.max(0.0) as u32);
-    let pixels = with_doc(|doc| node_of(doc, id).map(|n| crate::canvas::read(&doc.html.inner(), n, x as i64, y as i64, w, h)))
-        .flatten()
-        .unwrap_or_else(|| vec![0; (w as usize) * (h as usize) * 4]);
+    let pixels = with_doc(|doc| {
+        node_of(doc, id)
+            .map(|n| crate::canvas::read(&doc.html.inner(), n, x as i64, y as i64, w, h))
+    })
+    .flatten()
+    .unwrap_or_else(|| vec![0; (w as usize) * (h as usize) * 4]);
     rquickjs::ArrayBuffer::new(ctx, pixels)
 }
 
@@ -321,9 +400,17 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
                 let mut inner = doc.html.inner_mut();
                 inner.resolve_at_frame_time();
                 let root = inner.try_root_element().map(|r| r.id);
-                let node = if id < 0.0 { root? } else { doc.ids.get(&(id as u64)).copied()? };
+                let node = if id < 0.0 {
+                    root?
+                } else {
+                    doc.ids.get(&(id as u64)).copied()?
+                };
                 let n = inner.get_node(node)?;
-                let offset = if Some(node) == root { inner.viewport_scroll() } else { *n.scroll_offset() };
+                let offset = if Some(node) == root {
+                    inner.viewport_scroll()
+                } else {
+                    *n.scroll_offset()
+                };
                 Some(format!(
                     "[{},{},{},{},{},{}]",
                     offset.x,
@@ -340,87 +427,138 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     )?;
     host.set(
         "scroll",
-        Function::new(ctx.clone(), |id: f64, x: f64, y: f64, by: bool, smooth: bool| {
-            with_doc(|doc| {
-                let mut inner = doc.html.inner_mut();
-                let node = if id < 0.0 { inner.try_root_element().map(|r| r.id) } else { doc.ids.get(&(id as u64)).copied() };
-                let Some(node) = node else { return };
-                let behavior = if smooth { ScrollBehavior::Smooth } else { ScrollBehavior::Auto };
-                if by {
-                    inner.scroll_by(node, x, y, behavior);
-                } else {
-                    inner.scroll_to(node, x, y, behavior);
-                }
-            });
-        })?,
+        Function::new(
+            ctx.clone(),
+            |id: f64, x: f64, y: f64, by: bool, smooth: bool| {
+                with_doc(|doc| {
+                    let mut inner = doc.html.inner_mut();
+                    let node = if id < 0.0 {
+                        inner.try_root_element().map(|r| r.id)
+                    } else {
+                        doc.ids.get(&(id as u64)).copied()
+                    };
+                    let Some(node) = node else { return };
+                    let behavior = if smooth {
+                        ScrollBehavior::Smooth
+                    } else {
+                        ScrollBehavior::Auto
+                    };
+                    if by {
+                        inner.scroll_by(node, x, y, behavior);
+                    } else {
+                        inner.scroll_to(node, x, y, behavior);
+                    }
+                });
+            },
+        )?,
     )?;
     host.set(
         "scrollIntoView",
-        Function::new(ctx.clone(), |id: f64, block: String, inline: String, smooth: bool| {
-            let position = |p: &str, default| match p {
-                "start" => ScrollLogicalPosition::Start,
-                "center" => ScrollLogicalPosition::Center,
-                "end" => ScrollLogicalPosition::End,
-                "nearest" => ScrollLogicalPosition::Nearest,
-                _ => default,
-            };
-            with_doc(|doc| {
-                let Some(node) = doc.ids.get(&(id as u64)).copied() else { return };
-                let mut inner = doc.html.inner_mut();
-                inner.resolve_at_frame_time();
-                let behavior = if smooth { ScrollBehavior::Smooth } else { ScrollBehavior::Auto };
-                inner.scroll_into_view(
-                    node,
-                    behavior,
-                    position(&block, ScrollLogicalPosition::Start),
-                    position(&inline, ScrollLogicalPosition::Nearest),
-                );
-            });
-        })?,
+        Function::new(
+            ctx.clone(),
+            |id: f64, block: String, inline: String, smooth: bool| {
+                let position = |p: &str, default| match p {
+                    "start" => ScrollLogicalPosition::Start,
+                    "center" => ScrollLogicalPosition::Center,
+                    "end" => ScrollLogicalPosition::End,
+                    "nearest" => ScrollLogicalPosition::Nearest,
+                    _ => default,
+                };
+                with_doc(|doc| {
+                    let Some(node) = doc.ids.get(&(id as u64)).copied() else {
+                        return;
+                    };
+                    let mut inner = doc.html.inner_mut();
+                    inner.resolve_at_frame_time();
+                    let behavior = if smooth {
+                        ScrollBehavior::Smooth
+                    } else {
+                        ScrollBehavior::Auto
+                    };
+                    inner.scroll_into_view(
+                        node,
+                        behavior,
+                        position(&block, ScrollLogicalPosition::Start),
+                        position(&inline, ScrollLogicalPosition::Nearest),
+                    );
+                });
+            },
+        )?,
     )?;
     // A canvas's drawing since it was last cleared whole: painted, then shown.
     host.set(
         "canvas",
-        Function::new(ctx.clone(), |id: f64, width: f64, height: f64, ops: String, sources: rquickjs::prelude::Opt<rquickjs::Array<'_>>| {
-            let Ok(Json::Array(ops)) = serde_json::from_str::<Json>(&ops) else { return };
-            let (w, h) = (width.max(1.0) as u32, height.max(1.0) as u32);
-            // Each source: a node id (an <img> or canvas) or {w, h, data}.
-            let mut list: Vec<Option<crate::canvas::Source>> = Vec::new();
-            if let Some(sources) = sources.0 {
-                for item in sources.iter::<rquickjs::Value<'_>>().flatten() {
-                    if let Some(node) = item.as_number() {
-                        list.push(with_doc(|doc| node_of(doc, node).and_then(|n| crate::canvas::source_of(&doc.html.inner(), n))).flatten());
-                    } else if let Some(obj) = item.as_object() {
-                        let sw: u32 = obj.get("w").unwrap_or(0);
-                        let sh: u32 = obj.get("h").unwrap_or(0);
-                        let data = obj.get::<_, rquickjs::Object<'_>>("data").ok().and_then(rquickjs::ArrayBuffer::from_object).and_then(|b| {
-                            // SAFETY: copied at once on the thread that owns the buffer, before any JavaScript runs.
-                            unsafe { b.as_bytes() }.map(<[u8]>::to_vec)
-                        });
-                        list.push(data.filter(|d| d.len() >= (sw as usize) * (sh as usize) * 4 && sw > 0 && sh > 0).map(|d| crate::canvas::Source { width: sw, height: sh, rgba: std::sync::Arc::new(d) }));
-                    } else {
-                        list.push(None);
+        Function::new(
+            ctx.clone(),
+            |id: f64,
+             width: f64,
+             height: f64,
+             ops: String,
+             sources: rquickjs::prelude::Opt<rquickjs::Array<'_>>| {
+                let Ok(Json::Array(ops)) = serde_json::from_str::<Json>(&ops) else {
+                    return;
+                };
+                let (w, h) = (width.max(1.0) as u32, height.max(1.0) as u32);
+                // Each source: a node id (an <img> or canvas) or {w, h, data}.
+                let mut list: Vec<Option<crate::canvas::Source>> = Vec::new();
+                if let Some(sources) = sources.0 {
+                    for item in sources.iter::<rquickjs::Value<'_>>().flatten() {
+                        if let Some(node) = item.as_number() {
+                            list.push(
+                                with_doc(|doc| {
+                                    node_of(doc, node).and_then(|n| {
+                                        crate::canvas::source_of(&doc.html.inner(), n)
+                                    })
+                                })
+                                .flatten(),
+                            );
+                        } else if let Some(obj) = item.as_object() {
+                            let sw: u32 = obj.get("w").unwrap_or(0);
+                            let sh: u32 = obj.get("h").unwrap_or(0);
+                            let data = obj
+                                .get::<_, rquickjs::Object<'_>>("data")
+                                .ok()
+                                .and_then(rquickjs::ArrayBuffer::from_object)
+                                .and_then(|b| {
+                                    // SAFETY: copied at once on the thread that owns the buffer, before any JavaScript runs.
+                                    unsafe { b.as_bytes() }.map(<[u8]>::to_vec)
+                                });
+                            list.push(
+                                data.filter(|d| {
+                                    d.len() >= (sw as usize) * (sh as usize) * 4 && sw > 0 && sh > 0
+                                })
+                                .map(|d| crate::canvas::Source {
+                                    width: sw,
+                                    height: sh,
+                                    rgba: std::sync::Arc::new(d),
+                                }),
+                            );
+                        } else {
+                            list.push(None);
+                        }
                     }
                 }
-            }
-            let pixels = crate::canvas::paint(w, h, &ops, &list);
-            with_doc(|doc| {
-                if let Some(node) = doc.ids.get(&(id as u64)).copied() {
-                    crate::canvas::show(&mut doc.html.inner_mut(), node, w, h, pixels);
-                }
-            });
-        })?,
+                let pixels = crate::canvas::paint(w, h, &ops, &list);
+                with_doc(|doc| {
+                    if let Some(node) = doc.ids.get(&(id as u64)).copied() {
+                        crate::canvas::show(&mut doc.html.inner_mut(), node, w, h, pixels);
+                    }
+                });
+            },
+        )?,
     )?;
     host.set(
         "imageSize",
         Function::new(ctx.clone(), |id: f64| -> Vec<u32> {
-            with_doc(|doc| node_of(doc, id).and_then(|n| crate::canvas::size_of(&doc.html.inner(), n))).flatten().map(|(w, h)| vec![w, h]).unwrap_or_default()
+            with_doc(|doc| {
+                node_of(doc, id).and_then(|n| crate::canvas::size_of(&doc.html.inner(), n))
+            })
+            .flatten()
+            .map(|(w, h)| vec![w, h])
+            .unwrap_or_default()
         })?,
     )?;
-    host.set(
-        "canvasRead",
-        Function::new(ctx.clone(), canvas_read)?,
-    )?;
+    host.set("canvasRead", Function::new(ctx.clone(), canvas_read)?)?;
     host.set(
         "focus",
         Function::new(ctx.clone(), |id: f64| {
@@ -469,7 +607,9 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
         Function::new(ctx.clone(), |level: String, text: String| {
             if level == "error" {
                 crate::headless::failed(format_args!("console.error: {text}"));
-            } else if level != "log" && level != "info" || std::env::var_os("RUSTX_JS_LOG").is_some() {
+            } else if level != "log" && level != "info"
+                || std::env::var_os("RUSTX_JS_LOG").is_some()
+            {
                 eprintln!("js {level}: {text}");
             }
         })?,
@@ -503,14 +643,21 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     host.set(
         "find",
         Function::new(ctx.clone(), |tag: String| -> f64 {
-            with_doc(|doc| doc.adopt_tag(&tag)).flatten().map_or(-1.0, |id| id as f64)
+            with_doc(|doc| doc.adopt_tag(&tag))
+                .flatten()
+                .map_or(-1.0, |id| id as f64)
         })?,
     )?;
     host.set(
         "load",
         Function::new(ctx.clone(), |src: String| -> Option<String> {
             let root = with_doc(|doc| doc.root.clone())?;
-            let path = src.split("://").last().unwrap_or(&src).trim_start_matches("app").to_string();
+            let path = src
+                .split("://")
+                .last()
+                .unwrap_or(&src)
+                .trim_start_matches("app")
+                .to_string();
             let served = rustx_webview::assets::serve(&root, &path);
             (served.status == 200).then(|| String::from_utf8_lossy(&served.body).into_owned())
         })?,
@@ -522,16 +669,16 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
                 let inner = doc.html.inner();
                 let v = inner.viewport();
                 let scale = (v.hidpi_scale * v.zoom).max(0.01) as f64;
-                vec![v.window_size.0 as f64 / scale, v.window_size.1 as f64 / scale]
+                vec![
+                    v.window_size.0 as f64 / scale,
+                    v.window_size.1 as f64 / scale,
+                ]
             })
             .unwrap_or_else(|| vec![1024.0, 768.0])
         })?,
     )?;
     // `fetch` of the application's own files and of `data:` URLs.
-    host.set(
-        "fetch",
-        Function::new(ctx.clone(), fetch_file)?,
-    )?;
+    host.set("fetch", Function::new(ctx.clone(), fetch_file)?)?;
     host.set(
         "native",
         Function::new(ctx.clone(), |name: String, args: String| -> String {
@@ -541,9 +688,19 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     )?;
     host.set(
         "run",
-        Function::new(ctx.clone(), |ctx: Ctx<'_>, code: String| -> rquickjs::Result<()> { eval_stripped(&ctx, &code) })?,
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'_>, code: String| -> rquickjs::Result<()> { eval_stripped(&ctx, &code) },
+        )?,
     )?;
-    host.set("ipc", Function::new(ctx.clone(), |message: String| rustx_webview::engine::page_message(&message))?)?;
+    host.set(
+        "ipc",
+        Function::new(ctx.clone(), |message: String| {
+            rustx_webview::engine::page_message(&message)
+        })?,
+    )?;
+    #[cfg(feature = "webgl")]
+    crate::webgl::install(ctx, &host)?;
     ctx.globals().set("__host", host)?;
     Ok(())
 }
