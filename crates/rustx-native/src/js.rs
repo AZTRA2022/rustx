@@ -287,7 +287,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
             with_doc(|doc| {
                 let node = node_of(doc, id)?;
                 let mut inner = doc.html.inner_mut();
-                inner.resolve_frame(blitz_traits::time::Timestamp::ZERO);
+                inner.resolve_at_frame_time();
                 let r = inner.get_client_bounding_rect(node)?;
                 Some(format!("[{},{},{},{}]", r.x, r.y, r.width, r.height))
             })
@@ -301,7 +301,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
         Function::new(ctx.clone(), |id: f64| -> String {
             with_doc(|doc| {
                 let mut inner = doc.html.inner_mut();
-                inner.resolve_frame(blitz_traits::time::Timestamp::ZERO);
+                inner.resolve_at_frame_time();
                 let root = inner.try_root_element().map(|r| r.id);
                 let node = if id < 0.0 { root? } else { doc.ids.get(&(id as u64)).copied()? };
                 let n = inner.get_node(node)?;
@@ -349,7 +349,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
             with_doc(|doc| {
                 let Some(node) = doc.ids.get(&(id as u64)).copied() else { return };
                 let mut inner = doc.html.inner_mut();
-                inner.resolve_frame(blitz_traits::time::Timestamp::ZERO);
+                inner.resolve_at_frame_time();
                 let behavior = if smooth { ScrollBehavior::Smooth } else { ScrollBehavior::Auto };
                 inner.scroll_into_view(
                     node,
@@ -402,7 +402,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
             with_doc(|doc| {
                 let node = node_of(doc, id)?;
                 let mut inner = doc.html.inner_mut();
-                inner.resolve_frame(blitz_traits::time::Timestamp::ZERO);
+                inner.resolve_at_frame_time();
                 Some(inner.resolved_style_value(node, &property))
             })
             .flatten()

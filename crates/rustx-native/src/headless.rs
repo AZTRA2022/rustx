@@ -63,6 +63,8 @@ pub fn failures() -> usize {
 pub struct Session {
     pub doc: NativeDoc,
     on_tick: Box<dyn Fn()>,
+    /// The clock of CSS animations and transitions: time since opening.
+    started: Instant,
 }
 
 impl Session {
@@ -89,7 +91,7 @@ impl Session {
         rustx_webview::engine::set_waker(|| {});
         let ids = doc.element_ids();
         rustx_webview::engine::ready(ids);
-        let mut session = Session { doc, on_tick: hooks.on_tick };
+        let mut session = Session { doc, on_tick: hooks.on_tick, started: Instant::now() };
         session.frames(2);
         session
     }
@@ -99,7 +101,8 @@ impl Session {
         FRAMES.fetch_add(1, Ordering::Relaxed);
         let tick = &self.on_tick;
         crate::host::frame_with(&mut self.doc, &|| tick());
-        self.doc.inner_mut().resolve_frame(blitz_traits::time::Timestamp::ZERO);
+        let now = blitz_traits::time::Timestamp::from_duration(self.started.elapsed());
+        self.doc.inner_mut().resolve_frame(now);
     }
 
     pub fn frames(&mut self, n: usize) {
@@ -223,7 +226,7 @@ impl Session {
         use anyrender::{AntiAliasing, ImageRenderer, PaintScene};
         let (w, h) = self.doc.inner().viewport().window_size;
         let scale = self.doc.inner().viewport().scale_f64();
-        self.doc.inner_mut().resolve_frame(blitz_traits::time::Timestamp::ZERO);
+        self.doc.inner_mut().resolve_at_frame_time();
         let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
         let mut pixels = vec![0u8; (w * h * 4) as usize];
         let mut inner = self.doc.inner_mut();
