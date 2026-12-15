@@ -44,15 +44,32 @@ pub fn supported() -> bool {
 /// window for a fifth of a second — see [`crate::blocking`].
 const WAITS: &str = "the clipboard";
 
+/// In a run with no window (`RUSTX_HEADLESS`) the clipboard is this
+/// process's own: a test that clicks "copy" must not replace what the
+/// person whose machine it is had copied.
+fn headless() -> bool {
+    std::env::var_os("RUSTX_HEADLESS").is_some()
+}
+static HEADLESS_TEXT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
 /// What the clipboard holds as text, or an empty string when it holds
 /// none.
 pub fn text() -> Result<String, OsError> {
+    if headless() {
+        return Ok(HEADLESS_TEXT.lock().map(|t| t.clone()).unwrap_or_default());
+    }
     crate::blocking::waiting(WAITS);
     crate::platform::clipboard::text()
 }
 
 /// Put text on the clipboard, replacing whatever was there.
 pub fn set_text(text: &str) -> Result<(), OsError> {
+    if headless() {
+        if let Ok(mut held) = HEADLESS_TEXT.lock() {
+            *held = text.to_string();
+        }
+        return Ok(());
+    }
     crate::blocking::waiting(WAITS);
     crate::platform::clipboard::set_text(text)
 }
@@ -65,12 +82,18 @@ pub fn image() -> Result<Image, OsError> {
 
 /// Put an image on the clipboard, replacing whatever was there.
 pub fn set_image(image: &Image) -> Result<(), OsError> {
+    if headless() {
+        return Ok(());
+    }
     crate::blocking::waiting(WAITS);
     crate::platform::clipboard::set_image(image)
 }
 
 /// Bytes under a name a project invents, for its own objects.
 pub fn set_custom(format: &str, bytes: &[u8]) -> Result<(), OsError> {
+    if headless() {
+        return Ok(());
+    }
     crate::blocking::waiting(WAITS);
     crate::platform::clipboard::set_custom(format, bytes)
 }

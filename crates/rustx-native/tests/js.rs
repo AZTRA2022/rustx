@@ -26,6 +26,12 @@ window.__rustx_react = {
     g.fillStyle = "red"; g.fillRect(0, 0, 50, 50);
     g.save(); g.translate(75, 75); g.beginPath(); g.arc(0, 0, 20, 0, Math.PI * 2); g.fillStyle = "rgb(0, 0, 255)"; g.fill(); g.restore();
     b.setAttribute("data-webgl", String(canvas.getContext("webgl")));
+    // React reads `"oninput" in document` to know the input event exists.
+    b.setAttribute("data-oninput", String("oninput" in document && "onclick" in b));
+    let handled = 0;
+    b.onclick = () => { handled++; };
+    b.onclick = () => { handled += 10; }; // replaces the first
+    b.addEventListener("click", () => b.setAttribute("data-handled", String(handled)));
     const box = document.createElement("div");
     box.style.cssText = "height: 50px; overflow: auto";
     box.innerHTML = '<div style="height: 500px"></div>';
@@ -72,6 +78,7 @@ fn react_nodes_are_built_in_the_window_and_get_its_events() {
         assert_eq!(px(75, 20)[3], 0, "transparent elsewhere");
     }
     assert!(doc.id_of_selector("button[data-webgl=null]").is_some(), "no WebGL: getContext answers null");
+    assert!(doc.id_of_selector("button[data-oninput=true]").is_some(), "on* handler properties exist");
     assert!(doc.id_of_selector("button[data-seen=true]").is_some(), "IntersectionObserver never called back");
     assert!(doc.id_of_selector("button[data-fetch='ok!']").is_some(), "fetch of a data: URL failed: {:?}", { use blitz_dom::Document as _; let inner = doc.inner(); let id = inner.query_selector("button").ok().flatten().unwrap(); inner.get_node(id).and_then(|n| n.attr(blitz_dom::LocalName::from("data-fetch")).map(String::from)) });
     assert!(doc.id_of_selector("button span.l").is_some() && doc.id_of_selector("button svg path").is_some());
@@ -84,6 +91,7 @@ fn react_nodes_are_built_in_the_window_and_get_its_events() {
     let button_id = doc.id_of_selector("button.big").unwrap();
     doc.push_js_event(button_id, "click", json!({"x": 1, "y": 1, "button": 0}));
     doc.run_js();
+    assert!(doc.id_of_selector("button[data-handled='10']").is_some(), "onclick set twice runs the second only");
     assert!(text(&doc).starts_with("clicked ") && text(&doc).contains("rgb(255, 0, 0)"), "{}", text(&doc));
     // Given back: React's cleanup empties it.
     doc.apply(&[json!(["fu", 1])]);

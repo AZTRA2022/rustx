@@ -40,3 +40,6 @@ js = ["dep:rquickjs"]
 a11y = ["blitz-shell/accessibility"]
 # Live heap at each start-up step, on stderr.
 mem-trace = []
+# Paint on every core but one (vello_cpu worker threads): large windows at
+# full frame rate, for a few hundred KB of memory per thread.
+parallel-paint = ["anyrender_vello_cpu/multithreading"]

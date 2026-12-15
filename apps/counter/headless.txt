@@ -12,3 +12,4 @@ expect #rows li:nth-child(1) button '1'
 click #rotate
 expect #rows li:nth-child(2) button '1'
 expect #rows li:nth-child(1) button '0'
+monkey 200

@@ -452,6 +452,27 @@ phases 2 (IME, champs de texte) et 4 (couverture DOM).
   la webview devient optionnelle
   (`default-features = false, features = ["webview"]`). Les deux ensemble :
   le moteur natif dessine. Les projets créés par `rustx new` en héritent.
+- **Vérification intégrale (2026-12-15).** `RUSTX_HEADLESS` fait tourner
+  toute application sans fenêtre, pilotée par un script (`docs/testing-headless.md`).
+  Le monkey, 200 clics à graine fixe par application, a trouvé et fait
+  corriger :
+  - un `st` sur un nœud texte, qui faisait paniquer Blitz (le clic de `ui-rsx`) ;
+  - des insertions que le DOM refuse (ancre étrangère, cycle) ;
+  - `select.options`, absent ;
+  - `IntersectionObserver` avec `root: document` ;
+  - `dt` sur un nœud déjà libéré ;
+  - une fenêtre secondaire relancée à l'infini en headless.
+
+  Un test applique aussi 300 séquences aléatoires de commandes et
+  d'entrées, qui ne doivent jamais paniquer. Le job CI `native` exécute le tout.
+- **Canvas 2D natif.** Chemins, arcs, transformations, dégradés, clips et
+  `clearRect`, peints par Vello CPU dans l'image de l'élément. WebGL n'est
+  pas disponible : `getContext("webgl")` renvoie `null`, comme un navigateur
+  sans WebGL. `nemo-design` (Three.js) reste donc à la webview.
+- **Mesure de frame** (`bench`, release, 900×640, peinture CPU complète) :
+  un clic avec restyle, layout et peinture prend 3,9 ms en médiane
+  (6 ms au pire). La page d'accueil de `counter` prend 7,2 ms. La feature
+  `parallel-paint` peint sur tous les cœurs sauf un, pour les grandes fenêtres.
 
 ---
 

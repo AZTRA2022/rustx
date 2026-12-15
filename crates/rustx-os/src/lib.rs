@@ -177,3 +177,14 @@ mod tests {
         }
     }
 }
+
+/// Refuse, in a run with no window (`RUSTX_HEADLESS`: tests, CI), what
+/// would change the machine it runs on: installing, removing, updating,
+/// restarting. A test that clicks every button must not uninstall anything.
+pub(crate) fn refuse_when_headless(what: &str) -> Result<(), error::OsError> {
+    if std::env::var_os("RUSTX_HEADLESS").is_some() {
+        eprintln!("rustx headless: would {what}");
+        return Err(error::OsError::Platform(format!("not in a headless run: {what}")));
+    }
+    Ok(())
+}

@@ -17,6 +17,8 @@
 //! - `shot <file.png>`: the window's pixels, painted as the window paints;
 //! - `bench <n> [selector]`: n frames (clicking the selector), style,
 //!   layout and paint each: median and worst time, on stdout;
+//! - `monkey <n> [seed]`: n clicks on what a person could click, picked
+//!   with a fixed seed (the same run every time);
 //! - `print`: the document's text, on stdout.
 //!
 //! Exits 0 when every step passed and nothing failed on the way (a script
@@ -42,6 +44,9 @@ use crate::apply::NativeDoc;
 
 /// Failures seen while the page ran: scripts, promises, refused commands.
 static FAILURES: AtomicUsize = AtomicUsize::new(0);
+
+/// Frames run so far, for the watchdog.
+static FRAMES: AtomicUsize = AtomicUsize::new(0);
 
 /// Count a failure (and say it), so a headless run can fail on it.
 pub(crate) fn failed(what: impl std::fmt::Display) {
@@ -91,6 +96,7 @@ impl Session {
 
     /// One frame: the runtime, its commands, the page's JavaScript, layout.
     pub fn frame(&mut self) {
+        FRAMES.fetch_add(1, Ordering::Relaxed);
         let tick = &self.on_tick;
         crate::host::frame_with(&mut self.doc, &|| tick());
         self.doc.inner_mut().resolve_frame(blitz_traits::time::Timestamp::ZERO);
@@ -262,6 +268,73 @@ impl Session {
         Ok(format!("{n} frames: median {median:.2} ms, worst {worst:.2} ms"))
     }
 
+    /// What a person could click: controls, links, ARIA widgets, and every
+    /// element with a click listener of the page's.
+    fn clickables(&self) -> Vec<blitz_dom::NodeId> {
+        const SELECTOR: &str = "button, a, summary, label, select, input[type=checkbox], input[type=radio], input[type=submit], [role=button], [role=tab], [role=menuitem], [role=checkbox], [role=switch], [role=option], [tabindex]";
+        let inner = self.doc.inner();
+        let mut out: Vec<blitz_dom::NodeId> = inner.query_selector_all(SELECTOR).map(|v| v.into_iter().collect()).unwrap_or_default();
+        for (id, kind) in &self.doc.listening {
+            if matches!(kind.as_str(), "click" | "pointerdown" | "mousedown" | "pointerup") {
+                if let Some(node) = self.doc.ids.get(id) {
+                    out.push(*node);
+                }
+            }
+        }
+        out.sort();
+        out.dedup();
+        out.retain(|n| inner.get_client_bounding_rect(*n).is_some_and(|r| r.width > 0.0 && r.height > 0.0));
+        out
+    }
+
+    /// `n` clicks on what a person could click, picked with a fixed seed so a
+    /// failure happens again on the next run. Stops at the first failure,
+    /// naming the element.
+    pub fn monkey(&mut self, n: usize, seed: u64) -> Result<(), String> {
+        let mut state = seed.max(1);
+        for round in 0..n {
+            self.frame();
+            let targets = self.clickables();
+            if targets.is_empty() {
+                return Ok(());
+            }
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            let node = targets[(state % targets.len() as u64) as usize];
+            let what = self.describe(node);
+            let before = failures();
+            let rect = self.doc.inner().get_client_bounding_rect(node).ok_or("no box")?;
+            let (x, y) = ((rect.x + rect.width / 2.0) as f32, (rect.y + rect.height / 2.0) as f32);
+            self.pointer(x, y, None);
+            self.pointer(x, y, Some(true));
+            self.pointer(x, y, Some(false));
+            self.frames(2);
+            if failures() > before {
+                return Err(format!("click {} of {n} on {what} failed (above)", round + 1));
+            }
+        }
+        Ok(())
+    }
+
+    /// `<button#id.class> "text"`, to say which element it was.
+    fn describe(&self, node: blitz_dom::NodeId) -> String {
+        let inner = self.doc.inner();
+        let Some(n) = inner.get_node(node) else { return "?".into() };
+        let Some(e) = n.element_data() else { return "?".into() };
+        let mut out = format!("<{}", e.name.local);
+        if let Some(id) = e.attr(blitz_dom::local_name!("id")) {
+            out.push_str(&format!("#{id}"));
+        }
+        if let Some(class) = e.attr(blitz_dom::local_name!("class")) {
+            for c in class.split_whitespace().take(3) {
+                out.push_str(&format!(".{c}"));
+            }
+        }
+        let text: String = n.text_content().split_whitespace().collect::<Vec<_>>().join(" ").chars().take(40).collect();
+        format!("{out}> {text:?}")
+    }
+
     /// Run one step of a script.
     pub fn step(&mut self, step: &str) -> Result<(), String> {
         let (verb, rest) = step.split_once(char::is_whitespace).unwrap_or((step, ""));
@@ -311,6 +384,12 @@ impl Session {
                 if got == wanted { Ok(()) } else { Err(format!("{got} elements match `{selector}`, not {wanted}")) }
             }
             "shot" => self.screenshot(rest),
+            "monkey" => {
+                let mut parts = rest.split_whitespace();
+                let n = parts.next().and_then(|n| n.parse().ok()).ok_or_else(|| format!("`{step}`: monkey <n> [seed]"))?;
+                let seed = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0x5eed);
+                self.monkey(n, seed)
+            }
             "bench" => {
                 let (n, selector) = rest.split_once(char::is_whitespace).map(|(n, s)| (n, Some(s.trim()))).unwrap_or((rest, None));
                 let report = self.bench(n.parse().map_err(|_| format!("`{step}`: bench <n> [selector]"))?, selector)?;
@@ -322,7 +401,7 @@ impl Session {
                 Ok(())
             }
             "" => Ok(()),
-            other => Err(format!("`{other}` is not a step (click, type, key, expect, absent, count, go, frames, wait, shot, bench, print)")),
+            other => Err(format!("`{other}` is not a step (click, type, key, expect, absent, count, go, frames, wait, shot, bench, monkey, print)")),
         }
     }
 
@@ -347,14 +426,43 @@ impl Session {
 
 /// The runner `RUSTX_HEADLESS` puts in place of the window.
 pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
+    // A process started by a headless run (a second window, a relaunch: this
+    // program again, with the same environment) does nothing: otherwise it
+    // runs the same script, starts its own, and so on.
+    if std::env::var_os("RUSTX_HEADLESS_PARENT").is_some() {
+        eprintln!("rustx-native headless: started by a headless run, so not running");
+        std::process::exit(0);
+    }
+    // SAFETY: set before this run starts a thread of its own; the variable is
+    // only read at the start of a child process.
+    unsafe { std::env::set_var("RUSTX_HEADLESS_PARENT", std::process::id().to_string()) };
     let script = std::env::var("RUSTX_HEADLESS").unwrap_or_default();
+    // No frame for a minute: something waits for a person (a dialog, a
+    // prompt, a lock), and a test must say so instead of hanging.
+    let quiet: u64 = std::env::var("RUSTX_HEADLESS_TIMEOUT").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
+    std::thread::spawn(move || {
+        let mut last = FRAMES.load(Ordering::Relaxed);
+        loop {
+            std::thread::sleep(Duration::from_secs(quiet));
+            let now = FRAMES.load(Ordering::Relaxed);
+            if now == last {
+                eprintln!("rustx-native headless: FAILED: no frame for {quiet} s: the page waits for something (a dialog, a lock, a loop)");
+                std::process::exit(1);
+            }
+            last = now;
+        }
+    });
     // A panic in a handler is a failure of the run, even if something catches it.
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         FAILURES.fetch_add(1, Ordering::Relaxed);
         previous(info);
     }));
-    let (w, h) = (config.size.0.max(1), config.size.1.max(1));
+    // `RUSTX_HEADLESS_SIZE=1920x1080`: the window's size in pixels.
+    let (w, h) = std::env::var("RUSTX_HEADLESS_SIZE")
+        .ok()
+        .and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
+        .unwrap_or((config.size.0.max(1), config.size.1.max(1)));
     let mut session = Session::open(&config, hooks, (w, h));
     match session.run_script(&script) {
         Ok(()) => {

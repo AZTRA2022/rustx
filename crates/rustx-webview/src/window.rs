@@ -191,6 +191,13 @@ pub fn open(what: What) -> Result<Window, crate::error::EngineError> {
     }) {
         return Ok(Window { name });
     }
+    // A run with no window (`RUSTX_HEADLESS`) opens none either: the second
+    // window is this program again, which would run the same script, open
+    // its own, and so on without end.
+    if std::env::var_os("RUSTX_HEADLESS").is_some() {
+        eprintln!("rustx headless: would open the window {name:?}");
+        return Ok(Window { name });
+    }
     let spec = serde_json::json!({
         "title": what.title, "width": what.width, "height": what.height,
         "at": route(&what.at), "frameless": what.dressing == Dressing::None,

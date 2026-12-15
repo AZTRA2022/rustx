@@ -88,6 +88,12 @@ impl Association {
 /// ```
 pub fn open_url(url: &str) -> Result<(), OsError> {
     checked_url(url)?;
+    // A run with no window (`RUSTX_HEADLESS`, tests, CI) clicks links too:
+    // it must not start the browser of the person whose machine it is.
+    if std::env::var_os("RUSTX_HEADLESS").is_some() {
+        eprintln!("rustx headless: would open {url}");
+        return Ok(());
+    }
     crate::platform::shell::open_url(url)
 }
 

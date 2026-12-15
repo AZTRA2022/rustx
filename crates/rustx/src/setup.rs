@@ -186,6 +186,9 @@ pub fn install(mut progress: impl FnMut(u8)) -> Result<(), String> {
 
 /// Start the installed copy, then [`quit`].
 pub fn launch() -> Result<(), String> {
+    if std::env::var_os("RUSTX_HEADLESS").is_some() {
+        return Err("not in a headless run: launch the installed copy".into());
+    }
     let app = app()?;
     let binary = install::installed_binary(&app).map_err(|e| e.to_string())?;
     let started = if cfg!(target_os = "macos") {

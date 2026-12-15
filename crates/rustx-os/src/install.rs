@@ -164,6 +164,7 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), OsError> {
 /// Copy this application into place and register it. `progress` gets 0 to 100.
 /// Returns the installed binary.
 pub fn install(app: &App, progress: &mut dyn FnMut(u8)) -> Result<PathBuf, OsError> {
+    crate::refuse_when_headless("install")?;
     let place = destination(&app.name)?;
     progress(5);
     let target = installed_binary(app)?;
@@ -305,6 +306,7 @@ fn register(app: &App, place: &Path, target: &Path) -> Result<(), OsError> {
 /// Unregister and remove. Where the running binary lives in the folder it
 /// removes (Windows), the folder goes when this process has ended.
 pub fn uninstall(name: &str) -> Result<(), OsError> {
+    crate::refuse_when_headless("uninstall")?;
     let place = destination(name)?;
     unregister(name);
     if cfg!(windows) {

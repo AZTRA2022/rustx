@@ -67,6 +67,11 @@ pub fn supported() -> bool {
 /// ([`crate::tray::Icon::notify`]) pour que la notification porte la
 /// sienne.
 pub fn show(what: What) -> Result<(), OsError> {
+    // A run with no window shows nothing on the desktop it runs on.
+    if std::env::var_os("RUSTX_HEADLESS").is_some() {
+        eprintln!("rustx headless: would notify");
+        return Ok(());
+    }
     crate::platform::notify::show(&what)
 }
 
@@ -123,5 +128,9 @@ pub fn ask(what: What, actions: &[Action]) -> Result<Option<String>, OsError> {
         )));
     }
     crate::blocking::waiting("an answer to a notification");
+    if std::env::var_os("RUSTX_HEADLESS").is_some() {
+        eprintln!("rustx headless: would ask through a notification (no answer)");
+        return Ok(None);
+    }
     crate::platform::notify::ask(&what, actions)
 }

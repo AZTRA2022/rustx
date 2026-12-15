@@ -208,8 +208,33 @@
     }
   }
 
+  // `el.onclick = fn` and `"oninput" in document`: React tests the second
+  // to know the input event exists, and takes an IE8 path when it does not.
+  const HANDLER_EVENTS = ["abort", "animationend", "animationiteration", "animationstart", "auxclick", "beforeinput", "blur", "cancel", "change", "click", "close", "compositionend", "compositionstart", "compositionupdate", "contextmenu", "copy", "cut", "dblclick", "drag", "dragend", "dragenter", "dragleave", "dragover", "dragstart", "drop", "error", "focus", "focusin", "focusout", "gotpointercapture", "input", "invalid", "keydown", "keypress", "keyup", "load", "lostpointercapture", "mousedown", "mouseenter", "mouseleave", "mousemove", "mouseout", "mouseover", "mouseup", "paste", "pointercancel", "pointerdown", "pointerenter", "pointerleave", "pointermove", "pointerout", "pointerover", "pointerup", "reset", "resize", "scroll", "scrollend", "select", "selectionchange", "submit", "toggle", "touchcancel", "touchend", "touchmove", "touchstart", "transitionend", "wheel"];
+  function defineHandlers(proto) {
+    for (const type of HANDLER_EVENTS) {
+      Object.defineProperty(proto, "on" + type, {
+        configurable: true,
+        enumerable: true,
+        get() { return (this._handlers && this._handlers[type]) || null; },
+        set(fn) {
+          this._handlers = this._handlers || {};
+          if (this._handlers[type]) this.removeEventListener(type, this._handlers[type]._wrapped);
+          this._handlers[type] = typeof fn === "function" ? fn : null;
+          if (this._handlers[type]) {
+            const wrapped = (e) => fn.call(this, e);
+            fn._wrapped = wrapped;
+            this.addEventListener(type, wrapped);
+          }
+        },
+      });
+    }
+  }
+  defineHandlers(EventTarget.prototype);
+
+  // Function declarations are hoisted: `consoleValue` is defined further down.
   function reportError(e) {
-    host.log("error", String((e && e.stack) || e));
+    host.log("error", consoleValue(e));
   }
 
   // ----------------------------------------------------------------- nodes
@@ -1160,7 +1185,8 @@
     _check() {
       const entries = [];
       const [vw, vh] = host.viewport();
-      const rootBounds = this.root ? this.root.getBoundingClientRect() : { x: 0, y: 0, left: 0, top: 0, width: vw, height: vh, right: vw, bottom: vh };
+      // `root` may be an element, the document, or nothing (the window).
+      const rootBounds = this.root && typeof this.root.getBoundingClientRect === "function" ? this.root.getBoundingClientRect() : { x: 0, y: 0, left: 0, top: 0, width: vw, height: vh, right: vw, bottom: vh };
       for (const [el, last] of this.targets) {
         if (!el.isConnected) continue;
         const r = el.getBoundingClientRect();

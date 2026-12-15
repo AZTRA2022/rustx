@@ -39,6 +39,8 @@ default = ["native"]
 # rustx draws the window itself (Blitz + Vello, QuickJS for React): the
 # default. Links no webview: faster to build, lighter to run.
 native = ["dep:rustx-native"]
+# The native engine paints on every core but one.
+parallel-paint = ["native", "rustx-native/parallel-paint"]
 # The system webview draws the window instead, for pages that need a full
 # browser: `default-features = false, features = ["webview"]`. With both
 # features on, the native engine draws.

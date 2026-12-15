@@ -355,7 +355,10 @@ impl NativeDoc {
             }
             "dt" => {
                 // Out of the tree, kept: the page's DOM may put it back.
-                let node = self.node(op, 1)?;
+                // Unknown: an ancestor was removed for good first (the
+                // runtime's `rm` runs before React's unmount), so it is out
+                // of the tree already, which is all a detach asks.
+                let Ok(node) = self.node(op, 1) else { return Ok(()) };
                 DocumentMutator::new(&mut self.html.inner_mut()).remove_node(node);
             }
             "td" => {
