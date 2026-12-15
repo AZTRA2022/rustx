@@ -236,6 +236,27 @@ fn eval_stripped(ctx: &Ctx<'_>, code: &str) -> rquickjs::Result<()> {
     }
 }
 
+fn fetch_file<'js>(ctx: Ctx<'js>, url: String) -> rquickjs::Result<rquickjs::Object<'js>> {
+    let out = rquickjs::Object::new(ctx.clone())?;
+    let (status, mime, body): (u16, String, Vec<u8>) = if let Some(data) = url.strip_prefix("data:") {
+        let head = data.split(',').next().unwrap_or("");
+        let mime = head.split(';').next().filter(|m| !m.is_empty()).unwrap_or("text/plain").to_string();
+        (200, mime, crate::net::data_url(&url).unwrap_or_default())
+    } else if url.starts_with("http://") || url.starts_with("https://") {
+        (0, String::new(), Vec::new())
+    } else {
+        let root = with_doc(|doc| doc.root.clone()).unwrap_or_default();
+        let path = url.split("://").last().unwrap_or(&url).trim_start_matches("app").split(['?', '#']).next().unwrap_or("").to_string();
+        let path = if path.starts_with('/') { path } else { format!("/{path}") };
+        let served = rustx_webview::assets::serve(&root, &path);
+        (served.status, served.mime.to_string(), served.body)
+    };
+    out.set("status", status)?;
+    out.set("mime", mime)?;
+    out.set("body", rquickjs::ArrayBuffer::new(ctx.clone(), body)?)?;
+    Ok(out)
+}
+
 fn bridge<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     ctx.globals().get("__rustx_js")
 }
@@ -359,6 +380,23 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
             let served = rustx_webview::assets::serve(&root, &path);
             (served.status == 200).then(|| String::from_utf8_lossy(&served.body).into_owned())
         })?,
+    )?;
+    host.set(
+        "viewport",
+        Function::new(ctx.clone(), || -> Vec<f64> {
+            with_doc(|doc| {
+                let inner = doc.html.inner();
+                let v = inner.viewport();
+                let scale = (v.hidpi_scale * v.zoom).max(0.01) as f64;
+                vec![v.window_size.0 as f64 / scale, v.window_size.1 as f64 / scale]
+            })
+            .unwrap_or_else(|| vec![1024.0, 768.0])
+        })?,
+    )?;
+    // `fetch` of the application's own files and of `data:` URLs.
+    host.set(
+        "fetch",
+        Function::new(ctx.clone(), fetch_file)?,
     )?;
     host.set(
         "native",

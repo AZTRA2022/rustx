@@ -865,8 +865,109 @@
       }
     }
   }
+  // Visibility against the window, read after each frame's layout like sizes.
+  const intersectionObservers = new Set();
+  class IntersectionObserver {
+    constructor(cb, options) {
+      this.cb = cb;
+      this.targets = new Map();
+      const t = options && options.threshold;
+      this.thresholds = Array.isArray(t) ? t : [t || 0];
+      this.root = (options && options.root) || null;
+      this.rootMargin = (options && options.rootMargin) || "0px";
+    }
+    observe(el) {
+      this.targets.set(el, null);
+      intersectionObservers.add(this);
+      host.wake(0);
+    }
+    unobserve(el) {
+      this.targets.delete(el);
+    }
+    disconnect() {
+      this.targets.clear();
+      intersectionObservers.delete(this);
+    }
+    takeRecords() {
+      return [];
+    }
+    _check() {
+      const entries = [];
+      const [vw, vh] = host.viewport();
+      const rootBounds = this.root ? this.root.getBoundingClientRect() : { x: 0, y: 0, left: 0, top: 0, width: vw, height: vh, right: vw, bottom: vh };
+      for (const [el, last] of this.targets) {
+        if (!el.isConnected) continue;
+        const r = el.getBoundingClientRect();
+        const w = Math.max(0, Math.min(r.right, rootBounds.right) - Math.max(r.left, rootBounds.left));
+        const h = Math.max(0, Math.min(r.bottom, rootBounds.bottom) - Math.max(r.top, rootBounds.top));
+        const area = r.width * r.height;
+        const ratio = area > 0 ? (w * h) / area : w > 0 || h > 0 ? 1 : 0;
+        const isIntersecting = ratio > 0 || (area === 0 && r.left <= rootBounds.right && r.top <= rootBounds.bottom && r.right >= rootBounds.left && r.bottom >= rootBounds.top);
+        const band = this.thresholds.filter((t) => ratio >= t).length;
+        if (last && last.band === band && last.isIntersecting === isIntersecting) continue;
+        this.targets.set(el, { band, isIntersecting });
+        const intersectionRect = { x: Math.max(r.left, rootBounds.left), y: Math.max(r.top, rootBounds.top), width: w, height: h };
+        entries.push({ target: el, isIntersecting, intersectionRatio: ratio, boundingClientRect: r, intersectionRect, rootBounds, time: performance.now() });
+      }
+      if (entries.length) {
+        try { this.cb(entries, this); } catch (e) { reportError(e); }
+      }
+    }
+  }
   function checkResizes() {
     for (const o of Array.from(resizeObservers)) o._check();
+    for (const o of Array.from(intersectionObservers)) o._check();
+  }
+
+  // `fetch` of the application's own files and of `data:` URLs; anything on
+  // the network goes through a Rust command instead.
+  class Headers {
+    constructor(init) {
+      this.map = new Map();
+      if (init) for (const [k, v] of init instanceof Headers ? init.map : Array.isArray(init) ? init : Object.entries(init)) this.map.set(String(k).toLowerCase(), String(v));
+    }
+    get(k) { return this.map.get(String(k).toLowerCase()) ?? null; }
+    has(k) { return this.map.has(String(k).toLowerCase()); }
+    set(k, v) { this.map.set(String(k).toLowerCase(), String(v)); }
+    append(k, v) { this.set(k, this.has(k) ? this.get(k) + ", " + v : v); }
+    delete(k) { this.map.delete(String(k).toLowerCase()); }
+    forEach(f) { this.map.forEach((v, k) => f(v, k, this)); }
+    entries() { return this.map.entries(); }
+    keys() { return this.map.keys(); }
+    values() { return this.map.values(); }
+    [Symbol.iterator]() { return this.map.entries(); }
+  }
+  class Response {
+    constructor(body, init) {
+      init = init || {};
+      this._body = body instanceof ArrayBuffer ? body : new TextEncoder().encode(body == null ? "" : String(body)).buffer;
+      this.status = init.status ?? 200;
+      this.statusText = init.statusText ?? "";
+      this.ok = this.status >= 200 && this.status < 300;
+      this.headers = new Headers(init.headers);
+      this.url = init.url || "";
+      this.type = "basic";
+      this.redirected = false;
+      this.bodyUsed = false;
+    }
+    _take() {
+      if (this.bodyUsed) return Promise.reject(new TypeError("body already used"));
+      this.bodyUsed = true;
+      return Promise.resolve(this._body);
+    }
+    arrayBuffer() { return this._take(); }
+    text() { return this._take().then((b) => new TextDecoder().decode(b)); }
+    json() { return this.text().then(JSON.parse); }
+    blob() { return this._take().then((b) => ({ size: b.byteLength, type: this.headers.get("content-type") || "", arrayBuffer: () => Promise.resolve(b), text: () => Promise.resolve(new TextDecoder().decode(b)) })); }
+    clone() { return new Response(this._body.slice(0), { status: this.status, statusText: this.statusText, headers: this.headers, url: this.url }); }
+  }
+  function fetch(input, init) {
+    const url = String(input && input.url ? input.url : input);
+    const method = ((init && init.method) || "GET").toUpperCase();
+    if (method !== "GET" && method !== "HEAD") return Promise.reject(new TypeError("fetch: only GET in the native window; use a Rust command"));
+    const got = host.fetch(url);
+    if (got.status === 0) return Promise.reject(new TypeError("fetch: " + url + ": no network in the native window; use a Rust command"));
+    return Promise.resolve(new Response(method === "HEAD" ? new ArrayBuffer(0) : got.body, { status: got.status, headers: { "content-type": got.mime }, url }));
   }
 
   // ----------------------------------------------------------------- window
@@ -890,8 +991,8 @@
     history: { pushState() {}, replaceState() {}, back() {}, forward() {}, state: null, length: 1 },
     screen: { width: 1920, height: 1080, availWidth: 1920, availHeight: 1080 },
     devicePixelRatio: 1,
-    innerWidth: 1024,
-    innerHeight: 768,
+    get innerWidth() { return host.viewport()[0]; },
+    get innerHeight() { return host.viewport()[1]; },
     scrollX: 0, scrollY: 0, pageXOffset: 0, pageYOffset: 0,
     Node, Element, HTMLElement, SVGElement, Text, Comment, CharacterData, DocumentFragment, Document, EventTarget,
     Event, UIEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, FocusEvent, InputEvent, CustomEvent,
@@ -936,13 +1037,13 @@
     matchMedia: (q) => ({ matches: /prefers-color-scheme:\s*dark/.test(q) ? false : /min-width/.test(q), media: q, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, onchange: null }),
     getSelection: () => ({ rangeCount: 0, removeAllRanges() {}, addRange() {}, toString: () => "", getRangeAt: () => document.createRange() }),
     ResizeObserver,
-    IntersectionObserver: class { constructor(cb) { this.cb = cb; } observe(el) { try { this.cb([{ target: el, isIntersecting: true, intersectionRatio: 1, boundingClientRect: el.getBoundingClientRect() }], this); } catch (e) { reportError(e); } } unobserve() {} disconnect() {} takeRecords() { return []; } },
+    IntersectionObserver,
     MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
     CSS: { supports: (a, b) => host.supports(b === undefined ? String(a) : "(" + a + ": " + b + ")"), escape: (s) => String(s).replace(/[^\w-]/g, (c) => "\\" + c) },
     // React's scheduler prefers `setImmediate`; this is the fallback it never needs.
     MessageChannel: class { constructor() { const self = this; this.port1 = { onmessage: null }; this.port2 = { postMessage: (data) => addTimer(() => self.port1.onmessage && self.port1.onmessage({ data }), 0, [], false) }; } },
     TextEncoder: class { encode(s) { const u = unescape(encodeURIComponent(String(s))); const a = new Uint8Array(u.length); for (let i = 0; i < u.length; i++) a[i] = u.charCodeAt(i); return a; } },
-    TextDecoder: class { decode(a) { let s = ""; for (const b of a || []) s += String.fromCharCode(b); try { return decodeURIComponent(escape(s)); } catch (_) { return s; } } },
+    TextDecoder: class { decode(a) { let s = ""; for (const b of (a instanceof ArrayBuffer ? new Uint8Array(a) : ArrayBuffer.isView(a) ? new Uint8Array(a.buffer, a.byteOffset, a.byteLength) : (a || []))) s += String.fromCharCode(b); try { return decodeURIComponent(escape(s)); } catch (_) { return s; } } },
     reportError,
     addEventListener: EventTarget.prototype.addEventListener,
     removeEventListener: EventTarget.prototype.removeEventListener,
@@ -960,7 +1061,9 @@
     alert() {},
     confirm: () => false,
     prompt: () => null,
-    fetch: () => Promise.reject(new Error("fetch: no network in the native window yet")),
+    fetch,
+    Response,
+    Headers,
   };
   // QuickJS has no `Intl`: the forms libraries use, in English.
   if (typeof g.Intl === "undefined") {

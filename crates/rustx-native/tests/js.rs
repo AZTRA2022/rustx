@@ -17,6 +17,8 @@ window.__rustx_react = {
     b.innerHTML = '<span class="l">' + props.label + '</span><!-- x --><svg viewBox="0 0 1 1"><path d="M0 0"/></svg>&amp;';
     b.addEventListener("click", () => { b.textContent = "clicked " + b.getBoundingClientRect().width + " " + getComputedStyle(b).color; });
     container.appendChild(b);
+    fetch("data:text/plain,ok%21").then((r) => r.text()).then((t) => b.setAttribute("data-fetch", t), (e) => b.setAttribute("data-fetch", "ERR " + e));
+    new IntersectionObserver((es) => b.setAttribute("data-seen", String(es[0].isIntersecting))).observe(b);
     new ResizeObserver((entries) => { b.setAttribute("data-w", String(Math.round(entries[0].contentRect.width))); }).observe(b);
   },
   unmount(container) { container.textContent = ""; },
@@ -27,6 +29,10 @@ window.__rustx_react = {
 fn react_nodes_are_built_in_the_window_and_get_its_events() {
     let html = blitz_html::HtmlDocument::from_html("<html><head></head><body><div id=app></div></body></html>", Default::default());
     let mut doc = rustx_native::NativeDoc::new(html);
+    {
+        use blitz_dom::Document as _;
+        doc.inner_mut().set_viewport(blitz_traits::shell::Viewport { window_size: (800, 600), ..Default::default() });
+    }
     doc.set_scripts(vec![BRIDGE.to_string()]);
     doc.apply(&[json!(["by", 1, "app"]), json!(["fm", 1, "Hello", {"label": "Hi"}, []])]);
     doc.run_js();
@@ -38,6 +44,8 @@ fn react_nodes_are_built_in_the_window_and_get_its_events() {
     assert_eq!(text(&doc), "Hi&");
     doc.run_js(); // the next frame: the observer has seen the button's size
     assert!(doc.id_of_selector("button[data-w]").is_some(), "ResizeObserver never called back");
+    assert!(doc.id_of_selector("button[data-seen=true]").is_some(), "IntersectionObserver never called back");
+    assert!(doc.id_of_selector("button[data-fetch='ok!']").is_some(), "fetch of a data: URL failed: {:?}", { use blitz_dom::Document as _; let inner = doc.inner(); let id = inner.query_selector("button").ok().flatten().unwrap(); inner.get_node(id).and_then(|n| n.attr(blitz_dom::LocalName::from("data-fetch")).map(String::from)) });
     assert!(doc.id_of_selector("button span.l").is_some() && doc.id_of_selector("button svg path").is_some());
     {
         let inner = doc.inner();

@@ -442,6 +442,16 @@ phases 2 (IME, champs de texte) et 4 (couverture DOM).
   `~/.cache/rustx/js` : démarrage plus montage de 933 ms à 275 ms à chaud.
   Prochaine coupe mémoire : un bundle par fenêtre (le bundle d'Aztra
   embarque xterm, shiki et recharts pour toutes les fenêtres).
+- **API web ajoutées (2026-12-15).** `getComputedStyle` et `CSS.supports`
+  lus dans Stylo ; `innerHTML` (analyseur léger, entités, SVG) ;
+  `ResizeObserver` et `IntersectionObserver` calculés avant chaque rendu ;
+  `innerWidth`/`innerHeight` suivent la fenêtre ; `fetch` (GET/HEAD) pour
+  les fichiers de l'application et les URL `data:`. Le réseau reste aux
+  commandes Rust : `fetch` d'une URL http(s) est rejeté.
+- **Natif par défaut.** `rustx` active la feature `native` par défaut ;
+  la webview devient optionnelle
+  (`default-features = false, features = ["webview"]`). Les deux ensemble :
+  le moteur natif dessine. Les projets créés par `rustx new` en héritent.
 
 ---
 
