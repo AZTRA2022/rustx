@@ -10,8 +10,13 @@
 //! - `key <name>`: a key press on the focused element (`Enter`, `Tab`, `a`);
 //! - `expect <selector> '<text>'`: the element's text contains the text;
 //! - `absent <selector>`: nothing matches;
+//! - `count <selector> <n>`: exactly n elements match;
+//! - `go <path>`: navigate to a route (`/settings`);
 //! - `frames <n>`: run n frames (timers, animations);
 //! - `wait <ms>`: run frames for that long;
+//! - `shot <file.png>`: the window's pixels, painted as the window paints;
+//! - `bench <n> [selector]`: n frames (clicking the selector), style,
+//!   layout and paint each: median and worst time, on stdout;
 //! - `print`: the document's text, on stdout.
 //!
 //! Exits 0 when every step passed and nothing failed on the way (a script
@@ -206,6 +211,57 @@ impl Session {
         Ok(())
     }
 
+    /// The window's pixels (RGBA, `size` of the viewport), painted by the
+    /// same Vello CPU renderer the window uses.
+    pub fn paint(&mut self) -> (u32, u32, Vec<u8>) {
+        use anyrender::{AntiAliasing, ImageRenderer, PaintScene};
+        let (w, h) = self.doc.inner().viewport().window_size;
+        let scale = self.doc.inner().viewport().scale_f64();
+        self.doc.inner_mut().resolve_frame(blitz_traits::time::Timestamp::ZERO);
+        let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
+        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        let mut inner = self.doc.inner_mut();
+        renderer.render(
+            |p| {
+                p.fill(peniko::Fill::NonZero, kurbo::Affine::IDENTITY, peniko::Color::WHITE, None, &kurbo::Rect::new(0.0, 0.0, w as f64, h as f64), AntiAliasing::Enabled);
+                blitz_paint::paint_scene(p, &mut inner, scale, w, h, 0, 0);
+            },
+            &mut pixels,
+        );
+        (w, h, pixels)
+    }
+
+    /// The window as a PNG file.
+    pub fn screenshot(&mut self, path: &str) -> Result<(), String> {
+        let (w, h, pixels) = self.paint();
+        let file = std::fs::File::create(path).map_err(|e| format!("{path}: {e}"))?;
+        let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+        writer.write_image_data(&pixels).map_err(|e| e.to_string())
+    }
+
+    /// `n` frames that each change the document (a click on `selector` when
+    /// given), restyle, lay out and paint: the time of one, median and worst.
+    pub fn bench(&mut self, n: usize, selector: Option<&str>) -> Result<String, String> {
+        let mut times = Vec::with_capacity(n);
+        for _ in 0..n {
+            let start = Instant::now();
+            if let Some(selector) = selector {
+                self.click(selector)?;
+            } else {
+                self.frame();
+            }
+            self.paint();
+            times.push(start.elapsed().as_secs_f64() * 1000.0);
+        }
+        times.sort_by(f64::total_cmp);
+        let median = times[times.len() / 2];
+        let worst = times[times.len() - 1];
+        Ok(format!("{n} frames: median {median:.2} ms, worst {worst:.2} ms"))
+    }
+
     /// Run one step of a script.
     pub fn step(&mut self, step: &str) -> Result<(), String> {
         let (verb, rest) = step.split_once(char::is_whitespace).unwrap_or((step, ""));
@@ -243,19 +299,38 @@ impl Session {
                 self.wait(rest.parse().map_err(|_| format!("`{step}`: a number of ms"))?);
                 Ok(())
             }
+            "go" => {
+                rustx_webview::router::navigate(rest);
+                self.frames(3);
+                Ok(())
+            }
+            "count" => {
+                let (selector, n) = rest.rsplit_once(char::is_whitespace).ok_or_else(|| format!("`{step}`: count <selector> <n>"))?;
+                let wanted: usize = n.parse().map_err(|_| format!("`{step}`: a number"))?;
+                let got = self.doc.inner().query_selector_all(selector.trim()).map_err(|_| format!("`{selector}` is not a selector"))?.len();
+                if got == wanted { Ok(()) } else { Err(format!("{got} elements match `{selector}`, not {wanted}")) }
+            }
+            "shot" => self.screenshot(rest),
+            "bench" => {
+                let (n, selector) = rest.split_once(char::is_whitespace).map(|(n, s)| (n, Some(s.trim()))).unwrap_or((rest, None));
+                let report = self.bench(n.parse().map_err(|_| format!("`{step}`: bench <n> [selector]"))?, selector)?;
+                println!("bench: {report}");
+                Ok(())
+            }
             "print" => {
                 println!("{}", self.text("body")?);
                 Ok(())
             }
             "" => Ok(()),
-            other => Err(format!("`{other}` is not a step (click, type, key, expect, absent, frames, wait, print)")),
+            other => Err(format!("`{other}` is not a step (click, type, key, expect, absent, count, go, frames, wait, shot, bench, print)")),
         }
     }
 
     /// Every step, stopping at the first that fails. Then the failures the
     /// page had on the way count too.
     pub fn run_script(&mut self, script: &str) -> Result<(), String> {
-        let before = failures();
+        // Failures while the page opened count as much as later ones.
+        let before = 0;
         for step in script.split([';', '\n']).map(str::trim).filter(|s| !s.is_empty()) {
             let failures_before = failures();
             self.step(step).map_err(|e| format!("{step}: {e}"))?;

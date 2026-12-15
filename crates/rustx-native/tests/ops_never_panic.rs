@@ -62,6 +62,7 @@ fn random_ops(rng: &mut Rng, count: usize) -> Vec<Json> {
 #[test]
 fn random_command_sequences_never_bring_the_window_down() {
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
+    let mut events = Rng(0x2545_f491_4f6c_dd1d);
     for round in 0..300 {
         let html = blitz_html::HtmlDocument::from_html("<html><head></head><body><div id=app></div></body></html>", Default::default());
         let mut doc = rustx_native::NativeDoc::new(html);
@@ -76,8 +77,56 @@ fn random_command_sequences_never_bring_the_window_down() {
                 doc.apply(batch);
                 use blitz_dom::Document as _;
                 doc.inner_mut().resolve_frame(blitz_traits::time::Timestamp::ZERO);
+                // And a person: a press, a release, a key, a wheel, anywhere.
+                let (x, y) = (rng_xy(&mut events), rng_xy(&mut events));
+                for event in random_input(&mut events, x, y) {
+                    doc.handle_ui_event(event);
+                }
             }
         }));
         assert!(result.is_ok(), "round {round} panicked; the commands were:\n{}", serde_json::to_string_pretty(&ops).unwrap());
     }
+}
+
+fn rng_xy(rng: &mut Rng) -> f32 {
+    rng.below(700) as f32 - 30.0
+}
+
+fn random_input(rng: &mut Rng, x: f32, y: f32) -> Vec<blitz_traits::events::UiEvent> {
+    use blitz_traits::events::*;
+    use keyboard_types::{Code, Key, Location, Modifiers, NamedKey};
+    let pointer = |buttons| BlitzPointerEvent {
+        id: BlitzPointerId::MOUSE,
+        is_primary: true,
+        coords: PointerCoords { page_x: x, page_y: y, screen_x: x, screen_y: y, client_x: x, client_y: y },
+        button: MouseEventButton::Main,
+        buttons,
+        mods: Modifiers::empty(),
+        details: PointerDetails::default(),
+        element: Default::default(),
+        active_pointers: Default::default(),
+    };
+    let keys = [Key::Character("a".into()), Key::Named(NamedKey::Enter), Key::Named(NamedKey::Backspace), Key::Named(NamedKey::Tab), Key::Named(NamedKey::ArrowLeft)];
+    let key = keys[rng.below(keys.len() as u64) as usize].clone();
+    let key_event = |state| BlitzKeyEvent {
+        key: key.clone(),
+        code: Code::Unidentified,
+        modifiers: Modifiers::empty(),
+        location: Location::Standard,
+        is_auto_repeating: false,
+        is_composing: false,
+        state,
+        text: match &key { Key::Character(c) => Some(c.as_str().into()), _ => None },
+    };
+    let mut out = vec![
+        UiEvent::untimed(UiEventData::PointerMove(pointer(MouseEventButtons::None))),
+        UiEvent::untimed(UiEventData::PointerDown(pointer(MouseEventButtons::Primary))),
+        UiEvent::untimed(UiEventData::PointerUp(pointer(MouseEventButtons::None))),
+        UiEvent::untimed(UiEventData::KeyDown(key_event(KeyState::Pressed))),
+        UiEvent::untimed(UiEventData::KeyUp(key_event(KeyState::Released))),
+    ];
+    if rng.below(3) == 0 {
+        out.push(UiEvent::untimed(UiEventData::Ime(BlitzImeEvent::Commit("é漢".into()))));
+    }
+    out
 }

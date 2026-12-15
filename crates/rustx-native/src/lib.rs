@@ -15,6 +15,8 @@
 //! GPU renderer. A page that uses them stays on the webview (`RUSTX_ENGINE=webview`).
 
 mod apply;
+#[cfg(feature = "js")]
+mod canvas;
 mod events;
 mod fonts;
 pub mod headless;

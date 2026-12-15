@@ -19,6 +19,13 @@ window.__rustx_react = {
     container.appendChild(b);
     fetch("data:text/plain,ok%21").then((r) => r.text()).then((t) => b.setAttribute("data-fetch", t), (e) => b.setAttribute("data-fetch", "ERR " + e));
     new IntersectionObserver((es) => b.setAttribute("data-seen", String(es[0].isIntersecting))).observe(b);
+    const canvas = document.createElement("canvas");
+    canvas.width = 100; canvas.height = 100;
+    container.appendChild(canvas);
+    const g = canvas.getContext("2d");
+    g.fillStyle = "red"; g.fillRect(0, 0, 50, 50);
+    g.save(); g.translate(75, 75); g.beginPath(); g.arc(0, 0, 20, 0, Math.PI * 2); g.fillStyle = "rgb(0, 0, 255)"; g.fill(); g.restore();
+    b.setAttribute("data-webgl", String(canvas.getContext("webgl")));
     const box = document.createElement("div");
     box.style.cssText = "height: 50px; overflow: auto";
     box.innerHTML = '<div style="height: 500px"></div>';
@@ -52,6 +59,19 @@ fn react_nodes_are_built_in_the_window_and_get_its_events() {
     assert!(doc.id_of_selector("button[data-w]").is_some(), "ResizeObserver never called back");
     let scroll = { use blitz_dom::Document as _; let inner = doc.inner(); let id = inner.query_selector("button").ok().flatten().unwrap(); inner.get_node(id).and_then(|n| n.attr(blitz_dom::LocalName::from("data-scroll")).map(String::from)) };
     assert_eq!(scroll.as_deref(), Some("120/500/50/800"), "scrollTop, scrollHeight, clientHeight, innerWidth");
+    {
+        // The canvas: red square top left, blue disc centred at (75, 75), nothing between.
+        use blitz_dom::Document as _;
+        let inner = doc.inner();
+        let canvas = inner.query_selector("canvas").ok().flatten().expect("a canvas");
+        let image = inner.get_node(canvas).and_then(|n| n.element_data()).and_then(|e| e.raster_image_data()).expect("the canvas was painted");
+        assert_eq!((image.width, image.height), (100, 100));
+        let px = |x: usize, y: usize| { let i = (y * 100 + x) * 4; image.data.data()[i..i + 4].to_vec() };
+        assert_eq!(px(10, 10), [255, 0, 0, 255], "red square");
+        assert_eq!(px(75, 75), [0, 0, 255, 255], "blue disc");
+        assert_eq!(px(75, 20)[3], 0, "transparent elsewhere");
+    }
+    assert!(doc.id_of_selector("button[data-webgl=null]").is_some(), "no WebGL: getContext answers null");
     assert!(doc.id_of_selector("button[data-seen=true]").is_some(), "IntersectionObserver never called back");
     assert!(doc.id_of_selector("button[data-fetch='ok!']").is_some(), "fetch of a data: URL failed: {:?}", { use blitz_dom::Document as _; let inner = doc.inner(); let id = inner.query_selector("button").ok().flatten().unwrap(); inner.get_node(id).and_then(|n| n.attr(blitz_dom::LocalName::from("data-fetch")).map(String::from)) });
     assert!(doc.id_of_selector("button span.l").is_some() && doc.id_of_selector("button svg path").is_some());

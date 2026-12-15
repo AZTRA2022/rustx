@@ -181,6 +181,11 @@ fn cache_file(code: &str) -> Option<std::path::PathBuf> {
 /// MB for an application bundle.
 fn eval_stripped(ctx: &Ctx<'_>, code: &str) -> rquickjs::Result<()> {
     use rquickjs::qjs;
+    // `RUSTX_JS_DEBUG=1`: plain source, so an error has its file, line and
+    // column (stripped bytecode keeps neither).
+    if std::env::var_os("RUSTX_JS_DEBUG").is_some() {
+        return ctx.eval::<(), _>(code);
+    }
     let raw = ctx.as_raw().as_ptr();
     let cached = cache_file(code);
     let bytes: Vec<u8> = match cached.as_ref().and_then(|f| std::fs::read(f).ok()) {
@@ -352,6 +357,20 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
                     position(&block, ScrollLogicalPosition::Start),
                     position(&inline, ScrollLogicalPosition::Nearest),
                 );
+            });
+        })?,
+    )?;
+    // A canvas's drawing since it was last cleared whole: painted, then shown.
+    host.set(
+        "canvas",
+        Function::new(ctx.clone(), |id: f64, width: f64, height: f64, ops: String| {
+            let Ok(Json::Array(ops)) = serde_json::from_str::<Json>(&ops) else { return };
+            let (w, h) = (width.max(1.0) as u32, height.max(1.0) as u32);
+            let pixels = crate::canvas::paint(w, h, &ops);
+            with_doc(|doc| {
+                if let Some(node) = doc.ids.get(&(id as u64)).copied() {
+                    crate::canvas::show(&mut doc.html.inner_mut(), node, w, h, pixels);
+                }
             });
         })?,
     )?;

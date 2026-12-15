@@ -1,0 +1,14 @@
+# Run by scripts/headless.sh: the native engine, no window.
+expect body 'RustX'
+count button 13
+go /counter
+expect #first button '0'
+click #first button
+click #first button
+expect #first button '2'
+expect #second button '0'
+click #rows li:nth-child(1) button
+expect #rows li:nth-child(1) button '1'
+click #rotate
+expect #rows li:nth-child(2) button '1'
+expect #rows li:nth-child(1) button '0'

@@ -645,6 +645,263 @@
     htmlClasses[name] = class extends HTMLElement {};
     Object.defineProperty(htmlClasses[name], "name", { value: "HTML" + name + "Element" });
   }
+  // <select> and <option> as React reads and writes them: `options`,
+  // `selectedIndex`, `value`, `selected`, `defaultSelected`.
+  htmlClasses.Option = class extends HTMLElement {
+    get value() { return this.hasAttribute("value") ? this.getAttribute("value") : this.text; }
+    set value(v) { this.setAttribute("value", v); }
+    get text() { return this.textContent.replace(/\s+/g, " ").trim(); }
+    set text(v) { this.textContent = v; }
+    get label() { return this.getAttribute("label") || this.text; }
+    get defaultSelected() { return this.hasAttribute("selected"); }
+    set defaultSelected(v) { this.toggleAttribute("selected", !!v); }
+    get select() { let p = this.parentNode; while (p && p.localName !== "select") p = p.parentNode; return p; }
+    get index() { const s = this.select; return s ? s.options.indexOf(this) : 0; }
+    get selected() {
+      if ("selected" in this._live) return this._live.selected;
+      const s = this.select;
+      if (s && !s.multiple) return s._chosen() === this;
+      return this.defaultSelected;
+    }
+    set selected(v) {
+      const s = this.select;
+      if (v && s && !s.multiple) for (const o of s.options) if (o !== this && o.selected) o._setLive("selected", false);
+      this._setLive("selected", !!v);
+    }
+  };
+  htmlClasses.Select = class extends HTMLElement {
+    get options() {
+      const list = [];
+      const walk = (n) => { for (const c of n.childNodes) { if (c.localName === "option") list.push(c); else if (c.localName === "optgroup") walk(c); } };
+      walk(this);
+      list.item = (i) => list[i] || null;
+      list.namedItem = (name) => list.find((o) => o.id === name || o.getAttribute("name") === name) || null;
+      return list;
+    }
+    get length() { return this.options.length; }
+    get multiple() { return this.hasAttribute("multiple"); }
+    set multiple(v) { this.toggleAttribute("multiple", !!v); }
+    get type() { return this.multiple ? "select-multiple" : "select-one"; }
+    // The selected option of a single select: the last one marked, or the
+    // first that is not disabled.
+    _chosen() {
+      const options = this.options;
+      let chosen = null;
+      for (const o of options) if (("selected" in o._live ? o._live.selected : o.defaultSelected)) chosen = o;
+      return chosen || options.find((o) => !o.disabled) || null;
+    }
+    get selectedOptions() { return this.options.filter((o) => o.selected); }
+    get selectedIndex() { return this.options.findIndex((o) => o.selected); }
+    set selectedIndex(i) { this.options.forEach((o, n) => { o.selected = n === Number(i); }); }
+    get value() { const o = this.options.find((o) => o.selected); return o ? o.value : ""; }
+    set value(v) {
+      v = v == null ? "" : String(v);
+      let found = false;
+      for (const o of this.options) { const hit = !found && o.value === v; if (hit) found = true; o._setLive("selected", hit); }
+    }
+  };
+  // A canvas with no context yet: `null`, as a browser without WebGL (or
+  // without 2D) answers, which every library checks for.
+  htmlClasses.Canvas = class extends HTMLElement {
+    get width() { return Number(this.getAttribute("width") || 300); }
+    set width(v) { this.setAttribute("width", String(v)); }
+    get height() { return Number(this.getAttribute("height") || 150); }
+    set height(v) { this.setAttribute("height", String(v)); }
+    // "2d" is drawn natively (src/canvas.rs); WebGL is not there, and
+    // `null` is what a browser without it answers.
+    getContext(type) {
+      if (type !== "2d") return null;
+      return this._ctx || (this._ctx = new CanvasRenderingContext2D(this));
+    }
+    toDataURL() { return "data:,"; }
+    toBlob(cb) { cb && cb(null); }
+    setAttribute(name, value) {
+      super.setAttribute(name, value);
+      // Setting a size clears the canvas, as in a browser.
+      if ((name === "width" || name === "height") && this._ctx) this._ctx._reset();
+    }
+  };
+
+  // The 2D context: state here, pixels in Rust. Paths are kept in canvas
+  // pixels (the transform applied as they are built), arcs as curves.
+  const canvases = new Set();
+  class CanvasRenderingContext2D {
+    constructor(canvas) { this.canvas = canvas; this._reset(); }
+    _reset() {
+      this._ops = [];
+      this._stack = [];
+      this._s = { m: [1, 0, 0, 1, 0, 0], fill: "#000", stroke: "#000", lineWidth: 1, lineCap: "butt", lineJoin: "miter", miterLimit: 10, alpha: 1, font: "10px sans-serif", textAlign: "start", textBaseline: "alphabetic", clips: 0, dash: [] };
+      this._path = [];
+      this._dirty();
+    }
+    _dirty() { canvases.add(this); host.wake(0); }
+    _pt(x, y) { const m = this._s.m; return [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]; }
+    _scale() { const m = this._s.m; return Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1; }
+    _paint(p) {
+      if (p && p._grad) {
+        const g = p._grad;
+        const a = this._pt(g[1], g[2]), b = this._pt(g[g[0] === "lin" ? 3 : 4], g[g[0] === "lin" ? 4 : 5]);
+        return g[0] === "lin" ? ["lin", a[0], a[1], b[0], b[1], p._stops] : ["rad", a[0], a[1], g[3] * this._scale(), b[0], b[1], g[6] * this._scale(), p._stops];
+      }
+      return typeof p === "string" ? p : "#000";
+    }
+    // State.
+    get fillStyle() { return this._s.fill; } set fillStyle(v) { this._s.fill = v; }
+    get strokeStyle() { return this._s.stroke; } set strokeStyle(v) { this._s.stroke = v; }
+    get lineWidth() { return this._s.lineWidth; } set lineWidth(v) { if (v > 0) this._s.lineWidth = +v; }
+    get lineCap() { return this._s.lineCap; } set lineCap(v) { this._s.lineCap = v; }
+    get lineJoin() { return this._s.lineJoin; } set lineJoin(v) { this._s.lineJoin = v; }
+    get miterLimit() { return this._s.miterLimit; } set miterLimit(v) { this._s.miterLimit = +v; }
+    get globalAlpha() { return this._s.alpha; } set globalAlpha(v) { if (v >= 0 && v <= 1) this._s.alpha = +v; }
+    get font() { return this._s.font; } set font(v) { this._s.font = v; }
+    get textAlign() { return this._s.textAlign; } set textAlign(v) { this._s.textAlign = v; }
+    get textBaseline() { return this._s.textBaseline; } set textBaseline(v) { this._s.textBaseline = v; }
+    globalCompositeOperation = "source-over";
+    imageSmoothingEnabled = true;
+    shadowBlur = 0; shadowColor = "transparent"; shadowOffsetX = 0; shadowOffsetY = 0;
+    setLineDash(d) { this._s.dash = Array.isArray(d) ? d.slice() : []; }
+    getLineDash() { return this._s.dash.slice(); }
+    save() { this._stack.push({ ...this._s, m: this._s.m.slice(), clips: 0 }); }
+    restore() {
+      const prev = this._stack.pop();
+      if (!prev) return;
+      for (let i = 0; i < this._s.clips; i++) this._ops.push(["unclip"]);
+      this._s = prev;
+    }
+    // Transform.
+    setTransform(a, b, c, d, e, f) { if (typeof a === "object" && a) ({ a, b, c, d, e, f } = a); this._s.m = [a, b, c, d, e, f].map(Number); }
+    resetTransform() { this._s.m = [1, 0, 0, 1, 0, 0]; }
+    getTransform() { const [a, b, c, d, e, f] = this._s.m; return { a, b, c, d, e, f }; }
+    transform(a, b, c, d, e, f) {
+      const m = this._s.m;
+      this._s.m = [m[0] * a + m[2] * b, m[1] * a + m[3] * b, m[0] * c + m[2] * d, m[1] * c + m[3] * d, m[0] * e + m[2] * f + m[4], m[1] * e + m[3] * f + m[5]];
+    }
+    translate(x, y) { this.transform(1, 0, 0, 1, x, y); }
+    scale(x, y) { this.transform(x, 0, 0, y, 0, 0); }
+    rotate(r) { const c = Math.cos(r), s = Math.sin(r); this.transform(c, s, -s, c, 0, 0); }
+    // Paths.
+    beginPath() { this._path = []; }
+    moveTo(x, y) { this._path.push("M", ...this._pt(x, y)); this._start = [x, y]; this._last = [x, y]; }
+    lineTo(x, y) { if (!this._last) return this.moveTo(x, y); this._path.push("L", ...this._pt(x, y)); this._last = [x, y]; }
+    closePath() { if (this._path.length) { this._path.push("Z"); this._last = this._start; } }
+    quadraticCurveTo(cx, cy, x, y) { if (!this._last) this.moveTo(cx, cy); this._path.push("Q", ...this._pt(cx, cy), ...this._pt(x, y)); this._last = [x, y]; }
+    bezierCurveTo(a, b, c, d, x, y) { if (!this._last) this.moveTo(a, b); this._path.push("C", ...this._pt(a, b), ...this._pt(c, d), ...this._pt(x, y)); this._last = [x, y]; }
+    rect(x, y, w, h) { this.moveTo(x, y); this.lineTo(x + w, y); this.lineTo(x + w, y + h); this.lineTo(x, y + h); this.closePath(); this.moveTo(x, y); }
+    roundRect(x, y, w, h, r = 0) {
+      r = Math.min(Math.abs(Array.isArray(r) ? r[0] || 0 : r), Math.abs(w) / 2, Math.abs(h) / 2);
+      this.moveTo(x + r, y); this.arcTo(x + w, y, x + w, y + h, r); this.arcTo(x + w, y + h, x, y + h, r);
+      this.arcTo(x, y + h, x, y, r); this.arcTo(x, y, x + w, y, r); this.closePath();
+    }
+    ellipse(x, y, rx, ry, rot, a0, a1, ccw) {
+      // Curves of at most a quarter turn, each a cubic.
+      let sweep = a1 - a0;
+      if (!ccw && sweep < 0) sweep = (sweep % (2 * Math.PI)) + 2 * Math.PI;
+      if (ccw && sweep > 0) sweep = (sweep % (2 * Math.PI)) - 2 * Math.PI;
+      if (Math.abs(a1 - a0) >= 2 * Math.PI) sweep = ccw ? -2 * Math.PI : 2 * Math.PI;
+      const cr = Math.cos(rot || 0), sr = Math.sin(rot || 0);
+      const at = (t) => { const px = rx * Math.cos(t), py = ry * Math.sin(t); return [x + px * cr - py * sr, y + px * sr + py * cr]; };
+      const d = (t) => { const px = -rx * Math.sin(t), py = ry * Math.cos(t); return [px * cr - py * sr, px * sr + py * cr]; };
+      const first = at(a0);
+      if (this._last) this.lineTo(first[0], first[1]); else this.moveTo(first[0], first[1]);
+      const n = Math.max(1, Math.ceil(Math.abs(sweep) / (Math.PI / 2)));
+      const step = sweep / n, k = (4 / 3) * Math.tan(step / 4);
+      for (let i = 0; i < n; i++) {
+        const t0 = a0 + i * step, t1 = t0 + step;
+        const p0 = at(t0), p1 = at(t1), d0 = d(t0), d1 = d(t1);
+        this.bezierCurveTo(p0[0] + k * d0[0], p0[1] + k * d0[1], p1[0] - k * d1[0], p1[1] - k * d1[1], p1[0], p1[1]);
+      }
+    }
+    arc(x, y, r, a0, a1, ccw) { this.ellipse(x, y, r, r, 0, a0, a1, ccw); }
+    arcTo(x1, y1, x2, y2, r) {
+      if (!this._last) this.moveTo(x1, y1);
+      const [x0, y0] = this._last;
+      const v1 = [x0 - x1, y0 - y1], v2 = [x2 - x1, y2 - y1];
+      const l1 = Math.hypot(...v1), l2 = Math.hypot(...v2);
+      const angle = Math.acos(Math.max(-1, Math.min(1, (v1[0] * v2[0] + v1[1] * v2[1]) / (l1 * l2 || 1))));
+      if (!r || !l1 || !l2 || angle === 0 || angle === Math.PI) return this.lineTo(x1, y1);
+      const t = r / Math.tan(angle / 2);
+      const p1 = [x1 + (v1[0] / l1) * t, y1 + (v1[1] / l1) * t], p2 = [x1 + (v2[0] / l2) * t, y1 + (v2[1] / l2) * t];
+      const cross = v1[0] * v2[1] - v1[1] * v2[0];
+      const n1 = cross > 0 ? [v1[1] / l1, -v1[0] / l1] : [-v1[1] / l1, v1[0] / l1];
+      const c = [p1[0] + n1[0] * r, p1[1] + n1[1] * r];
+      this.lineTo(p1[0], p1[1]);
+      this.ellipse(c[0], c[1], r, r, 0, Math.atan2(p1[1] - c[1], p1[0] - c[0]), Math.atan2(p2[1] - c[1], p2[0] - c[0]), cross > 0);
+    }
+    // Drawing.
+    fill(a, b) {
+      const path = a && a._path ? a._path : this._path;
+      const rule = typeof a === "string" ? a : b || "nonzero";
+      this._ops.push(["fill", this._paint(this._s.fill), this._s.alpha, rule, path.slice()]); this._dirty();
+    }
+    stroke(p) {
+      const path = p && p._path ? p._path : this._path;
+      this._ops.push(["stroke", this._paint(this._s.stroke), this._s.alpha, this._s.lineWidth * this._scale(), this._s.lineCap, this._s.lineJoin, this._s.miterLimit, path.slice()]); this._dirty();
+    }
+    clip(a, b) {
+      const path = a && a._path ? a._path : this._path;
+      this._ops.push(["clip", typeof a === "string" ? a : b || "nonzero", path.slice()]); this._s.clips++;
+    }
+    _rectPath(x, y, w, h) { const p = [x, y, x + w, y, x + w, y + h, x, y + h].map((v, i, all) => (i % 2 ? null : this._pt(all[i], all[i + 1]))).filter(Boolean); return ["M", ...p[0], "L", ...p[1], "L", ...p[2], "L", ...p[3], "Z"]; }
+    fillRect(x, y, w, h) { this._ops.push(["fill", this._paint(this._s.fill), this._s.alpha, "nonzero", this._rectPath(x, y, w, h)]); this._dirty(); }
+    strokeRect(x, y, w, h) { this._ops.push(["stroke", this._paint(this._s.stroke), this._s.alpha, this._s.lineWidth * this._scale(), this._s.lineCap, this._s.lineJoin, this._s.miterLimit, this._rectPath(x, y, w, h)]); this._dirty(); }
+    clearRect(x, y, w, h) {
+      const m = this._s.m;
+      // The whole canvas cleared: what was drawn before is gone for good.
+      if (m[1] === 0 && m[2] === 0 && this._s.clips === 0) {
+        const [x0, y0] = this._pt(x, y), [x1, y1] = this._pt(x + w, y + h);
+        if (Math.min(x0, x1) <= 0 && Math.min(y0, y1) <= 0 && Math.max(x0, x1) >= this.canvas.width && Math.max(y0, y1) >= this.canvas.height) {
+          this._ops = []; this._dirty(); return;
+        }
+      }
+      this._ops.push(["clear", this._rectPath(x, y, w, h)]); this._dirty();
+    }
+    isPointInPath() { return false; }
+    isPointInStroke() { return false; }
+    // Gradients and patterns.
+    createLinearGradient(x0, y0, x1, y1) { return canvasGradient(["lin", x0, y0, x1, y1]); }
+    createRadialGradient(x0, y0, r0, x1, y1, r1) { return canvasGradient(["rad", x0, y0, r0, x1, y1, r1]); }
+    createConicGradient(a, x, y) { return canvasGradient(["lin", x, y, x + 1, y]); }
+    createPattern() { return null; }
+    // Text: measured from the font size; drawn text is still to come.
+    measureText(text) {
+      const size = parseFloat((/(\d+(?:\.\d+)?)px/.exec(this._s.font) || [0, 10])[1]);
+      const width = String(text).length * size * 0.55;
+      return { width, actualBoundingBoxLeft: 0, actualBoundingBoxRight: width, actualBoundingBoxAscent: size * 0.8, actualBoundingBoxDescent: size * 0.2, fontBoundingBoxAscent: size * 0.8, fontBoundingBoxDescent: size * 0.2 };
+    }
+    fillText() {}
+    strokeText() {}
+    drawImage() {}
+    createImageData(w, h) { return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }; }
+    getImageData(x, y, w, h) { return this.createImageData(w, h); }
+    putImageData() {}
+    _flush() {
+      const c = this.canvas;
+      if (c._id === undefined) return;
+      host.canvas(c._id, c.width, c.height, JSON.stringify(this._ops));
+    }
+  }
+  function canvasGradient(spec) {
+    return { _grad: spec, _stops: [], addColorStop(offset, color) { this._stops.push([Number(offset), String(color)]); } };
+  }
+  class Path2D {
+    constructor(from) { this._path = from && from._path ? from._path.slice() : []; }
+  }
+  // Path2D's building calls, with no transform of its own.
+  for (const name of ["moveTo", "lineTo", "closePath", "quadraticCurveTo", "bezierCurveTo", "rect", "roundRect", "ellipse", "arc", "arcTo"]) {
+    Path2D.prototype[name] = function (...args) {
+      const proxy = Object.create(CanvasRenderingContext2D.prototype);
+      proxy._s = { m: [1, 0, 0, 1, 0, 0] }; proxy._path = this._path; proxy._last = this._last; proxy._start = this._start;
+      CanvasRenderingContext2D.prototype[name].apply(proxy, args);
+      this._last = proxy._last; this._start = proxy._start;
+    };
+  }
+  Path2D.prototype.addPath = function (p) { if (p && p._path) this._path.push(...p._path); };
+  function flushCanvases() {
+    for (const ctx of canvases) ctx._flush();
+    canvases.clear();
+  }
+  for (const name of ["Option", "Select", "Canvas"]) Object.defineProperty(htmlClasses[name], "name", { value: "HTML" + name + "Element" });
+
   const TAG_CLASS = { div: "Div", span: "Span", button: "Button", input: "Input", textarea: "TextArea", select: "Select", option: "Option", a: "Anchor", img: "Image", label: "Label", form: "Form", ul: "UList", li: "LI", p: "Paragraph", h1: "Heading", h2: "Heading", h3: "Heading", h4: "Heading", h5: "Heading", h6: "Heading", canvas: "Canvas", body: "Body", head: "Head", html: "Html", style: "Style", script: "Script", template: "Template", dialog: "Dialog", table: "Table", iframe: "IFrame", video: "Video", audio: "Audio" };
 
   function makeElement(tag, ns, id) {
@@ -943,6 +1200,28 @@
     host.scroll(id, x, y, by, smooth);
   }
 
+  // What a browser's console shows: `%s`/`%d`/`%o` filled in, an error with
+  // its name, message and stack (QuickJS's stack has no message line).
+  function consoleValue(x) {
+    if (x instanceof Error) return `${x.name}: ${x.message}${x.stack ? "\n" + x.stack : ""}`;
+    if (typeof x === "string") return x;
+    if (x && typeof x === "object") {
+      try { return JSON.stringify(x, (k, v) => (typeof v === "function" ? `[Function ${v.name || ""}]` : v && v._id !== undefined && v.nodeName ? `<${v.nodeName.toLowerCase()}>` : v)); } catch (_) { return String(x); }
+    }
+    return String(x);
+  }
+  function consoleText(args) {
+    const a = args.slice();
+    let out = "";
+    if (typeof a[0] === "string" && /%[sdifoOc]/.test(a[0])) {
+      out = a.shift().replace(/%[sdifoOc]/g, (m) => (a.length ? (m === "%c" ? (a.shift(), "") : consoleValue(a.shift())) : m));
+    } else if (a.length) {
+      out = consoleValue(a.shift());
+    }
+    for (const x of a) out += " " + consoleValue(x);
+    return out;
+  }
+
   class Headers {
     constructor(init) {
       this.map = new Map();
@@ -1035,11 +1314,11 @@
     cancelIdleCallback: (id) => timers.delete(id),
     performance: { now: () => host.now(), mark() {}, measure() {}, getEntriesByName: () => [], timeOrigin: 0 },
     console: {
-      log: (...a) => host.log("log", a.map(String).join(" ")),
-      info: (...a) => host.log("info", a.map(String).join(" ")),
+      log: (...a) => host.log("log", consoleText(a)),
+      info: (...a) => host.log("info", consoleText(a)),
       debug: () => {},
-      warn: (...a) => host.log("warn", a.map(String).join(" ")),
-      error: (...a) => host.log("error", a.map((x) => (x && x.stack) || String(x)).join(" ")),
+      warn: (...a) => host.log("warn", consoleText(a)),
+      error: (...a) => host.log("error", consoleText(a)),
       trace() {}, group() {}, groupEnd() {}, groupCollapsed() {}, table() {}, time() {}, timeEnd() {}, assert() {},
     },
     // Read from Stylo's computed values for the node, property by property.
@@ -1064,6 +1343,7 @@
     getSelection: () => ({ rangeCount: 0, removeAllRanges() {}, addRange() {}, toString: () => "", getRangeAt: () => document.createRange() }),
     ResizeObserver,
     IntersectionObserver,
+    CanvasRenderingContext2D, Path2D,
     MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
     CSS: { supports: (a, b) => host.supports(b === undefined ? String(a) : "(" + a + ": " + b + ")"), escape: (s) => String(s).replace(/[^\w-]/g, (c) => "\\" + c) },
     // React's scheduler prefers `setImmediate`; this is the fallback it never needs.
@@ -1229,6 +1509,8 @@
       }
       checkResizes();
       settle();
+      // After the DOM's commands: the canvas exists in the window by now.
+      flushCanvases();
       let next = frames.length ? 16 : -1;
       for (const t of timers.values()) {
         const ms = Math.max(0, t.at - host.now());
