@@ -427,6 +427,26 @@ impl Session {
     }
 }
 
+/// Files a headless run writes go to a folder of its own: the working
+/// directory and the XDG data, config and state homes. A test that clicks
+/// "export" or "save" must not write into the project or into the data the
+/// application keeps for the person whose machine it is.
+pub(crate) fn sandbox() {
+    let dir = std::env::temp_dir().join(format!("rustx-headless-{}", std::process::id()));
+    for sub in ["data", "config", "state"] {
+        let _ = std::fs::create_dir_all(dir.join(sub));
+    }
+    // SAFETY: called from `install`, at start-up, before the program starts
+    // threads of its own.
+    unsafe {
+        std::env::set_var("XDG_DATA_HOME", dir.join("data"));
+        std::env::set_var("XDG_CONFIG_HOME", dir.join("config"));
+        std::env::set_var("XDG_STATE_HOME", dir.join("state"));
+    }
+    let _ = std::env::set_current_dir(&dir);
+    eprintln!("rustx-native headless: files go to {}", dir.display());
+}
+
 /// The runner `RUSTX_HEADLESS` puts in place of the window.
 pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
     // A process started by a headless run (a second window, a relaunch: this

@@ -37,6 +37,7 @@ pub use apply::NativeDoc;
 /// ([`headless`]) and the process exits with its verdict.
 pub fn install() {
     if std::env::var_os("RUSTX_HEADLESS").is_some() {
+        headless::sandbox();
         rustx_webview::engine::set_runner(headless::run);
     } else {
         rustx_webview::engine::set_runner(host::run);

@@ -32,3 +32,24 @@ fn a_keyframe_animation_moves_with_time() {
     assert!(end > 0.95, "opaque at the end: {end}");
     assert!(doc.inner().is_animating() || end > 0.95);
 }
+
+#[test]
+fn a_transition_runs_when_a_class_changes() {
+    use serde_json::json;
+    let html = blitz_html::HtmlDocument::from_html(
+        "<html><head><style>#box { width: 10px; height: 10px; opacity: 0; transition: opacity 1000ms linear } #box.on { opacity: 1 }</style></head><body><div id=app></div></body></html>",
+        Default::default(),
+    );
+    let mut doc = rustx_native::NativeDoc::new(html);
+    doc.apply(&[json!(["by", 1, "app"]), json!(["el", 2, "div"]), json!(["sa", 2, "id", "box"]), json!(["ap", 1, 2])]);
+    assert!(opacity(&mut doc, 0) < 0.05);
+    // What a click handler does: a class.
+    doc.apply(&[json!(["sa", 2, "class", "on"])]);
+    let begun = opacity(&mut doc, 100);
+    let half = opacity(&mut doc, 600);
+    let end = opacity(&mut doc, 1300);
+    eprintln!("transition at 100, 600, 1300 ms: {begun} {half} {end}");
+    assert!(begun < 0.2, "starts from where it was: {begun}");
+    assert!((0.3..0.7).contains(&half), "half way: {half}");
+    assert!(end > 0.95, "arrives: {end}");
+}

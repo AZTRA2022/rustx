@@ -19,6 +19,15 @@ window.__rustx_react = {
     container.appendChild(b);
     fetch("data:text/plain,ok%21").then((r) => r.text()).then((t) => b.setAttribute("data-fetch", t), (e) => b.setAttribute("data-fetch", "ERR " + e));
     new IntersectionObserver((es) => b.setAttribute("data-seen", String(es[0].isIntersecting))).observe(b);
+    // Traversal as Radix's focus scope does it, and React's ids.
+    const tree = document.createElement("div");
+    tree.innerHTML = '<a id=":r1:">x</a><span><button>y</button><i hidden>z</i></span><input>';
+    container.appendChild(tree);
+    const w = document.createTreeWalker(tree, NodeFilter.SHOW_ELEMENT, { acceptNode: (n) => n.hasAttribute("hidden") ? NodeFilter.FILTER_REJECT : n.localName === "span" ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT });
+    const seen = [];
+    while (w.nextNode()) seen.push(w.currentNode.localName);
+    b.setAttribute("data-walk", seen.join(",") + "|" + (document.getElementById(":r1:") ? "id" : "no-id"));
+    tree.remove();
     const canvas = document.createElement("canvas");
     canvas.width = 100; canvas.height = 100;
     container.appendChild(canvas);
@@ -79,6 +88,7 @@ fn react_nodes_are_built_in_the_window_and_get_its_events() {
     }
     assert!(doc.id_of_selector("button[data-webgl=null]").is_some(), "no WebGL: getContext answers null");
     assert!(doc.id_of_selector("button[data-oninput=true]").is_some(), "on* handler properties exist");
+    assert!(doc.id_of_selector("button[data-walk='a,button,input|id']").is_some(), "TreeWalker: skip enters, reject does not; ids with ':': {:?}", { use blitz_dom::Document as _; let inner = doc.inner(); let id = inner.query_selector("button.big").ok().flatten().unwrap(); inner.get_node(id).and_then(|n| n.attr(blitz_dom::LocalName::from("data-walk")).map(String::from)) });
     assert!(doc.id_of_selector("button[data-seen=true]").is_some(), "IntersectionObserver never called back");
     assert!(doc.id_of_selector("button[data-fetch='ok!']").is_some(), "fetch of a data: URL failed: {:?}", { use blitz_dom::Document as _; let inner = doc.inner(); let id = inner.query_selector("button").ok().flatten().unwrap(); inner.get_node(id).and_then(|n| n.attr(blitz_dom::LocalName::from("data-fetch")).map(String::from)) });
     assert!(doc.id_of_selector("button span.l").is_some() && doc.id_of_selector("button svg path").is_some());

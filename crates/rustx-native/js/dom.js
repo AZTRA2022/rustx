@@ -15,6 +15,8 @@
   const g = globalThis;
   let nextId = 2 ** 40; // ids the runtime never hands out
   let ops = [];
+  // Containers handed to React (see `adopt`); declared first: `adopt` runs during start-up.
+  const adoptedRoots = new Set();
   const byId = new Map();
   const listenedTypes = new Set();
 
@@ -989,7 +991,23 @@
     return false;
   }
   function query(root, selector, first) {
+    if (root === document) {
+      const out = [];
+      for (const r of documentRoots(root)) {
+        const part = queryIn(r, selector, first, r !== root);
+        out.push(...part);
+        if (first && out.length) return out.slice(0, 1);
+      }
+      return out;
+    }
+    return queryIn(root, selector, first, false);
+  }
+  function queryIn(root, selector, first, self) {
     const out = [];
+    if (self && root.nodeType === 1 && matches(root, selector)) {
+      out.push(root);
+      if (first) return out;
+    }
     const walk = (n) => {
       for (const c of n.childNodes) {
         if (c.nodeType === 1) {
@@ -1066,14 +1084,27 @@
     createRange() {
       return { setStart() {}, setEnd() {}, selectNodeContents() {}, collapse() {}, getBoundingClientRect: () => ({ x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 }), getClientRects: () => [], commonAncestorContainer: document.body };
     }
-    createTreeWalker(root) {
-      const list = [];
-      const walk = (n) => { for (const c of n.childNodes) { list.push(c); walk(c); } };
-      walk(root);
-      let i = -1;
-      return { currentNode: root, nextNode() { i++; this.currentNode = list[i] || null; return this.currentNode; } };
+    createTreeWalker(root, whatToShow, filter) { return new TreeWalker(root, whatToShow, filter); }
+    createNodeIterator(root, whatToShow, filter) { return new NodeIterator(root, whatToShow, filter); }
+    // By the id itself, not a selector: React's and Radix's ids (`:r1:`)
+    // are not valid in one.
+    getElementById(id) {
+      id = String(id);
+      let found = null;
+      const walk = (n) => {
+        for (const c of n.childNodes) {
+          if (c.nodeType !== 1) continue;
+          if (c.getAttribute("id") === id) { found = c; return true; }
+          if (walk(c)) return true;
+        }
+        return false;
+      };
+      for (const r of documentRoots(this)) {
+        if (r !== this && r.nodeType === 1 && r.getAttribute("id") === id) return r;
+        if (walk(r)) break;
+      }
+      return found;
     }
-    getElementById(id) { return query(this, "#" + id, true)[0] || null; }
     querySelector(s) { return query(this, s, true)[0] || null; }
     querySelectorAll(s) { return query(this, s, false); }
     getElementsByTagName(t) { return query(this, t, false); }
@@ -1104,7 +1135,20 @@
     if (byId.has(id)) return byId.get(id);
     const el = makeElement(tag || host.tag(id) || "div", HTML_NS, id);
     el._adopted = true;
+    adoptedRoots.add(el);
     return el;
+  }
+  // Containers the runtime handed to React have no parent here (their
+  // ancestors are the runtime's), so a search from the document visits them
+  // as well: `document.getElementById` must find what React rendered.
+  function documentRoots(doc) {
+    const roots = [doc];
+    for (const el of adoptedRoots) {
+      let top = el;
+      while (top.parentNode) top = top.parentNode;
+      if (top !== doc && !roots.includes(top)) roots.push(top);
+    }
+    return roots;
   }
 
   function setActive(el) {
@@ -1297,6 +1341,142 @@
     return Promise.resolve(new Response(method === "HEAD" ? new ArrayBuffer(0) : got.body, { status: got.status, headers: { "content-type": got.mime }, url }));
   }
 
+  // ------------------------------------------------------ traversal (DOM §6)
+  const NodeFilter = {
+    FILTER_ACCEPT: 1, FILTER_REJECT: 2, FILTER_SKIP: 3,
+    SHOW_ALL: 0xffffffff, SHOW_ELEMENT: 0x1, SHOW_ATTRIBUTE: 0x2, SHOW_TEXT: 0x4, SHOW_CDATA_SECTION: 0x8,
+    SHOW_PROCESSING_INSTRUCTION: 0x40, SHOW_COMMENT: 0x80, SHOW_DOCUMENT: 0x100, SHOW_DOCUMENT_TYPE: 0x200, SHOW_DOCUMENT_FRAGMENT: 0x400,
+  };
+  function acceptNode(walker, node) {
+    if (!((1 << (node.nodeType - 1)) & walker.whatToShow)) return NodeFilter.FILTER_SKIP;
+    const f = walker.filter;
+    if (!f) return NodeFilter.FILTER_ACCEPT;
+    return typeof f === "function" ? f(node) : f.acceptNode(node);
+  }
+  class TreeWalker {
+    constructor(root, whatToShow, filter) {
+      this.root = root;
+      this.whatToShow = whatToShow === undefined ? NodeFilter.SHOW_ALL : whatToShow >>> 0;
+      this.filter = filter || null;
+      this.currentNode = root;
+    }
+    parentNode() {
+      let n = this.currentNode;
+      while (n && n !== this.root) {
+        n = n.parentNode;
+        if (n && acceptNode(this, n) === NodeFilter.FILTER_ACCEPT) return (this.currentNode = n);
+      }
+      return null;
+    }
+    _children(first) {
+      let n = first ? this.currentNode.firstChild : this.currentNode.lastChild;
+      while (n) {
+        const r = acceptNode(this, n);
+        if (r === NodeFilter.FILTER_ACCEPT) return (this.currentNode = n);
+        if (r === NodeFilter.FILTER_SKIP) {
+          const c = first ? n.firstChild : n.lastChild;
+          if (c) { n = c; continue; }
+        }
+        while (n) {
+          const sib = first ? n.nextSibling : n.previousSibling;
+          if (sib) { n = sib; break; }
+          const p = n.parentNode;
+          if (!p || p === this.root || p === this.currentNode) return null;
+          n = p;
+        }
+      }
+      return null;
+    }
+    firstChild() { return this._children(true); }
+    lastChild() { return this._children(false); }
+    _siblings(next) {
+      let node = this.currentNode;
+      if (node === this.root) return null;
+      for (;;) {
+        let sib = next ? node.nextSibling : node.previousSibling;
+        while (sib) {
+          node = sib;
+          const r = acceptNode(this, node);
+          if (r === NodeFilter.FILTER_ACCEPT) return (this.currentNode = node);
+          sib = next ? node.firstChild : node.lastChild;
+          if (r === NodeFilter.FILTER_REJECT || !sib) sib = next ? node.nextSibling : node.previousSibling;
+        }
+        node = node.parentNode;
+        if (!node || node === this.root) return null;
+        if (acceptNode(this, node) === NodeFilter.FILTER_ACCEPT) return null;
+      }
+    }
+    nextSibling() { return this._siblings(true); }
+    previousSibling() { return this._siblings(false); }
+    nextNode() {
+      let node = this.currentNode;
+      let r = NodeFilter.FILTER_ACCEPT;
+      for (;;) {
+        while (r !== NodeFilter.FILTER_REJECT && node.firstChild) {
+          node = node.firstChild;
+          r = acceptNode(this, node);
+          if (r === NodeFilter.FILTER_ACCEPT) return (this.currentNode = node);
+        }
+        let sib = null, tmp = node;
+        while (tmp) {
+          if (tmp === this.root) return null;
+          sib = tmp.nextSibling;
+          if (sib) break;
+          tmp = tmp.parentNode;
+        }
+        if (!sib) return null;
+        node = sib;
+        r = acceptNode(this, node);
+        if (r === NodeFilter.FILTER_ACCEPT) return (this.currentNode = node);
+      }
+    }
+    previousNode() {
+      let node = this.currentNode;
+      while (node !== this.root) {
+        let sib = node.previousSibling;
+        while (sib) {
+          node = sib;
+          let r = acceptNode(this, node);
+          while (r !== NodeFilter.FILTER_REJECT && node.lastChild) {
+            node = node.lastChild;
+            r = acceptNode(this, node);
+          }
+          if (r === NodeFilter.FILTER_ACCEPT) return (this.currentNode = node);
+          sib = node.previousSibling;
+        }
+        if (node === this.root || !node.parentNode) return null;
+        node = node.parentNode;
+        if (acceptNode(this, node) === NodeFilter.FILTER_ACCEPT) return (this.currentNode = node);
+      }
+      return null;
+    }
+  }
+  class NodeIterator {
+    constructor(root, whatToShow, filter) {
+      this._walker = new TreeWalker(root, whatToShow, filter);
+      this.root = root;
+      this.referenceNode = root;
+      this._started = false;
+    }
+    get whatToShow() { return this._walker.whatToShow; }
+    get filter() { return this._walker.filter; }
+    nextNode() {
+      if (!this._started) {
+        this._started = true;
+        if (acceptNode(this._walker, this.root) === NodeFilter.FILTER_ACCEPT) return (this.referenceNode = this.root);
+      }
+      const n = this._walker.nextNode();
+      if (n) this.referenceNode = n;
+      return n;
+    }
+    previousNode() {
+      const n = this._walker.previousNode();
+      if (n) this.referenceNode = n;
+      return n;
+    }
+    detach() {}
+  }
+
   // ----------------------------------------------------------------- window
   let timerId = 1;
   const timers = new Map();
@@ -1369,7 +1549,7 @@
     getSelection: () => ({ rangeCount: 0, removeAllRanges() {}, addRange() {}, toString: () => "", getRangeAt: () => document.createRange() }),
     ResizeObserver,
     IntersectionObserver,
-    CanvasRenderingContext2D, Path2D,
+    CanvasRenderingContext2D, Path2D, NodeFilter, TreeWalker, NodeIterator,
     MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
     CSS: { supports: (a, b) => host.supports(b === undefined ? String(a) : "(" + a + ": " + b + ")"), escape: (s) => String(s).replace(/[^\w-]/g, (c) => "\\" + c) },
     // React's scheduler prefers `setImmediate`; this is the fallback it never needs.
@@ -1508,6 +1688,7 @@
     unmount(id) {
       const node = byId.get(id);
       if (g.__rustx_react && node) g.__rustx_react.unmount(node);
+      if (node) adoptedRoots.delete(node);
       settle();
     },
     event(target, type, record) {
