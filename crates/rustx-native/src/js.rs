@@ -724,6 +724,18 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
         })?,
     )?;
     host.set(
+        "text",
+        Function::new(ctx.clone(), |id: f64| -> String {
+            with_doc(|doc| {
+                let node = node_of(doc, id)?;
+                let inner = doc.html.inner();
+                Some(inner.get_node(node)?.text_content())
+            })
+            .flatten()
+            .unwrap_or_default()
+        })?,
+    )?;
+    host.set(
         "tag",
         Function::new(ctx.clone(), |id: f64| -> String {
             with_doc(|doc| {

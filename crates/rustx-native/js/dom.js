@@ -510,6 +510,9 @@
     }
     get textContent() {
       if (this.nodeType === 3 || this.nodeType === 8) return this.data;
+      // The page's own html, head and body hold rustx's nodes and every
+      // React island: their text is the document's, read from the host.
+      if (this._page) { flush(); return host.text(this._id); }
       return this.childNodes.map((c) => (c.nodeType === 8 ? "" : c.textContent)).join("");
     }
     set textContent(value) {
@@ -1317,57 +1320,240 @@
   }
 
   // ------------------------------------------------------------- selectors
-  // The common forms: tag, #id, .class, [attr], [attr=v], combined, with
-  // descendant/child combinators and comma lists.
-  function parseCompound(s) {
-    const out = { tag: null, id: null, classes: [], attrs: [], not: [] };
-    const re = /([a-zA-Z][\w-]*)|#([\w-]+)|\.([\w-]+)|\[\s*([\w-:]+)\s*(?:([~|^$*]?=)\s*(?:"([^"]*)"|'([^']*)'|([^\]\s]+)))?\s*\]|:not\(([^)]*)\)|(:[\w-]+(?:\([^)]*\))?)|(\*)/g;
-    let m;
-    while ((m = re.exec(s))) {
-      if (m[1]) out.tag = m[1].toLowerCase();
-      else if (m[2]) out.id = m[2];
-      else if (m[3]) out.classes.push(m[3]);
-      else if (m[4]) out.attrs.push([m[4], m[5], m[6] ?? m[7] ?? m[8]]);
-      else if (m[9]) out.not.push(m[9]);
-      else if (m[10]) out.pseudo = m[10];
+  // Selectors Level 4 as pages and libraries write them: type, universal,
+  // #id, .class, attributes (=, ~=, |=, ^=, $=, *=, with i/s flags), the
+  // descendant, child (>), next-sibling (+) and subsequent-sibling (~)
+  // combinators, comma lists, CSS escapes (Tailwind's `.hover\:bg-x`), and
+  // the structural and logical pseudo-classes (:not, :is, :where, :has,
+  // :nth-child(an+b of S), :first/last/only-child and -of-type, :empty,
+  // :root, :scope, :checked, :disabled, :focus, :focus-within ...).
+  // Parsed once per selector text.
+  const parsedSelectors = new Map();
+  function selectorError(text) {
+    return new DOMException(`'${text}' is not a valid selector`, "SyntaxError");
+  }
+  // Splits `text` at top-level occurrences of `sep` (outside quotes,
+  // brackets and parentheses).
+  function splitTop(text, sep) {
+    const out = [];
+    let depth = 0, quote = null, start = 0;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (c === "\\") { i++; continue; }
+      if (quote) { if (c === quote) quote = null; continue; }
+      if (c === '"' || c === "'") quote = c;
+      else if (c === "(" || c === "[") depth++;
+      else if (c === ")" || c === "]") depth--;
+      else if (c === sep && depth === 0) { out.push(text.slice(start, i)); start = i + 1; }
     }
+    out.push(text.slice(start));
     return out;
   }
-  function matchCompound(el, c) {
-    if (el.nodeType !== 1) return false;
+  function unescapeIdent(s) {
+    return s.replace(/\\([0-9a-fA-F]{1,6}\s?|[\s\S])/g, (_, e) => (/^[0-9a-fA-F]/.test(e) && e.trim().length > 0 && /^[0-9a-fA-F]+\s?$/.test(e) ? String.fromCodePoint(parseInt(e, 16)) : e));
+  }
+  const IDENT = String.raw`(?:\\[0-9a-fA-F]{1,6}\s?|\\[\s\S]|[\w\u00a0-\uffff-])+`;
+  const TOKEN = new RegExp(
+    String.raw`\s*([>+~])\s*|(\s+)|(\*|${IDENT})|#(${IDENT})|\.(${IDENT})|\[\s*(${IDENT})\s*(?:([~|^$*]?=)\s*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'|(${IDENT}))\s*([iIsS])?\s*)?\]|(::?)(${IDENT})(\()?`,
+    "y"
+  );
+  // The text inside the parentheses that start at `from` (just after "(").
+  function inParens(text, from) {
+    let depth = 1, quote = null;
+    for (let i = from; i < text.length; i++) {
+      const c = text[i];
+      if (c === "\\") { i++; continue; }
+      if (quote) { if (c === quote) quote = null; continue; }
+      if (c === '"' || c === "'") quote = c;
+      else if (c === "(") depth++;
+      else if (c === ")" && --depth === 0) return [text.slice(from, i), i + 1];
+    }
+    throw selectorError(text);
+  }
+  // A complex selector: compounds right to left, each with the combinator
+  // that links it to the one before.
+  function parseComplex(text) {
+    const steps = [];
+    const fresh = () => ({ tag: null, ids: [], classes: [], attrs: [], pseudos: [], never: false });
+    let compound = fresh(), pending = null, empty = true, at = 0;
+    const src = text.trim();
+    while (at < src.length) {
+      TOKEN.lastIndex = at;
+      const m = TOKEN.exec(src);
+      if (!m || m.index !== at) throw selectorError(text);
+      at = TOKEN.lastIndex;
+      if (m[1] || m[2]) {
+        // A combinator (or whitespace) after a compound closes it.
+        if (empty) throw selectorError(text);
+        if (pending === null) { steps.push({ compound, combinator: null }); compound = fresh(); }
+        if (m[1] || pending === null) pending = m[1] || " ";
+        steps[steps.length - 1].combinator = pending;
+        continue;
+      }
+      pending = null;
+      if (m[3] !== undefined) compound.tag = m[3] === "*" ? null : unescapeIdent(m[3]).toLowerCase();
+      else if (m[4] !== undefined) compound.ids.push(unescapeIdent(m[4]));
+      else if (m[5] !== undefined) compound.classes.push(unescapeIdent(m[5]));
+      else if (m[6] !== undefined) {
+        const value = m[8] ?? m[9] ?? m[10];
+        compound.attrs.push({ name: unescapeIdent(m[6]).toLowerCase(), op: m[7] || null, value: value === undefined ? null : unescapeIdent(value), insensitive: /i/i.test(m[11] || "") });
+      } else if (m[12]) {
+        const name = unescapeIdent(m[13]).toLowerCase();
+        let arg = null;
+        if (m[14]) { const [inside, next] = inParens(src, at); arg = inside; at = next; }
+        if (m[12] === "::" || ["before", "after", "first-line", "first-letter"].includes(name)) compound.never = true;
+        else compound.pseudos.push(pseudoOf(name, arg, text));
+      }
+      empty = false;
+    }
+    if (empty || pending !== null) throw selectorError(text);
+    steps.push({ compound, combinator: null });
+    return steps;
+  }
+  function parseList(text) {
+    let list = parsedSelectors.get(text);
+    if (list) return list;
+    list = splitTop(String(text), ",").map(parseComplex);
+    if (parsedSelectors.size > 2000) parsedSelectors.clear();
+    parsedSelectors.set(text, list);
+    return list;
+  }
+  // `an+b` (odd, even, 3, -n+2, 2n+1 ...) and an optional `of S`.
+  function parseNth(arg, text) {
+    const [formula, of] = arg.split(/\s+of\s+/i);
+    const f = formula.replace(/\s+/g, "").toLowerCase();
+    let a = 0, b = 0;
+    if (f === "odd") { a = 2; b = 1; }
+    else if (f === "even") { a = 2; b = 0; }
+    else {
+      const m = /^([+-]?\d*)n([+-]\d+)?$|^([+-]?\d+)$/.exec(f);
+      if (!m) throw selectorError(text);
+      if (m[3] !== undefined) b = Number(m[3]);
+      else { a = m[1] === "" || m[1] === "+" ? 1 : m[1] === "-" ? -1 : Number(m[1]); b = Number(m[2] || 0); }
+    }
+    return { a, b, of: of ? parseList(of) : null };
+  }
+  function nthMatches({ a, b }, index) {
+    return a === 0 ? index === b : (index - b) / a >= 0 && (index - b) % a === 0;
+  }
+  function pseudoOf(name, arg, text) {
+    switch (name) {
+      case "not": case "is": case "where": case "matches": case "-webkit-any": case "any":
+        return { name: name === "not" ? "not" : "is", list: parseList(arg || "") };
+      case "has":
+        return { name, list: splitTop(arg || "", ",").map((one) => ({ text: one.trim() })) };
+      case "nth-child": case "nth-last-child": case "nth-of-type": case "nth-last-of-type":
+        return { name, nth: parseNth(arg || "", text) };
+      case "lang": case "dir":
+        return { name, arg: (arg || "").trim().replace(/^["']|["']$/g, "") };
+      default:
+        return { name, arg };
+    }
+  }
+  function elementChildren(n) { return n ? n.childNodes.filter((c) => c.nodeType === 1) : []; }
+  function attrMatches(el, { name, op, value, insensitive }) {
+    let v = el.getAttribute(name);
+    if (v === null) return false;
+    if (!op) return true;
+    let want = value;
+    if (insensitive) { v = v.toLowerCase(); want = want.toLowerCase(); }
+    switch (op) {
+      case "=": return v === want;
+      case "~=": return want !== "" && v.split(/\s+/).includes(want);
+      case "|=": return v === want || v.startsWith(want + "-");
+      case "^=": return want !== "" && v.startsWith(want);
+      case "$=": return want !== "" && v.endsWith(want);
+      case "*=": return want !== "" && v.includes(want);
+    }
+    return false;
+  }
+  function pseudoMatches(el, p, scope) {
+    const parent = el.parentNode;
+    const siblings = () => elementChildren(parent);
+    switch (p.name) {
+      case "not": return !p.list.some((steps) => matchSteps(el, steps, 0, scope));
+      case "is": return p.list.some((steps) => matchSteps(el, steps, 0, scope));
+      case "has": return p.list.some(({ text }) => {
+        const relative = /^[>+~]/.test(text) ? text : "  " + text;
+        const op = relative.trim()[0];
+        if (op === "+") { const next = siblings()[siblings().indexOf(el) + 1]; return !!next && matches(next, relative.trim().slice(1)); }
+        if (op === "~") return siblings().slice(siblings().indexOf(el) + 1).some((s) => matches(s, relative.trim().slice(1)) || !!queryIn(s, relative.trim().slice(1), true, false).length);
+        if (op === ">") return elementChildren(el).some((c) => matches(c, relative.trim().slice(1)));
+        return queryIn(el, text, true, false).length > 0;
+      });
+      case "first-child": return siblings()[0] === el;
+      case "last-child": { const s = siblings(); return s[s.length - 1] === el; }
+      case "only-child": return siblings().length === 1;
+      case "first-of-type": return siblings().find((s) => s.localName === el.localName) === el;
+      case "last-of-type": { const s = siblings().filter((x) => x.localName === el.localName); return s[s.length - 1] === el; }
+      case "only-of-type": return siblings().filter((x) => x.localName === el.localName).length === 1;
+      case "nth-child": case "nth-last-child": {
+        let s = siblings();
+        if (p.nth.of) s = s.filter((x) => p.nth.of.some((steps) => matchSteps(x, steps, 0, scope)));
+        const i = s.indexOf(el);
+        if (i < 0) return false;
+        return nthMatches(p.nth, p.name === "nth-child" ? i + 1 : s.length - i);
+      }
+      case "nth-of-type": case "nth-last-of-type": {
+        const s = siblings().filter((x) => x.localName === el.localName);
+        const i = s.indexOf(el);
+        return nthMatches(p.nth, p.name === "nth-of-type" ? i + 1 : s.length - i);
+      }
+      case "empty": return !el.childNodes.some((c) => c.nodeType === 1 || (c.nodeType === 3 && c.data.length));
+      case "root": return el === document.documentElement;
+      case "scope": return scope ? el === scope : el === document.documentElement;
+      case "checked": return !!el.checked || (el.localName === "option" && !!el.selected);
+      case "disabled": return el.hasAttribute("disabled") || el.getAttribute("aria-disabled") === "true" && false;
+      case "enabled": return /^(button|input|select|textarea|option|fieldset)$/.test(el.localName) && !el.hasAttribute("disabled");
+      case "required": return el.hasAttribute("required");
+      case "optional": return /^(input|select|textarea)$/.test(el.localName) && !el.hasAttribute("required");
+      case "read-only": return el.hasAttribute("readonly") || !/^(input|textarea)$/.test(el.localName) && el.getAttribute("contenteditable") !== "true";
+      case "read-write": return !el.hasAttribute("readonly") && (/^(input|textarea)$/.test(el.localName) || el.getAttribute("contenteditable") === "true");
+      case "placeholder-shown": return el.hasAttribute("placeholder") && !el.value;
+      case "focus": case "focus-visible": return document._active === el;
+      case "focus-within": for (let n = document._active; n; n = n.parentNode) if (n === el) return true; return false;
+      case "link": case "any-link": return (el.localName === "a" || el.localName === "area") && el.hasAttribute("href");
+      case "defined": return true;
+      case "indeterminate": return !!el.indeterminate;
+      case "lang": { for (let n = el; n && n.nodeType === 1; n = n.parentNode) { const l = n.getAttribute("lang"); if (l !== null) return l === p.arg || l.startsWith(p.arg + "-"); } return false; }
+      case "dir": { for (let n = el; n && n.nodeType === 1; n = n.parentNode) { const d = n.getAttribute("dir"); if (d) return d === p.arg; } return p.arg === "ltr"; }
+      // A pointer state the DOM side does not track (hover, active, visited,
+      // target, open ...): not matched.
+      default: return false;
+    }
+  }
+  function compoundMatches(el, c, scope) {
+    if (el.nodeType !== 1 || c.never) return false;
     if (c.tag && el.localName.toLowerCase() !== c.tag) return false;
-    if (c.id && el.getAttribute("id") !== c.id) return false;
+    for (const id of c.ids) if (el.getAttribute("id") !== id) return false;
     if (c.classes.length) {
       const cl = (el.getAttribute("class") || "").split(/\s+/);
-      if (!c.classes.every((x) => cl.includes(x))) return false;
+      for (const x of c.classes) if (!cl.includes(x)) return false;
     }
-    for (const [name, op, val] of c.attrs) {
-      const v = el.getAttribute(name);
-      if (v === null) return false;
-      if (op === "=" && v !== val) return false;
-      if (op === "~=" && !v.split(/\s+/).includes(val)) return false;
-      if (op === "^=" && !v.startsWith(val)) return false;
-      if (op === "$=" && !v.endsWith(val)) return false;
-      if (op === "*=" && !v.includes(val)) return false;
-    }
-    for (const n of c.not) if (matches(el, n)) return false;
-    if (c.pseudo === ":focus" || c.pseudo === ":focus-visible") return document._active === el;
-    if (c.pseudo === ":disabled") return el.hasAttribute("disabled");
-    if (c.pseudo === ":checked") return !!el.checked;
+    for (const a of c.attrs) if (!attrMatches(el, a)) return false;
+    for (const p of c.pseudos) if (!pseudoMatches(el, p, scope)) return false;
     return true;
   }
-  function matches(el, selector) {
-    return String(selector).split(",").some((one) => {
-      const parts = one.trim().split(/\s*(>)\s*|\s+/).filter((p) => p !== undefined && p !== "");
-      return matchChain(el, parts, parts.length - 1);
-    });
-  }
-  function matchChain(el, parts, i) {
-    if (!matchCompound(el, parseCompound(parts[i]))) return false;
-    if (i === 0) return true;
-    if (parts[i - 1] === ">") return !!el.parentNode && el.parentNode.nodeType === 1 && matchChain(el.parentNode, parts, i - 2);
-    for (let p = el.parentNode; p && p.nodeType === 1; p = p.parentNode) if (matchChain(p, parts, i - 1)) return true;
+  // steps: left to right, each with the combinator to the next. `i` counts
+  // from the right (0 = the subject).
+  function matchSteps(el, steps, i, scope) {
+    const at = steps.length - 1 - i;
+    if (!compoundMatches(el, steps[at].compound, scope)) return false;
+    if (at === 0) return true;
+    const comb = steps[at - 1].combinator;
+    if (comb === ">") return !!el.parentNode && el.parentNode.nodeType === 1 && matchSteps(el.parentNode, steps, i + 1, scope);
+    if (comb === " ") {
+      for (let n = el.parentNode; n && n.nodeType === 1; n = n.parentNode) if (matchSteps(n, steps, i + 1, scope)) return true;
+      return false;
+    }
+    const sibs = elementChildren(el.parentNode);
+    const k = sibs.indexOf(el);
+    if (comb === "+") return k > 0 && matchSteps(sibs[k - 1], steps, i + 1, scope);
+    if (comb === "~") { for (let j = k - 1; j >= 0; j--) if (matchSteps(sibs[j], steps, i + 1, scope)) return true; return false; }
     return false;
+  }
+  function matches(el, selector, scope) {
+    return parseList(String(selector)).some((steps) => matchSteps(el, steps, 0, scope));
   }
   function query(root, selector, first) {
     if (root === document) {
@@ -1504,6 +1690,7 @@
   document.documentElement = adopt(host.find("html"), "html");
   document.head = adopt(host.find("head"), "head");
   document.body = adopt(host.find("body"), "body");
+  for (const page of [document.documentElement, document.head, document.body]) page._page = true;
   document.childNodes.push(document.documentElement);
   document.documentElement.parentNode = document;
   for (const part of [document.head, document.body]) {

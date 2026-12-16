@@ -53,3 +53,25 @@ fn canvas_text_is_drawn_and_measured() {
     let got = run("const c = document.createElement('canvas'); c.width = 120; c.height = 40; document.body.appendChild(c); const g = c.getContext('2d'); g.font = '20px sans-serif'; g.fillStyle = '#ff0000'; g.textBaseline = 'top'; g.fillText('Hello', 2, 2); const d = g.getImageData(0, 0, 120, 40).data; let red = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 128 && d[i + 3] > 128) red++; const a = g.measureText('Hi').width, b = g.measureText('Hi there').width; g.font = '40px sans-serif'; const big = g.measureText('Hi'); out.push(red > 40, b > a, big.width > a, big.actualBoundingBoxAscent > 20)");
     assert_eq!(got, "true true true true");
 }
+
+#[test]
+fn query_selector_reads_quoted_values_with_spaces() {
+    let got = run("container.innerHTML = '<button aria-label=\"New project\">+</button><i data-x=\"a, b\"></i>'; out.push(!!document.querySelector('[aria-label=\"New project\"]'), !!container.querySelector(\"[aria-label='New project']\"), document.querySelectorAll('[data-x=\"a, b\"]').length)");
+    assert_eq!(got, "true true 1");
+}
+
+#[test]
+fn selectors_level_4() {
+    let got = run(r#"container.innerHTML = '<ul id=l><li class="a hover:bg-x">1</li><li class=b data-k="x y">2</li><li class=c><b>3</b></li><li>4</li></ul><p lang=fr-CA></p>';
+      const n = (s) => container.querySelectorAll(s).length;
+      out.push(n('ul > li'), n('ul  >li.b'), n('li + li'), n('li.a ~ li'), n('li:nth-child(2n+1)'), n('li:nth-child(odd of :not(.a))'), n('li:last-child'), n('li:has(> b)'), n('ul:has(li.c b)'), n(':is(.a, .b)'), n('li:not(.a, .b)'), n('.hover\\:bg-x'), n('[data-k~=y]'), n('[DATA-K="X Y" i]'), n('li:first-of-type'), n('p:lang(fr)'), n('li::before'), n('#l li:empty'));
+      try { container.querySelector('li >'); out.push('no error'); } catch (e) { out.push(e.name); }"#);
+    assert_eq!(got, "4 1 3 3 2 2 1 1 1 2 2 1 1 1 1 1 0 0 SyntaxError");
+}
+
+/// The body's text is the whole document's, React islands included.
+#[test]
+fn the_body_text_includes_the_islands() {
+    let got = run("container.innerHTML = '<b>fox-character</b>'; out.push(document.body.textContent.includes('fox-character'))");
+    assert_eq!(got, "true");
+}
