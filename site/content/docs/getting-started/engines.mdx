@@ -101,7 +101,10 @@ without a window. See [headless testing](/docs/tooling/headless).
   backgrounds and gradients, borders and radii, box shadows, outlines,
   opacity, transforms, filters, `clip-path`, masks, blend modes,
   `object-fit`, text decorations and shadows, **CSS animations and
-  transitions** (advanced on every frame). See [styling](/docs/getting-started/styling).
+  transitions** (advanced on every frame), with their events for scripts:
+  `animationstart`, `animationiteration`, `animationend`, `animationcancel`,
+  `transitionrun`, `transitionstart`, `transitionend`, `transitioncancel` —
+  what Radix waits for before it removes a closing popover or dialog. See [styling](/docs/getting-started/styling).
 - **Images and SVG** read from the application's own files: `<img src>`,
   `url(…)` in CSS, inline `<svg>`.
 - **Fonts from the system** (fontconfig on Linux), plus any font a page
@@ -109,7 +112,9 @@ without a window. See [headless testing](/docs/tooling/headless).
 - **npm libraries.** React and the libraries built on it run in QuickJS-NG
   against a DOM written for them: nodes, attributes, `style`, `classList`,
   events with capture and bubbling, `querySelector`, timers,
-  `requestAnimationFrame`, `getBoundingClientRect`, focus, scrolling,
+  `requestAnimationFrame`, `getBoundingClientRect`, focus, scrolling
+  (`scrollIntoView` scrolls every scrolling panel the element is in, then the
+  window),
   `getComputedStyle` and `CSS.supports` (read from Stylo), `innerHTML`,
   `ResizeObserver`, `IntersectionObserver`, `TreeWalker`, `NodeIterator`,
   `DOMRect`, `DOMPoint`, and a minimal English `Intl`.

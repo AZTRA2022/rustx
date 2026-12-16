@@ -124,3 +124,36 @@ fn an_animation_cancelled_by_animation_name_none_lets_go_of_the_value() {
     assert!((next - 80.0).abs() < 0.5, "{next}");
     assert!((later - 80.0).abs() < 0.5, "{later}");
 }
+
+/// What Radix's `Presence` waits for to unmount a closing popover: the exit
+/// animation's `animationend`, on the element, with its name.
+#[cfg(feature = "js")]
+#[test]
+fn the_page_hears_an_animation_start_and_end() {
+    use serde_json::json;
+    let html = blitz_html::HtmlDocument::from_html(
+        "<html><head><style>@keyframes exit { to { opacity: 0 } } .closing { width: 10px; height: 10px; animation: exit 50ms linear }</style></head><body><div id=app></div></body></html>",
+        blitz_dom::DocumentConfig { ua_stylesheets: rustx_native::user_agent_sheets(), ..Default::default() },
+    );
+    let mut doc = rustx_native::NativeDoc::new(html);
+    doc.set_scripts(vec![
+        "window.__rustx_react = { mount(name, container) { \
+           const box = document.createElement('div'); container.appendChild(box); \
+           const said = []; \
+           for (const k of ['animationstart', 'animationend']) document.addEventListener(k, (e) => { said.push(k + ':' + e.animationName + ':' + (e.target === box)); container.setAttribute('data-log', said.join(' ')); }); \
+           box.className = 'closing'; \
+         }, unmount() {} };"
+            .into(),
+    ]);
+    doc.apply(&[json!(["by", 1, "app"]), json!(["fm", 1, "P", {}, []])]);
+    doc.run_js();
+    for ms in [0, 10, 30, 80, 120] {
+        doc.inner_mut().resolve_frame(at(ms));
+        doc.deliver_animation_events();
+        doc.run_js();
+    }
+    let inner = doc.inner();
+    let app = inner.get_element_by_id("app").unwrap();
+    let log = inner.get_node(app).unwrap().attr(blitz_dom::LocalName::from("data-log")).unwrap_or_default().to_string();
+    assert_eq!(log, "animationstart:exit:true animationend:exit:true");
+}

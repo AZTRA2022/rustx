@@ -775,7 +775,14 @@ impl BaseDocument {
         }
     }
 
-    /// Scroll the viewport so that the given element has the requested alignment in each axis.
+    /// Scroll every scroll container the element is in, innermost first, then the
+    /// viewport, so that the element has the requested alignment in each axis — as
+    /// CSSOM View's `scrollIntoView` does. (Patched for rustx: upstream scrolls only
+    /// the viewport, which leaves an element inside a scrolling panel where it was.)
+    ///
+    /// Every offset is decided before any is applied: a smooth scroll has not moved
+    /// anything yet when the next container out is measured, so each container's
+    /// change is carried as a shift of the target instead.
     pub fn scroll_into_view(
         &mut self,
         node_id: NodeId,
@@ -783,32 +790,61 @@ impl BaseDocument {
         vertical: ScrollLogicalPosition,
         horizontal: ScrollLogicalPosition,
     ) {
-        let Some(node) = self.nodes.get(node_id) else {
+        if self.nodes.get(node_id).is_none() {
             return;
-        };
-        let target =
-            node.absolute_position(node.scroll_offset().x as f32, node.scroll_offset().y as f32);
-        let target_size = node.final_layout().size;
+        }
         let Some(root_id) = self.try_root_element().map(|root| root.id) else {
             return;
         };
+        let Some(target) = self.get_client_bounding_rect(node_id) else {
+            return;
+        };
+        // Where the target is in client coordinates once the scrolls decided so far apply.
+        let (mut tx, mut ty) = (target.x, target.y);
+        let mut moves: Vec<(NodeId, f64, f64)> = Vec::new();
+        let mut ancestor = self.nodes[node_id].layout_parent.get();
+        while let Some(a) = ancestor {
+            if a == root_id {
+                break;
+            }
+            ancestor = self.nodes[a].layout_parent.get();
+            let (min, max) = node_scroll_range(&self.nodes[a], false);
+            let (scrolls_x, scrolls_y) = (max.x > min.x, max.y > min.y);
+            if !scrolls_x && !scrolls_y {
+                continue;
+            }
+            let Some(container) = self.get_client_bounding_rect(a) else {
+                continue;
+            };
+            let current = *self.nodes[a].scroll_offset();
+            let x = if scrolls_x {
+                Self::aligned_scroll_offset(current.x, container.width, tx - container.x + current.x, target.width, horizontal)
+                    .clamp(min.x, max.x)
+            } else {
+                current.x
+            };
+            let y = if scrolls_y {
+                Self::aligned_scroll_offset(current.y, container.height, ty - container.y + current.y, target.height, vertical)
+                    .clamp(min.y, max.y)
+            } else {
+                current.y
+            };
+            if x != current.x || y != current.y {
+                tx -= x - current.x;
+                ty -= y - current.y;
+                moves.push((a, x, y));
+            }
+        }
+
         let scale = self.viewport.scale() as f64;
         let viewport_width = self.viewport.window_size.0 as f64 / scale;
         let viewport_height = self.viewport.window_size.1 as f64 / scale;
-        let x = Self::aligned_scroll_offset(
-            self.viewport_scroll().x,
-            viewport_width,
-            target.x as f64,
-            target_size.width as f64,
-            horizontal,
-        );
-        let y = Self::aligned_scroll_offset(
-            self.viewport_scroll().y,
-            viewport_height,
-            target.y as f64,
-            target_size.height as f64,
-            vertical,
-        );
+        let current = self.viewport_scroll();
+        let x = Self::aligned_scroll_offset(current.x, viewport_width, tx + current.x, target.width, horizontal);
+        let y = Self::aligned_scroll_offset(current.y, viewport_height, ty + current.y, target.height, vertical);
+        for (a, x, y) in moves {
+            self.scroll_to(a, x, y, behavior);
+        }
         self.scroll_to(root_id, x, y, behavior);
     }
 

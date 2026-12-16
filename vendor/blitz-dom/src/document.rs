@@ -382,6 +382,9 @@ pub struct BaseDocument {
     /// rustx patch: elements whose animation or transition was cancelled
     /// in the last style traversal, restyled at the start of the next one.
     pub(crate) restyle_after_cancel: Vec<NodeId>,
+    /// rustx patch: CSS animation and transition events (`animationstart`,
+    /// `animationend`, `transitionend`…) since the embedder last took them.
+    pub(crate) animation_events: Vec<CssAnimationEvent>,
     /// Whether there is a `<canvas>` element in the DOM (so we should re-render every frame)
     pub(crate) has_canvas: bool,
     /// Whether there are subdocuments that are animating (so we should re-render every frame)
@@ -586,6 +589,7 @@ impl BaseDocument {
             mousedown_node_id: None,
             has_active_animations: false,
             restyle_after_cancel: Vec::new(),
+            animation_events: Vec::new(),
             subdoc_is_animating: false,
             has_canvas: false,
             sub_document_nodes: HashSet::new(),
@@ -809,6 +813,14 @@ impl BaseDocument {
     /// at the back of the queue, so several of them queued before the queue is drained
     /// dispatch one event with the latest data. Only the back of the queue is considered,
     /// which keeps these events in order relative to other events.
+    /// rustx patch: the CSS animation and transition events of the style passes
+    /// since the last call, in order. Blitz dispatches none itself; libraries
+    /// wait on them (Radix's `Presence` unmounts a closing popover at its
+    /// `animationend`), so the embedder delivers them to the page.
+    pub fn take_animation_events(&mut self) -> Vec<CssAnimationEvent> {
+        std::mem::take(&mut self.animation_events)
+    }
+
     pub fn queue_event(&mut self, event: DomEvent) {
         self.pending_events.push(event);
     }
@@ -2923,12 +2935,19 @@ impl BaseDocument {
         &self,
         node_id: NodeId,
     ) -> (crate::util::Point<f32>, taffy::Layout) {
+        // rustx: a box moves with its ancestors' scrolling, not with its own (which
+        // moves only what it contains). Upstream took off its own too, so a scrolled
+        // panel's getBoundingClientRect moved by its scrollTop.
         let mut pos = crate::util::Point { x: 0.0, y: 0.0 };
         let mut current = Some(node_id);
         while let Some(id) = current {
             let node = &self.nodes[id];
-            pos.x += node.unrounded_layout().location.x - node.scroll_offset().x as f32;
-            pos.y += node.unrounded_layout().location.y - node.scroll_offset().y as f32;
+            pos.x += node.unrounded_layout().location.x;
+            pos.y += node.unrounded_layout().location.y;
+            if id != node_id {
+                pos.x -= node.scroll_offset().x as f32;
+                pos.y -= node.scroll_offset().y as f32;
+            }
             current = node.containing_block();
         }
         (pos, *self.nodes[node_id].unrounded_layout())
@@ -3014,8 +3033,10 @@ impl BaseDocument {
         if let Some(parent) = offset_parent.filter(|parent| !parent.is_static_body()) {
             let (parent_pos, parent_layout) = self.physical_unrounded_geometry(parent.id);
             let border = parent_layout.border;
-            x -= (parent_pos.x + border.left) as f64;
-            y -= (parent_pos.y + border.top) as f64;
+            // Relative to its content, which its own scrolling moves.
+            let own = parent.scroll_offset();
+            x -= (parent_pos.x + border.left) as f64 - own.x;
+            y -= (parent_pos.y + border.top) as f64 - own.y;
         }
 
         Some(BoundingRect {
@@ -3052,10 +3073,12 @@ impl BaseDocument {
         let inline_root = node.inline_root_ancestor()?;
 
         // Fragment boxes are relative to the inline root's border box.
+        // The text lays out in the root's content, which its own scrolling moves.
         let (root_pos, _) = self.physical_unrounded_geometry(inline_root.id);
         let scroll = self.client_scroll_offset(inline_root);
-        let origin_x = root_pos.x as f64 - scroll.x;
-        let origin_y = root_pos.y as f64 - scroll.y;
+        let own = inline_root.scroll_offset();
+        let origin_x = root_pos.x as f64 - scroll.x - own.x;
+        let origin_y = root_pos.y as f64 - scroll.y - own.y;
 
         Some(fragments.map(move |rect| BoundingRect {
             x: snap_to_layout_unit(origin_x + rect.left as f64),
@@ -4336,4 +4359,18 @@ mod change_tracking_tests {
         doc.clear_focus();
         assert!(doc.has_changes());
     }
+}
+
+/// rustx patch: one CSS animation or transition event (see
+/// [`BaseDocument::take_animation_events`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CssAnimationEvent {
+    pub node: NodeId,
+    /// `animationstart`, `animationiteration`, `animationend`, `animationcancel`,
+    /// `transitionrun`, `transitionstart`, `transitionend`, `transitioncancel`.
+    pub kind: &'static str,
+    /// The `@keyframes` name, or the transitioned property.
+    pub name: String,
+    /// Seconds of the animation that had run (the event's `elapsedTime`).
+    pub elapsed: f64,
 }

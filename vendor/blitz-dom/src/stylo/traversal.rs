@@ -86,23 +86,34 @@ impl crate::document::BaseDocument {
                 self.nodes[node_id].set_restyle_hint(RestyleHint::RESTYLE_SELF);
             }
 
+            // rustx patch: each change of state is also an event for the page.
+            let events = &mut self.animation_events;
+            let mut fire = |kind: &'static str, name: String, elapsed: f64| {
+                events.push(crate::document::CssAnimationEvent { node: node_id, kind, name, elapsed });
+            };
             for animation in set.animations.iter_mut() {
                 if animation.state == AnimationState::Pending && animation.started_at <= now {
                     animation.state = AnimationState::Running;
+                    fire("animationstart", animation.name.to_string(), (-animation.delay).max(0.0));
                 }
-                animation.iterate_if_necessary(now);
+                if animation.iterate_if_necessary(now) {
+                    fire("animationiteration", animation.name.to_string(), (now - animation.started_at).max(0.0));
+                }
 
                 if animation.state == AnimationState::Running && animation.has_ended(now) {
                     animation.state = AnimationState::Finished;
+                    fire("animationend", animation.name.to_string(), (now - animation.started_at).max(0.0));
                 }
             }
 
             for transition in set.transitions.iter_mut() {
                 if transition.state == AnimationState::Pending && transition.start_time <= now {
                     transition.state = AnimationState::Running;
+                    fire("transitionstart", property_name(transition.property_animation.property_id()), 0.0);
                 }
                 if transition.state == AnimationState::Running && transition.has_ended(now) {
                     transition.state = AnimationState::Finished;
+                    fire("transitionend", property_name(transition.property_animation.property_id()), transition.property_animation.duration);
                 }
             }
         }
@@ -170,10 +181,28 @@ impl crate::document::BaseDocument {
         // without animation stays 0 px high).
         let mut cancelled = Vec::new();
         for (key, set) in sets.iter() {
+            let node = NodeId::from_u64(key.node.id() as u64);
             if set.animations.iter().any(|a| a.state == AnimationState::Canceled)
                 || set.transitions.iter().any(|t| t.state == AnimationState::Canceled)
             {
                 cancelled.push(key.node);
+            }
+            // rustx patch: the events of this traversal — what it cancelled,
+            // and what it created (`transitionrun`, and a start with no delay).
+            for a in set.animations.iter() {
+                let (kind, elapsed) = match a.state {
+                    AnimationState::Canceled => ("animationcancel", (now - a.started_at).max(0.0)),
+                    _ => continue,
+                };
+                self.animation_events.push(crate::document::CssAnimationEvent { node, kind, name: a.name.to_string(), elapsed });
+            }
+            for t in set.transitions.iter() {
+                let name = property_name(t.property_animation.property_id());
+                match t.state {
+                    AnimationState::Canceled => self.animation_events.push(crate::document::CssAnimationEvent { node, kind: "transitioncancel", name, elapsed: 0.0 }),
+                    _ if t.is_new => self.animation_events.push(crate::document::CssAnimationEvent { node, kind: "transitionrun", name, elapsed: 0.0 }),
+                    _ => {}
+                }
             }
         }
         for set in sets.values_mut() {
@@ -486,4 +515,12 @@ fn needs_style_image_flush(node: &Node, style: &ComputedValues) -> bool {
             &el.background_images,
         ) || out_of_sync(&style.get_svg().mask_image.0, &el.mask_images)
     })
+}
+
+/// rustx patch: the CSS name of a transitioned property (`transitionend`'s `propertyName`).
+fn property_name(id: style::properties::PropertyDeclarationId<'_>) -> String {
+    match id {
+        style::properties::PropertyDeclarationId::Longhand(id) => id.name().to_string(),
+        style::properties::PropertyDeclarationId::Custom(name) => format!("--{name}"),
+    }
 }

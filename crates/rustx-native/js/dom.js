@@ -163,6 +163,22 @@
       this.detail = init && "detail" in init ? init.detail : null;
     }
   }
+  class AnimationEvent extends Event {
+    constructor(type, init = {}) {
+      super(type, init);
+      this.animationName = init.animationName || "";
+      this.elapsedTime = init.elapsedTime || 0;
+      this.pseudoElement = init.pseudoElement || "";
+    }
+  }
+  class TransitionEvent extends Event {
+    constructor(type, init = {}) {
+      super(type, init);
+      this.propertyName = init.propertyName || "";
+      this.elapsedTime = init.elapsedTime || 0;
+      this.pseudoElement = init.pseudoElement || "";
+    }
+  }
 
   class EventTarget {
     constructor() {
@@ -693,6 +709,9 @@
     querySelector(s) { return query(this, s, true)[0] || null; }
     querySelectorAll(s) { return query(this, s, false); }
   }
+  // There is no shadow DOM here: the class exists so that `x instanceof ShadowRoot`
+  // (floating-ui, Radix, focus-trap) answers false instead of throwing.
+  class ShadowRoot extends DocumentFragment {}
 
   // A style attribute, read and written property by property.
   function cssName(p) {
@@ -1010,6 +1029,10 @@
   class SVGElement extends Element {
     getBBox() { const r = this.getBoundingClientRect(); return { x: 0, y: 0, width: r.width, height: r.height }; }
   }
+  // Every SVG node is one SVGElement here; the narrower interfaces libraries test
+  // (`instanceof SVGGraphicsElement` to call getBBox) answer for all of them.
+  const SVGGraphicsElement = class SVGGraphicsElement extends SVGElement { static [Symbol.hasInstance](v) { return v instanceof SVGElement; } };
+  const SVGSVGElement = class SVGSVGElement extends SVGElement { static [Symbol.hasInstance](v) { return v instanceof SVGElement && v.localName === "svg"; } };
   const htmlClasses = {};
   for (const name of ["Div", "Span", "Button", "Input", "TextArea", "Select", "Option", "Anchor", "Image", "Label", "Form", "UList", "LI", "Paragraph", "Heading", "Canvas", "Body", "Head", "Html", "Style", "Script", "Template", "Dialog", "Table", "IFrame", "Video", "Audio", "Media", "Unknown"]) {
     htmlClasses[name] = class extends HTMLElement {};
@@ -3027,9 +3050,9 @@
     get pageXOffset() { return this.scrollX; },
     get pageYOffset() { return this.scrollY; },
     
-    Node, Element, HTMLElement, SVGElement, Text, Comment, CharacterData, DocumentFragment, Document, EventTarget,
+    Node, Element, HTMLElement, SVGElement, SVGGraphicsElement, SVGSVGElement, Text, Comment, CharacterData, DocumentFragment, ShadowRoot, Document, EventTarget,
     Animation, KeyframeEffect,
-    Event, UIEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, FocusEvent, InputEvent, CustomEvent, DragEvent, DataTransfer, DataTransferItem, DataTransferItemList, FileList,
+    Event, UIEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, FocusEvent, InputEvent, CustomEvent, AnimationEvent, TransitionEvent, DragEvent, DataTransfer, DataTransferItem, DataTransferItemList, FileList,
     setTimeout: (fn, ms, ...args) => addTimer(fn, ms, args, false),
     setInterval: (fn, ms, ...args) => addTimer(fn, ms, args, true),
     setImmediate: (fn, ...args) => addTimer(fn, 0, args, false),
@@ -3218,6 +3241,8 @@
     else if (/^key/.test(type)) e = new KeyboardEvent(type, init);
     else if (/^(focus|blur)/.test(type)) e = new FocusEvent(type, { bubbles: /in|out/.test(type) });
     else if (type === "input" || type === "beforeinput") e = new InputEvent(type, init);
+    else if (/^animation/.test(type)) e = new AnimationEvent(type, { bubbles: true, animationName: r.name, elapsedTime: r.elapsed, cancelable: false });
+    else if (/^transition/.test(type)) e = new TransitionEvent(type, { bubbles: true, propertyName: r.name, elapsedTime: r.elapsed, cancelable: false });
     else e = new Event(type, init);
     if (/^(mouseenter|mouseleave|pointerenter|pointerleave|focus|blur|load|scroll)$/.test(type)) e.bubbles = false;
     e.isTrusted = true;

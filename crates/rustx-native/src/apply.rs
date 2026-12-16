@@ -297,6 +297,25 @@ impl NativeDoc {
         self.rids.get(&node).copied()
     }
 
+    /// The CSS animation and transition events of the last style pass, for the
+    /// page's JavaScript (`animationend`, `transitionend`…): Radix's `Presence`
+    /// unmounts a closing popover, dialog or menu only when its exit animation
+    /// says it ended. Run at the next frame; the loop is woken for it.
+    pub fn deliver_animation_events(&mut self) {
+        let events = self.html.inner_mut().take_animation_events();
+        if events.is_empty() {
+            return;
+        }
+        for e in events {
+            if self.html.inner().get_node(e.node).is_none() {
+                continue;
+            }
+            let target = self.adopt_node(e.node);
+            self.js_fired.push((target, e.kind.to_string(), serde_json::json!({ "name": e.name, "elapsed": e.elapsed })));
+        }
+        rustx_webview::host::wake();
+    }
+
     /// An event for the page's JavaScript, as the window would give it.
     pub fn push_js_event(&mut self, target: u64, kind: &str, record: Json) {
         self.js_fired.push((target, kind.to_string(), record));
@@ -576,6 +595,7 @@ impl Document for NativeDoc {
             inner.resolve_frame(now);
             inner.has_pending_events()
         };
+        self.deliver_animation_events();
         let first = started.elapsed();
         let mut passes = 0;
         while pending {

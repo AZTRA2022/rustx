@@ -54,3 +54,22 @@ clipped after its last glyph that leaves room for "…" (U+2026, or three dots
 when the font has none), drawn in the line's first font and the box's colour.
 Test: `crates/rustx-native/tests/paint.rs`. To be proposed upstream
 (DioxusLabs/blitz).
+
+### blitz-dom: CSS animation and transition events (rustx)
+
+`BaseDocument::take_animation_events` returns the `animationstart`,
+`animationiteration`, `animationend`, `animationcancel`, `transitionrun`,
+`transitionstart`, `transitionend` and `transitioncancel` of the style passes,
+recorded where the traversal changes an animation's state
+(`stylo/traversal.rs`). Upstream dispatches none; Radix's `Presence` waits for
+`animationend` to unmount a closing popover, so without them every animated
+Select, Dialog or menu stayed on screen. rustx-native delivers them to the
+page's JavaScript.
+
+### blitz-dom: geometry of a scrolled box, and scrollIntoView (rustx)
+
+`physical_unrounded_geometry` no longer takes a box's own scroll offset off
+its own position (only its ancestors' scrolling moves it); a scrolled panel's
+`getBoundingClientRect` moved by its `scrollTop`. `scroll_into_view` scrolls
+every scrolling ancestor, innermost first, then the viewport (upstream: the
+viewport only).

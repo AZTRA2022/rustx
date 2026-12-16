@@ -112,3 +112,25 @@ fn setting_the_start_time_plays_an_animation() {
     "#);
     assert_eq!(got, "idle null running 500 true paused true true false");
 }
+
+#[test]
+fn scroll_into_view_scrolls_the_panel_it_is_in() {
+    // A 100 px panel of twenty 50 px rows: the sixteenth row starts at 750.
+    let out = run("const box = document.createElement('div'); \
+         box.style.cssText = 'height:100px;overflow:auto'; \
+         for (let i = 0; i < 20; i++) { const r = document.createElement('div'); r.style.height = '50px'; box.appendChild(r); } \
+         container.appendChild(box); \
+         box.children[15].scrollIntoView(); out.push(box.scrollTop); \
+         box.children[1].scrollIntoView({block: 'nearest'}); out.push(box.scrollTop); \
+         box.children[19].scrollIntoView({block: 'end'}); out.push(box.scrollTop)");
+    assert_eq!(out, "750 50 900");
+}
+
+#[test]
+fn interfaces_libraries_test_against_exist() {
+    // floating-ui and Radix ask `instanceof ShadowRoot`; a missing class threw
+    // in the middle of their pointer handlers, and a popover never closed.
+    let out = run("const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); \
+         out.push(typeof ShadowRoot, container instanceof ShadowRoot, svg instanceof SVGGraphicsElement, svg instanceof SVGSVGElement, container instanceof SVGGraphicsElement)");
+    assert_eq!(out, "function false true true false");
+}

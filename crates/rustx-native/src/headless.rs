@@ -122,6 +122,7 @@ impl Session {
         crate::host::frame_with(&mut self.doc, &|| tick());
         let now = blitz_traits::time::Timestamp::from_duration(self.started.elapsed());
         self.doc.inner_mut().resolve_frame(now);
+        self.doc.deliver_animation_events();
     }
 
     pub fn frames(&mut self, n: usize) {
@@ -194,6 +195,14 @@ impl Session {
     pub fn click(&mut self, selector: &str) -> Result<(), String> {
         self.frame();
         let node = self.node(selector)?;
+        // As a person would: brought into view first, in whatever scrolls it.
+        self.doc.inner_mut().scroll_into_view(
+            node,
+            blitz_dom::ScrollBehavior::Instant,
+            blitz_dom::ScrollLogicalPosition::Nearest,
+            blitz_dom::ScrollLogicalPosition::Nearest,
+        );
+        self.frame();
         let rect = self
             .doc
             .inner()
@@ -475,6 +484,35 @@ impl Session {
         };
         match verb {
             "click" => self.click(rest),
+            // A probe: an expression evaluated in the page, printed as `js warn: = …`.
+            // Steps split at `;`: write statements with the comma operator.
+            "js" => {
+                #[cfg(feature = "js")]
+                {
+                    let code = serde_json::to_string(rest).unwrap_or_default();
+                    crate::js::queue(format!(
+                        "try {{ console.warn('= ' + String((0, eval)({code}))) }} catch (e) {{ console.warn('= threw ' + e) }}"
+                    ));
+                    self.frames(2);
+                    Ok(())
+                }
+                #[cfg(not(feature = "js"))]
+                Err("built without JavaScript".to_string())
+            }
+            // A press at a point of the window, on whatever is there (or nothing).
+            "tap" => {
+                let mut xy = rest.split_whitespace().map(str::parse::<f32>);
+                match (xy.next(), xy.next()) {
+                    (Some(Ok(x)), Some(Ok(y))) => {
+                        self.pointer(x, y, None);
+                        self.pointer(x, y, Some(true));
+                        self.pointer(x, y, Some(false));
+                        self.frames(2);
+                        Ok(())
+                    }
+                    _ => Err("tap <x> <y>".into()),
+                }
+            }
             "type" => {
                 let (selector, text) = quoted()?;
                 self.type_text(selector, text)

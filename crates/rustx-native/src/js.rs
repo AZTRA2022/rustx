@@ -125,6 +125,11 @@ fn wake_in(ms: f64) {
 /// run at the next frame.
 static SCRIPTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// A script for the page, run at the next frame (the headless `js` probe).
+pub(crate) fn queue(code: String) {
+    SCRIPTS.lock().unwrap_or_else(|p| p.into_inner()).push(code);
+}
+
 pub(crate) fn install() {
     rustx_webview::engine::set_script_handler(|code| {
         SCRIPTS.lock().unwrap_or_else(|p| p.into_inner()).push(code);
