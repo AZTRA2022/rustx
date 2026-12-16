@@ -132,6 +132,13 @@ without a window. See [headless testing](/docs/tooling/headless).
 - **Drag and drop**: `draggable="true"` elements with the HTML drag events
   and `DataTransfer`, and files dropped from other applications, readable as
   `File` objects. `elementFromPoint` uses the engine's hit test.
+- **Scripts and the `.rsx` share one document**: `document.querySelector`
+  finds the nodes a page's `.rsx` made, reads their attributes, style, text
+  and field values, and an event a script dispatches on one runs its `.rsx`
+  handlers, as in the webview. Pointer moves and wheel turns reach the
+  `.rsx` once per frame, the turns of a wheel added up.
+- **Files the application granted** with `rustx::files::url` load in
+  `<img>`, CSS and `fetch`.
 - **Web APIs a library expects**: `localStorage` (kept in the application's
   data folder) and `sessionStorage`, `matchMedia` (re-evaluated on resize,
   with `prefers-color-scheme` from the desktop), `navigator.clipboard` (the
