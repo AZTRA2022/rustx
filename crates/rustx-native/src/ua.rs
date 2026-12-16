@@ -42,6 +42,7 @@ pub fn enable_features() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         style_config::set_pref!("layout.css.has-selector.enabled", true);
+        style_config::set_pref!("layout.css.text-overflow.enabled", true);
     });
 }
 

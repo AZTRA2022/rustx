@@ -29,3 +29,15 @@ transform is NaN; every bounds comparison with NaN is false, so the box
 matched every point of the window and took every click (a 2 px scroll
 progress bar at `scaleX(0)` swallowed the clicks of the page under it).
 To be proposed upstream (DioxusLabs/blitz).
+
+## blitz-paint 0.3.0-beta.7
+
+One change, in `src/render.rs` (`draw_inline_layout`, new `ElementCx::ellipsis`):
+`text-overflow: ellipsis`. Blitz parsed the property (rustx enables Stylo's
+`layout.css.text-overflow.enabled`) but never painted it: Tailwind's
+`truncate` cut text mid-letter with no ellipsis. When a box that clips its
+inline overflow has a first line wider than its content box, the line is
+clipped after its last glyph that leaves room for "…" (U+2026, or three dots
+when the font has none), drawn in the line's first font and the box's colour.
+Test: `crates/rustx-native/tests/paint.rs`. To be proposed upstream
+(DioxusLabs/blitz).
