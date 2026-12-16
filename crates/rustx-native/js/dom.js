@@ -977,6 +977,214 @@
     htmlClasses[name] = class extends HTMLElement {};
     Object.defineProperty(htmlClasses[name], "name", { value: "HTML" + name + "Element" });
   }
+  // <video> and <audio>: played by GStreamer (src/media.rs, feature
+  // `media`), the frames shown in the element. Without the feature a source
+  // fails with MEDIA_ERR_SRC_NOT_SUPPORTED, as a browser that cannot decode.
+  const mediaElements = new Set();
+  class MediaError {
+    constructor(code, message) { this.code = code; this.message = message; }
+  }
+  Object.assign(MediaError, { MEDIA_ERR_ABORTED: 1, MEDIA_ERR_NETWORK: 2, MEDIA_ERR_DECODE: 3, MEDIA_ERR_SRC_NOT_SUPPORTED: 4 });
+  class TimeRanges {
+    constructor(ranges) { this._r = ranges; }
+    get length() { return this._r.length; }
+    start(i) { if (!this._r[i]) throw new DOMException("no such range", "IndexSizeError"); return this._r[i][0]; }
+    end(i) { if (!this._r[i]) throw new DOMException("no such range", "IndexSizeError"); return this._r[i][1]; }
+  }
+  const M = () => host.media;
+  htmlClasses.Media = class extends HTMLElement {
+    _m() {
+      if (!this.__m) this.__m = { loaded: null, paused: true, ended: false, seeking: false, ready: 0, network: 0, duration: NaN, time: 0, volume: 1, muted: this.hasAttribute("muted"), rate: 1, defaultRate: 1, error: null, lastUpdate: 0, playing: false, size: [0, 0], pendingPlay: [] };
+      return this.__m;
+    }
+    _mediaEvent(type) { this.dispatchEvent(new Event(type)); }
+    setAttribute(name, value) {
+      super.setAttribute(name, value);
+      if (name === "src") { mediaElements.add(this); host.wake(0); }
+      if (name === "muted" && this.__m === undefined) this._m();
+    }
+    get src() { const v = this.getAttribute("src"); return v ? new URL(v, "rustx://app/").href.replace(/^rustx:\/\/app\/__rustx/, "/__rustx") : ""; }
+    set src(v) { this.setAttribute("src", v); }
+    get currentSrc() { return this._m().loaded || ""; }
+    get autoplay() { return this.hasAttribute("autoplay"); }
+    set autoplay(v) { this.toggleAttribute("autoplay", !!v); }
+    get loop() { return this.hasAttribute("loop"); }
+    set loop(v) { this.toggleAttribute("loop", !!v); }
+    get controls() { return this.hasAttribute("controls"); }
+    set controls(v) { this.toggleAttribute("controls", !!v); }
+    get preload() { return this.getAttribute("preload") || "auto"; }
+    set preload(v) { this.setAttribute("preload", v); }
+    get defaultMuted() { return this.hasAttribute("muted"); }
+    set defaultMuted(v) { this.toggleAttribute("muted", !!v); }
+    get paused() { return this._m().paused; }
+    get ended() { return this._m().ended; }
+    get seeking() { return this._m().seeking; }
+    get readyState() { return this._m().ready; }
+    get networkState() { return this._m().network; }
+    get error() { return this._m().error; }
+    get duration() { return this._m().duration; }
+    get videoWidth() { return this._m().size[0]; }
+    get videoHeight() { return this._m().size[1]; }
+    get currentTime() {
+      const m = this._m();
+      if (m.loaded && M() && !m.seeking) { const st = M().state(this._id); if (st.length) m.time = st[0]; }
+      return m.time;
+    }
+    set currentTime(t) {
+      const m = this._m();
+      t = Number(t);
+      if (!Number.isFinite(t)) throw new TypeError("currentTime must be a finite number");
+      m.time = Math.max(0, Number.isNaN(m.duration) ? t : Math.min(t, m.duration));
+      if (!m.loaded || !M()) return;
+      m.seeking = true; m.ended = false;
+      this._mediaEvent("seeking");
+      try { M().seek(this._id, m.time); } catch (e) { m.seeking = false; }
+    }
+    fastSeek(t) { this.currentTime = t; }
+    get volume() { return this._m().volume; }
+    set volume(v) {
+      v = Number(v);
+      if (!(v >= 0 && v <= 1)) throw new DOMException("volume must be between 0 and 1", "IndexSizeError");
+      this._m().volume = v; this._applyVolume(); this._mediaEvent("volumechange");
+    }
+    get muted() { return this._m().muted; }
+    set muted(v) { this._m().muted = !!v; this._applyVolume(); this._mediaEvent("volumechange"); }
+    _applyVolume() { const m = this._m(); if (m.loaded && M()) try { M().volume(this._id, m.volume, m.muted); } catch (_) {} }
+    get playbackRate() { return this._m().rate; }
+    set playbackRate(r) {
+      r = Number(r);
+      if (!Number.isFinite(r)) throw new TypeError("playbackRate must be a finite number");
+      if (r === 0) throw new DOMException("a playback rate of 0 is not supported", "NotSupportedError");
+      this._m().rate = r;
+      if (this._m().loaded && M()) try { M().rate(this._id, r); } catch (e) { throw new DOMException(String(e.message || e), "NotSupportedError"); }
+      this._mediaEvent("ratechange");
+    }
+    get defaultPlaybackRate() { return this._m().defaultRate; }
+    set defaultPlaybackRate(r) { this._m().defaultRate = Number(r); this._mediaEvent("ratechange"); }
+    get buffered() { const d = this._m().duration; return new TimeRanges(this._m().ready >= 2 && Number.isFinite(d) ? [[0, d]] : []); }
+    get seekable() { return this.buffered; }
+    get played() { return new TimeRanges([]); }
+    canPlayType(type) { return M() ? M().canPlay(String(type)) : ""; }
+    _failed(code, message) {
+      const m = this._m();
+      m.error = new MediaError(code, message); m.network = 3; m.loaded = null;
+      for (const p of m.pendingPlay.splice(0)) p.reject(new DOMException(message, "NotSupportedError"));
+      this._mediaEvent("error");
+    }
+    load() {
+      const m = this._m();
+      flush();
+      if (m.loaded && M()) M().close(this._id);
+      m.loaded = null; m.error = null; m.ready = 0; m.duration = NaN; m.time = 0; m.ended = false; m.seeking = false; m.size = [0, 0];
+      const wasPlaying = !m.paused;
+      m.paused = true;
+      for (const p of m.pendingPlay.splice(0)) p.reject(new DOMException("the load was interrupted by a new load", "AbortError"));
+      if (wasPlaying) { this._mediaEvent("pause"); }
+      const src = this.getAttribute("src");
+      m.wanted = src;
+      if (!src) { m.network = 3; this._mediaEvent("emptied"); return; }
+      m.network = 2;
+      this._mediaEvent("loadstart");
+      mediaElements.add(this);
+      if (!M()) return this._failed(4, "this program was built without media playback (rustx-native feature `media`)");
+      try { M().open(this._id, src); } catch (e) { return this._failed(4, String(e.message || e)); }
+      m.loaded = src;
+      this._applyVolume();
+      if (m.rate !== 1) try { M().rate(this._id, m.rate); } catch (_) {}
+      host.wake(0);
+    }
+    play() {
+      const m = this._m();
+      if (m.error && m.error.code === 4) return Promise.reject(new DOMException(m.error.message, "NotSupportedError"));
+      if (!m.loaded) this.load();
+      if (m.error) return Promise.reject(new DOMException(m.error.message, "NotSupportedError"));
+      const promise = new Promise((resolve, reject) => m.pendingPlay.push({ resolve, reject }));
+      if (m.ended && !this.loop) { m.ended = false; m.time = 0; }
+      try { M().play(this._id); } catch (e) { this._failed(3, String(e.message || e)); return promise; }
+      if (m.paused) { m.paused = false; this._mediaEvent("play"); }
+      if (m.ready >= 3) this._playing();
+      return promise;
+    }
+    _playing() {
+      const m = this._m();
+      m.playing = true;
+      this._mediaEvent("playing");
+      for (const p of m.pendingPlay.splice(0)) p.resolve();
+    }
+    pause() {
+      const m = this._m();
+      if (m.loaded && M()) try { M().pause(this._id); } catch (_) {}
+      for (const p of m.pendingPlay.splice(0)) p.reject(new DOMException("play() was interrupted by pause()", "AbortError"));
+      if (!m.paused) { m.paused = true; m.playing = false; this._mediaEvent("timeupdate"); this._mediaEvent("pause"); }
+    }
+    // What GStreamer said since the last frame (`mediaTick`).
+    _event(kind, detail) {
+      const m = this._m();
+      if (kind === "duration") {
+        m.duration = Number(detail);
+        if (m.ready >= 1) this._mediaEvent("durationchange");
+      } else if (kind === "settled") {
+        // The first preroll: the decoder has negotiated the picture and
+        // holds the first frame.
+        if (m.ready === 0) {
+          const st = M().state(this._id);
+          m.size = [st[2] || 0, st[3] || 0];
+          if (Number.isNaN(m.duration) && st.length && Number.isFinite(st[1])) m.duration = st[1];
+          if (!Number.isNaN(m.duration)) this._mediaEvent("durationchange");
+          m.ready = 1; this._mediaEvent("loadedmetadata");
+          m.ready = 2; this._mediaEvent("loadeddata");
+          m.ready = 4; m.network = 1; this._mediaEvent("canplay"); this._mediaEvent("canplaythrough");
+          if (!m.paused) this._playing();
+          else if (this.autoplay) this.play().catch(() => {});
+        } else if (m.seeking) { m.seeking = false; this._mediaEvent("timeupdate"); this._mediaEvent("seeked"); }
+      } else if (kind === "ended") {
+        if (this.loop) { M().seek(this._id, 0); return; }
+        m.ended = true; m.time = m.duration;
+        this._mediaEvent("timeupdate");
+        if (!m.paused) { m.paused = true; m.playing = false; this._mediaEvent("pause"); }
+        this._mediaEvent("ended");
+      } else if (kind === "error") {
+        this._failed(/not.*(found|exist)|could not (open|read)/i.test(detail) ? 2 : /decod|codec|plugin/i.test(detail) ? 3 : 4, detail);
+      }
+    }
+    // Each frame: a changed `src` reloads, and a playing element says
+    // where it is (`timeupdate`, about four times a second).
+    _tick(now) {
+      const m = this._m();
+      if ((this.getAttribute("src") || null) !== (m.wanted ?? null)) return this.load();
+      if (m.playing && !m.paused && now - m.lastUpdate >= 250) {
+        m.lastUpdate = now;
+        const st = M().state(this._id);
+        if (st.length) { m.time = st[0]; if (st[2]) m.size = [st[2], st[3]]; }
+        this._mediaEvent("timeupdate");
+      }
+    }
+  };
+  Object.assign(htmlClasses.Media, { NETWORK_EMPTY: 0, NETWORK_IDLE: 1, NETWORK_LOADING: 2, NETWORK_NO_SOURCE: 3, HAVE_NOTHING: 0, HAVE_METADATA: 1, HAVE_CURRENT_DATA: 2, HAVE_FUTURE_DATA: 3, HAVE_ENOUGH_DATA: 4 });
+  htmlClasses.Video = class extends htmlClasses.Media {
+    get poster() { return this.getAttribute("poster") || ""; }
+    set poster(v) { this.setAttribute("poster", v); }
+    get playsInline() { return this.hasAttribute("playsinline"); }
+    set playsInline(v) { this.toggleAttribute("playsinline", !!v); }
+    getVideoPlaybackQuality() { return { creationTime: performance.now(), droppedVideoFrames: 0, totalVideoFrames: 0 }; }
+  };
+  htmlClasses.Audio = class extends htmlClasses.Media {};
+  function mediaTick(now) {
+    if (!mediaElements.size) return;
+    if (M()) {
+      for (const [id, kind, detail] of M().poll()) {
+        const el = byId.get(Number(id));
+        if (el && el._m) el._event(kind, detail);
+      }
+      M().present();
+    }
+    for (const el of mediaElements) {
+      if (!el.isConnected && el._m().loaded) { M() && M().close(el._id); el._m().loaded = null; mediaElements.delete(el); continue; }
+      el._tick(now);
+    }
+    if ([...mediaElements].some((el) => el._m().loaded)) host.wake(16);
+  }
+
   // <select> and <option> as React reads and writes them: `options`,
   // `selectedIndex`, `value`, `selected`, `defaultSelected`.
   htmlClasses.Option = class extends HTMLElement {
@@ -1400,7 +1608,7 @@
     canvases.clear();
     if (g.__rustx_webgl) g.__rustx_webgl.present();
   }
-  for (const name of ["Option", "Select", "Canvas"]) Object.defineProperty(htmlClasses[name], "name", { value: "HTML" + name + "Element" });
+  for (const name of ["Option", "Select", "Canvas", "Media", "Video", "Audio"]) Object.defineProperty(htmlClasses[name], "name", { value: "HTML" + name + "Element" });
   // In a browser `value` and `checked` are the form controls' own accessors:
   // React and Radix set a value through
   // `Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set`.
@@ -1806,6 +2014,8 @@
     const el = makeElement(tag || host.tag(id) || "div", HTML_NS, id);
     el._adopted = true;
     adoptedRoots.add(el);
+    // A <video> the application wrote: loaded at the next frame.
+    if (el instanceof htmlClasses.Media) { mediaElements.add(el); host.wake(0); }
     return el;
   }
   // Containers the runtime handed to React have no parent here (their
@@ -2895,6 +3105,19 @@
   win.Image.prototype = htmlClasses.Image.prototype;
   win.HTMLTextAreaElement = htmlClasses.TextArea;
   win.HTMLIFrameElement = htmlClasses.IFrame;
+  win.HTMLMediaElement = htmlClasses.Media;
+  win.HTMLVideoElement = htmlClasses.Video;
+  win.HTMLAudioElement = htmlClasses.Audio;
+  win.MediaError = MediaError;
+  win.TimeRanges = TimeRanges;
+  // `new Audio(url)`: an <audio> element, loading at once.
+  win.Audio = function Audio(src) {
+    const a = document.createElement("audio");
+    a.preload = "auto";
+    if (src !== undefined) a.src = src;
+    return a;
+  };
+  win.Audio.prototype = htmlClasses.Audio.prototype;
   // Descriptors, not values: `innerWidth` and `scrollY` stay live getters.
   for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(win))) {
     try { Object.defineProperty(g, k, { ...d, configurable: true }); } catch (_) { try { g[k] = win[k]; } catch (_) {} }
@@ -3036,6 +3259,8 @@
     tick(now) {
       // Sources that ended, contexts whose state changed (js/audio.js).
       if (g.__rustx_audio_events) g.__rustx_audio_events();
+      // Media elements: GStreamer's news, the newest frames.
+      mediaTick(now);
       // The window was resized: `resize` on the window, and the media
       // queries that changed hear `change`.
       const size = host.viewport();

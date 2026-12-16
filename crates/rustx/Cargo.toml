@@ -38,6 +38,9 @@ default = ["native"]
 # rustx draws the window itself (Blitz + Vello, QuickJS for React): the
 # default. Links no webview: faster to build, lighter to run.
 native = ["dep:rustx-native"]
+# <video> and <audio> in the native window, played by GStreamer (linked:
+# the program then needs GStreamer installed).
+media = ["native", "rustx-native/media"]
 # The native engine paints on every core but one.
 parallel-paint = ["native", "rustx-native/parallel-paint"]
 # The system webview draws the window instead, for pages that need a full

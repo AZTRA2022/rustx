@@ -82,8 +82,19 @@ pub fn needs_of(binary: &Path) -> &'static str {
     let links_webkit = std::fs::read(binary)
         .map(|bytes| bytes.windows(15).any(|w| w == b"libwebkit2gtk-4"))
         .unwrap_or(true);
-    if links_webkit { WEBVIEW_NEEDS } else { NATIVE_NEEDS }
+    let links_gstreamer = std::fs::read(binary)
+        .map(|bytes| bytes.windows(16).any(|w| w == b"libgstreamer-1.0"))
+        .unwrap_or(false);
+    match (links_webkit, links_gstreamer) {
+        (true, _) => WEBVIEW_NEEDS,
+        (false, true) => NATIVE_MEDIA_NEEDS,
+        (false, false) => NATIVE_NEEDS,
+    }
 }
+
+/// The native engine with `<video>` (feature `media`): GStreamer and the
+/// plugins that decode the common formats.
+pub const NATIVE_MEDIA_NEEDS: &str = "libc6, libgcc-s1, libfontconfig1, libxkbcommon0, libasound2t64 | libasound2, libwayland-client0 | libx11-6, libgstreamer1.0-0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-libav";
 
 /// Debian's name for the architecture this build runs on.
 pub fn architecture() -> &'static str {

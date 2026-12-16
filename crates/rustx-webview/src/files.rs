@@ -152,6 +152,21 @@ fn refused(status: u16, text: &'static str) -> Answer {
     }
 }
 
+/// Whether the page may read `path` (granted by the application).
+pub fn is_granted(path: &Path) -> bool {
+    granted(path)
+}
+
+/// The file a page's address names, `rest` being what follows [`PATH`]
+/// (still encoded), when the page may read it: for an engine that opens
+/// the file itself, as the native window's media player does.
+pub fn granted_path(rest: &str) -> Option<PathBuf> {
+    let text = rooted(crate::assets::percent_decoded(rest)?);
+    let path = PathBuf::from(text);
+    let safe = path.is_absolute() && !path.components().any(|part| matches!(part, Component::ParentDir));
+    (safe && granted(&path) && path.is_file()).then_some(path)
+}
+
 /// `rest` is what follows [`PATH`] in the URL path, still encoded.
 pub fn serve(rest: &str, range: Option<&str>, cross_site: bool) -> Answer {
     if cross_site {

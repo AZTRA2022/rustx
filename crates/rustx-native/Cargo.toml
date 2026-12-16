@@ -37,6 +37,9 @@ png = "0.17"
 # page hands a node to React, so a page without it pays nothing at run time.
 rquickjs = { version = "0.15", optional = true }
 web-audio-api = { version = "1.8", optional = true, default-features = false, features = ["cpal", "wav", "mp3", "ogg", "flac"] }
+gstreamer = { version = "0.25", optional = true }
+gstreamer-app = { version = "0.25", optional = true }
+gstreamer-video = { version = "0.25", optional = true }
 parley = "0.14"
 
 [dependencies.glow]
@@ -58,6 +61,11 @@ webgl = ["js", "dep:glow", "dep:khronos-egl"]
 # The Web Audio API (src/audio.rs) on the web-audio-api crate, played
 # through cpal. Linux builds need ALSA's headers (libasound2-dev).
 audio = ["js", "dep:web-audio-api"]
+# <video> and <audio> played by GStreamer (src/media.rs), and
+# canvas.captureStream with MediaRecorder. Off by default: GStreamer is
+# linked, so a program built with it needs GStreamer installed (Debian:
+# libgstreamer1.0-0, gstreamer1.0-plugins-base/good, gstreamer1.0-libav).
+media = ["js", "dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video"]
 a11y = ["blitz-shell/accessibility"]
 # Live heap at each start-up step, on stderr.
 mem-trace = []

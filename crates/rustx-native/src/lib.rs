@@ -31,6 +31,8 @@ mod page;
 mod text;
 #[cfg(feature = "audio")]
 mod audio;
+#[cfg(feature = "media")]
+mod media;
 mod placeholder;
 mod render;
 mod ua;

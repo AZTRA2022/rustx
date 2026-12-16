@@ -881,6 +881,8 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     crate::webgl::install(ctx, &host)?;
     #[cfg(feature = "audio")]
     crate::audio::install(ctx, &host)?;
+    #[cfg(feature = "media")]
+    crate::media::install(ctx, &host)?;
     ctx.globals().set("__host", host)?;
     Ok(())
 }
