@@ -1112,14 +1112,20 @@
     createRadialGradient(x0, y0, r0, x1, y1, r1) { return canvasGradient(["rad", x0, y0, r0, x1, y1, r1]); }
     createConicGradient(a, x, y) { return canvasGradient(["lin", x, y, x + 1, y]); }
     createPattern() { return null; }
-    // Text: measured from the font size; drawn text is still to come.
+    // Text: laid out and drawn by the host (src/text.rs) in the context's
+    // font, align, baseline and transform.
     measureText(text) {
-      const size = parseFloat((/(\d+(?:\.\d+)?)px/.exec(this._s.font) || [0, 10])[1]);
-      const width = String(text).length * size * 0.55;
-      return { width, actualBoundingBoxLeft: 0, actualBoundingBoxRight: width, actualBoundingBoxAscent: size * 0.8, actualBoundingBoxDescent: size * 0.2, fontBoundingBoxAscent: size * 0.8, fontBoundingBoxDescent: size * 0.2 };
+      const [width, ascent, descent] = host.measureText(this._s.font, String(text));
+      const left = this._s.textAlign === "center" ? width / 2 : this._s.textAlign === "right" || this._s.textAlign === "end" ? width : 0;
+      return { width, actualBoundingBoxLeft: left, actualBoundingBoxRight: width - left, actualBoundingBoxAscent: ascent, actualBoundingBoxDescent: descent, fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent, emHeightAscent: ascent, emHeightDescent: descent, alphabeticBaseline: 0 };
     }
-    fillText() {}
-    strokeText() {}
+    _text(mode, text, x, y, maxWidth) {
+      const s = this._s;
+      this._ops.push(["text", this._paint(mode === "fill" ? s.fill : s.stroke), s.alpha, mode, s.lineWidth, String(text), Number(x), Number(y), s.font, s.textAlign, s.textBaseline, s.m.slice(), maxWidth === undefined ? 0 : Number(maxWidth)]);
+      this._dirty();
+    }
+    fillText(text, x, y, maxWidth) { this._text("fill", text, x, y, maxWidth); }
+    strokeText(text, x, y, maxWidth) { this._text("stroke", text, x, y, maxWidth); }
     // Pictures. A source is an <img>, a canvas, an ImageBitmap or ImageData;
     // its pixels are read by the host when the canvas is painted.
     _source(image) {

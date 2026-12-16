@@ -797,6 +797,15 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
             let _ = rustx_os::data::write_text(&app(), STORAGE_FILE, &text);
         })?,
     )?;
+    // Canvas `measureText`: width, ascent, descent of the text in a CSS font.
+    host.set(
+        "measureText",
+        Function::new(ctx.clone(), |font: String, text: String| -> Vec<f64> {
+            let layout = crate::text::layout(&text, &crate::text::Font::parse(&font), 1.0, None);
+            let (ascent, descent, _) = crate::text::metrics(&layout);
+            vec![layout.width() as f64, ascent as f64, descent as f64]
+        })?,
+    )?;
     // `prefers-color-scheme`: the desktop's (the freedesktop portal's
     // `color-scheme`, else GTK's theme name), read once.
     host.set("prefersDark", Function::new(ctx.clone(), prefers_dark)?)?;

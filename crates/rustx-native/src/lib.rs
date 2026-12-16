@@ -28,6 +28,7 @@ mod js;
 mod memtrace;
 mod net;
 mod page;
+mod text;
 mod placeholder;
 mod render;
 mod ua;

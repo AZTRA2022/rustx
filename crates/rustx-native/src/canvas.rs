@@ -197,6 +197,46 @@ pub(crate) fn paint(width: u32, height: u32, ops: &[Json], sources: &[Option<Sou
                             _ => {}
                         }
                     }
+                    // ["text", paint, alpha, mode, line width, text, x, y,
+                    //  font, align, baseline, [a b c d e f], max width]
+                    Some("text") => {
+                        let paint = match brush(&parts[1], alpha()) {
+                            Brush::Solid(c) => anyrender::Paint::Solid(c),
+                            Brush::Gradient(g) => anyrender::Paint::Gradient(g),
+                            _ => continue,
+                        };
+                        let text = parts.get(5).and_then(Json::as_str).unwrap_or("");
+                        let font = crate::text::Font::parse(parts.get(8).and_then(Json::as_str).unwrap_or("10px sans-serif"));
+                        let layout = crate::text::layout(text, &font, 1.0, None);
+                        let (ascent, descent, baseline) = crate::text::metrics(&layout);
+                        let width = layout.width() as f64;
+                        let max = parts.get(12).and_then(Json::as_f64).filter(|m| *m > 0.0);
+                        let squeeze = max.map_or(1.0, |m| (m / width.max(1e-6)).min(1.0));
+                        let dx = match parts.get(9).and_then(Json::as_str).unwrap_or("start") {
+                            "center" => -width * squeeze / 2.0,
+                            "right" | "end" => -width * squeeze,
+                            _ => 0.0,
+                        };
+                        let (ascent, descent, baseline) = (ascent as f64, descent as f64, baseline as f64);
+                        let dy = match parts.get(10).and_then(Json::as_str).unwrap_or("alphabetic") {
+                            "top" | "hanging" => -baseline + ascent,
+                            "middle" => -baseline + (ascent - descent) / 2.0,
+                            "bottom" | "ideographic" => -baseline - descent,
+                            _ => -baseline,
+                        };
+                        let m: Vec<f64> = parts.get(11).and_then(Json::as_array).map(|a| a.iter().map(num).collect()).unwrap_or_default();
+                        let matrix = if m.len() == 6 { Affine::new([m[0], m[1], m[2], m[3], m[4], m[5]]) } else { Affine::IDENTITY };
+                        let at = matrix
+                            * Affine::translate((num(&parts[6]), num(&parts[7])))
+                            * Affine::scale_non_uniform(squeeze, 1.0)
+                            * Affine::translate((dx / squeeze, dy));
+                        if parts.get(3).and_then(Json::as_str) == Some("stroke") {
+                            let stroke = Stroke::new(num(&parts[4]).max(0.0));
+                            crate::text::draw(scene, &layout, at, &paint, Some(&stroke));
+                        } else {
+                            crate::text::draw(scene, &layout, at, &paint, None);
+                        }
+                    }
                     // ["stroke", paint, alpha, width, cap, join, miter, path]
                     Some("stroke") => {
                         let b = brush(&parts[1], alpha());

@@ -7,23 +7,20 @@
 //! text. A field another box covers (a dialog, a menu) is left alone: the
 //! middle of the field must hit the field.
 //!
-//! Laid out with a font context of its own (the system's fonts, or
-//! `RUSTX_FONTS`): the document's is private to Blitz, so a web font the
-//! page loaded falls back to the system's sans-serif here.
+//! Laid out by src/text.rs (its own font context: a web font the page
+//! loaded falls back to the system's family here).
 
 use std::cell::RefCell;
 
-use anyrender::{Glyph, PaintScene};
+use anyrender::PaintScene;
 use blitz_dom::{BaseDocument, local_name};
 use kurbo::Affine;
-use parley::{FontContext, FontFamily, LayoutContext, StyleProperty};
 use peniko::{Color, Fill};
 use style_traits::ToCss;
 
 thread_local! {
     /// The fields found by the last `collect`, painted by `paint`.
     static PENDING: RefCell<(Vec<Field>, f64)> = const { RefCell::new((Vec::new(), 1.0)) };
-    static CONTEXTS: RefCell<Option<(FontContext, LayoutContext<()>)>> = const { RefCell::new(None) };
 }
 
 struct Field {
@@ -109,55 +106,18 @@ pub(crate) fn paint(scene: &mut impl PaintScene) {
     if fields.is_empty() {
         return;
     }
-    CONTEXTS.with(|cell| {
-        let mut cell = cell.borrow_mut();
-        let (fonts, layouts) = cell.get_or_insert_with(|| {
-            let fonts = crate::fonts::context().unwrap_or_else(|| FontContext {
-                collection: parley::fontique::Collection::new(parley::fontique::CollectionOptions {
-                    shared: true,
-                    system_fonts: true,
-                }),
-                source_cache: Default::default(),
-            });
-            (fonts, LayoutContext::new())
-        });
-        for field in &fields {
-            let mut builder = layouts.ranged_builder(fonts, &field.text, scale as f32, true);
-            builder.push_default(StyleProperty::FontFamily(FontFamily::Source(field.family.as_str().into())));
-            builder.push_default(StyleProperty::FontSize(field.size));
-            let mut layout = builder.build(&field.text);
-            layout.break_all_lines(field.multiline.then_some(field.width * scale as f32));
-            let clip = kurbo::Rect::new(
-                field.x * scale,
-                field.y * scale - 2.0,
-                (field.x + field.width as f64) * scale,
-                (field.y + field.height as f64) * scale + 2.0,
-            );
-            scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
-            let at = Affine::translate((field.x * scale, field.y * scale));
-            for line in layout.lines() {
-                for item in line.items() {
-                    let parley::PositionedLayoutItem::GlyphRun(run) = item else { continue };
-                    let font_run = run.run();
-                    let coords: &[anyrender::NormalizedCoord] = bytemuck::cast_slice(font_run.normalized_coords());
-                    scene.draw_glyphs(
-                        font_run.font(),
-                        font_run.font_size(),
-                        anyrender::GlyphPixelSnap::Hinted,
-                        coords,
-                        kurbo::Vec2::ZERO,
-                        Fill::NonZero,
-                        &anyrender::Paint::from(field.color),
-                        1.0,
-                        at,
-                        None,
-                        run.positioned_glyphs().map(|g| Glyph { id: g.id as _, x: g.x, y: g.y }),
-                        anyrender::AntiAliasing::Enabled,
-                    );
-                }
-            }
-            scene.pop_layer();
-        }
-        PENDING.with(|p| p.borrow_mut().0 = fields);
-    });
+    for field in &fields {
+        let font = crate::text::Font { family: field.family.clone(), size: field.size, weight: 400.0, italic: false };
+        let layout = crate::text::layout(&field.text, &font, scale as f32, field.multiline.then_some(field.width * scale as f32));
+        let clip = kurbo::Rect::new(
+            field.x * scale,
+            field.y * scale - 2.0,
+            (field.x + field.width as f64) * scale,
+            (field.y + field.height as f64) * scale + 2.0,
+        );
+        scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
+        crate::text::draw(scene, &layout, Affine::translate((field.x * scale, field.y * scale)), &anyrender::Paint::from(field.color), None);
+        scene.pop_layer();
+    }
+    PENDING.with(|p| p.borrow_mut().0 = fields);
 }

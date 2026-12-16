@@ -45,3 +45,11 @@ fn blobs_and_requests() {
     let got = run("const b = new Blob(['hé', new Uint8Array([33])], { type: 'text/plain' }); out.push(b.size, b.type); const r = new Request('/x.json', { method: 'post' }); out.push(r.method, r.url, new Request(r).method)");
     assert_eq!(got, "4 text/plain POST /x.json POST");
 }
+
+/// `fillText` draws, `measureText` measures with the real font: wider text
+/// is wider, and a bigger font is taller.
+#[test]
+fn canvas_text_is_drawn_and_measured() {
+    let got = run("const c = document.createElement('canvas'); c.width = 120; c.height = 40; document.body.appendChild(c); const g = c.getContext('2d'); g.font = '20px sans-serif'; g.fillStyle = '#ff0000'; g.textBaseline = 'top'; g.fillText('Hello', 2, 2); const d = g.getImageData(0, 0, 120, 40).data; let red = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 128 && d[i + 3] > 128) red++; const a = g.measureText('Hi').width, b = g.measureText('Hi there').width; g.font = '40px sans-serif'; const big = g.measureText('Hi'); out.push(red > 40, b > a, big.width > a, big.actualBoundingBoxAscent > 20)");
+    assert_eq!(got, "true true true true");
+}
