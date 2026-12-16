@@ -47,6 +47,18 @@ Set in the root `layout.rsx`, it lives as long as the application: it is the onl
 
 The file must be a readable `.ico`. `tray::readable(path)` says so before trying, with the absolute path in the sentence — this is the most frequent failure, and it almost always comes from a path relative to a working directory that is not the one you think.
 
+### On each system
+
+- **Windows**: `Shell_NotifyIcon`, on a thread with a hidden window.
+- **Linux**: an `org.kde.StatusNotifierItem` and its `com.canonical.dbusmenu`
+  menu on the session bus, which KDE, XFCE (the StatusNotifier plugin),
+  Cinnamon, waybar and GNOME (with the AppIndicator extension) show. The
+  `.ico` is the same file as on Windows; each image in it (PNG or 32-bit
+  BMP) is sent as a pixmap. A desktop with no tray at all has no
+  `StatusNotifierWatcher`, and `Icon::new` says so instead of placing an
+  icon nobody sees. Tested against a private bus and a stand-in bar.
+- **macOS**: not written yet (`OsError::Unsupported`).
+
 ## A menu
 
 ```rust
