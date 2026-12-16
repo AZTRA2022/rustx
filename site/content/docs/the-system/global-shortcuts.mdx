@@ -176,6 +176,6 @@ fn Settings() -> Element {
   Tested against a private bus and a stand-in portal. XWayland is not
   used as a fallback: it only sees keys while an X window has focus,
   which is a shortcut that works sometimes.
-- **macOS**: not written yet (`OsError::Unsupported`).
+- **macOS**: written (Carbon `RegisterEventHotKey`), type-checked against the Apple target, never run on a Mac yet.
 
 `shortcut::supported()` says whether this build has an implementation.

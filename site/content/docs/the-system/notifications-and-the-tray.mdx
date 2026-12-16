@@ -57,7 +57,7 @@ The file must be a readable `.ico`. `tray::readable(path)` says so before trying
   BMP) is sent as a pixmap. A desktop with no tray at all has no
   `StatusNotifierWatcher`, and `Icon::new` says so instead of placing an
   icon nobody sees. Tested against a private bus and a stand-in bar.
-- **macOS**: not written yet (`OsError::Unsupported`).
+- **macOS**: written (`NSStatusItem`), type-checked against the Apple target, never run on a Mac yet.
 
 ## A menu
 

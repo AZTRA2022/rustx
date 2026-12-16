@@ -31,9 +31,18 @@ pub mod print;
 pub mod screen;
 pub mod secret;
 pub mod shell;
+// x11rb et zbus ne sont des dépendances que sous Linux : ce fichier ne
+// se compile pas ailleurs, même en vérification croisée.
+#[cfg(target_os = "linux")]
 pub mod shortcut;
+// x11rb et zbus ne sont des dépendances que sous Linux : ce fichier ne
+// se compile pas ailleurs, même en vérification croisée.
+#[cfg(target_os = "linux")]
 pub mod shortcut_portal;
 pub mod system;
 pub mod terminal;
+// x11rb et zbus ne sont des dépendances que sous Linux : ce fichier ne
+// se compile pas ailleurs, même en vérification croisée.
+#[cfg(target_os = "linux")]
 pub mod tray;
 pub mod window;
