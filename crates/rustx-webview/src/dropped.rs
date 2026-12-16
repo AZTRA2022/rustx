@@ -26,8 +26,10 @@ pub fn files() -> Vec<PathBuf> {
     WAITING.with(|waiting| std::mem::take(&mut *waiting.borrow_mut()))
 }
 
-/// Said by the host when a drop lands.
-pub(crate) fn landed(paths: Vec<PathBuf>) {
+/// Said by the host when a drop lands (the webview's, or the native
+/// engine's).
+#[doc(hidden)]
+pub fn landed(paths: Vec<PathBuf>) {
     // A file the user dropped is one the page may show.
     for path in &paths {
         crate::files::allow(path);

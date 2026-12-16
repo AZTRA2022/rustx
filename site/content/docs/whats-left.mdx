@@ -49,23 +49,24 @@ yet, each read from `crates/rustx-native` (the list with the reasons is on
   fallback (in a page that declared its own `@font-face`), and `RUSTX_INTER`
   did not make `Inter` resolve. Naming a font on `html` or `body` avoids both.
   See [fonts](/docs/getting-started/fonts).
-- **No WebGL**, no canvas text, no canvas patterns, shadows or composite modes.
+- **Canvas 2D: no patterns, shadows or composite modes.** `createPattern`
+  returns `null`, and `shadow*` and `globalCompositeOperation` are accepted
+  but not drawn. Text (`fillText`, `strokeText`, `measureText` with real
+  fonts), gradients, clipping, images and pixels are drawn; WebGL 1 and 2 run
+  on the system's OpenGL ES.
 - **No network from JavaScript**: `fetch` reads the application's own files and
-  `data:` URLs. Network goes through Rust. No `localStorage`, `WebSocket`,
-  `XMLHttpRequest` or `Worker`.
-- **`Config`'s window placement** (`min_size`, `max_size`, `resizable`,
-  `centered`, `position`, `always_on_top`, `remember_window`, `background`) is
-  not applied when the window opens; `window::center()`, skipping the taskbar
-  and printing do nothing.
-- **Dropped files** are not delivered, and there are **no developer tools**.
+  `data:` URLs. Network goes through Rust. No `WebSocket`, `XMLHttpRequest` or
+  `Worker`. (`localStorage` is kept in the application's data folder.)
+- **`contenteditable` is not editable.** Fields (`<input>`, `<textarea>`) are;
+  a rich text editor built on `contenteditable` shows its content and does not
+  take typing.
+- **`<video>` and `<audio>` need the `media` feature** (`rustx = { …,
+  features = ["media"] }`), which links GStreamer: without it a source fails
+  with `MEDIA_ERR_SRC_NOT_SUPPORTED`. `MediaRecorder`, `captureStream` and
+  `getUserMedia` are not written yet. The Web Audio API is on by default.
+- **No developer tools.**
 - **Run on Linux only.** Windows is type-checked in CI, macOS is not compiled
   in CI, and neither has been run.
-- **The `.deb` still depends on WebKitGTK.** `rustx package` declares
-  `libgtk-3-0, libwebkit2gtk-4.1-0` for every application, including one built
-  with the native engine only, which needs neither.
-- **The command line still speaks of the browser.** `rustx --help` says the
-  window is "drawn by a browser engine" and that a release build says "what
-  Chromium needs beside that binary"; neither is true of the native engine.
 
 ## What is not written
 

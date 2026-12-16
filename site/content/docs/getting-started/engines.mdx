@@ -115,10 +115,29 @@ without a window. See [headless testing](/docs/tooling/headless).
   `DOMRect`, `DOMPoint`, and a minimal English `Intl`.
 - **Canvas 2D**: paths, arcs, rectangles, transforms, `save`/`restore`,
   line dashes, `fill`, `stroke`, `clip`, linear and radial gradients,
-  `globalAlpha`, `drawImage` (from an `<img>`, a canvas, an `ImageBitmap` or
-  an `ImageData`), `getImageData`, `putImageData`, `createImageData`,
-  `ImageData`, `createImageBitmap`, `Path2D`, painted by the same Vello
-  renderer as the window.
+  `globalAlpha`, text (`fillText`, `strokeText`, `measureText` with the real
+  font, `textAlign`, `textBaseline`, `maxWidth`), `drawImage` (from an
+  `<img>`, a canvas, an `ImageBitmap` or an `ImageData`), `getImageData`,
+  `putImageData`, `createImageData`, `ImageData`, `createImageBitmap`,
+  `Path2D`, painted by the same Vello renderer as the window.
+- **WebGL 1 and 2** on the system's OpenGL ES 3 (EGL, loaded at run time):
+  Three.js scenes run (`apps/nemo-design`). A machine without it answers
+  `null` to `getContext("webgl2")`, as a browser without WebGL does.
+- **The Web Audio API**: `AudioContext`, `OfflineAudioContext`, the standard
+  nodes, `AudioParam` automation and `decodeAudioData` (WAV, MP3, Ogg, FLAC),
+  rendered by the `web-audio-api` crate and played through the system's
+  output (ALSA or PipeWire, WASAPI, CoreAudio).
+- **`<video>` and `<audio>`** with the `media` feature, played by GStreamer:
+  play, pause, seeking, volume, rate, loop, the media events. See below.
+- **Drag and drop**: `draggable="true"` elements with the HTML drag events
+  and `DataTransfer`, and files dropped from other applications, readable as
+  `File` objects. `elementFromPoint` uses the engine's hit test.
+- **Web APIs a library expects**: `localStorage` (kept in the application's
+  data folder) and `sessionStorage`, `matchMedia` (re-evaluated on resize,
+  with `prefers-color-scheme` from the desktop), `navigator.clipboard` (the
+  system clipboard), `structuredClone`, `Blob`, `File`, `Request`, the Web
+  Animations API (`element.animate()`), and Selectors Level 4 in
+  `querySelector` (`:is`, `:where`, `:has`, `:nth-child(… of S)`).
 - **Every `rustx::os` module**: they talk to the system, not to the page, so
   they behave the same under either engine.
 - **The window controls** of `rustx::window`: title, size, position, minimum
@@ -146,48 +165,40 @@ Each of these is read from the code (`crates/rustx-native`), not guessed.
   [native](/docs/javascript-libraries/rust-bridge) or a
   [task](/docs/async/network-calls). Remote images, stylesheets and fonts
   are not loaded either.
-- **No `localStorage`, `sessionStorage`, `XMLHttpRequest`, `WebSocket`,
-  `Worker` or `indexedDB`.** A library that touches one at load time throws.
-  Keep data in Rust: [`rustx::data`](/docs/the-system/app-data).
-- **Stand-ins, not implementations**: `matchMedia` answers `false` for
-  `prefers-color-scheme: dark` and `true` for any `min-width` query, and
-  never calls a listener; `MutationObserver` observes nothing;
-  `navigator.clipboard.writeText` does nothing and `readText` gives `""` (use
-  [`rustx::clipboard`](/docs/the-system/the-clipboard)); `alert` does nothing,
-  `confirm` answers `false`, `prompt` answers `null`; `window.open` answers
-  `null`; `history` and `location` are fixed; `element.animate()` finishes at
-  once (the Web Animations API does not run, CSS animations do);
+- **No `XMLHttpRequest`, `WebSocket`, `Worker` or `indexedDB`.** A library
+  that touches one at load time throws. Keep data in Rust:
+  [`rustx::data`](/docs/the-system/app-data).
+- **Stand-ins, not implementations**: `MutationObserver` observes nothing;
+  `alert` does nothing, `confirm` answers `false`, `prompt` answers `null`;
+  `window.open` answers `null`; `history` and `location` are fixed;
   `getSelection()` is empty; `devicePixelRatio` is 1 and `screen` is
   1920 by 1080.
+- **`contenteditable` does not take typing.** Fields do; a rich text editor
+  built on `contenteditable` shows its content only.
+- **`<video>` and `<audio>` need the `media` feature**, which links GStreamer
+  (`rustx = { …, features = ["media"] }`; on Debian the program then needs
+  `libgstreamer1.0-0` and the plugins of the formats it plays, which
+  `rustx package` declares). Without it a source fails with
+  `MEDIA_ERR_SRC_NOT_SUPPORTED`. `MediaRecorder`, `captureStream` and
+  `getUserMedia` are not written yet.
 - **`Intl` is English only**, and small: `NumberFormat`, `DateTimeFormat`,
   `Collator`, `PluralRules`, `RelativeTimeFormat`, `ListFormat`, `Segmenter`.
 
 **Drawing**
 
-- **No WebGL.** `getContext("webgl")` and `getContext("webgl2")` answer `null`,
-  as a browser without WebGL does. A Three.js scene stays on the webview
-  (`apps/nemo-design` does).
-- **Canvas text is not drawn**: `fillText` and `strokeText` do nothing, and
-  `measureText` estimates the width from the font size. `createPattern`
-  answers `null`, a conic gradient is drawn as a linear one, and shadows and
-  `globalCompositeOperation` are kept but not applied. `toDataURL()` answers
+- **Canvas 2D gaps**: `createPattern` answers `null`, a conic gradient is
+  drawn as a linear one, and shadows and `globalCompositeOperation` are kept
+  but not applied. `toDataURL()` answers
   `"data:,"` and `toBlob` gives `null`.
 - **No GPU renderer.** Vello paints on the CPU. A large window at a high frame
   rate is what the `parallel-paint` feature is for.
 
 **The window and the system**
 
-- **`Config`'s placement is not applied when the window opens**: `min_size`,
-  `max_size`, `resizable`, `centered`, `position`, `always_on_top`,
-  `remember_window` and `background` are read by the webview's host only. The
-  same calls made at run time through `rustx::window` work, except
-  centering.
 - **`window::center()`, skipping the taskbar and `print` do nothing** in a
   native window.
 - **The window's icon is `assets/icon.png`**, any PNG, found by its name. The
   `.ico` of `Config::icon` is for the webview and for the stamped `.exe`.
-- **Files dropped on the window are not delivered**: the native host has no
-  drag-and-drop yet. See [dropped files](/docs/the-system/dropped-files).
 - **No developer tools.** Debug with [headless runs](/docs/tooling/headless),
   `RUSTX_JS_DEBUG` and `RUSTX_JS_LOG`.
 - **Accessibility is off by default.** The `a11y` feature of `rustx-native`
@@ -198,11 +209,11 @@ Each of these is read from the code (`crates/rustx-native`), not guessed.
 
 ## When to choose the webview
 
-- the page needs **WebGL** (Three.js, a map renderer), canvas **text**, or a
-  library that uses `localStorage`, `WebSocket` or a `Worker` directly;
+- the page needs a library that uses `WebSocket`, `XMLHttpRequest` or a
+  `Worker` directly, or a `contenteditable` editor;
 - the page **loads remote content** from JavaScript: images, scripts, an API
   called with `fetch` from a library you cannot change;
-- you need **dropped files**, **printing** or **developer tools**;
+- you need **printing** or **developer tools**;
 - you ship on **Windows or macOS today** and want the engine that has been run
   there.
 

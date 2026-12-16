@@ -211,6 +211,16 @@ pub(crate) fn read_dropped(path: &str) -> Option<Vec<u8>> {
 }
 
 pub(crate) fn handle(doc: &mut NativeDoc, event: UiEvent) {
+    // Files dropped from another application: `rustx::dropped` gets their
+    // paths, as with the webview, whether or not the page takes the drop.
+    let dropped: Vec<std::path::PathBuf> = match &event.data {
+        blitz_traits::events::UiEventData::Drop(d) => {
+            let mut data = d.data_transfer_mut();
+            data.set_mode(blitz_traits::events::BlitzDragDataStoreMode::ReadOnly);
+            data.files().map(std::path::Path::to_path_buf).collect()
+        }
+        _ => Vec::new(),
+    };
     let NativeDoc {
         html,
         rids,
@@ -236,6 +246,9 @@ pub(crate) fn handle(doc: &mut NativeDoc, event: UiEvent) {
             out: fired,
         };
         EventDriver::new(&mut *inner, collect).handle_ui_event(event);
+    }
+    if !dropped.is_empty() {
+        rustx_webview::dropped::landed(dropped);
     }
     deliver(doc);
 }
