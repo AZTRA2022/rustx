@@ -258,6 +258,107 @@
   class File extends Blob {
     constructor(parts, name, options) { super(parts, options); this.name = String(name); this.lastModified = (options && options.lastModified) || Date.now(); }
   }
+  // A file the person dropped on the window: its bytes are read from disk
+  // when the page asks for them (host.readDropped, which serves no other
+  // path).
+  const MIME = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", txt: "text/plain", md: "text/markdown", html: "text/html", css: "text/css", js: "text/javascript", json: "application/json", pdf: "application/pdf", zip: "application/zip", mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", flac: "audio/flac", mp4: "video/mp4", webm: "video/webm", mkv: "video/x-matroska", csv: "text/csv" };
+  class DroppedFile extends File {
+    constructor(info) {
+      super([], info.name, { type: MIME[(/\.([^.]+)$/.exec(info.name) || [])[1]?.toLowerCase()] || "", lastModified: info.modified });
+      this._path = info.path; this._size = info.size; this._read = null;
+    }
+    get size() { return this._read ? this._read.byteLength : this._size; }
+    get _bytes() {
+      if (!this._read) {
+        const b = this._path && host.readDropped(this._path);
+        if (!b) throw new DOMException("the file could not be read", "NotReadableError");
+        this._read = b;
+      }
+      return this._read;
+    }
+    set _bytes(v) {}
+    arrayBuffer() { try { return Promise.resolve(this._bytes.slice(0)); } catch (e) { return Promise.reject(e); } }
+    text() { try { return Promise.resolve(new TextDecoder().decode(this._bytes)); } catch (e) { return Promise.reject(e); } }
+    bytes() { try { return Promise.resolve(new Uint8Array(this._bytes.slice(0))); } catch (e) { return Promise.reject(e); } }
+  }
+  class FileList {
+    constructor(files) { files.forEach((f, i) => { this[i] = f; }); Object.defineProperty(this, "_files", { value: files }); }
+    get length() { return this._files.length; }
+    item(i) { return this._files[i] || null; }
+    [Symbol.iterator]() { return this._files[Symbol.iterator](); }
+  }
+  // The HTML drag data store: read/write in dragstart, protected (types
+  // only) in dragenter/dragover/dragleave, read-only in drop.
+  class DataTransferItem {
+    constructor(dt, kind, type, value) { this._dt = dt; this.kind = kind; this.type = type; this._value = value; }
+    getAsString(cb) { if (this.kind === "string" && typeof cb === "function" && this._dt._mode !== "protected") queueMicrotask(() => cb(this._value)); }
+    getAsFile() { return this.kind === "file" && this._dt._mode !== "protected" ? this._value : null; }
+  }
+  class DataTransferItemList {
+    constructor(dt) { this._dt = dt; }
+    get length() { return this._dt._items.length; }
+    add(data, type) {
+      if (this._dt._mode !== "readwrite") return null;
+      if (data instanceof File) { const it = new DataTransferItem(this._dt, "file", data.type, data); this._dt._items.push(it); return it; }
+      type = String(type).toLowerCase();
+      if (this._dt._items.some((i) => i.kind === "string" && i.type === type)) throw new DOMException("an item of this type exists", "NotSupportedError");
+      const it = new DataTransferItem(this._dt, "string", type, String(data));
+      this._dt._items.push(it);
+      return it;
+    }
+    remove(i) { if (this._dt._mode === "readwrite") this._dt._items.splice(i, 1); }
+    clear() { if (this._dt._mode === "readwrite") this._dt._items.length = 0; }
+    [Symbol.iterator]() { return this._dt._items[Symbol.iterator](); }
+  }
+  const EFFECTS = ["none", "copy", "copyLink", "copyMove", "link", "linkMove", "move", "all", "uninitialized"];
+  const normalType = (t) => { t = String(t).toLowerCase(); return t === "text" ? "text/plain" : t === "url" ? "text/uri-list" : t; };
+  class DataTransfer {
+    constructor() {
+      this._items = []; this._mode = "readwrite"; this._drop = "none"; this._allowed = "uninitialized";
+      this.items = new DataTransferItemList(this);
+    }
+    get dropEffect() { return this._drop; }
+    set dropEffect(v) { if (["none", "copy", "link", "move"].includes(v)) this._drop = v; }
+    get effectAllowed() { return this._allowed; }
+    set effectAllowed(v) { if (this._mode === "readwrite" && EFFECTS.includes(v)) this._allowed = v; }
+    get types() {
+      const t = this._items.filter((i) => i.kind === "string").map((i) => i.type);
+      if (this._items.some((i) => i.kind === "file")) t.push("Files");
+      return Object.freeze(t);
+    }
+    get files() { return new FileList(this._mode === "protected" ? [] : this._items.filter((i) => i.kind === "file").map((i) => i._value)); }
+    getData(type) {
+      if (this._mode === "protected") return "";
+      type = normalType(type);
+      const it = this._items.find((i) => i.kind === "string" && i.type === type);
+      return it ? it._value : "";
+    }
+    setData(type, value) {
+      if (this._mode !== "readwrite") return;
+      type = normalType(type);
+      const it = this._items.find((i) => i.kind === "string" && i.type === type);
+      if (it) it._value = String(value); else this._items.push(new DataTransferItem(this, "string", type, String(value)));
+    }
+    clearData(type) {
+      if (this._mode !== "readwrite") return;
+      this._items = type === undefined ? this._items.filter((i) => i.kind === "file") : this._items.filter((i) => !(i.kind === "string" && i.type === normalType(type)));
+    }
+    // The picture under the pointer while dragging is the system's: an
+    // in-window drag shows the pointer only.
+    setDragImage() {}
+  }
+  class DragEvent extends MouseEvent {
+    constructor(type, init) { super(type, init); this.dataTransfer = (init && init.dataTransfer) || null; }
+  }
+  // A DataTransfer from the record of a drag from another application.
+  function dataTransferOf(d, kind) {
+    const dt = new DataTransfer();
+    for (const t of d.types) if (t !== "Files") dt._items.push(new DataTransferItem(dt, "string", t, d.strings[t] ?? ""));
+    for (const f of d.files) dt._items.push(new DataTransferItem(dt, "file", "", new DroppedFile(f)));
+    dt._allowed = d.effectAllowed; dt._drop = d.dropEffect;
+    dt._mode = kind === "drop" ? "readonly" : "protected";
+    return dt;
+  }
   // `matchMedia`: width, height, orientation, resolution and
   // `prefers-color-scheme` / `prefers-reduced-motion` against the window,
   // re-evaluated when it is resized (`change` listeners hear it).
@@ -1680,7 +1781,8 @@
     get defaultView() { return g; }
     get scrollingElement() { return this.documentElement; }
     getSelection() { return g.getSelection(); }
-    elementFromPoint() { return null; }
+    elementFromPoint(x, y) { return elementsAt(x, y)[0] || null; }
+    elementsFromPoint(x, y) { return elementsAt(x, y); }
     hasFocus() { return true; }
     execCommand() { return false; }
     queryCommandSupported() { return false; }
@@ -2511,6 +2613,111 @@
     host.wake(ms);
     return id;
   }
+  // The elements under a point, the topmost first (Blitz's hit test).
+  function elementsAt(x, y) {
+    flush();
+    const out = [];
+    for (const id of host.hit(Number(x), Number(y))) {
+      const el = byId.get(id);
+      if (el && el.nodeType === 1 && !out.includes(el)) out.push(el);
+    }
+    return out;
+  }
+
+  // HTML drag and drop inside the window: a press on a `draggable="true"`
+  // element that moves 4 px starts a drag; the elements under the pointer
+  // hear dragenter, dragover and dragleave, the one that accepted the last
+  // dragover (by cancelling it) hears drop, and the source hears drag and
+  // dragend. As in a browser, the page's pointer events stop while the drag
+  // runs (pointercancel on the source), and the press makes no click.
+  // Drags from other applications come from the window (src/events.rs).
+  const drag = { pending: null, active: null };
+  const DRAG_DISTANCE = 4;
+  function dragInit(e, dataTransfer, cancelable) {
+    return { bubbles: true, cancelable, clientX: e.clientX, clientY: e.clientY, screenX: e.screenX, screenY: e.screenY, pageX: e.clientX, pageY: e.clientY, button: 0, buttons: e.buttons, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey, dataTransfer };
+  }
+  function allowedDrop(dt, wanted) {
+    const a = dt._allowed;
+    const ok = a === "uninitialized" || a === "all" || a.toLowerCase().includes(wanted);
+    return ok ? wanted : "none";
+  }
+  function startDrag(e) {
+    const { source } = drag.pending;
+    drag.pending = null;
+    const dt = new DataTransfer();
+    const start = new DragEvent("dragstart", dragInit(e, dt, true));
+    if (!source.dispatchEvent(start)) return;
+    dt._mode = "protected";
+    drag.active = { source, dt, over: null, accepted: null };
+    source.dispatchEvent(new PointerEvent("pointercancel", { bubbles: true, pointerId: e.pointerId, pointerType: e.pointerType }));
+  }
+  function moveDrag(e) {
+    const d = drag.active;
+    d.source.dispatchEvent(new DragEvent("drag", dragInit(e, d.dt, true)));
+    const target = elementsAt(e.clientX, e.clientY)[0] || document.body;
+    if (target !== d.over) {
+      d.dt._drop = "none";
+      target.dispatchEvent(new DragEvent("dragenter", { ...dragInit(e, d.dt, true), relatedTarget: d.over }));
+      if (d.over) d.over.dispatchEvent(new DragEvent("dragleave", { ...dragInit(e, d.dt, false), relatedTarget: target }));
+      d.over = target;
+    }
+    // The drop effect proposed: copy if allowed, else move, else link.
+    const proposed = ["copy", "move", "link"].find((w) => allowedDrop(d.dt, w) !== "none") || "none";
+    d.dt._drop = proposed;
+    const over = new DragEvent("dragover", dragInit(e, d.dt, true));
+    const accepted = !target.dispatchEvent(over);
+    d.accepted = accepted && d.dt._drop !== "none" ? target : null;
+    if (!d.accepted) d.dt._drop = "none";
+  }
+  function endDrag(e) {
+    const d = drag.active;
+    drag.active = null;
+    if (d.accepted) {
+      d.dt._mode = "readonly";
+      const effect = d.dt._drop;
+      const dropped = !d.accepted.dispatchEvent(new DragEvent("drop", dragInit(e, d.dt, true)));
+      d.dt._drop = dropped ? effect : "none";
+    } else if (d.over) {
+      d.over.dispatchEvent(new DragEvent("dragleave", dragInit(e, d.dt, false)));
+      d.dt._drop = "none";
+    }
+    d.dt._mode = "protected";
+    d.source.dispatchEvent(new DragEvent("dragend", dragInit(e, d.dt, false)));
+    // The press that made the drag makes no click.
+    const swallow = (c) => { c.stopImmediatePropagation(); c.preventDefault(); };
+    g.addEventListener("click", swallow, { capture: true, once: true });
+    setTimeout(() => g.removeEventListener("click", swallow, { capture: true }), 0);
+  }
+  function draggableFrom(el) {
+    for (let n = el; n && n.nodeType === 1; n = n.parentNode) {
+      const v = n.getAttribute("draggable");
+      if (v === "true") return n;
+      if (v === "false") return null;
+    }
+    return null;
+  }
+  function watchDrags() {
+    g.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || drag.active) return;
+      const source = draggableFrom(e.target);
+      drag.pending = source ? { source, x: e.clientX, y: e.clientY } : null;
+    }, true);
+    g.addEventListener("pointermove", (e) => {
+      if (drag.pending && Math.hypot(e.clientX - drag.pending.x, e.clientY - drag.pending.y) >= DRAG_DISTANCE) startDrag(e);
+      if (drag.active) { e.stopImmediatePropagation(); moveDrag(e); }
+    }, true);
+    g.addEventListener("pointerup", (e) => {
+      drag.pending = null;
+      if (drag.active) { e.stopImmediatePropagation(); endDrag(e); }
+    }, true);
+    g.addEventListener("keydown", (e) => {
+      if (!drag.active || e.key !== "Escape") return;
+      const d = drag.active;
+      d.accepted = null;
+      endDrag(new MouseEvent("mouseup", { clientX: 0, clientY: 0 }));
+    }, true);
+  }
+
   const win = {
     window: g,
     self: g,
@@ -2535,7 +2742,7 @@
     
     Node, Element, HTMLElement, SVGElement, Text, Comment, CharacterData, DocumentFragment, Document, EventTarget,
     Animation, KeyframeEffect,
-    Event, UIEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, FocusEvent, InputEvent, CustomEvent,
+    Event, UIEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, FocusEvent, InputEvent, CustomEvent, DragEvent, DataTransfer, DataTransferItem, DataTransferItemList, FileList,
     setTimeout: (fn, ms, ...args) => addTimer(fn, ms, args, false),
     setInterval: (fn, ms, ...args) => addTimer(fn, ms, args, true),
     setImmediate: (fn, ...args) => addTimer(fn, 0, args, false),
@@ -2692,6 +2899,7 @@
   for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(win))) {
     try { Object.defineProperty(g, k, { ...d, configurable: true }); } catch (_) { try { g[k] = win[k]; } catch (_) {} }
   }
+  watchDrags();
 
   // ------------------------------------------------ what the host calls
   // A window event, at the node the host found under it (`target`), with the
@@ -2699,7 +2907,8 @@
   function trusted(type, r) {
     const init = { bubbles: true, cancelable: true, clientX: r.x, clientY: r.y, screenX: r.x, screenY: r.y, pageX: r.x, pageY: r.y, offsetX: r.local_x, offsetY: r.local_y, button: r.button, buttons: r.button === 0 ? 1 : 0, shiftKey: r.shift, ctrlKey: r.control, altKey: r.alt, metaKey: r.meta, key: r.key, deltaX: r.delta_x, deltaY: r.delta_y };
     let e;
-    if (/^pointer/.test(type)) e = new PointerEvent(type, init);
+    if (r.drag) e = new DragEvent(type, { ...init, dataTransfer: dataTransferOf(r.drag, type) });
+    else if (/^pointer/.test(type)) e = new PointerEvent(type, init);
     else if (/^(click|dblclick|auxclick|contextmenu|mouse)/.test(type)) e = new MouseEvent(type, init);
     else if (type === "wheel") e = new WheelEvent(type, init);
     else if (/^key/.test(type)) e = new KeyboardEvent(type, init);

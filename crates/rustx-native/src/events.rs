@@ -98,6 +98,7 @@ fn record(doc: &blitz_dom::BaseDocument, event: &DomEvent, current: NodeId) -> J
         (0.0f64, 0.0f64, 0u8, 0.0f64, 0.0f64, String::new());
     let mut mods = Modifiers::default();
     let mut value = crate::apply::field_value(doc, event.target).unwrap_or_default();
+    let mut drag = None;
     match &event.data {
         DomEventData::Click(p)
         | DomEventData::DoubleClick(p)
@@ -130,6 +131,10 @@ fn record(doc: &blitz_dom::BaseDocument, event: &DomEvent, current: NodeId) -> J
             mods = k.modifiers;
         }
         DomEventData::Input(i) => value = i.value.clone(),
+        DomEventData::DragEnter(d) | DomEventData::DragOver(d) | DomEventData::DragLeave(d) | DomEventData::Drop(d) => {
+            (x, y, button, mods) = (d.coords.client_x as f64, d.coords.client_y as f64, d.button as u8, d.mods);
+            drag = Some(drag_record(&d.data_transfer()));
+        }
         _ => {}
     }
     let (shift, control, alt, meta) = mods_json(mods);
@@ -148,7 +153,61 @@ fn record(doc: &blitz_dom::BaseDocument, event: &DomEvent, current: NodeId) -> J
         "key": key,
         "checked": crate::apply::field_checked(doc, event.target),
         "shift": shift, "control": control, "alt": alt, "meta": meta,
+        "drag": drag,
     })
+}
+
+/// What a drag from another application carries, as the page's
+/// `DataTransfer` shows it: its types, its strings once they may be read,
+/// and its files (path, name, size), which the page may then read
+/// (`DROPPED`, `read_dropped`).
+fn drag_record(data: &blitz_traits::events::BlitzDataTransfer) -> Json {
+    let types = data.types();
+    let strings: serde_json::Map<String, Json> = types
+        .iter()
+        .filter(|t| *t != "Files")
+        .filter_map(|t| Some((t.clone(), Json::from(data.get_data(t)?))))
+        .collect();
+    let files: Vec<Json> = data
+        .files()
+        .map(|p| {
+            DROPPED.lock().unwrap_or_else(|e| e.into_inner()).insert(p.to_path_buf());
+            let size = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+            let modified = std::fs::metadata(p)
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0.0, |d| d.as_millis() as f64);
+            json!({
+                "path": p.to_string_lossy(),
+                "name": p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                "size": size,
+                "modified": modified,
+            })
+        })
+        .collect();
+    json!({
+        "types": types,
+        "strings": strings,
+        "files": files,
+        "dropEffect": data.drop_effect().as_str(),
+        "effectAllowed": data.effect_allowed_str(),
+    })
+}
+
+/// The files dropped on the window: the only ones a page may read through
+/// its `File` objects, as in a browser.
+pub(crate) static DROPPED: std::sync::Mutex<std::collections::BTreeSet<std::path::PathBuf>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+/// The bytes of a file the person dropped on the window, or None for any
+/// other path.
+pub(crate) fn read_dropped(path: &str) -> Option<Vec<u8>> {
+    let path = std::path::PathBuf::from(path);
+    if !DROPPED.lock().unwrap_or_else(|e| e.into_inner()).contains(&path) {
+        return None;
+    }
+    std::fs::read(path).ok()
 }
 
 pub(crate) fn handle(doc: &mut NativeDoc, event: UiEvent) {

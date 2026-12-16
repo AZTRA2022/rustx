@@ -443,6 +443,10 @@ fn bridge<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     ctx.globals().get("__rustx_js")
 }
 
+fn read_dropped<'js>(ctx: Ctx<'js>, path: String) -> rquickjs::Result<Option<rquickjs::ArrayBuffer<'js>>> {
+    crate::events::read_dropped(&path).map(|b| rquickjs::ArrayBuffer::new(ctx, b)).transpose()
+}
+
 fn node_of(doc: &NativeDoc, id: f64) -> Option<blitz_dom::NodeId> {
     doc.ids.get(&(id as u64)).copied()
 }
@@ -791,6 +795,33 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     )?;
     // `fetch` of the application's own files and of `data:` URLs.
     host.set("fetch", Function::new(ctx.clone(), fetch_file)?)?;
+    // `elementFromPoint` and drag targets: the nodes the page knows, from
+    // the one under the point to the root.
+    host.set(
+        "hit",
+        Function::new(ctx.clone(), |x: f64, y: f64| -> Vec<f64> {
+            with_doc(|doc| {
+                doc.html.inner_mut().resolve_at_frame_time();
+                let inner = doc.html.inner();
+                let mut out = Vec::new();
+                let mut node = inner.hit(x as f32, y as f32).map(|h| h.node_id);
+                while let Some(id) = node {
+                    if let Some(rid) = doc.rids.get(&id) {
+                        out.push(*rid as f64);
+                    }
+                    node = inner.get_node(id).and_then(|n| n.parent);
+                }
+                out
+            })
+            .unwrap_or_default()
+        })?,
+    )?;
+    // A dropped file's bytes (`File.arrayBuffer()` ...): only files the
+    // person dropped on the window.
+    host.set(
+        "readDropped",
+        Function::new(ctx.clone(), read_dropped)?,
+    )?;
     // `navigator.clipboard`: the system's clipboard (rustx-os).
     host.set(
         "clipboardText",

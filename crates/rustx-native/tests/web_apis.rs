@@ -75,3 +75,21 @@ fn the_body_text_includes_the_islands() {
     let got = run("container.innerHTML = '<b>fox-character</b>'; out.push(document.body.textContent.includes('fox-character'))");
     assert_eq!(got, "true");
 }
+
+/// A draggable element dragged onto a drop zone: the zone hears the drop
+/// with the data, the source hears dragend, and no click follows.
+#[test]
+fn an_element_drags_and_drops_in_the_window() {
+    let got = run(r#"container.innerHTML = '<div id=src draggable=true style="position:absolute;left:0;top:0;width:50px;height:50px"></div><div id=zone style="position:absolute;left:100px;top:0;width:50px;height:50px"></div>';
+      const src = container.querySelector('#src'), zone = container.querySelector('#zone'); const log = [];
+      src.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', 'card-7'); e.dataTransfer.effectAllowed = 'move'; log.push('start'); });
+      zone.addEventListener('dragenter', () => log.push('enter'));
+      zone.addEventListener('dragover', (e) => { e.preventDefault(); log.push('over:' + e.dataTransfer.getData('text/plain') + ':' + e.dataTransfer.types.join()); });
+      zone.addEventListener('drop', (e) => { e.preventDefault(); log.push('drop:' + e.dataTransfer.getData('text/plain')); });
+      src.addEventListener('dragend', (e) => log.push('end:' + e.dataTransfer.dropEffect));
+      src.addEventListener('click', () => log.push('click'));
+      const p = (type, x) => src.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: 20, button: 0, buttons: 1, pointerId: 1 }));
+      p('pointerdown', 20); p('pointermove', 30); p('pointermove', 120); p('pointerup', 120); src.click();
+      out.push(log.join(' '), document.elementFromPoint(120, 20) === zone)"#);
+    assert_eq!(got, "start enter over::text/plain drop:card-7 end:move true");
+}
