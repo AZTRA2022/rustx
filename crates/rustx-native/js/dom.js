@@ -47,7 +47,13 @@
   function emit(op) {
     ops.push(op);
   }
+  // Selects whose option on show may have changed (htmlClasses.Select).
+  const selects = new Set();
   function flush() {
+    if (selects.size) {
+      for (const s of selects) if (s.isConnected) s._mark();
+      selects.clear();
+    }
     if (ops.length) {
       const batch = ops;
       ops = [];
@@ -203,6 +209,13 @@
       event.target = this;
       const path = [];
       for (let n = this.parentNode; n; n = n.parentNode) path.push(n);
+      // A container rustx handed to React has no parent on this side: its
+      // ancestors are rustx's nodes. The event still reaches the body, the
+      // document and the window, as in a browser.
+      const top = path.length ? path[path.length - 1] : this;
+      if (top !== document && top !== g && adoptedRoots.has(top) && top !== document.body && top !== document.documentElement) {
+        path.push(document.body, document.documentElement, document);
+      }
       if (this !== g && path.length && path[path.length - 1] === document) path.push(g);
       for (let i = path.length - 1; i >= 0 && !event._stop; i--) path[i]._fire(event, 1);
       if (!event._stop) {
@@ -325,6 +338,11 @@
       }
       child.parentNode = this;
       if (child.localName === "script" && !child._ran && child.isConnected) runScript(child);
+      // A select or its options: the option on show is marked again.
+      if (child.localName === "select") selects.add(child);
+      else if (child.localName === "option" || child.localName === "optgroup" || this.localName === "option") {
+        for (let p = this; p; p = p.parentNode) if (p.localName === "select") { selects.add(p); break; }
+      }
       return child;
     }
     removeChild(child) {
@@ -727,9 +745,20 @@
       const s = this.select;
       if (v && s && !s.multiple) for (const o of s.options) if (o !== this && o.selected) o._setLive("selected", false);
       this._setLive("selected", !!v);
+      if (s) selects.add(s);
     }
   };
   htmlClasses.Select = class extends HTMLElement {
+    // Blitz draws no <select>: the option on show is the one marked
+    // `data-rustx-shown` (the native user-agent sheet, src/ua.rs, shows that
+    // one alone), and a click opens a list (`openSelect`).
+    _mark() {
+      const chosen = this.multiple ? null : this._chosen();
+      if (chosen === this._shown) return;
+      if (this._shown && this._shown.select === this) this._shown.removeAttribute("data-rustx-shown");
+      if (chosen) chosen.setAttribute("data-rustx-shown", "");
+      this._shown = chosen;
+    }
     get options() {
       const list = [];
       const walk = (n) => { for (const c of n.childNodes) { if (c.localName === "option") list.push(c); else if (c.localName === "optgroup") walk(c); } };
@@ -758,6 +787,7 @@
       v = v == null ? "" : String(v);
       let found = false;
       for (const o of this.options) { const hit = !found && o.value === v; if (hit) found = true; o._setLive("selected", hit); }
+      selects.add(this);
     }
   };
   // A canvas with no context yet: `null`, as a browser without WebGL (or
@@ -2315,6 +2345,74 @@
     // Promise jobs run on the host's side (drain_jobs) after each entry.
     flush();
   }
+
+  // The list a <select> opens (Blitz draws none): the options under the
+  // field, the chosen one marked; a click picks, as a person picks in a
+  // browser (`input`, then `change`, bubbling); Escape or a click elsewhere
+  // closes it. Arrow keys on the focused field change the choice.
+  let openList = null;
+  function closeSelect() {
+    if (!openList) return;
+    openList.remove();
+    openList = null;
+  }
+  function pick(select, option) {
+    if (option.disabled || option.selected) return;
+    select.value = option.value;
+    select.dispatchEvent(new Event("input", { bubbles: true }));
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function openSelect(select) {
+    closeSelect();
+    const r = select.getBoundingClientRect();
+    const list = document.createElement("div");
+    list.setAttribute("data-rustx-select-list", "");
+    list.setAttribute("role", "listbox");
+    const below = (g.innerHeight || 600) - r.bottom;
+    const place = below >= 160 || below >= r.top ? `top:${r.bottom + 4}px;max-height:${Math.max(120, below - 12)}px` : `bottom:${(g.innerHeight || 600) - r.top + 4}px;max-height:${Math.max(120, r.top - 12)}px`;
+    list.setAttribute("style", `position:fixed;left:${r.left}px;min-width:${r.width}px;${place}`);
+    for (const option of select.options) {
+      const item = document.createElement("div");
+      item.setAttribute("data-rustx-option", "");
+      item.setAttribute("role", "option");
+      if (option.selected) item.setAttribute("aria-selected", "true");
+      if (option.disabled) item.setAttribute("aria-disabled", "true");
+      item.textContent = option.label;
+      item.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
+      item.addEventListener("click", (e) => { e.stopPropagation(); closeSelect(); pick(select, option); });
+      list.appendChild(item);
+    }
+    document.body.appendChild(list);
+    openList = list;
+  }
+  document.addEventListener("mousedown", (e) => {
+    const t = e.target;
+    if (openList && t && openList.contains(t)) return;
+    let select = null;
+    for (let n = t; n; n = n.parentNode) if (n.localName === "select") { select = n; break; }
+    const wasOpen = openList;
+    closeSelect();
+    if (select && !select.disabled && !select.multiple && !wasOpen) {
+      select.focus?.();
+      openSelect(select);
+    }
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && openList) { closeSelect(); return; }
+    const select = document.activeElement;
+    if (!select || select.localName !== "select" || select.multiple) return;
+    const options = select.options.filter((o) => !o.disabled);
+    const at = options.indexOf(select.options[select.selectedIndex]);
+    const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (step && options.length) {
+      e.preventDefault();
+      closeSelect();
+      pick(select, options[Math.min(options.length - 1, Math.max(0, at + step))]);
+    } else if ((e.key === "Enter" || e.key === " ") && !openList) {
+      e.preventDefault();
+      openSelect(select);
+    }
+  }, true);
 
   const bridge = {
     // The runtime's `fm`: React mounts `name` in the container `id`.

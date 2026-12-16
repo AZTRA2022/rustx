@@ -100,7 +100,10 @@ impl WindowRenderer for LeanRenderer {
             return;
         };
         let started = std::time::Instant::now();
-        let scene = crate::damage::record(self.width, self.height, draw_fn);
+        let scene = crate::damage::record(self.width, self.height, |p| {
+            draw_fn(p);
+            crate::placeholder::paint(p);
+        });
         let recorded = started.elapsed();
         let Ok(mut buffer) = active.surface.buffer_mut() else {
             return;

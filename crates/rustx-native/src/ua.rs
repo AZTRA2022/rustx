@@ -10,8 +10,26 @@ use blitz_dom::UserAgentStylesheet;
 /// content in such a box, `display: table; min-width: 100%`, so that wide
 /// content widens it; a block of at least the viewport's width shows the
 /// same content.
+///
+/// Blitz draws no `<select>` either: it is a box with the chosen option's
+/// text (the option `js/dom.js` marks `data-rustx-shown`), and the list it
+/// opens is a plain popup `js/dom.js` builds, styled here with the page's
+/// shadcn/ui colours when it has them.
 const RULES: &str = r#"
 [data-radix-scroll-area-viewport] > div { display: block !important; }
+select:not([multiple]) { display: inline-block; white-space: nowrap; overflow: hidden; cursor: default; vertical-align: middle; }
+select:not([multiple]) option[data-rustx-shown] { display: block; background: transparent !important; color: inherit !important; }
+select[multiple] option { display: block; }
+[data-rustx-select-list] {
+  z-index: 2147483647; overflow-y: auto; padding: 4px; border-radius: 8px;
+  background: var(--popover, Canvas); color: var(--popover-foreground, CanvasText);
+  border: 1px solid var(--border, rgba(127,127,127,.35));
+  box-shadow: 0 8px 24px rgba(0,0,0,.25); font: 14px/1.4 system-ui, sans-serif;
+}
+[data-rustx-option] { padding: 6px 10px; border-radius: 4px; white-space: nowrap; cursor: default; }
+[data-rustx-option]:hover { background: var(--accent, rgba(127,127,127,.2)); color: var(--accent-foreground, inherit); }
+[data-rustx-option][aria-selected="true"] { font-weight: 600; }
+[data-rustx-option][aria-disabled="true"] { opacity: .5; }
 "#;
 
 /// Stylo features Blitz leaves off that pages rely on. Set before any

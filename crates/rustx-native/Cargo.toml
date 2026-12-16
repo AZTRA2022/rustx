@@ -16,6 +16,9 @@ rustx-os = { path = "../rustx-os", version = "0.5.3" }
 # a counter-sized window does not need (budget: a few MB). `a11y` brings AccessKit back.
 blitz-dom = { version = "=0.3.0-beta.7", default-features = false, features = ["svg", "woff", "system-fonts", "scrollbars", "autofocus"] }
 style_config = { version = "0.25.0", package = "stylo_static_prefs" }
+style = { version = "0.25.0", package = "stylo" }
+style_traits = { version = "0.25.0", package = "stylo_traits" }
+bytemuck = "1"
 blitz-html = "=0.3.0-beta.7"
 blitz-shell = { version = "=0.3.0-beta.7", default-features = false }
 blitz-paint = { version = "=0.3.0-beta.7", default-features = false, features = ["svg", "scrollbars"] }

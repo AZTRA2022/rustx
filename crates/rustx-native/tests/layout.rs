@@ -79,3 +79,13 @@ fn has_selects_a_parent_by_its_children() {
     let markup = "<div class=h data-p=h><div data-p=t>Title</div><div class=a data-slot=a data-p=a>x</div></div>";
     assert_eq!(rects(css, markup), "h=8,8,400,22 t=8,8,300,22 a=308,8,100,20");
 }
+
+
+/// A `<select>` shows its chosen option (Blitz draws none: src/ua.rs and
+/// js/dom.js).
+#[test]
+fn a_select_shows_its_chosen_option() {
+    let css = "select{padding:4px 8px;font:16px sans-serif}";
+    let markup = "<select data-p=select><option data-p=a value=a>Memory</option><option data-p=b value=b selected>CPU</option></select>";
+    assert_eq!(rects(css, markup), "select=8,8,47,30 a=8,8,0,0 b=16,12,31,22");
+}

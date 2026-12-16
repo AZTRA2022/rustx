@@ -19,7 +19,9 @@
 //!   layout and paint each: median and worst time, on stdout;
 //! - `monkey <n> [seed]`: n clicks on what a person could click, picked
 //!   with a fixed seed (the same run every time);
-//! - `print`: the document's text, on stdout.
+//! - `print`: the document's text, on stdout;
+//! - `rects <selector>`: each match's box (x, y, width, height) and class,
+//!   on stdout.
 //!
 //! Exits 0 when every step passed and nothing failed on the way (a script
 //! error, a promise rejected, a command the document refused, a panic), 1
@@ -286,6 +288,8 @@ impl Session {
                     AntiAliasing::Enabled,
                 );
                 blitz_paint::paint_scene(p, &mut inner, scale, w, h, 0, 0);
+                crate::placeholder::collect(&inner);
+                crate::placeholder::paint(p);
             },
             &mut pixels,
         );
@@ -299,7 +303,11 @@ impl Session {
         let scale = self.doc.inner().viewport().scale_f64();
         self.doc.inner_mut().resolve_at_frame_time();
         let mut inner = self.doc.inner_mut();
-        let scene = crate::damage::record(w, h, |p| blitz_paint::paint_scene(p, &mut inner, scale, w, h, 0, 0));
+        let scene = crate::damage::record(w, h, |p| {
+            blitz_paint::paint_scene(p, &mut inner, scale, w, h, 0, 0);
+            crate::placeholder::collect(&inner);
+            crate::placeholder::paint(p);
+        });
         drop(inner);
         self.whole.resize((w * h * 4) as usize, 0);
         match self.painter.paint(scene, w, h, 1, &mut self.whole) {
@@ -503,6 +511,23 @@ impl Session {
             "go" => {
                 rustx_webview::router::navigate(rest);
                 self.frames(3);
+                Ok(())
+            }
+            "rects" => {
+                let doc = self.doc.inner();
+                let found = doc
+                    .query_selector_all(rest.trim())
+                    .map_err(|_| format!("`{rest}` is not a selector"))?;
+                for id in found {
+                    let Some(node) = doc.get_node(id) else { continue };
+                    let r = doc.get_client_bounding_rect(id);
+                    let class = node.element_data().and_then(|e| e.attr(blitz_dom::local_name!("class"))).unwrap_or("");
+                    let name = node.element_data().map(|e| e.name.local.to_string()).unwrap_or_default();
+                    match r {
+                        Some(r) => println!("rect <{name} class=\"{class:.120}\"> {:.0},{:.0} {:.0}x{:.0}", r.x, r.y, r.width, r.height),
+                        None => println!("rect <{name} class=\"{class:.120}\"> not laid out"),
+                    }
+                }
                 Ok(())
             }
             "count" => {

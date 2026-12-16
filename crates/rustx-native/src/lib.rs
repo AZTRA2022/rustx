@@ -28,6 +28,7 @@ mod js;
 mod memtrace;
 mod net;
 mod page;
+mod placeholder;
 mod render;
 mod ua;
 /// The user-agent stylesheets a native window starts with (Blitz's, then rustx's).

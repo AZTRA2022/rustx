@@ -30,8 +30,7 @@ lto = "fat"
 codegen-units = 1
 strip = true
 
-# Taffy 0.16.1 with one fix (vendor/README.md): a grid in a flex column
-# kept rows of overflow:hidden items at zero height when sized for its
-# minimum, so shadcn cards in a dashboard grid were cut in half.
+# Taffy and blitz-dom with one fix each (vendor/README.md).
 [patch.crates-io]
 taffy = { path = "vendor/taffy" }
+blitz-dom = { path = "vendor/blitz-dom" }

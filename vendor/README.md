@@ -19,3 +19,13 @@ rows to their content. Test: `crates/rustx-native/tests/layout.rs`,
 
 The patch applies to this workspace and to applications that build rustx from
 source with the same `[patch.crates-io]`. To be proposed upstream (DioxusLabs/taffy).
+
+## blitz-dom 0.3.0-beta.7
+
+One change, in `src/node/node.rs` (`Node::hit`): an element whose transform
+is not invertible (`scale(0)`, `scaleX(0)`, which motion and CSS animations
+start from) is not hit, nor is anything in it. The inverse of such a
+transform is NaN; every bounds comparison with NaN is false, so the box
+matched every point of the window and took every click (a 2 px scroll
+progress bar at `scaleX(0)` swallowed the clicks of the page under it).
+To be proposed upstream (DioxusLabs/blitz).
