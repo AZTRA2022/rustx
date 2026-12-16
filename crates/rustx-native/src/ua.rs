@@ -14,7 +14,21 @@ const RULES: &str = r#"
 [data-radix-scroll-area-viewport] > div { display: block !important; }
 "#;
 
-/// Blitz's sheet, then this one.
+/// Stylo features Blitz leaves off that pages rely on. Set before any
+/// stylesheet is parsed: a selector Stylo does not know drops its whole rule.
+///
+/// - `:has()`: shadcn/ui's card header puts its action in a second column
+///   with `has-data-[slot=card-action]:grid-cols-[1fr_auto]`, and Tailwind's
+///   `has-*` variants are common in component libraries.
+pub fn enable_features() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        style_config::set_pref!("layout.css.has-selector.enabled", true);
+    });
+}
+
+/// Blitz's sheet, then this one (and the Stylo features, `enable_features`).
 pub fn sheets() -> Vec<UserAgentStylesheet> {
+    enable_features();
     vec![UserAgentStylesheet::default_sheet(), UserAgentStylesheet::parse(RULES)]
 }

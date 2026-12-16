@@ -15,6 +15,7 @@ rustx-os = { path = "../rustx-os", version = "0.5.3" }
 # No ICU data, AccessKit tree, file input or custom widgets: each costs memory
 # a counter-sized window does not need (budget: a few MB). `a11y` brings AccessKit back.
 blitz-dom = { version = "=0.3.0-beta.7", default-features = false, features = ["svg", "woff", "system-fonts", "scrollbars", "autofocus"] }
+style_config = { version = "0.25.0", package = "stylo_static_prefs" }
 blitz-html = "=0.3.0-beta.7"
 blitz-shell = { version = "=0.3.0-beta.7", default-features = false }
 blitz-paint = { version = "=0.3.0-beta.7", default-features = false, features = ["svg", "scrollbars"] }

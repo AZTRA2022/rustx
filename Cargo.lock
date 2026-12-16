@@ -3589,6 +3589,7 @@ dependencies = [
  "rustx-webview",
  "serde_json",
  "softbuffer",
+ "stylo_static_prefs",
  "winit",
 ]
 

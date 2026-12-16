@@ -70,3 +70,12 @@ fn a_radix_scroll_area_shows_its_content() {
     let markup = "<div data-p=root style=\"position:relative;height:300px;width:200px;overflow:hidden\"><div data-radix-scroll-area-viewport=\"\" style=\"width:100%;height:100%;overflow:hidden scroll\"><div data-p=table style=\"min-width:100%;display:table\"><div data-p=item style=\"height:32px\">Hello</div><div style=\"height:32px\">World</div></div></div></div>";
     assert_eq!(rects("", markup), "root=8,8,200,300 table=8,8,200,64 item=8,8,200,32");
 }
+
+/// `:has()` (shadcn's card header puts its action in a second column with
+/// `has-data-[slot=card-action]:grid-cols-[1fr_auto]`).
+#[test]
+fn has_selects_a_parent_by_its_children() {
+    let css = ".h{display:grid;width:400px}.h:has(>[data-slot=a]){grid-template-columns:1fr auto}.a{grid-column-start:2;grid-row:1/span 2;width:100px;height:20px}";
+    let markup = "<div class=h data-p=h><div data-p=t>Title</div><div class=a data-slot=a data-p=a>x</div></div>";
+    assert_eq!(rects(css, markup), "h=8,8,400,22 t=8,8,300,22 a=308,8,100,20");
+}
