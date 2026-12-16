@@ -1576,9 +1576,24 @@
     blob() { return this._take().then((b) => ({ size: b.byteLength, type: this.headers.get("content-type") || "", arrayBuffer: () => Promise.resolve(b), text: () => Promise.resolve(new TextDecoder().decode(b)) })); }
     clone() { return new Response(this._body.slice(0), { status: this.status, statusText: this.statusText, headers: this.headers, url: this.url }); }
   }
+  // What three.js's FileLoader and other loaders build before they fetch.
+  class Request {
+    constructor(input, init) {
+      init = init || {};
+      const from = input instanceof Request ? input : null;
+      this.url = from ? from.url : String(input);
+      this.method = String(init.method || (from && from.method) || "GET").toUpperCase();
+      this.headers = new Headers(init.headers || (from && from.headers));
+      this.credentials = init.credentials || (from && from.credentials) || "same-origin";
+      this.mode = init.mode || "cors";
+      this.cache = init.cache || "default";
+      this.signal = init.signal || (from && from.signal) || null;
+    }
+    clone() { return new Request(this); }
+  }
   function fetch(input, init) {
     const url = String(input && input.url ? input.url : input);
-    const method = ((init && init.method) || "GET").toUpperCase();
+    const method = ((init && init.method) || (input instanceof Request && input.method) || "GET").toUpperCase();
     if (method !== "GET" && method !== "HEAD") return Promise.reject(new TypeError("fetch: only GET in the native window; use a Rust command"));
     const got = host.fetch(url);
     if (got.status === 0) return Promise.reject(new TypeError("fetch: " + url + ": no network in the native window; use a Rust command"));
@@ -2242,6 +2257,7 @@
     prompt: () => null,
     fetch,
     Response,
+    Request,
     Headers,
   };
   // QuickJS has no `Intl`: the forms libraries use, in English.
