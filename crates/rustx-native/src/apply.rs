@@ -503,6 +503,43 @@ impl Document for NativeDoc {
     fn poll(&mut self, _task_context: Option<std::task::Context<'_>>) -> bool {
         crate::host::frame(self)
     }
+
+    // Blitz's own, timed for `RUSTX_FRAME_LOG`.
+    fn resolve_and_settle(&mut self, now: blitz_traits::time::Timestamp, waker: Option<&std::task::Waker>) {
+        let started = std::time::Instant::now();
+        let mut pending = {
+            let mut inner = self.inner_mut();
+            inner.resolve_frame(now);
+            inner.has_pending_events()
+        };
+        let first = started.elapsed();
+        let mut passes = 0;
+        while pending {
+            if passes == 3 {
+                if let Some(waker) = waker {
+                    waker.wake_by_ref();
+                }
+                break;
+            }
+            let changed = self.poll(waker.map(std::task::Context::from_waker));
+            if !changed && self.inner().has_pending_events() {
+                break;
+            }
+            pending = {
+                let mut inner = self.inner_mut();
+                inner.resolve_at_frame_time();
+                inner.has_pending_events()
+            };
+            passes += 1;
+        }
+        if crate::render::frame_log() {
+            eprintln!(
+                "rustx-native resolve: style and layout {:.2} ms, {passes} settle passes, {:.2} ms in all",
+                first.as_secs_f64() * 1000.0,
+                started.elapsed().as_secs_f64() * 1000.0
+            );
+        }
+    }
 }
 
 /// What a field holds now: the text being edited, else its `value` attribute.

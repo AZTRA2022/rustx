@@ -68,6 +68,42 @@ fn has_filter(command: &RenderCommand) -> bool {
     matches!(command, RenderCommand::PushLayer(c) if c.filter.is_some() || c.backdrop_filter.is_some())
 }
 
+/// The commands of `scene` that can touch `area`: what is drawn wholly
+/// outside it is left out, and so is a layer (push, contents, pop) whose clip
+/// is. Rasterizing a small part then costs what is in it, not the whole
+/// page's paths and glyphs.
+fn cull(scene: &Scene, area: Rect) -> Scene {
+    let mut out = Scene { tolerance: scene.tolerance, commands: Vec::new() };
+    // Depth inside a layer being left out; 0 when none is.
+    let mut skipping = 0usize;
+    for command in &scene.commands {
+        let is_push = matches!(
+            command,
+            RenderCommand::PushLayer(_) | RenderCommand::PushClipLayer(_) | RenderCommand::PushMaskLayer(_)
+        );
+        if skipping > 0 {
+            if is_push {
+                skipping += 1;
+            } else if matches!(command, RenderCommand::PopLayer) {
+                skipping -= 1;
+            }
+            continue;
+        }
+        let outside = bounds(command).is_some_and(|b| {
+            let b = if has_filter(command) { b.inflate(FILTER_REACH, FILTER_REACH) } else { b };
+            b.intersect(area).is_zero_area()
+        });
+        if outside {
+            if is_push {
+                skipping = 1;
+            }
+            continue;
+        }
+        out.commands.push(command.clone());
+    }
+    out
+}
+
 /// What changed from `old` to `new`, as one rectangle of the window: `None`
 /// when nothing did.
 pub(crate) fn changed(old: &Scene, new: &Scene, width: f64, height: f64) -> Option<Rect> {
@@ -120,8 +156,9 @@ pub(crate) enum Painted {
     Nothing,
     /// This part of the window: `region` holds its pixels, row by row.
     Part(Rect),
-    /// The whole window, into the buffer given.
-    Whole,
+    /// The whole window, into the buffer given; with what changed, when
+    /// it was too much for a part (for the frame log).
+    Whole(Option<Rect>),
 }
 
 impl Painter {
@@ -168,7 +205,8 @@ impl Painter {
                 self.region.clear();
                 self.region.resize((rw * rh * 4) as usize, 0);
                 let shift = Affine::translate((-r.x0, -r.y0));
-                self.renderer.render(|p| scene.replay(p, shift), &mut self.region);
+                let inside = cull(&scene, r);
+                self.renderer.render(|p| inside.replay(p, shift), &mut self.region);
                 self.renderer.reset();
                 self.previous = Some(scene);
                 Painted::Part(r)
@@ -178,7 +216,7 @@ impl Painter {
                 self.renderer.render(|p| scene.replay(p, Affine::IDENTITY), whole);
                 self.renderer.reset();
                 self.previous = Some(scene);
-                Painted::Whole
+                Painted::Whole(changed)
             }
         }
     }
@@ -224,7 +262,7 @@ mod tests {
         let red = peniko::Color::from_rgb8(255, 0, 0);
         let mut painter = Painter::new();
         let mut whole = vec![0u8; 100 * 100 * 4];
-        assert!(matches!(painter.paint(square(10.0, red), 100, 100, 0, &mut whole), Painted::Whole));
+        assert!(matches!(painter.paint(square(10.0, red), 100, 100, 0, &mut whole), Painted::Whole(_)));
         let Painted::Part(r) = painter.paint(square(30.0, red), 100, 100, 1, &mut whole) else { panic!("a part") };
         // Put the part in place, then compare with a whole frame of the same scene.
         let (x0, y0, rw) = (r.x0 as usize, r.y0 as usize, r.width() as usize);
@@ -236,5 +274,24 @@ mod tests {
         let mut expected = vec![0u8; 100 * 100 * 4];
         fresh.paint(square(30.0, red), 100, 100, 0, &mut expected);
         assert!(whole == expected, "the window after the part equals a whole repaint");
+    }
+
+    #[test]
+    fn culling_keeps_what_touches_the_area_and_balanced_layers() {
+        let scene = record(100, 100, |s| {
+            s.push_clip_layer(peniko::Fill::NonZero, Affine::IDENTITY, &Rect::new(60.0, 60.0, 90.0, 90.0));
+            s.fill(peniko::Fill::NonZero, Affine::IDENTITY, peniko::Color::BLACK, None, &Rect::new(60.0, 60.0, 90.0, 90.0), anyrender::AntiAliasing::Enabled);
+            s.pop_layer();
+            s.push_clip_layer(peniko::Fill::NonZero, Affine::IDENTITY, &Rect::new(0.0, 0.0, 50.0, 50.0));
+            s.fill(peniko::Fill::NonZero, Affine::IDENTITY, peniko::Color::BLACK, None, &Rect::new(10.0, 10.0, 20.0, 20.0), anyrender::AntiAliasing::Enabled);
+            s.fill(peniko::Fill::NonZero, Affine::IDENTITY, peniko::Color::BLACK, None, &Rect::new(40.0, 40.0, 45.0, 45.0), anyrender::AntiAliasing::Enabled);
+            s.pop_layer();
+        });
+        let kept = cull(&scene, Rect::new(5.0, 5.0, 25.0, 25.0));
+        // The window's white, the second layer's push, its first fill, its pop.
+        assert_eq!(kept.commands.len(), 4, "{:?}", kept.commands);
+        let pushes = kept.commands.iter().filter(|c| matches!(c, RenderCommand::PushClipLayer(_))).count();
+        let pops = kept.commands.iter().filter(|c| matches!(c, RenderCommand::PopLayer)).count();
+        assert_eq!(pushes, pops);
     }
 }

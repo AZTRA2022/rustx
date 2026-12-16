@@ -316,7 +316,8 @@ pub fn plan(plan: Plan) {
     *planned_cell().lock().unwrap_or_else(|p| p.into_inner()) = plan;
 }
 
-pub(crate) fn planned() -> Plan {
+/// How the window was asked to be made (what [`plan`] last said).
+pub fn planned() -> Plan {
     planned_cell()
         .lock()
         .unwrap_or_else(|p| p.into_inner())

@@ -184,7 +184,16 @@ pub(crate) fn handle(doc: &mut NativeDoc, event: UiEvent) {
 /// Hand what happened to the runtime (its handlers run now, on this thread),
 /// and to the page's JavaScript.
 pub(crate) fn deliver(doc: &mut NativeDoc) {
-    if !doc.js_fired.is_empty() {
+    // A pointer moving sends hundreds of events a second: the page's
+    // JavaScript gets the latest of each at the next frame, not one run
+    // per event. Anything else runs it now, moves included, in order.
+    if doc.js_fired.iter().all(|(_, kind, _)| is_move(kind)) {
+        coalesce_moves(&mut doc.js_fired);
+        if !doc.js_fired.is_empty() {
+            rustx_webview::host::wake();
+        }
+    } else {
+        coalesce_moves(&mut doc.js_fired);
         doc.run_js();
     }
     for f in std::mem::take(&mut doc.fired) {
@@ -193,6 +202,30 @@ pub(crate) fn deliver(doc: &mut NativeDoc) {
         };
         rustx_webview::engine::event(f.node, &f.name, &value, f.seq);
     }
+}
+
+fn is_move(kind: &str) -> bool {
+    matches!(kind, "mousemove" | "pointermove" | "pointerrawupdate" | "touchmove" | "dragover")
+}
+
+/// Only the last of each move for the same target is kept: a page reads
+/// where the pointer is, not every place it went through.
+fn coalesce_moves(events: &mut Vec<(u64, String, Json)>) {
+    if events.len() < 2 {
+        return;
+    }
+    let mut seen = HashSet::new();
+    let mut keep: Vec<bool> = vec![true; events.len()];
+    for (i, (target, kind, _)) in events.iter().enumerate().rev() {
+        if is_move(kind) && !seen.insert((*target, kind.clone())) {
+            keep[i] = false;
+        }
+    }
+    let mut i = 0;
+    events.retain(|_| {
+        i += 1;
+        keep[i - 1]
+    });
 }
 
 #[cfg(test)]

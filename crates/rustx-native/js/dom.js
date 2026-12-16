@@ -416,8 +416,13 @@
   function cssName(p) {
     return p.startsWith("--") ? p : p.replace(/[A-Z]/g, (m) => "-" + m.toLowerCase()).replace(/^ms-/, "-ms-");
   }
+  // Set while an animation writes its values: they are not the page's own.
+  let animWriting = false;
   function makeStyle(el) {
     const map = new Map();
+    // The page's own values, without what animations wrote over them.
+    const own = new Map();
+    const mine = (k, v) => { if (!animWriting) { if (v === undefined) own.delete(k); else own.set(k, v); } };
     const write = () => {
       const text = Array.from(map, ([k, v]) => k + ":" + v).join(";");
       if (text) el._setAttr("style", text, true);
@@ -425,16 +430,18 @@
     };
     const target = {
       setProperty(name, value, priority) {
-        if (value === null || value === undefined || value === "") map.delete(name);
-        else map.set(name, String(value) + (priority ? " !important" : ""));
+        if (value === null || value === undefined || value === "") { map.delete(name); mine(name); }
+        else { map.set(name, String(value) + (priority ? " !important" : "")); mine(name, map.get(name)); }
         write();
       },
       removeProperty(name) {
         const old = map.get(name) || "";
         map.delete(name);
+        mine(name);
         write();
         return old;
       },
+      _own(name) { return own.get(name) || ""; },
       getPropertyValue(name) { return map.get(name) || ""; },
       get cssText() { return Array.from(map, ([k, v]) => k + ": " + v + ";").join(" "); },
       set cssText(text) {
@@ -443,6 +450,7 @@
           const i = part.indexOf(":");
           if (i > 0) map.set(part.slice(0, i).trim(), part.slice(i + 1).trim());
         }
+        if (!animWriting) { own.clear(); for (const [k, v] of map) own.set(k, v); }
         write();
       },
       get length() { return map.size; },
@@ -453,6 +461,7 @@
           const i = part.indexOf(":");
           if (i > 0) map.set(part.slice(0, i).trim(), part.slice(i + 1).trim());
         }
+        if (!animWriting) { own.clear(); for (const [k, v] of map) own.set(k, v); }
       },
     };
     return new Proxy(target, {
@@ -683,8 +692,8 @@
     setPointerCapture() {}
     releasePointerCapture() {}
     hasPointerCapture() { return false; }
-    animate() { return { finished: Promise.resolve(), cancel() {}, play() {}, pause() {}, onfinish: null }; }
-    getAnimations() { return []; }
+    animate(keyframes, options) { return animateElement(this, keyframes, options); }
+    getAnimations() { return animationsOf(this); }
     attachShadow() { return this; }
   }
   class HTMLElement extends Element {}
@@ -760,9 +769,17 @@
     set height(v) { this.setAttribute("height", String(v)); }
     // "2d" is drawn natively (src/canvas.rs); WebGL is not there, and
     // `null` is what a browser without it answers.
-    getContext(type) {
-      if (type !== "2d") return null;
-      return this._ctx || (this._ctx = new CanvasRenderingContext2D(this));
+    getContext(type, attrs) {
+      if (type === "2d") {
+        if (this._gl) return null;
+        return this._ctx || (this._ctx = new CanvasRenderingContext2D(this));
+      }
+      const version = type === "webgl2" ? 2 : type === "webgl" || type === "experimental-webgl" ? 1 : 0;
+      if (!version || this._ctx || !g.__rustx_webgl) return null;
+      if (this._gl) return this._gl._version === version ? this._gl : null;
+      flush();
+      this._gl = g.__rustx_webgl.create(this, version, attrs, webglHelpers);
+      return this._gl;
     }
     toDataURL() { return "data:,"; }
     toBlob(cb) { cb && cb(null); }
@@ -770,6 +787,7 @@
       super.setAttribute(name, value);
       // Setting a size clears the canvas, as in a browser.
       if ((name === "width" || name === "height") && this._ctx) this._ctx._reset();
+      if ((name === "width" || name === "height") && this._gl) g.__rustx_webgl.resize(this._gl);
     }
   };
 
@@ -998,7 +1016,7 @@
   // A copy of the pixels at the time of the call, as a browser takes it.
   function createImageBitmap(image, sx, sy, sw, sh) {
     try {
-      const probe = CanvasRenderingContext2D.prototype._source.call({}, image);
+      const probe = CanvasRenderingContext2D.prototype._source.call(CanvasRenderingContext2D.prototype, image);
       if (!probe) return Promise.reject(Object.assign(new Error("createImageBitmap: the source has no pixels yet"), { name: "InvalidStateError" }));
       const w = sw ?? probe.w, h = sh ?? probe.h;
       const data = image instanceof ImageData ? image : null;
@@ -1077,9 +1095,20 @@
       }
     }
   }
+  // What webgl.js needs from here: the pending DOM written out, and the
+  // pixels of a picture (an <img>, a canvas, ImageData, ImageBitmap).
+  const webglHelpers = {
+    flush: () => flush(),
+    source(image) {
+      if (image && image._gl && g.__rustx_webgl) g.__rustx_webgl.present();
+      const src = CanvasRenderingContext2D.prototype._source.call(CanvasRenderingContext2D.prototype, image);
+      return src;
+    },
+  };
   function flushCanvases() {
     for (const ctx of canvases) ctx._flush();
     canvases.clear();
+    if (g.__rustx_webgl) g.__rustx_webgl.present();
   }
   for (const name of ["Option", "Select", "Canvas"]) Object.defineProperty(htmlClasses[name], "name", { value: "HTML" + name + "Element" });
   // In a browser `value` and `checked` are the form controls' own accessors:
@@ -1229,6 +1258,8 @@
 
   // --------------------------------------------------------------- document
   class Document extends Node {
+    get timeline() { return timeline; }
+    getAnimations() { return animationsOf(null); }
     constructor() {
       super(9, "#document", 0);
       this._active = null;
@@ -1353,7 +1384,7 @@
       const entries = [];
       for (const [el, last] of this.targets) {
         if (!el.isConnected) continue;
-        const r = el.getBoundingClientRect();
+        const r = boxOf(el);
         if (last && last.width === r.width && last.height === r.height) continue;
         this.targets.set(el, { width: r.width, height: r.height });
         const box = [{ inlineSize: r.width, blockSize: r.height }];
@@ -1394,10 +1425,10 @@
       const entries = [];
       const [vw, vh] = host.viewport();
       // `root` may be an element, the document, or nothing (the window).
-      const rootBounds = this.root && typeof this.root.getBoundingClientRect === "function" ? this.root.getBoundingClientRect() : { x: 0, y: 0, left: 0, top: 0, width: vw, height: vh, right: vw, bottom: vh };
+      const rootBounds = this.root && typeof this.root.getBoundingClientRect === "function" ? boxOf(this.root) : { x: 0, y: 0, left: 0, top: 0, width: vw, height: vh, right: vw, bottom: vh };
       for (const [el, last] of this.targets) {
         if (!el.isConnected) continue;
-        const r = el.getBoundingClientRect();
+        const r = boxOf(el);
         const w = Math.max(0, Math.min(r.right, rootBounds.right) - Math.max(r.left, rootBounds.left));
         const h = Math.max(0, Math.min(r.bottom, rootBounds.bottom) - Math.max(r.top, rootBounds.top));
         const area = r.width * r.height;
@@ -1414,10 +1445,29 @@
       }
     }
   }
+  // Every observed box is measured with one layout (host.rects), not one
+  // each: observers run every frame an animation or a change asks for.
+  let measured = null;
   function checkResizes() {
-    for (const o of Array.from(resizeObservers)) o._check();
-    for (const o of Array.from(intersectionObservers)) o._check();
+    if (!resizeObservers.size && !intersectionObservers.size) return;
+    flush();
+    const els = [];
+    for (const o of resizeObservers) for (const el of o.targets.keys()) if (el.isConnected && el._id !== undefined) els.push(el);
+    for (const o of intersectionObservers) {
+      if (o.root && o.root._id !== undefined) els.push(o.root);
+      for (const el of o.targets.keys()) if (el.isConnected && el._id !== undefined) els.push(el);
+    }
+    const flat = els.length ? host.rects(els.map((el) => el._id)) : [];
+    measured = new Map();
+    els.forEach((el, i) => measured.set(el, new DOMRect(flat[i * 4], flat[i * 4 + 1], flat[i * 4 + 2], flat[i * 4 + 3])));
+    try {
+      for (const o of Array.from(resizeObservers)) o._check();
+      for (const o of Array.from(intersectionObservers)) o._check();
+    } finally {
+      measured = null;
+    }
   }
+  const boxOf = (el) => (measured && measured.get(el)) || el.getBoundingClientRect();
 
   // `fetch` of the application's own files and of `data:` URLs; anything on
   // the network goes through a Rust command instead.
@@ -1645,6 +1695,427 @@
   let timerId = 1;
   const timers = new Map();
   let frames = [];
+
+  // ------------------------------------------------------ Web Animations
+  // `element.animate()`, as libraries use it (motion, React Spring's
+  // WAAPI path, View Transitions polyfills): keyframes in both shapes, the
+  // timing options, `Animation` with its promises and events. Values are
+  // interpolated here and written to the element's inline style each
+  // frame; numbers with units, colours, and transform and filter lists
+  // whose functions match. What cannot be interpolated flips half way, as
+  // CSS does for discrete properties.
+  const NUM = /-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi;
+  function bezier(x1, y1, x2, y2) {
+    const at = (a, b, t) => ((1 - 3 * b + 3 * a) * t + (3 * b - 6 * a)) * t * t + 3 * a * t;
+    const slope = (a, b, t) => 3 * (1 - 3 * b + 3 * a) * t * t + 2 * (3 * b - 6 * a) * t + 3 * a;
+    return (x) => {
+      if (x <= 0 || x >= 1) return x <= 0 ? 0 : 1;
+      let t = x;
+      for (let i = 0; i < 8; i++) {
+        const d = at(x1, x2, t) - x;
+        const s = slope(x1, x2, t);
+        if (Math.abs(d) < 1e-6 || Math.abs(s) < 1e-6) break;
+        t -= d / s;
+      }
+      if (t < 0 || t > 1) {
+        let lo = 0, hi = 1;
+        t = x;
+        for (let i = 0; i < 30; i++) {
+          if (at(x1, x2, t) < x) lo = t; else hi = t;
+          t = (lo + hi) / 2;
+        }
+      }
+      return at(y1, y2, t);
+    };
+  }
+  const EASINGS = {
+    linear: (x) => x,
+    ease: bezier(0.25, 0.1, 0.25, 1),
+    "ease-in": bezier(0.42, 0, 1, 1),
+    "ease-out": bezier(0, 0, 0.58, 1),
+    "ease-in-out": bezier(0.42, 0, 0.58, 1),
+    "step-start": (x) => (x > 0 ? 1 : 0),
+    "step-end": (x) => (x >= 1 ? 1 : 0),
+  };
+  function easing(text) {
+    const s = String(text || "linear").trim();
+    if (EASINGS[s]) return EASINGS[s];
+    let m = /^cubic-bezier\(([^)]*)\)$/.exec(s);
+    if (m) {
+      const [a, b, c, d] = m[1].split(",").map(Number);
+      return bezier(a, b, c, d);
+    }
+    m = /^steps\(\s*(\d+)\s*(?:,\s*([a-z-]+))?\s*\)$/.exec(s);
+    if (m) {
+      const n = Math.max(1, Number(m[1]));
+      const pos = m[2] || "end";
+      return (x) => {
+        let k = Math.floor(x * n);
+        if (pos === "start" || pos === "jump-start" || pos === "jump-both") k += 1;
+        const steps = pos === "jump-both" ? n + 1 : pos === "jump-none" ? n - 1 : n;
+        if (x >= 1) return 1;
+        return Math.min(1, Math.max(0, k / Math.max(1, steps)));
+      };
+    }
+    m = /^linear\((.*)\)$/.exec(s);
+    if (m) {
+      // linear(0, 0.25 30%, 1): points, their places given or spread evenly.
+      const pts = m[1].split(",").map((p) => {
+        const parts = p.trim().split(/\s+/);
+        return { v: Number(parts[0]), at: parts[1] !== undefined ? parseFloat(parts[1]) / 100 : null };
+      });
+      if (!pts.length) return EASINGS.linear;
+      if (pts[0].at === null) pts[0].at = 0;
+      if (pts[pts.length - 1].at === null) pts[pts.length - 1].at = 1;
+      for (let i = 1; i < pts.length; i++) {
+        if (pts[i].at !== null) continue;
+        let j = i;
+        while (pts[j].at === null) j++;
+        const from = pts[i - 1].at, step = (pts[j].at - from) / (j - i + 1);
+        for (let k = i; k < j; k++) pts[k].at = from + step * (k - i + 1);
+      }
+      return (x) => {
+        if (x <= pts[0].at) return pts[0].v;
+        for (let i = 1; i < pts.length; i++) {
+          if (x <= pts[i].at) {
+            const a = pts[i - 1], b = pts[i];
+            return b.at === a.at ? b.v : a.v + ((b.v - a.v) * (x - a.at)) / (b.at - a.at);
+          }
+        }
+        return pts[pts.length - 1].v;
+      };
+    }
+    return EASINGS.linear;
+  }
+  function parseColor(s) {
+    let m = /^#([0-9a-f]{3,8})$/i.exec(s);
+    if (m) {
+      let h = m[1];
+      if (h.length <= 4) h = h.split("").map((c) => c + c).join("");
+      const n = (i) => parseInt(h.slice(i, i + 2), 16);
+      return [n(0), n(2), n(4), h.length === 8 ? n(6) / 255 : 1];
+    }
+    m = /^rgba?\(([^)]*)\)$/i.exec(s);
+    if (m) {
+      const v = m[1].split(/[\s,/]+/).filter(Boolean).map((p) => (p.endsWith("%") ? parseFloat(p) / 100 : Number(p)));
+      return [v[0], v[1], v[2], v[3] === undefined ? 1 : v[3]];
+    }
+    if (s === "transparent") return [0, 0, 0, 0];
+    return null;
+  }
+  function normalize(v) {
+    let s = String(v).trim();
+    s = s.replace(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|\btransparent\b/gi, (c) => {
+      const rgba = parseColor(c);
+      return rgba ? `rgba(${rgba[0]}, ${rgba[1]}, ${rgba[2]}, ${rgba[3]})` : c;
+    });
+    return s;
+  }
+  // `none` against a list of functions: the same functions at rest.
+  function identityOf(list) {
+    return list.replace(/([a-z-]+)\(([^)]*)\)/gi, (whole, name, args) => {
+      const one = /^(scale|brightness|contrast|saturate|opacity)/i.test(name);
+      if (/^(drop-shadow|matrix)/i.test(name)) return whole;
+      return name + "(" + args.replace(NUM, one ? "1" : "0") + ")";
+    });
+  }
+  function mix(a, b, t) {
+    if (t <= 0) return a;
+    if (t >= 1) return b;
+    let A = normalize(a), B = normalize(b);
+    if (A === "none" && /\(/.test(B)) A = identityOf(B);
+    if (B === "none" && /\(/.test(A)) B = identityOf(A);
+    // A bare 0 against a length: the same length's unit.
+    A = A.replace(/(^|[\s(,])0(?=$|[\s),])/g, (m0, p) => p + "0" + ((B.match(/-?[\d.]+([a-z%]+)/i) || [])[1] || ""));
+    B = B.replace(/(^|[\s(,])0(?=$|[\s),])/g, (m0, p) => p + "0" + ((A.match(/-?[\d.]+([a-z%]+)/i) || [])[1] || ""));
+    if (A.replace(NUM, "#") !== B.replace(NUM, "#")) return t < 0.5 ? a : b;
+    const nb = B.match(NUM) || [];
+    let i = 0;
+    return A.replace(NUM, (n) => {
+      const x = Number(n), y = Number(nb[i++]);
+      const v = x + (y - x) * t;
+      return String(Math.round(v * 10000) / 10000);
+    });
+  }
+  const SKIP = new Set(["offset", "easing", "composite"]);
+  function keyframesOf(input) {
+    if (!input) return [];
+    if (Array.isArray(input)) return input.map((k) => Object.assign({}, k));
+    // Property-indexed: { opacity: [0, 1], offset: [0, 1], easing: "ease" }.
+    const props = Object.keys(input).filter((p) => !SKIP.has(p));
+    const n = Math.max(1, ...props.map((p) => (Array.isArray(input[p]) ? input[p].length : 1)));
+    const out = [];
+    for (let i = 0; i < n; i++) out.push({});
+    for (const p of Object.keys(input)) {
+      const vals = Array.isArray(input[p]) ? input[p] : [input[p]];
+      if (p === "easing" && !Array.isArray(input[p])) {
+        for (const k of out) k.easing = input[p];
+        continue;
+      }
+      if (vals.length === 1 && !SKIP.has(p)) {
+        out[n - 1][p] = vals[0];
+        continue;
+      }
+      vals.forEach((v, i) => { if (out[i] && v !== undefined && v !== null) out[i][p] = v; });
+    }
+    return out;
+  }
+  let animations = new Set();
+  let pumping = false;
+  function pump() {
+    if (pumping || !animations.size) return;
+    pumping = true;
+    frames.push(() => {
+      pumping = false;
+      const now = host.now();
+      for (const a of Array.from(animations)) a._frame(now);
+      pump();
+    });
+    host.wake(16);
+  }
+  const timeline = { get currentTime() { return host.now(); }, getCurrentTime() { return host.now(); } };
+  class KeyframeEffect {
+    constructor(target, keyframes, options) {
+      this.target = target;
+      this.pseudoElement = null;
+      this.composite = "replace";
+      this._frames = keyframesOf(keyframes);
+      this.updateTiming(typeof options === "number" ? { duration: options } : options || {});
+    }
+    getKeyframes() { return this._frames.map((k) => Object.assign({}, k)); }
+    setKeyframes(k) { this._frames = keyframesOf(k); this._tracks = null; }
+    getTiming() { return Object.assign({}, this._timing); }
+    updateTiming(o) {
+      const t = Object.assign({ delay: 0, endDelay: 0, fill: "auto", iterationStart: 0, iterations: 1, duration: "auto", direction: "normal", easing: "linear" }, this._timing || {}, o || {});
+      this._timing = t;
+      this._ease = easing(t.easing);
+    }
+    get _duration() { const d = Number(this._timing.duration); return Number.isFinite(d) ? Math.max(0, d) : 0; }
+    get _active() { const it = Number(this._timing.iterations); return this._duration * (Number.isFinite(it) ? Math.max(0, it) : Infinity); }
+    get _end() { return Math.max(0, Number(this._timing.delay) || 0) + this._active + (Number(this._timing.endDelay) || 0); }
+    getComputedTiming() {
+      return Object.assign(this.getTiming(), { duration: this._duration, activeDuration: this._active, endTime: this._end });
+    }
+    // Per property: its keyframes, with the element's value standing in
+    // for a missing first or last one.
+    _tracksFor() {
+      if (this._tracks) return this._tracks;
+      const n = this._frames.length;
+      const frames = this._frames.map((k, i) => ({
+        k,
+        offset: k.offset !== undefined && k.offset !== null ? Number(k.offset) : n === 1 ? 1 : i / (n - 1),
+        ease: easing(k.easing),
+      }));
+      const tracks = {};
+      for (const f of frames) {
+        for (const p of Object.keys(f.k)) {
+          if (SKIP.has(p)) continue;
+          (tracks[cssName(p)] = tracks[cssName(p)] || []).push({ offset: f.offset, value: String(f.k[p]), ease: f.ease });
+        }
+      }
+      const el = this.target;
+      for (const name of Object.keys(tracks)) {
+        const list = tracks[name];
+        const base = () => {
+          const inline = el && el.style ? el.style.getPropertyValue(name) : "";
+          if (inline) return inline;
+          try { return g.getComputedStyle(el).getPropertyValue(name) || ""; } catch (e) { return ""; }
+        };
+        if (list[0].offset > 0) list.unshift({ offset: 0, value: base(), ease: EASINGS.linear });
+        if (list[list.length - 1].offset < 1) list.push({ offset: 1, value: base(), ease: EASINGS.linear });
+      }
+      return (this._tracks = tracks);
+    }
+    // The values at `local` ms of the animation's time, or null for none.
+    _sample(local) {
+      const t = this._timing;
+      const delay = Number(t.delay) || 0;
+      const fill = t.fill === "auto" ? "none" : t.fill;
+      const active = this._active;
+      const dur = this._duration;
+      const iters = Number(t.iterations);
+      let at = local - delay;
+      let progress, iteration;
+      if (at < 0) {
+        if (fill !== "backwards" && fill !== "both") return null;
+        at = 0;
+      }
+      if (at >= active) {
+        if (fill !== "forwards" && fill !== "both") return null;
+        const finite = Number.isFinite(iters) ? iters : 1;
+        progress = finite % 1 || 1;
+        iteration = Math.max(0, Math.ceil(finite) - 1);
+        if (finite === 0) { progress = 0; iteration = 0; }
+      } else if (dur === 0) {
+        progress = 1;
+        iteration = 0;
+      } else {
+        iteration = Math.floor(at / dur);
+        progress = (at - iteration * dur) / dur;
+      }
+      const dir = t.direction;
+      const odd = iteration % 2 === 1;
+      if (dir === "reverse" || (dir === "alternate" && odd) || (dir === "alternate-reverse" && !odd)) progress = 1 - progress;
+      const p = this._ease(progress);
+      const out = {};
+      const tracks = this._tracksFor();
+      for (const name of Object.keys(tracks)) {
+        const list = tracks[name];
+        let i = 1;
+        while (i < list.length - 1 && p > list[i].offset) i++;
+        const a = list[i - 1], b = list[i];
+        const span = b.offset - a.offset;
+        const local01 = span > 0 ? (p - a.offset) / span : 1;
+        out[name] = mix(a.value, b.value, a.ease(local01));
+      }
+      return out;
+    }
+  }
+  class Animation {
+    constructor(effect, tl) {
+      this.effect = effect || null;
+      this.timeline = tl || timeline;
+      this.id = "";
+      this.playbackRate = 1;
+      this.startTime = null;
+      this._hold = 0;
+      this._state = "idle";
+      this._written = {};
+      this.onfinish = null;
+      this.oncancel = null;
+      this.onremove = null;
+      this._listeners = { finish: [], cancel: [], remove: [] };
+      this._promises();
+      this.ready = Promise.resolve(this);
+    }
+    _promises() {
+      this.finished = new Promise((ok, no) => { this._ok = ok; this._no = no; });
+      this.finished.catch(() => {});
+    }
+    get playState() { return this._state; }
+    get pending() { return false; }
+    get replaceState() { return "active"; }
+    get currentTime() {
+      if (this._state === "idle") return null;
+      if (this._state === "paused" || this.startTime === null) return this._hold;
+      return (host.now() - this.startTime) * this.playbackRate;
+    }
+    set currentTime(ms) {
+      ms = Number(ms) || 0;
+      this._hold = ms;
+      if (this._state === "running") this.startTime = host.now() - ms / (this.playbackRate || 1);
+      if (this._state === "idle" || this._state === "finished") this._state = "paused";
+      this._frame(host.now());
+    }
+    play() {
+      const end = this.effect ? this.effect._end : 0;
+      let at = this._state === "idle" || this._state === "finished" ? (this.playbackRate < 0 ? end : 0) : this.currentTime;
+      if (this._state === "finished" || this._state === "idle") this._promises();
+      this._state = "running";
+      this.startTime = host.now() - at / (this.playbackRate || 1);
+      animations.add(this);
+      this._frame(host.now());
+      pump();
+    }
+    pause() {
+      if (this._state === "idle") this._hold = 0;
+      else this._hold = this.currentTime;
+      this._state = "paused";
+      animations.delete(this);
+      this._frame(host.now());
+    }
+    reverse() { this.playbackRate = -this.playbackRate; const at = this.currentTime; this._state = "paused"; this._hold = at === null ? 0 : at; this.play(); }
+    updatePlaybackRate(r) { const at = this.currentTime; this.playbackRate = Number(r); if (this._state === "running") this.startTime = host.now() - (at || 0) / (this.playbackRate || 1); }
+    finish() {
+      const end = this.effect ? this.effect._end : 0;
+      this._hold = this.playbackRate < 0 ? 0 : end;
+      this.startTime = host.now() - this._hold / (this.playbackRate || 1);
+      this._state = "running";
+      this._frame(host.now());
+    }
+    cancel() {
+      if (this._state === "idle") return;
+      this._state = "idle";
+      animations.delete(this);
+      this._restore();
+      this._no(Object.assign(new Error("The animation was cancelled"), { name: "AbortError" }));
+      this._promises();
+      this._fire("cancel");
+    }
+    commitStyles() {
+      const el = this.effect && this.effect.target;
+      if (!el || !el.style) return;
+      // The values now in effect become the page's own.
+      for (const name of Object.keys(this._written)) el.style.setProperty(name, this._written[name]);
+    }
+    persist() {}
+    addEventListener(type, fn) { (this._listeners[type] = this._listeners[type] || []).push(fn); }
+    removeEventListener(type, fn) { const l = this._listeners[type]; if (l) { const i = l.indexOf(fn); if (i >= 0) l.splice(i, 1); } }
+    dispatchEvent() { return true; }
+    _fire(type) {
+      const e = { type, target: this, currentTime: this.currentTime, timelineTime: host.now() };
+      Promise.resolve().then(() => {
+        const h = this["on" + type];
+        if (typeof h === "function") { try { h.call(this, e); } catch (err) { reportError(err); } }
+        for (const fn of (this._listeners[type] || []).slice()) { try { fn.call(this, e); } catch (err) { reportError(err); } }
+      });
+    }
+    // Put back what the element had, where this animation's value is still
+    // the one there (a value written since, as `onfinish` handlers do, stays).
+    _restore() {
+      const el = this.effect && this.effect.target;
+      if (!el || !el.style) return;
+      for (const name of Object.keys(this._written)) {
+        // Another animation of the same property, still in effect, keeps it.
+        if (animationsOf(el).some((a) => a !== this && name in a._written)) continue;
+        const own = el.style._own ? el.style._own(name) : "";
+        animWriting = true;
+        try {
+          if (own) el.style.setProperty(name, own);
+          else el.style.removeProperty(name);
+        } finally { animWriting = false; }
+      }
+      this._written = {};
+    }
+    _apply(values) {
+      const el = this.effect && this.effect.target;
+      if (!el || !el.style) return;
+      if (!values) { this._restore(); return; }
+      animWriting = true;
+      try {
+        for (const name of Object.keys(values)) {
+          if (el.style.getPropertyValue(name) !== values[name]) el.style.setProperty(name, values[name]);
+          this._written[name] = values[name];
+        }
+      } finally { animWriting = false; }
+    }
+    _frame(now) {
+      if (!this.effect || this._state === "idle") return;
+      const local = this._state === "running" ? (now - this.startTime) * this.playbackRate : this._hold;
+      const end = this.effect._end;
+      this._apply(this.effect._sample(Math.max(0, Math.min(local, end === Infinity ? local : end))));
+      if (this._state === "running" && ((this.playbackRate >= 0 && local >= end) || (this.playbackRate < 0 && local <= 0))) {
+        this._state = "finished";
+        this._hold = this.playbackRate < 0 ? 0 : end;
+        animations.delete(this);
+        this._ok(this);
+        this._fire("finish");
+      }
+    }
+  }
+  function animateElement(el, keyframes, options) {
+    const opts = typeof options === "number" ? { duration: options } : Object.assign({}, options || {});
+    const a = new Animation(new KeyframeEffect(el, keyframes, opts));
+    if (opts.id) a.id = opts.id;
+    a.play();
+    return a;
+  }
+  function animationsOf(root) {
+    return Array.from(animations).filter((a) => {
+      const t = a.effect && a.effect.target;
+      return t && (root === null || t === root);
+    });
+  }
   function addTimer(fn, ms, args, repeat) {
     const id = timerId++;
     ms = Math.max(0, Number(ms) || 0);
@@ -1670,6 +2141,7 @@
     get pageYOffset() { return this.scrollY; },
     
     Node, Element, HTMLElement, SVGElement, Text, Comment, CharacterData, DocumentFragment, Document, EventTarget,
+    Animation, KeyframeEffect,
     Event, UIEvent, MouseEvent, PointerEvent, WheelEvent, KeyboardEvent, FocusEvent, InputEvent, CustomEvent,
     setTimeout: (fn, ms, ...args) => addTimer(fn, ms, args, false),
     setInterval: (fn, ms, ...args) => addTimer(fn, ms, args, true),
@@ -1870,27 +2342,45 @@
       if (node.nodeType === 1 && (type === "input" || type === "change")) node._live.value = r.value;
       if (type === "input" && "checked" in r && (node.type === "checkbox" || node.type === "radio")) node._live.checked = r.checked;
       if (type === "focus" || type === "focusin") setActive(node);
+      const a = g.__rustx_profile && host.now();
       node.dispatchEvent(trusted(type, r));
+      const b = g.__rustx_profile && host.now();
       settle();
+      if (g.__rustx_profile && host.now() - a > 2) host.log("warn", `profile: event ${type} on <${(node.localName || "#")}${node.className ? "." + String(node.className).split(" ")[0] : ""}> dispatch ${(b - a).toFixed(1)} ms, settle ${(host.now() - b).toFixed(1)} ms`);
     },
     // Due timers and animation frames. Returns ms to the next one, or -1.
     tick(now) {
+      const P = g.__rustx_profile;
+      const clock = P ? () => host.now() : null;
+      const where = (fn) => (fn.name || "anonymous") + " " + String(fn).slice(0, 80).replace(/\s+/g, " ");
+      let t0 = P && clock();
       const due = frames;
       frames = [];
       for (const fn of due) {
+        const a = P && clock();
         try { fn(now); } catch (e) { reportError(e); }
+        if (P && clock() - a > 2) host.log("warn", `profile: rAF ${(clock() - a).toFixed(1)} ms: ${where(fn)}`);
       }
       for (const [id, t] of Array.from(timers)) {
         if (t.at > now) continue;
         if (t.repeat) t.at = now + Math.max(1, t.ms);
         else timers.delete(id);
+        const a = P && clock();
         try { t.fn(...(t.args || [])); } catch (e) { reportError(e); }
+        if (P && clock() - a > 2) host.log("warn", `profile: ${t.repeat ? "interval" : "timeout"} ${t.ms}ms took ${(clock() - a).toFixed(1)} ms: ${where(t.fn)}`);
       }
+      const t1 = P && clock();
       checkResizes();
+      const t2 = P && clock();
       settle();
+      const t3 = P && clock();
       checkImages(now);
       // After the DOM's commands: the canvas exists in the window by now.
       flushCanvases();
+      if (P) {
+        const t4 = clock();
+        if (t4 - t0 > 2) host.log("warn", `profile: tick ${(t4 - t0).toFixed(1)} ms: callbacks ${(t1 - t0).toFixed(1)} (${due.length} rAF, ${timers.size} timers), resizes ${(t2 - t1).toFixed(1)}, settle ${(t3 - t2).toFixed(1)}, canvases ${(t4 - t3).toFixed(1)}`);
+      }
       let next = frames.length ? 16 : -1;
       if (pendingImages.size) next = next < 0 ? 50 : Math.min(next, 50);
       for (const t of timers.values()) {

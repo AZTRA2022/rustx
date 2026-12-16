@@ -29,6 +29,9 @@ mod memtrace;
 mod net;
 mod page;
 mod render;
+mod ua;
+/// The user-agent stylesheets a native window starts with (Blitz's, then rustx's).
+pub use ua::sheets as user_agent_sheets;
 #[cfg(feature = "webgl")]
 mod webgl;
 #[cfg(feature = "webgl")]

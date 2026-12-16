@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.5.3 (unreleased)
+
+### Added
+
+- **A native engine, and the default for every project.** `rustx-native` draws the window itself: Blitz (Stylo for CSS, Taffy for layout, Parley for text), Vello CPU for pixels, softbuffer to present them, winit for the window, and QuickJS for the React components a page uses. No web view, no browser process. `rustx new` writes native projects; the system web view stays available behind the `webview` feature.
+- **Only what changed is painted.** Each frame's drawing is compared with the last one's; the rectangle that differs is rasterized, and only the commands that touch it. A blinking cursor or a spinner costs a few hundred pixels, not the window.
+- **The Web Animations API** (`element.animate`, `Animation`, `KeyframeEffect`, `document.timeline`, `getAnimations`): keyframes in both shapes, every timing option, `cubic-bezier`, `steps` and `linear()` easings, the `finished` promise and the `finish` and `cancel` events. motion (framer-motion), which animates through it, now runs; before, a `motion.div` that faded in stayed invisible.
+- **WebGL 1 and 2** for `<canvas>`, on the system's OpenGL ES 3 through EGL (the `webgl` feature, on by default): three.js scenes draw in a native window.
+- **The window opens as `Config` says**: `min_size`, `max_size`, `resizable`, `centered`, `position`, `always_on_top` and `remember_window` are honoured, and a size larger than the screen is shrunk to fit and centred.
+- `RUSTX_FRAME_LOG=1` prints each frame's interval, recording and raster time, and the share of the window painted; `RUSTX_JS_PROFILE=1` prints the slow script entries, animation frames, timers and events.
+
+### Changed
+
+- **Animations are drawn at 60 frames a second at most.** A CSS animation used to repaint, and run a script frame, as fast as the processor allowed.
+- **Pointer moves are coalesced**: a burst of `mousemove` / `pointermove` reaches the page once per frame, the last position, instead of once per event.
+- **`ResizeObserver` and `IntersectionObserver` measure once per frame**, every observed element from one layout, instead of one layout per element.
+
+### Fixed
+
+- `rustx --help` described the engine as a browser engine and mentioned Chromium.
+- The Windows-only tests of `rustx-cli` (resources read back with the explorer's call, a running `.exe` that cannot be deleted) no longer fail on Linux and macOS.
+
 ## 0.5.2 (2026-11-22)
 
 ### Fixed

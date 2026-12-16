@@ -1,0 +1,20 @@
+//! What the native engine adds to Blitz's own user-agent stylesheet: rules
+//! for what Blitz does not lay out yet, kept as narrow as the cases they
+//! cover so a page's own CSS still decides everything else.
+
+use blitz_dom::UserAgentStylesheet;
+
+/// Blitz does not yet wrap the block children of a `display: table` box in
+/// anonymous rows and cells: they are not laid out at all, and the box is
+/// empty. Radix's `ScrollArea` (every shadcn/ui scroll area) puts its whole
+/// content in such a box, `display: table; min-width: 100%`, so that wide
+/// content widens it; a block of at least the viewport's width shows the
+/// same content.
+const RULES: &str = r#"
+[data-radix-scroll-area-viewport] > div { display: block !important; }
+"#;
+
+/// Blitz's sheet, then this one.
+pub fn sheets() -> Vec<UserAgentStylesheet> {
+    vec![UserAgentStylesheet::default_sheet(), UserAgentStylesheet::parse(RULES)]
+}

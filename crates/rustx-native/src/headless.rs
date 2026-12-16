@@ -30,7 +30,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use blitz_dom::{Document as _, DocumentConfig, UserAgentStylesheet};
+use blitz_dom::{Document as _, DocumentConfig};
 use blitz_html::HtmlDocument;
 use blitz_traits::events::{
     BlitzKeyEvent, BlitzPointerEvent, BlitzPointerId, KeyState, MouseEventButton,
@@ -82,7 +82,7 @@ impl Session {
                 net_provider: Some(Arc::new(crate::net::Files {
                     root: config.root.clone(),
                 })),
-                ua_stylesheets: vec![UserAgentStylesheet::default_sheet()],
+                ua_stylesheets: crate::ua::sheets(),
                 font_ctx: crate::fonts::context(),
                 ..Default::default()
             },
@@ -304,7 +304,7 @@ impl Session {
         self.whole.resize((w * h * 4) as usize, 0);
         match self.painter.paint(scene, w, h, 1, &mut self.whole) {
             crate::damage::Painted::Nothing => 0.0,
-            crate::damage::Painted::Whole => 1.0,
+            crate::damage::Painted::Whole(_) => 1.0,
             crate::damage::Painted::Part(r) => r.area() / (w as f64 * h as f64),
         }
     }

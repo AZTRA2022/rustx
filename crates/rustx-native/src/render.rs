@@ -99,7 +99,9 @@ impl WindowRenderer for LeanRenderer {
         let Some(active) = &mut self.active else {
             return;
         };
+        let started = std::time::Instant::now();
         let scene = crate::damage::record(self.width, self.height, draw_fn);
+        let recorded = started.elapsed();
         let Ok(mut buffer) = active.surface.buffer_mut() else {
             return;
         };
@@ -110,9 +112,33 @@ impl WindowRenderer for LeanRenderer {
         let bytes = unsafe {
             std::slice::from_raw_parts_mut(pixels.as_mut_ptr().cast::<u8>(), pixels.len() * 4)
         };
-        match self.painter.paint(scene, self.width, self.height, age, bytes) {
+        let painted = self.painter.paint(scene, self.width, self.height, age, bytes);
+        if frame_log() {
+            let share = match &painted {
+                Painted::Nothing => 0.0,
+                Painted::Whole(_) => 100.0,
+                Painted::Part(r) => r.area() * 100.0 / (self.width as f64 * self.height as f64),
+            };
+            if let Painted::Part(r) = &painted {
+                eprintln!("rustx-native frame: part {:.0}x{:.0} at ({:.0}, {:.0})", r.width(), r.height(), r.x0, r.y0);
+            }
+            if let Painted::Whole(Some(r)) = &painted {
+                eprintln!("rustx-native frame: whole repaint for a change of {:.0}x{:.0} at ({:.0}, {:.0})", r.width(), r.height(), r.x0, r.y0);
+            }
+            let now = std::time::Instant::now();
+            let since = LAST.with(|l| l.replace(Some(now))).map_or(0.0, |t| (now - t).as_secs_f64() * 1000.0);
+            eprintln!(
+                "rustx-native frame: {:.1} ms since last; scene {:.2} ms, raster {:.2} ms; {share:.1}% of {}x{} painted (buffer age {age})",
+                since,
+                recorded.as_secs_f64() * 1000.0,
+                (started.elapsed() - recorded).as_secs_f64() * 1000.0,
+                self.width,
+                self.height
+            );
+        }
+        match painted {
             Painted::Nothing => {}
-            Painted::Whole => {
+            Painted::Whole(_) => {
                 // RGBA bytes to the 0RGB words softbuffer presents.
                 for px in pixels.iter_mut() {
                     *px = to_0rgb(*px);
@@ -137,6 +163,16 @@ impl WindowRenderer for LeanRenderer {
             }
         }
     }
+}
+
+thread_local! {
+    static LAST: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// `RUSTX_FRAME_LOG=1`: one line per frame on stderr.
+pub(crate) fn frame_log() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("RUSTX_FRAME_LOG").is_some())
 }
 
 fn to_0rgb(px: u32) -> u32 {

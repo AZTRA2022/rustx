@@ -336,3 +336,60 @@ fn dump(doc: &blitz_dom::BaseDocument, node: blitz_dom::NodeId, depth: usize, ou
         dump(doc, *c, depth + 1, out);
     }
 }
+
+/// `element.animate()` as motion drives it: the page sets the start value,
+/// the animation moves it with time, and at its end `onfinish` writes the
+/// final value and cancels: the final value stays.
+#[test]
+fn web_animations_run_and_leave_the_final_value() {
+    const ANIMATE: &str = r#"
+window.__rustx_react = {
+  mount(name, container) {
+    const el = document.createElement("div");
+    el.id = "fade";
+    el.style.opacity = "0";
+    container.appendChild(el);
+    const a = el.animate({ opacity: [0, 1], transform: ["translateY(8px)", "none"] }, { duration: 60, easing: "linear(0, 0.5, 1)", fill: "both" });
+    el.setAttribute("data-state", a.playState);
+    a.onfinish = () => {
+      a.onfinish = null;
+      el.style.opacity = "1";
+      a.cancel();
+      el.setAttribute("data-done", el.style.opacity + "|" + el.style.transform + "|" + el.getAnimations().length);
+    };
+    a.finished.then(() => el.setAttribute("data-finished", "yes"));
+  },
+  unmount(container) { container.textContent = ""; },
+};
+"#;
+    let html = blitz_html::HtmlDocument::from_html(
+        "<html><head></head><body><div id=app></div></body></html>",
+        Default::default(),
+    );
+    let mut doc = rustx_native::NativeDoc::new(html);
+    doc.set_scripts(vec![ANIMATE.to_string()]);
+    doc.apply(&[json!(["by", 1, "app"]), json!(["fm", 1, "Fade", {}, []])]);
+    doc.run_js();
+    let attr = |doc: &rustx_native::NativeDoc, name: &str| {
+        let inner = doc.inner();
+        let id = inner.get_element_by_id("fade").unwrap();
+        inner
+            .get_node(id)
+            .and_then(|n| n.attr(blitz_dom::LocalName::from(name)).map(String::from))
+    };
+    assert_eq!(attr(&doc, "data-state").as_deref(), Some("running"));
+    let started = std::time::Instant::now();
+    let mut mid = None;
+    while attr(&doc, "data-done").is_none() && started.elapsed().as_millis() < 2000 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        doc.run_js();
+        let style = attr(&doc, "style").unwrap_or_default();
+        if mid.is_none() && style.contains("translateY(") && !style.contains("translateY(8px)") {
+            mid = Some(style);
+        }
+    }
+    assert!(mid.is_some(), "no frame between the first and the last");
+    assert_eq!(attr(&doc, "data-done").as_deref(), Some("1||0"), "final value kept, animated transform removed");
+    doc.run_js();
+    assert_eq!(attr(&doc, "data-finished").as_deref(), Some("yes"));
+}

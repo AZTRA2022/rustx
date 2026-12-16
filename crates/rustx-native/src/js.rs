@@ -19,6 +19,9 @@ use serde_json::Value as Json;
 use crate::apply::NativeDoc;
 
 const DOM_JS: &str = include_str!("../js/dom.js");
+/// WebGL's objects and state over `host.gl` (`src/webgl.rs`).
+#[cfg(feature = "webgl")]
+const WEBGL_JS: &str = include_str!("../js/webgl.js");
 
 thread_local! {
     static DOC: Cell<*mut NativeDoc> = const { Cell::new(std::ptr::null_mut()) };
@@ -90,8 +93,13 @@ impl Js {
         rt.set_max_stack_size(1024 * 1024);
         let ctx = Context::full(&rt).ok()?;
         let js = Js { ctx, rt };
-        let ok = js.call(doc, |ctx| {
+        let ok = js.call(doc, "page scripts", |ctx| {
             install_host(&ctx)?;
+            #[cfg(feature = "webgl")]
+            eval_stripped(&ctx, WEBGL_JS)?;
+            if std::env::var_os("RUSTX_JS_PROFILE").is_some() {
+                ctx.globals().set("__rustx_profile", true)?;
+            }
             eval_stripped(&ctx, DOM_JS)?;
             for script in scripts {
                 if let Err(e) = eval_stripped(&ctx, script).catch(&ctx) {
@@ -109,9 +117,12 @@ impl Js {
     pub(crate) fn call<R>(
         &self,
         doc: &mut NativeDoc,
+        what: &str,
         f: impl FnOnce(Ctx<'_>) -> rquickjs::Result<R>,
     ) -> Option<R> {
         let previous = DOC.with(|d| d.replace(doc as *mut NativeDoc));
+        let profile = std::env::var_os("RUSTX_JS_PROFILE").is_some();
+        let started = std::time::Instant::now();
         let out = self.ctx.with(|ctx| {
             let out = match f(ctx.clone()).catch(&ctx) {
                 Ok(v) => Some(v),
@@ -120,12 +131,24 @@ impl Js {
                     None
                 }
             };
+            let called = started.elapsed();
             if let Err(e) = ctx.drain_jobs() {
                 crate::headless::failed(format_args!("a promise job failed: {e:?}"));
             }
+            let drained = started.elapsed();
             let _ = bridge(&ctx)
                 .and_then(|b| b.get::<_, Function>("flush"))
                 .and_then(|f| f.call::<_, ()>(()));
+            if profile && started.elapsed().as_millis() > 2 {
+                let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
+                eprintln!(
+                    "rustx-native profile: JS entry {what} {:.1} ms (call {:.1}, promise jobs {:.1}, flush {:.1})",
+                    ms(started.elapsed()),
+                    ms(called),
+                    ms(drained - called),
+                    ms(started.elapsed() - drained)
+                );
+            }
             out
         });
         DOC.with(|d| d.set(previous));
@@ -141,7 +164,7 @@ impl Js {
         children: &Json,
     ) {
         let (props, children) = (props.to_string(), children.to_string());
-        self.call(doc, |ctx| {
+        self.call(doc, &format!("mount {name} ({} bytes of props)", props.len()), |ctx| {
             bridge(&ctx)?
                 .get::<_, Function>("mount")?
                 .call::<_, ()>((id as f64, name, props, children))
@@ -149,7 +172,7 @@ impl Js {
     }
 
     pub(crate) fn unmount(&self, doc: &mut NativeDoc, id: u64) {
-        self.call(doc, |ctx| {
+        self.call(doc, "unmount", |ctx| {
             bridge(&ctx)?
                 .get::<_, Function>("unmount")?
                 .call::<_, ()>((id as f64,))
@@ -158,7 +181,7 @@ impl Js {
 
     pub(crate) fn event(&self, doc: &mut NativeDoc, target: u64, kind: &str, record: &Json) {
         let record = record.to_string();
-        self.call(doc, |ctx| {
+        self.call(doc, &format!("event {kind}"), |ctx| {
             bridge(&ctx)?
                 .get::<_, Function>("event")?
                 .call::<_, ()>((target as f64, kind, record))
@@ -170,14 +193,15 @@ impl Js {
     pub(crate) fn tick(&self, doc: &mut NativeDoc) {
         let queued = std::mem::take(&mut *SCRIPTS.lock().unwrap_or_else(|p| p.into_inner()));
         if !queued.is_empty() {
-            self.call(doc, |ctx| {
+            let what = format!("{} queued script(s), first: {:.80}", queued.len(), queued[0]);
+            self.call(doc, &what, |ctx| {
                 for code in queued {
                     ctx.eval::<(), _>(code)?;
                 }
                 Ok(())
             });
         }
-        let next = self.call(doc, |ctx| {
+        let next = self.call(doc, "tick", |ctx| {
             bridge(&ctx)?
                 .get::<_, Function>("tick")?
                 .call::<_, f64>((now_ms(),))
@@ -390,6 +414,27 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
             })
             .flatten()
             .unwrap_or_else(|| "[0,0,0,0]".into())
+        })?,
+    )?;
+    // Many boxes with one layout: `[x, y, w, h, ...]` for each id, in order
+    // (what observers read each frame).
+    host.set(
+        "rects",
+        Function::new(ctx.clone(), |ids: Vec<f64>| -> Vec<f64> {
+            with_doc(|doc| {
+                let nodes: Vec<_> = ids.iter().map(|id| node_of(doc, *id)).collect();
+                let mut inner = doc.html.inner_mut();
+                inner.resolve_at_frame_time();
+                let mut out = Vec::with_capacity(ids.len() * 4);
+                for node in nodes {
+                    match node.and_then(|n| inner.get_client_bounding_rect(n)) {
+                        Some(r) => out.extend([r.x, r.y, r.width, r.height]),
+                        None => out.extend([0.0; 4]),
+                    }
+                }
+                out
+            })
+            .unwrap_or_default()
         })?,
     )?;
     // Scrolling: `id < 0` is the viewport (`window.scrollX`, `scrollTo`).
