@@ -93,3 +93,22 @@ fn an_element_drags_and_drops_in_the_window() {
       out.push(log.join(' '), document.elementFromPoint(120, 20) === zone)"#);
     assert_eq!(got, "start enter over::text/plain drop:card-7 end:move true");
 }
+
+/// motion makes its transform animations with `new Animation()` and starts
+/// them by setting `startTime`, as the spec allows.
+#[test]
+fn setting_the_start_time_plays_an_animation() {
+    let got = run(r#"
+        const el = document.createElement("div");
+        container.appendChild(el);
+        const a = new Animation(new KeyframeEffect(el, [{ opacity: 0 }, { opacity: 1 }], { duration: 1000 }));
+        out.push(a.playState, String(a.startTime));
+        a.startTime = document.timeline.currentTime - 500;
+        out.push(a.playState, String(Math.round(a.currentTime / 100) * 100), el.style.opacity !== "");
+        a.startTime = null;
+        out.push(a.playState);
+        // What `instanceof NodeList` asks of a query's answer.
+        out.push(document.querySelectorAll("div") instanceof NodeList, el.children instanceof HTMLCollection, {} instanceof NodeList);
+    "#);
+    assert_eq!(got, "idle null running 500 true paused true true false");
+}

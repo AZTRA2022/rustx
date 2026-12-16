@@ -2736,7 +2736,7 @@
       this.timeline = tl || timeline;
       this.id = "";
       this.playbackRate = 1;
-      this.startTime = null;
+      this._start = null;
       this._hold = 0;
       this._state = "idle";
       this._written = {};
@@ -2751,18 +2751,36 @@
       this.finished = new Promise((ok, no) => { this._ok = ok; this._no = no; });
       this.finished.catch(() => {});
     }
+    // Setting the start time plays an animation, as the spec's "set the
+    // start time" does: motion makes one with `new Animation()` and starts
+    // it this way, on the frame it chose, rather than with play().
+    get startTime() { return this._state === "idle" ? null : this._start; }
+    set startTime(t) {
+      if (t === null || t === undefined) {
+        if (this._state === "running") { this._hold = this.currentTime; this._state = "paused"; animations.delete(this); }
+        this._start = null;
+        return;
+      }
+      const wasIdle = this._state === "idle" || this._state === "finished";
+      if (wasIdle) this._promises();
+      this._start = Number(t);
+      this._state = "running";
+      animations.add(this);
+      this._frame(host.now());
+      pump();
+    }
     get playState() { return this._state; }
     get pending() { return false; }
     get replaceState() { return "active"; }
     get currentTime() {
       if (this._state === "idle") return null;
-      if (this._state === "paused" || this.startTime === null) return this._hold;
-      return (host.now() - this.startTime) * this.playbackRate;
+      if (this._state === "paused" || this._start === null) return this._hold;
+      return (host.now() - this._start) * this.playbackRate;
     }
     set currentTime(ms) {
       ms = Number(ms) || 0;
       this._hold = ms;
-      if (this._state === "running") this.startTime = host.now() - ms / (this.playbackRate || 1);
+      if (this._state === "running") this._start = host.now() - ms / (this.playbackRate || 1);
       if (this._state === "idle" || this._state === "finished") this._state = "paused";
       this._frame(host.now());
     }
@@ -2771,7 +2789,7 @@
       let at = this._state === "idle" || this._state === "finished" ? (this.playbackRate < 0 ? end : 0) : this.currentTime;
       if (this._state === "finished" || this._state === "idle") this._promises();
       this._state = "running";
-      this.startTime = host.now() - at / (this.playbackRate || 1);
+      this._start = host.now() - at / (this.playbackRate || 1);
       animations.add(this);
       this._frame(host.now());
       pump();
@@ -2784,11 +2802,11 @@
       this._frame(host.now());
     }
     reverse() { this.playbackRate = -this.playbackRate; const at = this.currentTime; this._state = "paused"; this._hold = at === null ? 0 : at; this.play(); }
-    updatePlaybackRate(r) { const at = this.currentTime; this.playbackRate = Number(r); if (this._state === "running") this.startTime = host.now() - (at || 0) / (this.playbackRate || 1); }
+    updatePlaybackRate(r) { const at = this.currentTime; this.playbackRate = Number(r); if (this._state === "running") this._start = host.now() - (at || 0) / (this.playbackRate || 1); }
     finish() {
       const end = this.effect ? this.effect._end : 0;
       this._hold = this.playbackRate < 0 ? 0 : end;
-      this.startTime = host.now() - this._hold / (this.playbackRate || 1);
+      this._start = host.now() - this._hold / (this.playbackRate || 1);
       this._state = "running";
       this._frame(host.now());
     }
@@ -2850,7 +2868,7 @@
     }
     _frame(now) {
       if (!this.effect || this._state === "idle") return;
-      const local = this._state === "running" ? (now - this.startTime) * this.playbackRate : this._hold;
+      const local = this._state === "running" ? (now - this._start) * this.playbackRate : this._hold;
       const end = this.effect._end;
       this._apply(this.effect._sample(Math.max(0, Math.min(local, end === Infinity ? local : end))));
       if (this._state === "running" && ((this.playbackRate >= 0 && local >= end) || (this.playbackRate < 0 && local <= 0))) {
@@ -3059,6 +3077,10 @@
     IntersectionObserver,
     CanvasRenderingContext2D, Path2D, ImageData, ImageBitmap, createImageBitmap, DOMRect, DOMRectReadOnly, DOMPoint, DOMPointReadOnly, NodeFilter, TreeWalker, NodeIterator,
     MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
+    // `querySelectorAll`, `children` and `childNodes` answer arrays here:
+    // a library that asks `instanceof NodeList` is told the truth about them.
+    NodeList: class NodeList { static [Symbol.hasInstance](v) { return Array.isArray(v); } },
+    HTMLCollection: class HTMLCollection { static [Symbol.hasInstance](v) { return Array.isArray(v); } },
     CSS: { supports: (a, b) => host.supports(b === undefined ? String(a) : "(" + a + ": " + b + ")"), escape: (s) => String(s).replace(/[^\w-]/g, (c) => "\\" + c) },
     // React's scheduler prefers `setImmediate`; this is the fallback it never needs.
     MessageChannel: class { constructor() { const self = this; this.port1 = { onmessage: null }; this.port2 = { postMessage: (data) => addTimer(() => self.port1.onmessage && self.port1.onmessage({ data }), 0, [], false) }; } },
