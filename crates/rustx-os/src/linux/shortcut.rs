@@ -6,11 +6,10 @@
 //! au serveur, qui attend les appuis sans rien sonder.
 //!
 //! Sous Wayland, capter le clavier d'un autre client est précisément ce
-//! que le protocole interdit : le seul chemin est le portail
-//! `org.freedesktop.portal.GlobalShortcuts`, qui n'est pas encore écrit
-//! ici. Une session Wayland est donc refusée en le disant — et non
-//! servie par XWayland, qui ne verrait les touches que lorsqu'une
-//! fenêtre X a le focus, c'est-à-dire un raccourci qui marche parfois.
+//! que le protocole interdit : le chemin est le portail
+//! `org.freedesktop.portal.GlobalShortcuts` (`shortcut_portal.rs`) — et
+//! non XWayland, qui ne verrait les touches que lorsqu'une fenêtre X a le
+//! focus, c'est-à-dire un raccourci qui marche parfois.
 //!
 //! Les codes de touche que `shortcut::parse` rend sont ceux de Windows ;
 //! [`keysym`] les traduit.
@@ -32,9 +31,40 @@ use crate::shortcut::{ALT, CONTROL, SHIFT, WIN};
 
 pub const AVAILABLE: bool = true;
 
-const WHAT: &str = "les raccourcis globaux sous Wayland (le portail GlobalShortcuts n'est pas encore écrit)";
+/// Une combinaison tenue : par le serveur X, ou par le portail sous Wayland.
+pub struct Shortcut(Inner);
 
-pub struct Shortcut {
+enum Inner {
+    X11(X11),
+    Portal(crate::platform::shortcut_portal::Portal),
+}
+
+/// Une session Wayland : le portail. Sinon, X11.
+fn wayland() -> bool {
+    std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland")
+        || (std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_some())
+}
+
+impl Shortcut {
+    pub fn listen(modifiers: u32, key: u32, keys: &str) -> Result<Self, OsError> {
+        if wayland() {
+            return Ok(Self(Inner::Portal(crate::platform::shortcut_portal::Portal::listen(modifiers, key, keys)?)));
+        }
+        if std::env::var_os("DISPLAY").is_none() {
+            return Err(OsError::Unsupported("les raccourcis globaux sans serveur graphique"));
+        }
+        Ok(Self(Inner::X11(X11::listen(modifiers, key, keys)?)))
+    }
+
+    pub fn pressed(&self) -> u64 {
+        match &self.0 {
+            Inner::X11(x) => x.pressed(),
+            Inner::Portal(p) => p.pressed(),
+        }
+    }
+}
+
+struct X11 {
     count: Arc<AtomicU64>,
     stop: Arc<AtomicBool>,
     link: Arc<RustConnection>,
@@ -99,11 +129,8 @@ fn x(what: impl std::fmt::Display) -> OsError {
     OsError::Platform(format!("X11 : {what}"))
 }
 
-impl Shortcut {
-    pub fn listen(modifiers: u32, key: u32, keys: &str) -> Result<Self, OsError> {
-        if std::env::var_os("DISPLAY").is_none() || std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland") {
-            return Err(OsError::Unsupported(WHAT));
-        }
+impl X11 {
+    fn listen(modifiers: u32, key: u32, keys: &str) -> Result<Self, OsError> {
         let sym = keysym(key).ok_or_else(|| x(format!("`{keys}` n'a pas de keysym")))?;
         let (link, screen) = x11rb::connect(None).map_err(x)?;
         let link = Arc::new(link);
@@ -174,12 +201,12 @@ impl Shortcut {
         Ok(Self { count, stop, link, wake, thread: Some(thread) })
     }
 
-    pub fn pressed(&self) -> u64 {
+    fn pressed(&self) -> u64 {
         self.count.swap(0, Ordering::AcqRel)
     }
 }
 
-impl Drop for Shortcut {
+impl Drop for X11 {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
         // Le fil attend un évènement : lui en écrire un.

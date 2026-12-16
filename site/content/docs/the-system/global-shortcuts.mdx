@@ -165,11 +165,17 @@ fn Settings() -> Element {
   that neither stops the combination. Checked on CI under Xvfb: a key
   pressed through XTest is counted, a second `listen` of the same
   combination is `Busy`, and dropping the first frees it.
-- **Linux, Wayland**: refused with `OsError::Unsupported`. A Wayland
-  client may not hear another client's keyboard; the way is the
-  `org.freedesktop.portal.GlobalShortcuts` portal, not written yet.
-  XWayland is not used as a fallback: it only sees keys while an X window
-  has focus, which is a shortcut that works sometimes.
+- **Linux, Wayland**: the `org.freedesktop.portal.GlobalShortcuts`
+  portal, as `ashpd` and Tauri do. A Wayland client may not hear another
+  client's keyboard: the desktop (KDE, GNOME 48 and later, Hyprland…)
+  holds the combination and says when it is pressed. `listen` proposes
+  the combination as the preferred trigger; the desktop may ask the user
+  to confirm, and `listen` waits for that answer. A combination the desktop
+  does not give back is `Busy`, a desktop with no such portal is
+  `Platform`, and dropping the `Shortcut` closes the portal session.
+  Tested against a private bus and a stand-in portal. XWayland is not
+  used as a fallback: it only sees keys while an X window has focus,
+  which is a shortcut that works sometimes.
 - **macOS**: not written yet (`OsError::Unsupported`).
 
 `shortcut::supported()` says whether this build has an implementation.

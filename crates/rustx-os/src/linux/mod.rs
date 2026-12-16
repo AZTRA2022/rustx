@@ -8,7 +8,8 @@
 //! `window.rs` is real on X11 (and on Wayland through XWayland), by
 //! this crate's own connection to the display server — compile-checked
 //! only, never run; its own doc says what that means. `shortcut.rs` is
-//! real on X11 (`XGrabKey`) and refuses on Wayland; `tray.rs` is a
+//! real on X11 (`XGrabKey`) and goes through the GlobalShortcuts portal on
+//! Wayland (`shortcut_portal.rs`); `tray.rs` is a
 //! `StatusNotifierItem` with its `dbusmenu` on the session bus.
 
 pub mod about;
@@ -31,6 +32,7 @@ pub mod screen;
 pub mod secret;
 pub mod shell;
 pub mod shortcut;
+pub mod shortcut_portal;
 pub mod system;
 pub mod terminal;
 pub mod tray;

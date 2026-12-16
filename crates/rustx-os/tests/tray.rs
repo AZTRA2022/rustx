@@ -14,6 +14,9 @@ use zbus::blocking::connection;
 use zbus::interface;
 use zbus::zvariant::OwnedValue;
 
+/// Une ligne de menu dbusmenu : son id, ses propriétés, ses enfants.
+type Node = (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>);
+
 struct Watcher {
     items: Arc<Mutex<Vec<String>>>,
 }
@@ -83,7 +86,7 @@ fn a_bar_shows_the_icon_and_reads_its_menu() {
     assert_eq!(wait_for(|| icon.clicked()), rustx_os::tray::CLICK);
 
     let menu = zbus::blocking::Proxy::new(&host, service.as_str(), menu_path.as_str(), "com.canonical.dbusmenu").unwrap();
-    let (revision, (root, _, children)): (u32, (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>)) =
+    let (revision, (root, _, children)): (u32, Node) =
         menu.call("GetLayout", &(0i32, -1i32, Vec::<String>::new())).unwrap();
     assert!(revision >= 2, "the menu was set after the icon");
     assert_eq!((root, children.len()), (0, 3));
