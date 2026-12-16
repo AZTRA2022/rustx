@@ -59,3 +59,4 @@ fn a_flattened_element_is_not_hit() {
     let under = hit.is_some_and(|h| h == button || inner.get_node(h).is_some_and(|n| n.parent == Some(button)));
     assert!(under, "hit {hit:?}, button {button}");
 }
+

@@ -50,8 +50,13 @@ fn fields(doc: &BaseDocument) -> Vec<Field> {
     let mut out = Vec::new();
     for (id, node) in doc.tree().iter() {
         let Some(el) = node.element_data() else { continue };
-        let Some(input) = el.text_input_data() else { continue };
         let Some(text) = el.attr(local_name!("placeholder")) else { continue };
+        let Some(input) = el.text_input_data() else {
+            if crate::render::frame_log() {
+                eprintln!("rustx-native placeholder: `{text}` not drawn, <{}> has no text field", el.name.local);
+            }
+            continue;
+        };
         if text.is_empty() || !input.editor.raw_text().is_empty() {
             continue;
         }
@@ -71,6 +76,10 @@ fn fields(doc: &BaseDocument) -> Vec<Field> {
         // there, over the field's padding.)
         let hit = doc.hit((x + width as f64 / 2.0) as f32, (y + height as f64 / 2.0) as f32);
         if hit.is_none_or(|h| h.node_id != id && !doc.get_node(h.node_id).is_some_and(|n| n.parent == Some(id))) {
+            if crate::render::frame_log() {
+                let by = hit.and_then(|h| doc.get_node(h.node_id)).and_then(|n| n.element_data().map(|e| format!("<{} class=\"{:.80}\">", e.name.local, e.attr(local_name!("class")).unwrap_or(""))));
+                eprintln!("rustx-native placeholder: `{text}` not drawn, its field is covered by {}", by.unwrap_or_else(|| "nothing (outside the window)".into()));
+            }
             continue;
         }
         let font = style.get_font();
