@@ -406,6 +406,8 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
 
     let mut app = BlitzApplication::new(proxy, receiver);
     let plan = rustx_webview::window::planned();
+    #[cfg(feature = "js")]
+    crate::js::set_app(&config.title);
     let saved = if plan.remember { remembered(&config.title) } else { None };
     let (w, h) = saved.map_or(config.size, |s| (s.2, s.3));
     // Built hidden, shown once placed (`place`): no jump on the screen.

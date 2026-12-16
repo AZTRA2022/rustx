@@ -34,6 +34,56 @@ pub(crate) fn with_doc_pub<R>(f: impl FnOnce(&mut NativeDoc) -> R) -> Option<R> 
     with_doc(f)
 }
 
+/// Where `localStorage` lives in the application's data folder.
+const STORAGE_FILE: &str = "local-storage.json";
+
+static APP: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// The application's name, for its data folder (the window's title, as the
+/// window's remembered place uses).
+pub(crate) fn set_app(name: &str) {
+    let _ = APP.set(name.to_string());
+}
+
+fn app() -> String {
+    APP.get().cloned().unwrap_or_else(|| "rustx".into())
+}
+
+/// Whether the desktop asks for dark: `RUSTX_THEME=dark|light` first, then
+/// the portal's `color-scheme` (gsettings), then a GTK theme named `...dark`.
+fn prefers_dark() -> bool {
+    static DARK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *DARK.get_or_init(|| {
+        if let Ok(theme) = std::env::var("RUSTX_THEME") {
+            return theme.eq_ignore_ascii_case("dark");
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let read = |key: &str| {
+                std::process::Command::new("gsettings")
+                    .args(["get", "org.gnome.desktop.interface", key])
+                    .output()
+                    .ok()
+                    .map(|o| String::from_utf8_lossy(&o.stdout).to_lowercase())
+                    .unwrap_or_default()
+            };
+            let scheme = read("color-scheme");
+            if scheme.contains("dark") {
+                return true;
+            }
+            if scheme.contains("light") {
+                return false;
+            }
+            if let Ok(theme) = std::env::var("GTK_THEME") {
+                return theme.to_lowercase().contains("dark");
+            }
+            return read("gtk-theme").contains("dark");
+        }
+        #[allow(unreachable_code)]
+        false
+    })
+}
+
 fn with_doc<R>(f: impl FnOnce(&mut NativeDoc) -> R) -> Option<R> {
     let ptr = DOC.with(Cell::get);
     // SAFETY: set by `Js::call` to a `&mut NativeDoc` it holds, and only
@@ -724,6 +774,32 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     )?;
     // `fetch` of the application's own files and of `data:` URLs.
     host.set("fetch", Function::new(ctx.clone(), fetch_file)?)?;
+    // `navigator.clipboard`: the system's clipboard (rustx-os).
+    host.set(
+        "clipboardText",
+        Function::new(ctx.clone(), || -> Option<String> { rustx_os::clipboard::text().ok() })?,
+    )?;
+    host.set(
+        "setClipboardText",
+        Function::new(ctx.clone(), |text: String| -> bool { rustx_os::clipboard::set_text(&text).is_ok() })?,
+    )?;
+    // `localStorage`: one JSON file in the application's data folder, read
+    // once and written on each change.
+    host.set(
+        "storageLoad",
+        Function::new(ctx.clone(), || -> String {
+            rustx_os::data::read_text(&app(), STORAGE_FILE).ok().flatten().unwrap_or_else(|| "{}".into())
+        })?,
+    )?;
+    host.set(
+        "storageSave",
+        Function::new(ctx.clone(), |text: String| {
+            let _ = rustx_os::data::write_text(&app(), STORAGE_FILE, &text);
+        })?,
+    )?;
+    // `prefers-color-scheme`: the desktop's (the freedesktop portal's
+    // `color-scheme`, else GTK's theme name), read once.
+    host.set("prefersDark", Function::new(ctx.clone(), prefers_dark)?)?;
     host.set(
         "native",
         Function::new(ctx.clone(), |name: String, args: String| -> String {

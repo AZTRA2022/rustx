@@ -228,6 +228,156 @@
     }
   }
 
+  let lastSize = [-1, -1];
+  class DOMException extends Error {
+    constructor(message, name) { super(message || ""); this.name = name || "Error"; }
+    get code() { return { IndexSizeError: 1, NotFoundError: 8, NotSupportedError: 9, InvalidStateError: 11, SyntaxError: 12, NotAllowedError: 0, AbortError: 20, DataCloneError: 25 }[this.name] || 0; }
+  }
+  // `Blob` and `File`: bytes in memory, read back as text or an ArrayBuffer.
+  class Blob {
+    constructor(parts, options) {
+      const chunks = [];
+      for (const p of parts || []) {
+        if (p instanceof Blob) chunks.push(new Uint8Array(p._bytes));
+        else if (p instanceof ArrayBuffer) chunks.push(new Uint8Array(p));
+        else if (ArrayBuffer.isView(p)) chunks.push(new Uint8Array(p.buffer, p.byteOffset, p.byteLength));
+        else chunks.push(new TextEncoder().encode(String(p)));
+      }
+      const all = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+      let at = 0;
+      for (const c of chunks) { all.set(c, at); at += c.length; }
+      this._bytes = all.buffer;
+      this.type = (options && options.type) || "";
+    }
+    get size() { return this._bytes.byteLength; }
+    arrayBuffer() { return Promise.resolve(this._bytes.slice(0)); }
+    text() { return Promise.resolve(new TextDecoder().decode(this._bytes)); }
+    bytes() { return Promise.resolve(new Uint8Array(this._bytes.slice(0))); }
+    slice(start, end, type) { return new Blob([this._bytes.slice(start || 0, end === undefined ? this.size : end)], { type: type || "" }); }
+  }
+  class File extends Blob {
+    constructor(parts, name, options) { super(parts, options); this.name = String(name); this.lastModified = (options && options.lastModified) || Date.now(); }
+  }
+  // `matchMedia`: width, height, orientation, resolution and
+  // `prefers-color-scheme` / `prefers-reduced-motion` against the window,
+  // re-evaluated when it is resized (`change` listeners hear it).
+  const mediaLists = new Set();
+  function mediaMatches(query) {
+    const w = g.innerWidth || 0, h = g.innerHeight || 0;
+    const one = (part) => {
+      part = part.trim().toLowerCase();
+      let negate = false;
+      if (part.startsWith("not ")) { negate = true; part = part.slice(4); }
+      part = part.replace(/^only\s+/, "");
+      const tests = part.split(/\s+and\s+/).map((t) => t.trim()).filter(Boolean);
+      const ok = tests.every((t) => {
+        if (t === "all" || t === "screen") return true;
+        if (t === "print" || t === "speech") return false;
+        const m = /^\(\s*([a-z-]+)\s*(?::\s*([^)]+))?\)$/.exec(t);
+        if (!m) return false;
+        const [, feature, raw] = m;
+        const value = (raw || "").trim();
+        const px = () => { const n = parseFloat(value); return /em$/.test(value) ? n * 16 : n; };
+        switch (feature) {
+          case "min-width": return w >= px();
+          case "max-width": return w <= px();
+          case "min-height": return h >= px();
+          case "max-height": return h <= px();
+          case "width": return w === px();
+          case "orientation": return value === (w >= h ? "landscape" : "portrait");
+          case "prefers-color-scheme": return value === (host.prefersDark() ? "dark" : "light");
+          case "prefers-reduced-motion": return value === "no-preference";
+          case "prefers-contrast": return value === "no-preference";
+          case "hover": case "any-hover": return value === "hover";
+          case "pointer": case "any-pointer": return value === "fine";
+          case "min-resolution": return (g.devicePixelRatio || 1) >= parseFloat(value);
+          case "max-resolution": return (g.devicePixelRatio || 1) <= parseFloat(value);
+          case "display-mode": return value === "standalone";
+          case "color": return true;
+          default: return false;
+        }
+      });
+      return negate ? !ok : ok;
+    };
+    return query.split(",").some(one);
+  }
+  function mediaQueryList(query) {
+    const list = {
+      media: query,
+      matches: mediaMatches(query),
+      onchange: null,
+      _listeners: [],
+      addListener(fn) { if (fn) this._listeners.push(fn); mediaLists.add(this); },
+      removeListener(fn) { this._listeners = this._listeners.filter((f) => f !== fn); },
+      addEventListener(type, fn) { if (type === "change") this.addListener(fn); },
+      removeEventListener(type, fn) { if (type === "change") this.removeListener(fn); },
+      dispatchEvent() { return true; },
+    };
+    return list;
+  }
+  function recheckMedia() {
+    for (const list of mediaLists) {
+      const now = mediaMatches(list.media);
+      if (now === list.matches) continue;
+      list.matches = now;
+      const ev = { type: "change", matches: now, media: list.media };
+      for (const fn of list._listeners.slice()) { try { fn.call(list, ev); } catch (e) { reportError(e); } }
+      if (typeof list.onchange === "function") { try { list.onchange(ev); } catch (e) { reportError(e); } }
+    }
+  }
+
+  // `localStorage` (kept in the application's data folder by the host) and
+  // `sessionStorage` (for the life of the window).
+  function storage(persistent) {
+    let data = null;
+    const load = () => {
+      if (data) return data;
+      data = new Map();
+      if (persistent) { try { for (const [k, v] of Object.entries(JSON.parse(host.storageLoad()))) data.set(k, String(v)); } catch (e) {} }
+      return data;
+    };
+    const save = () => { if (persistent) host.storageSave(JSON.stringify(Object.fromEntries(load()))); };
+    const api = {
+      getItem(k) { const v = load().get(String(k)); return v === undefined ? null : v; },
+      setItem(k, v) { load().set(String(k), String(v)); save(); },
+      removeItem(k) { if (load().delete(String(k))) save(); },
+      clear() { load().clear(); save(); },
+      key(i) { return [...load().keys()][i] ?? null; },
+      get length() { return load().size; },
+    };
+    // `localStorage.theme = "dark"` and `localStorage.theme` work as in a browser.
+    return new Proxy(api, {
+      get(t, k) { return k in t || typeof k === "symbol" ? t[k] : t.getItem(k); },
+      set(t, k, v) { if (k in t) t[k] = v; else t.setItem(k, v); return true; },
+      deleteProperty(t, k) { t.removeItem(k); return true; },
+      has(t, k) { return k in t || load().has(String(k)); },
+      ownKeys() { return [...load().keys()]; },
+      getOwnPropertyDescriptor(t, k) { return load().has(String(k)) ? { value: load().get(String(k)), enumerable: true, configurable: true, writable: true } : undefined; },
+    });
+  }
+
+  // `structuredClone`: plain data, Date, RegExp, Map, Set, ArrayBuffer and
+  // typed arrays, cycles kept; a function or a DOM node throws, as in a browser.
+  function cloneValue(v, seen) {
+    if (v === null || typeof v !== "object") {
+      if (typeof v === "function" || typeof v === "symbol") throw new DOMException("could not be cloned", "DataCloneError");
+      return v;
+    }
+    if (seen.has(v)) return seen.get(v);
+    if (v instanceof Node) throw new DOMException("could not be cloned", "DataCloneError");
+    let out;
+    if (v instanceof Date) out = new Date(v.getTime());
+    else if (v instanceof RegExp) out = new RegExp(v.source, v.flags);
+    else if (v instanceof ArrayBuffer) out = v.slice(0);
+    else if (ArrayBuffer.isView(v)) out = new v.constructor(v);
+    else if (v instanceof Map) { out = new Map(); seen.set(v, out); for (const [k, x] of v) out.set(cloneValue(k, seen), cloneValue(x, seen)); return out; }
+    else if (v instanceof Set) { out = new Set(); seen.set(v, out); for (const x of v) out.add(cloneValue(x, seen)); return out; }
+    else if (Array.isArray(v)) { out = []; seen.set(v, out); v.forEach((x, i) => { out[i] = cloneValue(x, seen); }); return out; }
+    else { out = {}; seen.set(v, out); for (const k of Object.keys(v)) out[k] = cloneValue(v[k], seen); return out; }
+    seen.set(v, out);
+    return out;
+  }
+
   // A `<script>` put in the document runs, as in a browser: its `src` read
   // from the application's files, or its text.
   function runScript(el) {
@@ -2173,7 +2323,12 @@
     self: g,
     globalThis: g,
     document,
-    navigator: { userAgent: "Mozilla/5.0 (X11; Linux x86_64) rustx-native", language: "en", languages: ["en"], platform: "Linux x86_64", maxTouchPoints: 0, clipboard: { writeText: async () => {}, readText: async () => "" }, onLine: true, hardwareConcurrency: 1 },
+    navigator: { userAgent: "Mozilla/5.0 (X11; Linux x86_64) rustx-native", language: "en", languages: ["en"], platform: "Linux x86_64", maxTouchPoints: 0, clipboard: {
+      writeText: async (text) => { if (!host.setClipboardText(String(text))) throw new DOMException("The clipboard refused the text", "NotAllowedError"); },
+      readText: async () => host.clipboardText() ?? "",
+      write: async (items) => { for (const item of items || []) { if (item && item.types && item.types.includes("text/plain")) { const b = await item.getType("text/plain"); return navigator.clipboard.writeText(typeof b === "string" ? b : await b.text()); } } },
+      read: async () => { const t = host.clipboardText() ?? ""; return [{ types: ["text/plain"], getType: async () => new Blob([t], { type: "text/plain" }) }]; },
+    }, onLine: true, hardwareConcurrency: 1 },
     location: { href: "rustx://app/", origin: "rustx://app", protocol: "rustx:", host: "app", hostname: "app", pathname: "/", search: "", hash: "", reload() {}, assign() {}, replace() {} },
     history: { pushState() {}, replaceState() {}, back() {}, forward() {}, state: null, length: 1 },
     screen: { width: 1920, height: 1080, availWidth: 1920, availHeight: 1080 },
@@ -2226,7 +2381,10 @@
         },
       });
     },
-    matchMedia: (q) => ({ matches: /prefers-color-scheme:\s*dark/.test(q) ? false : /min-width/.test(q), media: q, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, onchange: null }),
+    matchMedia: (q) => mediaQueryList(String(q)),
+    localStorage: storage(true),
+    sessionStorage: storage(false),
+    structuredClone: (v) => cloneValue(v, new Map()),
     getSelection: () => ({ rangeCount: 0, removeAllRanges() {}, addRange() {}, toString: () => "", getRangeAt: () => document.createRange() }),
     ResizeObserver,
     IntersectionObserver,
@@ -2258,6 +2416,9 @@
     fetch,
     Response,
     Request,
+    DOMException,
+    Blob,
+    File,
     Headers,
   };
   // QuickJS has no `Intl`: the forms libraries use, in English.
@@ -2471,6 +2632,17 @@
     },
     // Due timers and animation frames. Returns ms to the next one, or -1.
     tick(now) {
+      // The window was resized: `resize` on the window, and the media
+      // queries that changed hear `change`.
+      const size = host.viewport();
+      if (size[0] !== lastSize[0] || size[1] !== lastSize[1]) {
+        const first = lastSize[0] === -1;
+        lastSize = size;
+        if (!first) {
+          recheckMedia();
+          try { g.dispatchEvent(new Event("resize")); } catch (e) { reportError(e); }
+        }
+      }
       const P = g.__rustx_profile;
       const clock = P ? () => host.now() : null;
       const where = (fn) => (fn.name || "anonymous") + " " + String(fn).slice(0, 80).replace(/\s+/g, " ");

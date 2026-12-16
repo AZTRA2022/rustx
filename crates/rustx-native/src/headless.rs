@@ -75,6 +75,8 @@ pub struct Session {
 impl Session {
     /// Load the application's page, mount it, run the first frame.
     pub fn open(config: &Config, hooks: Hooks, size: (u32, u32)) -> Session {
+        #[cfg(feature = "js")]
+        crate::js::set_app(&config.title);
         let (html, page_scripts) =
             crate::page::load(&config.root, &config.entry, config.document.as_deref());
         let html = HtmlDocument::from_html(
