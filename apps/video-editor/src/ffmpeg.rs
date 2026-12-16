@@ -1246,7 +1246,8 @@ mod tests {
         assert_eq!(
             plan.subtitles,
             vec![(
-                PathBuf::from("C:\\cache\\subtitle-0.txt"),
+                // Joined as this system joins paths: `\` on Windows, `/` elsewhere.
+                Path::new("C:\\cache").join("subtitle-0.txt"),
                 "C'est l'été: 50% off".to_string()
             )]
         );

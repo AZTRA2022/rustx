@@ -7,4 +7,4 @@ license.workspace = true
 description = "A tiny video editor over ffmpeg: real files, real durations, a real decoded frame for the preview, and a render that writes a playable file."
 
 [dependencies]
-rustx = { package = "rustx-app", path = "../../crates/rustx" }
+rustx = { package = "rustx-app", path = "../../crates/rustx", features = ["media"] }
