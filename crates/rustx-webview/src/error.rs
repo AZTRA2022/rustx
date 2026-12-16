@@ -10,7 +10,7 @@ pub enum EngineError {
     /// The entry point names a remote resource. Forbidden: the render process
     /// sandbox is disabled, so only local content may be loaded into it.
     RemoteContentForbidden,
-    /// CEF failed to initialize.
+    /// The window or the engine that draws it could not start.
     EngineInit(String),
     /// A window was asked for from somewhere that cannot ask: outside the
     /// render process, or before a page exists. Only a page can ask for a

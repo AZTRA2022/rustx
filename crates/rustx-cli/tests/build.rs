@@ -73,6 +73,8 @@ fn about() -> About {
     }
 }
 
+// Resources are read back with the call the explorer uses: Windows only.
+#[cfg(windows)]
 #[test]
 fn an_icon_becomes_a_resource_of_the_exe() {
     let into = somewhere("icon");
@@ -96,6 +98,8 @@ fn an_icon_becomes_a_resource_of_the_exe() {
     let _ = fs::remove_dir_all(&into);
 }
 
+// Resources are read back with the call the explorer uses: Windows only.
+#[cfg(windows)]
 #[test]
 fn the_version_info_carries_the_name_and_the_version() {
     let into = somewhere("version");
@@ -125,6 +129,8 @@ fn the_version_info_carries_the_name_and_the_version() {
     let _ = fs::remove_dir_all(&into);
 }
 
+// Resources are read back with the call the explorer uses: Windows only.
+#[cfg(windows)]
 #[test]
 fn a_project_without_an_icon_still_builds() {
     // Nothing frightening happens: the file is stamped with what there
@@ -293,19 +299,5 @@ mod read_back {
             .map(|two| u16::from_le_bytes([two[0], two[1]]))
             .collect();
         String::from_utf16_lossy(&wide).replace('\u{0}', " ")
-    }
-}
-
-#[cfg(not(windows))]
-mod read_back {
-    use std::path::Path;
-    pub const ICON: u16 = 3;
-    pub const GROUP_ICON: u16 = 14;
-    pub const VERSION: u16 = 16;
-    pub fn resource(_: &Path, _: u16, _: u16) -> Option<Vec<u8>> {
-        None
-    }
-    pub fn text(_: &[u8]) -> String {
-        String::new()
     }
 }

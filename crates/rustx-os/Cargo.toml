@@ -5,7 +5,6 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-homepage.workspace = true
 readme.workspace = true
 authors.workspace = true
 description = "What the web cannot do: the clipboard, native dialogs, the tray, global shortcuts, a terminal, one instance."
@@ -74,7 +73,7 @@ features = [
 x11rb = { version = "0.13", features = ["screensaver", "randr"] }
 
 # La fenêtre, la barre de menus et les raccourcis, sous macOS :
-# `objc2` seul, déjà dans l'arbre parce que `cef` s'en sert sur macOS.
+# `objc2` seul, celui que winit utilise déjà sur macOS.
 # Ni `objc2-app-kit` ni `objc2-foundation` : les quelques classes
 # touchées le sont par `msg_send!`, et une famille de dépendances de
 # plus — dont ce poste ne peut même pas vérifier les noms de features —

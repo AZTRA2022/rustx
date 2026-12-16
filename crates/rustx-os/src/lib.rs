@@ -2,7 +2,7 @@
 //!
 //! This is the layer that separates `rustx` from a faster Tauri: the
 //! devices, the camera, the screen, recording. It knows nothing about
-//! the DOM, nothing about CEF and nothing about components — it is
+//! the DOM, nothing about the engine that draws and nothing about components — it is
 //! hardware and the words for it, so that the engine above can stay
 //! about drawing.
 //!
@@ -63,8 +63,8 @@
 //! precisely the work this project has no reason to redo. On Linux,
 //! `x11rb`, for the same reason applied to the X11 protocol — and
 //! because its connection is pure Rust, linking neither `libX11` nor
-//! `libxcb`. On macOS, `objc2` alone — already in the tree through
-//! `cef` — to send `AppKit` its messages. Nothing above this crate hears
+//! `libxcb`. On macOS, `objc2` alone, the crate winit itself uses there,
+//! to send `AppKit` its messages. Nothing above this crate hears
 //! about any of them.
 
 pub mod about;

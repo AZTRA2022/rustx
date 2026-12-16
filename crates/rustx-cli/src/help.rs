@@ -15,7 +15,7 @@
 /// The whole of `rustx --help`.
 pub fn text() -> String {
     format!(
-        "rustx {} — native software, written in Rust, drawn by a browser engine.\n\
+        "rustx {} — native software, written in Rust, drawn natively (or by the system's webview).\n\
          \n\
          \x20 rustx new <name>    write a project that compiles the first time\n\
          \x20 rustx dev           watch the files, rebuild, bring the window back\n\
@@ -44,14 +44,13 @@ pub fn text() -> String {
          page that was open. What does not: the cells inside a component, whose\n\
          identity is a place in code that has just changed, and any value this\n\
          cannot write down — anything that is not a number, a string or a yes.\n\
-         It always builds in debug; a release build of a browser engine is not\n\
-         something to wait for between two keystrokes.\n\
+         It always builds in debug; an optimised build is not something to\n\
+         wait for between two keystrokes.\n\
          \n\
          `rustx build` adds nothing to what cargo does except the icon and the\n\
          version in the file's properties. `cargo build` still works; the\n\
          binary it makes simply looks anonymous in an explorer window. The one\n\
-         path it prints is the binary; a release build also says, on the error\n\
-         stream, what Chromium needs beside that binary to start.\n\
+         path it prints is the binary.\n\
          \n\
          Where it builds is cargo's business and cargo's alone: CARGO_TARGET_DIR,\n\
          then `[build] target-dir` in a `.cargo/config.toml` at or above the\n\
@@ -60,7 +59,8 @@ pub fn text() -> String {
          \n\
          `rustx package` builds in release, stamps the binary, and copies into\n\
          one folder everything the program reads at run time: the `.exe`, which\n\
-         draws with the system's webview, and the application's own `assets/`.\n\
+         draws its own window (or uses the system's webview, when the project\n\
+         asks for it), and the application's own `assets/`.\n\
          It writes\n\
          `rustx-release.json` beside them, which names the version and carries\n\
          the SHA-256 of every file, and a `.zip` of the whole folder unless it\n\

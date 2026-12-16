@@ -28,8 +28,11 @@ pub struct About {
 }
 
 /// The resource types, by the numbers Windows gave them.
+#[cfg_attr(not(windows), allow(dead_code))]
 const RT_ICON: u16 = 3;
+#[cfg_attr(not(windows), allow(dead_code))]
 const RT_GROUP_ICON: u16 = 14;
+#[cfg_attr(not(windows), allow(dead_code))]
 const RT_VERSION: u16 = 16;
 /// English (United States), Unicode — what every version resource on a
 /// developer's machine already says.
@@ -55,6 +58,7 @@ pub fn stamp(exe: &Path, about: &About, icon: Option<&Path>) -> Result<(), Strin
 /// each image as its own resource and a directory that names them by
 /// id. Same bytes, different shape — and the shape is the only reason
 /// this function exists.
+#[cfg_attr(not(windows), allow(dead_code))]
 struct Group {
     directory: Vec<u8>,
     images: Vec<Vec<u8>>,
