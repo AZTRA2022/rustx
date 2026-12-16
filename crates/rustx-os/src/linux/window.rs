@@ -1,18 +1,14 @@
 //! La fenêtre, sous Linux : X11, par le protocole lui-même.
 //!
-//! # Vérifié à la compilation, jamais lancé
+//! # Ce qui a été vu faire
 //!
-//! Ce fichier a été écrit sur une machine Windows, sans serveur
-//! d'affichage. `cargo check --target x86_64-unknown-linux-gnu` est
-//! tout ce qui l'a vérifié : il compile, et la logique pure d'en bas
-//! (les indications Motif, les messages EWMH, la lecture de l'état, le
-//! calcul du déplacement) a ses tests. Aucune fenêtre n'a été vue
-//! perdre son cadre, se mettre en plein écran ou suivre la souris.
-//! Avant de s'y fier en production, il faut le voir faire sur un vrai
-//! bureau Linux — sous X11, et sous Wayland par XWayland — avec au moins
-//! deux gestionnaires de fenêtres (Mutter et KWin, par exemple), parce
-//! que tout ce qui suit est une *demande* au gestionnaire, et que chacun
-//! l'honore à sa façon.
+//! `tests/window_x11.rs` crée une vraie fenêtre sous un vrai
+//! gestionnaire (vu sous Xfwm4) : agrandie puis rendue, gardée au premier
+//! plan puis relâchée, privée de cadre, et fermée par `WM_DELETE_WINDOW`
+//! — chaque état relu tel que le gestionnaire l'a posé. Le test se saute
+//! lui-même sans serveur X ou sans gestionnaire. Ce qui n'a pas été vu :
+//! le plein écran, la réduction, `drag`, et Mutter ou KWin ; chacun
+//! honore ces demandes à sa façon.
 //!
 //! # La poignée, et la connexion
 //!
