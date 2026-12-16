@@ -29,6 +29,8 @@ mod memtrace;
 mod net;
 mod page;
 mod text;
+#[cfg(feature = "audio")]
+mod audio;
 mod placeholder;
 mod render;
 mod ua;

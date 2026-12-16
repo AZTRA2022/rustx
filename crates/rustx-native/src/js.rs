@@ -22,6 +22,9 @@ const DOM_JS: &str = include_str!("../js/dom.js");
 /// WebGL's objects and state over `host.gl` (`src/webgl.rs`).
 #[cfg(feature = "webgl")]
 const WEBGL_JS: &str = include_str!("../js/webgl.js");
+/// The Web Audio API's classes over `host.audio` (`src/audio.rs`).
+#[cfg(feature = "audio")]
+const AUDIO_JS: &str = include_str!("../js/audio.js");
 
 thread_local! {
     static DOC: Cell<*mut NativeDoc> = const { Cell::new(std::ptr::null_mut()) };
@@ -151,6 +154,8 @@ impl Js {
                 ctx.globals().set("__rustx_profile", true)?;
             }
             eval_stripped(&ctx, DOM_JS)?;
+            #[cfg(feature = "audio")]
+            eval_stripped(&ctx, AUDIO_JS)?;
             for script in scripts {
                 if let Err(e) = eval_stripped(&ctx, script).catch(&ctx) {
                     crate::headless::failed(format_args!("a page script failed: {e}"));
@@ -843,6 +848,8 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     )?;
     #[cfg(feature = "webgl")]
     crate::webgl::install(ctx, &host)?;
+    #[cfg(feature = "audio")]
+    crate::audio::install(ctx, &host)?;
     ctx.globals().set("__host", host)?;
     Ok(())
 }

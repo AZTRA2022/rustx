@@ -36,6 +36,7 @@ png = "0.17"
 # smallest of the three measured (docs/architecture, 9.3). Started only when a
 # page hands a node to React, so a page without it pays nothing at run time.
 rquickjs = { version = "0.15", optional = true }
+web-audio-api = { version = "1.8", optional = true, default-features = false, features = ["cpal", "wav", "mp3", "ogg", "flac"] }
 parley = "0.14"
 
 [dependencies.glow]
@@ -49,11 +50,14 @@ default-features = false
 features = ["1_5", "dynamic"]
 
 [features]
-default = ["js", "webgl"]
+default = ["js", "webgl", "audio"]
 js = ["dep:rquickjs"]
 # WebGL 1 and 2 on the system's OpenGL ES 3 (EGL, loaded at run time: a
 # machine without it answers null to getContext("webgl2")).
 webgl = ["js", "dep:glow", "dep:khronos-egl"]
+# The Web Audio API (src/audio.rs) on the web-audio-api crate, played
+# through cpal. Linux builds need ALSA's headers (libasound2-dev).
+audio = ["js", "dep:web-audio-api"]
 a11y = ["blitz-shell/accessibility"]
 # Live heap at each start-up step, on stderr.
 mem-trace = []

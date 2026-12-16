@@ -2825,6 +2825,8 @@
     },
     // Due timers and animation frames. Returns ms to the next one, or -1.
     tick(now) {
+      // Sources that ended, contexts whose state changed (js/audio.js).
+      if (g.__rustx_audio_events) g.__rustx_audio_events();
       // The window was resized: `resize` on the window, and the media
       // queries that changed hear `change`.
       const size = host.viewport();
