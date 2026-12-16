@@ -136,6 +136,13 @@ impl WindowRenderer for LeanRenderer {
                 self.height
             );
         }
+        // How many frames in a row changed no pixel (src/host.rs slows an
+        // animation nobody can see down on it).
+        if matches!(painted, Painted::Nothing) {
+            STILL_FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        } else {
+            STILL_FRAMES.store(0, std::sync::atomic::Ordering::Relaxed);
+        }
         match painted {
             Painted::Nothing => {}
             Painted::Whole(_) => {
@@ -170,6 +177,9 @@ thread_local! {
 }
 
 /// `RUSTX_FRAME_LOG=1`: one line per frame on stderr.
+/// Frames in a row that were the same picture as the one before.
+pub(crate) static STILL_FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 pub(crate) fn frame_log() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("RUSTX_FRAME_LOG").is_some())

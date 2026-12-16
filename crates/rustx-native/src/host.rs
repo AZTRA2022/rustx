@@ -87,6 +87,8 @@ struct Shell {
     /// The user moved or resized the window; saved once they stop.
     unsaved: Option<Instant>,
     remember: bool,
+    /// A person or the page asked for the next frame: never slowed down.
+    urgent: bool,
 }
 
 /// Where the size and position the user left are kept (as the webview host).
@@ -177,7 +179,21 @@ fn place(window: &dyn Window, p: &Placement) {
 /// paint (and run a script frame) as fast as the processor allows.
 const FRAME: Duration = Duration::from_micros(16_600);
 
+/// The gap between two paints of an animation that has changed no pixel
+/// for `STILL_AFTER` frames: one on an element nobody sees (clipped, under
+/// another, transparent). Browsers stop ticking those; this paints it four
+/// times a second, enough to notice when it shows again.
+const STILL_GAP: Duration = Duration::from_millis(250);
+const STILL_AFTER: u32 = 6;
+
 impl Shell {
+    /// The shortest time before the next paint: a frame, or `STILL_GAP` for
+    /// an animation that shows nothing, unless a person or the page asked.
+    fn gap(&self) -> Duration {
+        let still = crate::render::STILL_FRAMES.load(Ordering::Relaxed);
+        if !self.urgent && still >= STILL_AFTER { STILL_GAP } else { FRAME }
+    }
+
     fn run_frame(&mut self) {
         let mut close = false;
         for view in self.app.windows.values() {
@@ -190,6 +206,7 @@ impl Shell {
         for view in self.app.windows.values_mut() {
             let doc = view.downcast_doc_mut::<NativeDoc>();
             if frame(doc) {
+                self.urgent = true;
                 view.request_redraw();
             }
         }
@@ -244,12 +261,17 @@ impl ApplicationHandler for Shell {
     ) {
         if matches!(event, WindowEvent::RedrawRequested) {
             let now = Instant::now();
-            let slot = self.paced.entry(window_id).or_insert((now - FRAME, false));
-            if now < slot.0 + FRAME {
+            let gap = self.gap();
+            let slot = self.paced.entry(window_id).or_insert((now - gap, false));
+            if now < slot.0 + gap {
                 slot.1 = true;
                 return;
             }
             *slot = (now, false);
+            self.urgent = false;
+        } else {
+            // Input, a resize, focus: the next frame is for a person.
+            self.urgent = true;
         }
         if self.remember && matches!(event, WindowEvent::SurfaceResized(_) | WindowEvent::Moved(_)) {
             self.unsaved = Some(Instant::now());
@@ -288,12 +310,13 @@ impl ApplicationHandler for Shell {
         }
         // Paints held back by `FRAME`: asked for once it has passed.
         let now = Instant::now();
+        let gap = self.gap();
         let mut next: Option<Instant> = None;
         for (id, (last, pending)) in self.paced.iter_mut() {
             if !*pending {
                 continue;
             }
-            let due = *last + FRAME;
+            let due = *last + gap;
             if due <= now {
                 *pending = false;
                 if let Some(view) = self.app.windows.get(id) {
@@ -418,6 +441,7 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
         title: config.title.clone(),
         unsaved: None,
         remember,
+        urgent: true,
     };
     event_loop
         .run_app(Box::new(shell))

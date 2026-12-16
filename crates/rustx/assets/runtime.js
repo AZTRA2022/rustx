@@ -245,23 +245,96 @@
 
   /// A described child — a string, or another component — as a React
   /// element.
-  const element = (described) => {
-    // A string, a number, a boolean, or a list of them: what the page
-    // wrote inside the component as a value. React renders those as
-    // children exactly as it renders an element.
+  ///
+  /// The same description gives back the same element object as the
+  /// render before: React skips a subtree whose element it has already
+  /// rendered, so a page wrapped in a component (a context menu, a split
+  /// view) costs what changed in it, not the whole page again. Without it
+  /// a clock ticking in a dashboard re-rendered every card of the page in
+  /// the engine's interpreter, a quarter of a second each time.
+  ///
+  /// Each description gets a number from its component, its props and its
+  /// children's numbers (a function is named by the callback number the
+  /// host gave it), so building the keys costs one pass over the tree.
+  /// A container's tables: `ids` numbers each description, `elements`
+  /// holds the element built for a number. `last` is the render before,
+  /// which is what the next render may reuse; anything it did not use is
+  /// dropped with it.
+  const memos = new WeakMap();
+  let unique = 0;
+  // Counted for the profile (RUSTX_JS_PROFILE).
+  let made = 0;
+  let reused = 0;
+  let madeNames = [];
+  let memo = { last: { ids: new Map(), elements: new Map() }, now: { ids: new Map(), elements: new Map() } };
+  const intern = (key) => {
+    let id = memo.now.ids.get(key);
+    if (id === undefined) {
+      id = memo.last.ids.get(key) ?? ++unique;
+      memo.now.ids.set(key, id);
+    }
+    return id;
+  };
+  const keyOfProps = (props) => {
+    let plain = true;
+    const text = JSON.stringify(props ?? null, (_, value) => {
+      if (typeof value === "function") {
+        if (value.__rustx_cb === undefined) {
+          plain = false;
+        }
+        return "\u0001cb" + value.__rustx_cb;
+      }
+      return value;
+    });
+    return plain ? text : undefined;
+  };
+  /// `[element, id]`, the id undefined when the description cannot be
+  /// compared (a function the host did not number).
+  const build = (described) => {
     if (described === null || typeof described !== "object") {
-      return described;
+      return [described, intern("v" + typeof described + ":" + String(described))];
     }
     if (Array.isArray(described)) {
-      return described.map(element);
+      const built = described.map(build);
+      const comparable = built.every(([, id]) => id !== undefined);
+      return [built.map(([each]) => each), comparable ? intern("a" + built.map(([, id]) => id).join(",")) : undefined];
+    }
+    const built = (described.children ?? []).map(build);
+    const props = keyOfProps(described.props);
+    const comparable = props !== undefined && built.every(([, id]) => id !== undefined);
+    const id = comparable
+      ? intern("e" + described.component + "\u0000" + props + "\u0000" + built.map(([, each]) => each).join(","))
+      : undefined;
+    if (id !== undefined) {
+      const known = memo.now.elements.get(id) ?? memo.last.elements.get(id);
+      if (known !== undefined) {
+        reused++;
+        memo.now.elements.set(id, known);
+        return [known, id];
+      }
     }
     const found = resolve(described.component);
     if (found.error !== undefined) {
       console.error(found.error);
-      return null;
+      return [null, undefined];
     }
-    const children = (described.children ?? []).map(element);
-    return react().createElement(found.component, described.props, ...children);
+    made++;
+    if (madeNames.length < 40) madeNames.push(described.component);
+    const element = react().createElement(found.component, described.props, ...built.map(([each]) => each));
+    if (id !== undefined) {
+      memo.now.elements.set(id, element);
+    }
+    return [element, id];
+  };
+  const element = (described) => build(described)[0];
+  /// The children of `node`'s component, reusing the elements of its
+  /// render before.
+  const childrenFor = (node, children) => {
+    const last = memos.get(node) ?? { ids: new Map(), elements: new Map() };
+    memo = { last, now: { ids: new Map(), elements: new Map() } };
+    const made = (children ?? []).map(element);
+    memos.set(node, memo.now);
+    return made;
   };
 
   // Boundaries whose component was not there yet, and when the first
@@ -336,7 +409,13 @@
       root = createRoot()(node);
       roots.set(node, root);
     }
-    const tree = react().createElement(component, props, ...(children ?? []).map(element));
+    const profile = typeof window !== "undefined" && window.__rustx_profile;
+    const started = profile && performance.now();
+    made = 0;
+    reused = 0;
+    madeNames = [];
+    const tree = react().createElement(component, props, ...childrenFor(node, children));
+    const built = profile && performance.now();
     // Synchronously: rustx handed the node over during a render, and the
     // page shows that render at the end of it. React's own batching
     // would put the first paint one frame later.
@@ -349,6 +428,9 @@
     // sentence that says which component and what it said.
     try {
       now(() => root.render(tree));
+      if (profile) {
+        console.warn(`rustx profile: elements ${(built - started).toFixed(1)} ms (${made} made: ${madeNames.join(" ")}; ${reused} reused), React ${(performance.now() - built).toFixed(1)} ms`);
+      }
     } catch (thrown) {
       const named = typeof component === "string" ? component : (component?.displayName ?? component?.name ?? "that component");
       console.error(

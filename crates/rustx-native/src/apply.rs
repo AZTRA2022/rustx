@@ -532,6 +532,9 @@ impl Document for NativeDoc {
             };
             passes += 1;
         }
+        if crate::render::frame_log() && self.inner().is_animating() {
+            animating_now(&self.inner());
+        }
         if crate::render::frame_log() {
             eprintln!(
                 "rustx-native resolve: style and layout {:.2} ms, {passes} settle passes, {:.2} ms in all",
@@ -540,6 +543,41 @@ impl Document for NativeDoc {
             );
         }
     }
+}
+
+/// The frame log: once a second while the window animates, the elements
+/// whose style names a CSS animation (an animation nobody sees still costs a
+/// frame each 16 ms: this is how to find it).
+fn animating_now(doc: &blitz_dom::BaseDocument) {
+    thread_local! {
+        static LAST: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+    }
+    let due = LAST.with(|l| {
+        let due = l.get().is_none_or(|t| t.elapsed().as_secs() >= 1);
+        if due {
+            l.set(Some(std::time::Instant::now()));
+        }
+        due
+    });
+    if !due {
+        return;
+    }
+    let mut found = Vec::new();
+    for (_, node) in doc.tree().iter() {
+        let Some(el) = node.element_data() else { continue };
+        let Some(style) = node.primary_styles() else { continue };
+        let names: Vec<String> = style
+            .get_ui()
+            .animation_name_iter()
+            .filter_map(|n| n.as_atom().map(|a| a.to_string()))
+            .collect();
+        if names.is_empty() {
+            continue;
+        }
+        let class = el.attr(blitz_dom::local_name!("class")).unwrap_or("");
+        found.push(format!("<{} class=\"{:.80}\"> {}", el.name.local, class, names.join(",")));
+    }
+    eprintln!("rustx-native animating: {} element(s) with a CSS animation: {}", found.len(), found.join(" | "));
 }
 
 /// What a field holds now: the text being edited, else its `value` attribute.

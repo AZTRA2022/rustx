@@ -2324,10 +2324,17 @@
         host.log("error", "a node React owns was rendered, and the page has no window.__rustx_react");
         return;
       }
+      const P = g.__rustx_profile;
+      const t0 = P && host.now();
       const container = adopt(id);
-      if (react.mount(name, container, revive(JSON.parse(props)), revive(JSON.parse(children))) === false)
+      const given = [revive(JSON.parse(props)), revive(JSON.parse(children))];
+      const t1 = P && host.now();
+      if (react.mount(name, container, given[0], given[1]) === false)
         host.log("error", "the page has no React component named '" + name + "'");
+      const t2 = P && host.now();
       settle();
+      if (P && host.now() - t0 > 2)
+        host.log("warn", `profile: mount ${name} ${props.length + children.length} bytes: parse ${(t1 - t0).toFixed(1)} ms, React ${(t2 - t1).toFixed(1)} ms, settle ${(host.now() - t2).toFixed(1)} ms`);
     },
     unmount(id) {
       const node = byId.get(id);
@@ -2399,11 +2406,14 @@
     if (value === null || typeof value !== "object") return value;
     if ("__rustx_cb" in value) {
       const id = value.__rustx_cb;
-      return (...args) => {
+      const fn = (...args) => {
         flush();
         const answer = host.callback(id, JSON.stringify(args.map((a) => wire(a, 0))));
         return answer === undefined || answer === "null" ? undefined : JSON.parse(answer);
       };
+      // Its number, so the runtime can tell two renders' same function apart.
+      fn.__rustx_cb = id;
+      return fn;
     }
     return Object.fromEntries(Object.entries(value).map(([name, each]) => [name, revive(each)]));
   }
