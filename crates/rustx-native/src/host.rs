@@ -43,6 +43,9 @@ pub(crate) fn frame(doc: &mut NativeDoc) -> bool {
 pub(crate) fn frame_with(doc: &mut NativeDoc, tick: &dyn Fn()) -> bool {
     let started = std::time::Instant::now();
     rustx_webview::engine::frame_begun();
+    // The pointer moves and wheel turns of the last frame, before the
+    // runtime renders what they changed.
+    crate::events::send(crate::events::take_bursts(doc));
     tick();
     let ticked = started.elapsed();
     let ops = rustx_webview::engine::take_ops();

@@ -268,7 +268,51 @@ pub(crate) fn deliver(doc: &mut NativeDoc) {
         coalesce_moves(&mut doc.js_fired);
         doc.run_js();
     }
-    for f in std::mem::take(&mut doc.fired) {
+    let fired = std::mem::take(&mut doc.fired);
+    let now = route(doc, fired);
+    send(now);
+}
+
+/// Kinds that fire faster than a page can render: as the webview's
+/// interpreter does, one per frame reaches the `.rsx` handlers, the last,
+/// with the turns of a wheel added up.
+const BURSTS: [&str; 7] = ["mousemove", "pointermove", "wheel", "scroll", "drag", "dragover", "touchmove"];
+
+/// What must reach the runtime now, in order: a burst waits for the frame
+/// (`take_bursts`), and anything else first sends the bursts waiting, since
+/// they happened before it.
+pub(crate) fn route(doc: &mut NativeDoc, fired: Vec<Fired>) -> Vec<Fired> {
+    let mut now = Vec::new();
+    for mut f in fired {
+        if BURSTS.contains(&f.name.as_str()) {
+            if let Some(before) = doc.bursts.iter_mut().find(|b| b.node == f.node && b.name == f.name) {
+                if f.name == "wheel" {
+                    for axis in ["delta_x", "delta_y"] {
+                        let sum = f.record[axis].as_f64().unwrap_or(0.0) + before.record[axis].as_f64().unwrap_or(0.0);
+                        f.record[axis] = Json::from(sum);
+                    }
+                }
+                *before = f;
+            } else {
+                doc.bursts.push(f);
+            }
+            rustx_webview::host::wake();
+            continue;
+        }
+        now.append(&mut doc.bursts);
+        now.push(f);
+    }
+    now
+}
+
+/// The bursts held for this frame.
+pub(crate) fn take_bursts(doc: &mut NativeDoc) -> Vec<Fired> {
+    std::mem::take(&mut doc.bursts)
+}
+
+/// Hand events to the runtime: their handlers run now, on this thread.
+pub(crate) fn send(fired: Vec<Fired>) {
+    for f in fired {
         let Ok(value) = rustx_webview::protocol::json_to_value(&f.record, 0) else {
             continue;
         };
@@ -372,6 +416,45 @@ mod tests {
         assert_eq!(f.record["current_id"], "app");
         assert_eq!(f.record["shift"], true);
         assert!(rustx_webview::protocol::json_to_value(&f.record, 0).is_ok());
+    }
+
+    #[test]
+    fn a_scripts_event_reaches_the_rsx_handlers_and_wheel_turns_wait_for_the_frame() {
+        let html = blitz_html::HtmlDocument::from_html(
+            "<html><body><div id=app></div></body></html>",
+            Default::default(),
+        );
+        let mut doc = NativeDoc::new(html);
+        doc.apply(&[
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "input"]),
+            json!(["sa", 2, "id", "typed"]),
+            json!(["ap", 1, 2]),
+            json!(["on", 1, "input"]),
+            json!(["on", 1, "wheel"]),
+            json!(["sp", 2, "value", "/a/clip.mp4", u64::MAX]),
+        ]);
+        let field = doc.ids[&2];
+        // Bubbles to the listener on #app, with the field's value.
+        doc.fire_from_script(field, "input", true, json!({}));
+        assert_eq!(doc.fired.len(), 1);
+        assert_eq!(doc.fired[0].node, 1);
+        assert_eq!(doc.fired[0].record["value"], "/a/clip.mp4");
+        assert_eq!((doc.fired[0].record["id"].as_str(), doc.fired[0].record["current_id"].as_str()), (Some("typed"), Some("app")));
+        assert!(doc.fired[0].seq > 0, "an input is numbered");
+        doc.fired.clear();
+        // Three turns: held, added up, sent before the next other event.
+        for _ in 0..3 {
+            doc.fire_from_script(field, "wheel", true, json!({ "delta_y": -100.0 }));
+            let fired = std::mem::take(&mut doc.fired);
+            assert!(route(&mut doc, fired).is_empty());
+        }
+        doc.fire_from_script(field, "input", true, json!({}));
+        let fired = std::mem::take(&mut doc.fired);
+        let now = route(&mut doc, fired);
+        assert_eq!(now.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["wheel", "input"]);
+        assert_eq!(now[0].record["delta_y"], -300.0);
+        assert!(take_bursts(&mut doc).is_empty());
     }
 
     #[test]

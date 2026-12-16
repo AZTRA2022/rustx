@@ -411,8 +411,16 @@ fn fetch_file<'js>(ctx: Ctx<'js>, url: String) -> rquickjs::Result<rquickjs::Obj
         } else {
             format!("/{path}")
         };
-        let served = rustx_webview::assets::serve(&root, &path);
-        (served.status, served.mime.to_string(), served.body)
+        match path.strip_prefix(rustx_webview::files::PATH) {
+            Some(rest) => {
+                let answer = rustx_webview::files::serve(rest, None, false);
+                (answer.status, answer.mime.to_string(), answer.body)
+            }
+            None => {
+                let served = rustx_webview::assets::serve(&root, &path);
+                (served.status, served.mime.to_string(), served.body)
+            }
+        }
     };
     out.set("status", status)?;
     out.set("mime", mime)?;
@@ -795,6 +803,111 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     )?;
     // `fetch` of the application's own files and of `data:` URLs.
     host.set("fetch", Function::new(ctx.clone(), fetch_file)?)?;
+    // The document as Blitz holds it, `.rsx` nodes included: matches of a
+    // selector (in the document, or under a node), null when Stylo cannot
+    // parse it.
+    host.set(
+        "queryAll",
+        Function::new(ctx.clone(), |root: f64, selector: String| -> Option<Vec<f64>> {
+            with_doc(|doc| {
+                let found: Vec<blitz_dom::NodeId> = {
+                    let inner = doc.html.inner();
+                    let r = if root < 0.0 {
+                        inner.query_selector_all(&selector)
+                    } else {
+                        inner.query_selector_all_in(node_of(doc, root)?, &selector)
+                    };
+                    r.ok()?.to_vec()
+                };
+                Some(found.into_iter().map(|n| doc.adopt_node(n) as f64).collect())
+            })
+            .flatten()
+        })?,
+    )?;
+    host.set(
+        "attr",
+        Function::new(ctx.clone(), |id: f64, name: String| -> Option<String> {
+            with_doc(|doc| {
+                let node = node_of(doc, id)?;
+                let inner = doc.html.inner();
+                let el = inner.get_node(node)?.element_data()?;
+                el.attrs().iter().find(|a| &*a.name.local == name.as_str()).map(|a| a.value.to_string())
+            })
+            .flatten()
+        })?,
+    )?;
+    host.set(
+        "attrNames",
+        Function::new(ctx.clone(), |id: f64| -> Vec<String> {
+            with_doc(|doc| {
+                let node = node_of(doc, id)?;
+                let inner = doc.html.inner();
+                Some(inner.get_node(node)?.element_data()?.attrs().iter().map(|a| a.name.local.to_string()).collect())
+            })
+            .flatten()
+            .unwrap_or_default()
+        })?,
+    )?;
+    // A node's parent (-1 for none), its element children.
+    host.set(
+        "parentOf",
+        Function::new(ctx.clone(), |id: f64| -> f64 {
+            with_doc(|doc| {
+                let node = node_of(doc, id)?;
+                let parent = doc.html.inner().get_node(node)?.parent?;
+                let is_element = doc.html.inner().get_node(parent)?.element_data().is_some();
+                is_element.then(|| doc.adopt_node(parent) as f64)
+            })
+            .flatten()
+            .unwrap_or(-1.0)
+        })?,
+    )?;
+    host.set(
+        "childrenOf",
+        Function::new(ctx.clone(), |id: f64| -> Vec<f64> {
+            with_doc(|doc| {
+                let node = node_of(doc, id)?;
+                let kids: Vec<blitz_dom::NodeId> = {
+                    let inner = doc.html.inner();
+                    let n = inner.get_node(node)?;
+                    n.children.iter().copied().filter(|c| inner.get_node(*c).is_some_and(|c| c.element_data().is_some())).collect()
+                };
+                Some(kids.into_iter().map(|c| doc.adopt_node(c) as f64).collect())
+            })
+            .flatten()
+            .unwrap_or_default()
+        })?,
+    )?;
+    host.set(
+        "fieldValue",
+        Function::new(ctx.clone(), |id: f64| -> Option<String> {
+            with_doc(|doc| {
+                let node = node_of(doc, id)?;
+                crate::apply::field_value(&doc.html.inner(), node)
+            })
+            .flatten()
+        })?,
+    )?;
+    // A script dispatched an event on a node of the `.rsx`: its handlers
+    // run (`NativeDoc::fire_from_script`).
+    host.set(
+        "fireRust",
+        Function::new(ctx.clone(), |id: f64, kind: String, bubbles: bool, record: String| {
+            // Run now, as a browser runs every listener inside
+            // `dispatchEvent`: a click dispatched next must find what this
+            // handler wrote.
+            let fired = with_doc(|doc| {
+                let node = node_of(doc, id)?;
+                let record = serde_json::from_str::<Json>(&record).unwrap_or_else(|_| serde_json::json!({}));
+                doc.fire_from_script(node, &kind, bubbles, record);
+                let fired = std::mem::take(&mut doc.fired);
+                Some(crate::events::route(doc, fired))
+            })
+            .flatten()
+            .unwrap_or_default();
+            crate::events::send(fired);
+        })?,
+    )?;
     // `elementFromPoint` and drag targets: the nodes the page knows, from
     // the one under the point to the root.
     host.set(

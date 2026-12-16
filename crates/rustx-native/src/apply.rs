@@ -25,6 +25,9 @@ pub struct NativeDoc {
     pub(crate) listening: HashSet<(u64, String)>,
     /// Events the last input produced, for the runtime.
     pub(crate) fired: Vec<Fired>,
+    /// Pointer moves and wheel turns for the `.rsx`, held until the next
+    /// frame (`events::route`).
+    pub(crate) bursts: Vec<Fired>,
     /// Input number of each field (Blitz node), and the last one handed out.
     pub(crate) seqs: HashMap<NodeId, u64>,
     pub(crate) last_seq: u64,
@@ -123,6 +126,7 @@ impl NativeDoc {
             rids: HashMap::new(),
             listening: HashSet::new(),
             fired: Vec::new(),
+            bursts: Vec::new(),
             seqs: HashMap::new(),
             last_seq: 0,
             title: None,
@@ -175,14 +179,62 @@ impl NativeDoc {
     /// The page's own `<tag>` (html, head, body), named for JavaScript.
     pub(crate) fn adopt_tag(&mut self, tag: &str) -> Option<u64> {
         let node = self.html.inner().query_selector(tag).ok().flatten()?;
+        Some(self.adopt_node(node))
+    }
+
+    /// The number the page knows `node` by, given one if it has none: a
+    /// node rustx made becomes one the page's JavaScript can hold.
+    pub(crate) fn adopt_node(&mut self, node: NodeId) -> u64 {
         if let Some(id) = self.rids.get(&node) {
-            return Some(*id);
+            return *id;
         }
         self.next_adopted += 1;
         let id = ADOPTED_BASE + self.next_adopted;
         self.bind(id, node);
         self.adopted.insert(id);
-        Some(id)
+        id
+    }
+
+    /// Hands the handlers of the page's `.rsx` what a script dispatched:
+    /// `kind` at `node`, and on its ancestors if it bubbles, wherever a
+    /// handler listens. Delivered at the end of the JavaScript's turn.
+    pub(crate) fn fire_from_script(&mut self, node: NodeId, kind: &str, bubbles: bool, mut record: Json) {
+        let seq = if kind == "input" {
+            self.last_seq += 1;
+            self.seqs.insert(node, self.last_seq);
+            self.last_seq
+        } else {
+            0
+        };
+        let inner = self.html.inner();
+        record["kind"] = Json::from(kind);
+        record["value"] = Json::from(field_value(&inner, node).unwrap_or_default());
+        record["checked"] = Json::from(field_checked(&inner, node));
+        record["id"] = Json::from(inner.get_node(node).and_then(|n| n.attr(blitz_dom::local_name!("id"))).unwrap_or(""));
+        let x = record["x"].as_f64().unwrap_or(0.0);
+        let y = record["y"].as_f64().unwrap_or(0.0);
+        let mut at = Some(node);
+        while let Some(n) = at {
+            if let Some(rid) = self.rids.get(&n) {
+                if self.listening.contains(&(*rid, kind.to_string())) {
+                    let mut each = record.clone();
+                    // Where the pointer is on the element that listens, as
+                    // the window's own events say it.
+                    if let Some(r) = inner.get_client_bounding_rect(n) {
+                        each["local_x"] = Json::from(x - r.x);
+                        each["local_y"] = Json::from(y - r.y);
+                        each["width"] = Json::from(r.width);
+                        each["height"] = Json::from(r.height);
+                    }
+                    each["current_id"] = Json::from(inner.get_node(n).and_then(|n| n.attr(blitz_dom::local_name!("id"))).unwrap_or(""));
+                    self.fired.push(Fired { node: *rid, name: kind.to_string(), record: each, seq });
+                }
+            }
+            if !bubbles {
+                break;
+            }
+            at = inner.get_node(n).and_then(|n| n.parent);
+        }
     }
 
     /// Run what this frame gave React, starting the engine if needed; then

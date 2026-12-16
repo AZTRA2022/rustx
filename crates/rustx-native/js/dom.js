@@ -222,6 +222,16 @@
         this._fire(event, 2);
       }
       if (event.bubbles) for (let i = 0; i < path.length && !event._stop; i++) path[i]._fire(event, 3);
+      // A script's event reaches the `.rsx` handlers on the way too (the
+      // window's own events reach them from the host already).
+      if (!event.isTrusted && typeof this._id === "number" && this.nodeType === 1 && !event._stop) {
+        flush();
+        host.fireRust(this._id, String(event.type), !!event.bubbles, JSON.stringify({
+          key: event.key || "", x: event.clientX || 0, y: event.clientY || 0, button: event.button || 0,
+          delta_x: event.deltaX || 0, delta_y: event.deltaY || 0,
+          shift: !!event.shiftKey, control: !!event.ctrlKey, alt: !!event.altKey, meta: !!event.metaKey,
+        }));
+      }
       event.currentTarget = null;
       event.eventPhase = 0;
       return !event.defaultPrevented;
@@ -613,7 +623,7 @@
       if (this.nodeType === 3 || this.nodeType === 8) return this.data;
       // The page's own html, head and body hold rustx's nodes and every
       // React island: their text is the document's, read from the host.
-      if (this._page) { flush(); return host.text(this._id); }
+      if (this._page || this._rust) { flush(); return host.text(this._id); }
       return this.childNodes.map((c) => (c.nodeType === 8 ? "" : c.textContent)).join("");
     }
     set textContent(value) {
@@ -818,7 +828,12 @@
     }
     setAttribute(name, value) { this._setAttr(this.namespaceURI === SVG_NS ? String(name) : String(name).toLowerCase(), value); }
     setAttributeNS(_ns, name, value) { this._setAttr(String(name), value); }
-    getAttribute(name) { const v = this._attrs.get(String(name).toLowerCase()); return v === undefined ? (this._attrs.get(name) ?? null) : v; }
+    getAttribute(name) {
+      const v = this._attrs.get(String(name).toLowerCase());
+      if (v !== undefined) return v;
+      if (this._attrs.has(name)) return this._attrs.get(name);
+      return this._rust ? (flush(), host.attr(this._id, String(name)) ?? null) : null;
+    }
     getAttributeNS(_ns, name) { return this.getAttribute(name); }
     hasAttribute(name) { return this.getAttribute(name) !== null; }
     removeAttribute(name) { this._removeAttr(String(name).toLowerCase()); this._removeAttr(String(name)); }
@@ -842,7 +857,10 @@
     get style() {
       if (!this._style) {
         this._style = makeStyle(this);
-        this._style._parse(this._attrs.get("style"));
+        this._style._parse(this.getAttribute("style"));
+      } else if (this._rust && !this._attrs.has("style")) {
+        // The `.rsx` rewrites it on every render: read as it is now.
+        this._style._parse(this.getAttribute("style"));
       }
       return this._style;
     }
@@ -866,9 +884,14 @@
     _getLive(name, fallback) { return name in this._live ? this._live[name] : fallback; }
     _setLive(name, value) {
       this._live[name] = value;
-      emit(["sp", this._id, name, value, 0]);
+      // A script's write is never an answer to an older keystroke (that
+      // check is for the runtime's renders): it always lands.
+      emit(["sp", this._id, name, value, Number.MAX_SAFE_INTEGER]);
     }
-    get value() { return this._getLive("value", this.getAttribute("value") || ""); }
+    get value() {
+      if (this._rust && !("value" in this._live)) { flush(); return host.fieldValue(this._id) ?? (this.getAttribute("value") || ""); }
+      return this._getLive("value", this.getAttribute("value") || "");
+    }
     set value(v) { this._setLive("value", v == null ? "" : String(v)); }
     get checked() { return this._getLive("checked", this.hasAttribute("checked")); }
     set checked(v) { this._setLive("checked", !!v); }
@@ -892,6 +915,21 @@
     set title(v) { this.setAttribute("title", v); }
     get placeholder() { return this.getAttribute("placeholder") || ""; }
     set placeholder(v) { this.setAttribute("placeholder", v); }
+    // A range or number field's bounds, as a browser reflects them.
+    get min() { return this.getAttribute("min") || ""; }
+    set min(v) { this.setAttribute("min", v); }
+    get max() { return this.getAttribute("max") || ""; }
+    set max(v) { this.setAttribute("max", v); }
+    get step() { return this.getAttribute("step") || ""; }
+    set step(v) { this.setAttribute("step", v); }
+    get valueAsNumber() { const v = this.value; return v === "" ? NaN : Number(v); }
+    set valueAsNumber(n) { this.value = String(n); }
+    get required() { return this.hasAttribute("required"); }
+    set required(v) { this.toggleAttribute("required", !!v); }
+    get readOnly() { return this.hasAttribute("readonly"); }
+    set readOnly(v) { this.toggleAttribute("readonly", !!v); }
+    get maxLength() { const m = this.getAttribute("maxlength"); return m === null ? -1 : Number(m); }
+    set maxLength(v) { this.setAttribute("maxlength", String(v)); }
     get htmlFor() { return this.getAttribute("for") || ""; }
     set htmlFor(v) { this.setAttribute("for", v); }
     get selectionStart() { return this.value.length; }
@@ -1872,9 +1910,30 @@
         out.push(...part);
         if (first && out.length) return out.slice(0, 1);
       }
-      return out;
+      // The page's `.rsx` made nodes this side has never seen: the
+      // document as Blitz holds it answers for them, in tree order.
+      const all = fromHost(-1, selector);
+      if (!all) return out;
+      for (const el of out) if (!all.includes(el)) all.push(el);
+      return first ? all.slice(0, 1) : all;
     }
     return queryIn(root, selector, first, false);
+  }
+  // Matches in Blitz's document (under the node `scope`, or everywhere for
+  // -1), as elements; null when Stylo cannot read the selector.
+  function fromHost(scope, selector) {
+    flush();
+    let ids = null;
+    try { ids = host.queryAll(scope, String(selector)); } catch (_) { return null; }
+    return ids ? ids.map((id) => rustNode(id)) : null;
+  }
+  // A node the `.rsx` made, seen from here: its attributes, text, value and
+  // family are read from the document.
+  function rustNode(id) {
+    if (byId.has(id)) return byId.get(id);
+    const el = adopt(id);
+    el._rust = true;
+    return el;
   }
   function queryIn(root, selector, first, self) {
     const out = [];

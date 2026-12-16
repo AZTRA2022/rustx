@@ -27,6 +27,16 @@ impl NetProvider for Files {
             // shortcut: no network yet; the page's remote resources stay unloaded.
             return handler.error(href, "remote resources are not loaded".into());
         }
+        // A file the application granted the page (`rustx::files::url`),
+        // as the webview's scheme serves it.
+        if let Some(rest) = url.path().strip_prefix(rustx_webview::files::PATH) {
+            let answer = rustx_webview::files::serve(rest, None, false);
+            return if answer.status == 200 {
+                handler.bytes(href, Bytes::from(answer.body))
+            } else {
+                handler.error(href, format!("{}", answer.status))
+            };
+        }
         let served = rustx_webview::assets::serve(&self.root, url.path());
         if served.status == 200 {
             handler.bytes(href, Bytes::from(served.body));
