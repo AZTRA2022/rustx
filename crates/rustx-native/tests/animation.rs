@@ -65,3 +65,62 @@ fn a_transition_runs_when_a_class_changes() {
     assert!((0.3..0.7).contains(&half), "half way: {half}");
     assert!(end > 0.95, "arrives: {end}");
 }
+
+fn height(doc: &mut rustx_native::NativeDoc, ms: u64) -> f32 {
+    let mut inner = doc.inner_mut();
+    inner.resolve_frame(at(ms));
+    let node = inner.query_selector("#box").ok().flatten().expect("the box");
+    inner.get_client_bounding_rect(node).map_or(f32::NAN, |r| r.height as f32)
+}
+
+/// Radix's accordion as tw-animate-css animates it: from 0 to the height
+/// Radix measured, then the element's own (auto) height once it ends.
+#[test]
+fn an_accordion_opens_to_its_measured_height_and_keeps_it() {
+    let html = blitz_html::HtmlDocument::from_html(
+        "<html><head><style>@keyframes accordion-down { from { height: 0; } to { height: var(--radix-accordion-content-height,var(--bits-accordion-content-height,auto)); } } #box { overflow: hidden; animation: accordion-down var(--tw-animation-duration,var(--tw-duration,.2s))var(--tw-ease,ease-out)var(--tw-animation-delay,0s)var(--tw-animation-iteration-count,1)var(--tw-animation-direction,normal)var(--tw-animation-fill-mode,none) }</style></head><body><div id=box style=\"--radix-accordion-content-height: 80px\"><div style=\"height: 80px\"></div></div></body></html>",
+        Default::default(),
+    );
+    let mut doc = rustx_native::NativeDoc::new(html);
+    let start = height(&mut doc, 0);
+    let half = height(&mut doc, 100);
+    let end = height(&mut doc, 600);
+    let later = height(&mut doc, 2000);
+    eprintln!("height at 0, 100, 600, 2000 ms: {start} {half} {end} {later}");
+    assert!(start < 5.0, "{start}");
+    assert!((later - 80.0).abs() < 0.5, "{later}");
+}
+
+/// Radix stops the opening animation of an accordion that starts open: it
+/// writes `animation-name: none` once the element has been styled with it.
+/// The animation is gone, and the element has its own height.
+#[test]
+fn an_animation_cancelled_by_animation_name_none_lets_go_of_the_value() {
+    use serde_json::json;
+    let html = blitz_html::HtmlDocument::from_html(
+        "<html><head><style>@keyframes grow { from { height: 0; } to { height: var(--h, auto); } } .open { overflow: hidden; animation: grow .2s ease-out }</style></head><body><div id=app></div></body></html>",
+        Default::default(),
+    );
+    let mut doc = rustx_native::NativeDoc::new(html);
+    doc.apply(&[
+        json!(["by", 1, "app"]),
+        json!(["el", 2, "div"]),
+        json!(["sa", 2, "id", "box"]),
+        json!(["sa", 2, "class", "open"]),
+        json!(["el", 3, "div"]),
+        json!(["sa", 3, "style", "height: 80px"]),
+        json!(["ap", 2, 3]),
+        json!(["ap", 1, 2]),
+    ]);
+    let first = height(&mut doc, 0);
+    doc.apply(&[json!(["sa", 2, "style", "transition-duration:0s;animation-name:none"])]);
+    // The frame that cancels it still shows it (Stylo samples before it
+    // cancels, as in Servo); the next one does not, and asks for that frame.
+    let _cancelling = height(&mut doc, 16);
+    assert!(doc.inner().is_animating(), "one more frame is asked for");
+    let next = height(&mut doc, 32);
+    let later = height(&mut doc, 2000);
+    eprintln!("height at 0, 32, 2000 ms: {first} {next} {later}");
+    assert!((next - 80.0).abs() < 0.5, "{next}");
+    assert!((later - 80.0).abs() < 0.5, "{later}");
+}

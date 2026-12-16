@@ -52,6 +52,13 @@ impl crate::document::BaseDocument {
             .flush(&guards)
             .process_style(root, Some(&self.snapshots));
 
+        // rustx patch: see `restyle_after_cancel` below.
+        for node_id in std::mem::take(&mut self.restyle_after_cancel) {
+            if let Some(node) = self.nodes.get_mut(node_id) {
+                node.set_restyle_hint(RestyleHint::RESTYLE_SELF);
+            }
+        }
+
         // Mark actively animating nodes as dirty
         let mut sets = self.animations.sets.write();
         for (key, set) in sets.iter_mut() {
@@ -154,6 +161,21 @@ impl crate::document::BaseDocument {
         self.snapshots.clear();
 
         let mut sets = self.animations.sets.write();
+        // rustx patch: an animation or transition cancelled during this
+        // traversal (`animation-name: none`, a class removed) was cascaded
+        // into the style just computed, as Stylo samples it before it
+        // processes the new animations. Servo restyles such an element on
+        // its next tick; without that the element keeps the value of the
+        // frame it was cancelled at for good (an accordion Radix opens
+        // without animation stays 0 px high).
+        let mut cancelled = Vec::new();
+        for (key, set) in sets.iter() {
+            if set.animations.iter().any(|a| a.state == AnimationState::Canceled)
+                || set.transitions.iter().any(|t| t.state == AnimationState::Canceled)
+            {
+                cancelled.push(key.node);
+            }
+        }
         for set in sets.values_mut() {
             set.clear_canceled_animations();
             for animation in set.animations.iter_mut() {
@@ -183,6 +205,11 @@ impl crate::document::BaseDocument {
             }
         }
         self.has_active_animations = sets.values().any(|state| state.needs_animation_ticks());
+        drop(sets);
+        self.restyle_after_cancel
+            .extend(cancelled.iter().map(|node| NodeId::from_u64(node.id() as u64)));
+        // One more frame, to style them without what was cancelled.
+        self.has_active_animations |= !cancelled.is_empty();
 
         // Maybe run garbage collection. Stylo has internal to determine whether to run or not.
         self.stylist.rule_tree().maybe_gc();

@@ -22,13 +22,26 @@ source with the same `[patch.crates-io]`. To be proposed upstream (DioxusLabs/ta
 
 ## blitz-dom 0.3.0-beta.7
 
-One change, in `src/node/node.rs` (`Node::hit`): an element whose transform
+Two changes.
+
+In `src/node/node.rs` (`Node::hit`): an element whose transform
 is not invertible (`scale(0)`, `scaleX(0)`, which motion and CSS animations
 start from) is not hit, nor is anything in it. The inverse of such a
 transform is NaN; every bounds comparison with NaN is false, so the box
 matched every point of the window and took every click (a 2 px scroll
 progress bar at `scaleX(0)` swallowed the clicks of the page under it).
 To be proposed upstream (DioxusLabs/blitz).
+
+In `src/stylo/traversal.rs` (`resolve_stylist`, with a field
+`restyle_after_cancel` in `src/document.rs`): an element whose CSS
+animation or transition is cancelled is restyled at the next frame. Stylo
+samples the animations before it processes the new style, so the style
+computed in the traversal that cancels one still holds the cancelled
+animation's value; Servo restyles such an element on its next tick, and
+Blitz never did, so the element kept that value for good. Radix opens an
+accordion that starts open by writing `animation-name: none`, which left
+it 0 px high with its content clipped. Test:
+`crates/rustx-native/tests/animation.rs`. To be proposed upstream.
 
 ## blitz-paint 0.3.0-beta.7
 

@@ -529,6 +529,16 @@ impl Session {
                         Some(r) => println!("rect <{name} class=\"{class:.120}\"> {:.0},{:.0} {:.0}x{:.0}", r.x, r.y, r.width, r.height),
                         None => println!("rect <{name} class=\"{class:.120}\"> not laid out"),
                     }
+                    // What decides a size that looks wrong: the inline
+                    // style and the animation Stylo resolved.
+                    let inline = node.element_data().and_then(|e| e.attr(blitz_dom::local_name!("style"))).unwrap_or("");
+                    if !inline.is_empty() {
+                        println!("     style=\"{inline:.200}\"");
+                    }
+                    let animation = doc.resolved_style_value(id, "animation-name");
+                    if !animation.is_empty() && animation != "none" {
+                        println!("     animation-name: {animation}, height: {}", doc.resolved_style_value(id, "height"));
+                    }
                 }
                 Ok(())
             }
