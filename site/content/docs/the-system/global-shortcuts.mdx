@@ -156,3 +156,20 @@ fn Settings() -> Element {
     return <input value={keys.clone()} onInput={move |event| keys = event.value} />;
 }
 ```
+
+## On each system
+
+- **Windows**: `RegisterHotKey`.
+- **Linux, X11**: `XGrabKey` on the root window, as XFCE, Cinnamon and
+  Tauri's `global-hotkey` do, with and without Num Lock and Caps Lock so
+  that neither stops the combination. Checked on CI under Xvfb: a key
+  pressed through XTest is counted, a second `listen` of the same
+  combination is `Busy`, and dropping the first frees it.
+- **Linux, Wayland**: refused with `OsError::Unsupported`. A Wayland
+  client may not hear another client's keyboard; the way is the
+  `org.freedesktop.portal.GlobalShortcuts` portal, not written yet.
+  XWayland is not used as a fallback: it only sees keys while an X window
+  has focus, which is a shortcut that works sometimes.
+- **macOS**: not written yet (`OsError::Unsupported`).
+
+`shortcut::supported()` says whether this build has an implementation.
