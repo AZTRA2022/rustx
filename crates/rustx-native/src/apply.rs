@@ -66,6 +66,10 @@ enum JsTask {
 pub(crate) const ADOPTED_BASE: u64 = 1 << 39;
 pub(crate) const JS_BASE: u64 = 1 << 40;
 
+/// The error for a node of JavaScript's that is no longer in the document:
+/// skipped, not a failure (see `apply`).
+const GONE: &str = "a node the page made, freed with its container:";
+
 const SVG_TAGS: &[&str] = &[
     "svg",
     "g",
@@ -260,6 +264,11 @@ impl NativeDoc {
                     applied += 1;
                     self.applied += 1;
                 }
+                // A node JavaScript made that went with a container rustx
+                // removed (a route left, a React island unmounted): Blitz
+                // freed it, the page may still hold it and change it, as a
+                // browser lets it change a detached node. Nothing to show.
+                Err(why) if why.starts_with(GONE) => {}
                 Err(why) => crate::headless::failed(format_args!("{why}: {op}")),
             }
         }
@@ -268,10 +277,13 @@ impl NativeDoc {
 
     fn node(&self, op: &Json, at: usize) -> Result<NodeId, String> {
         let id = op.get(at).and_then(Json::as_u64).ok_or("no node id")?;
-        self.ids
-            .get(&id)
-            .copied()
-            .ok_or_else(|| format!("unknown node {id}"))
+        self.ids.get(&id).copied().ok_or_else(|| {
+            if id >= JS_BASE {
+                format!("{GONE} {id}")
+            } else {
+                format!("unknown node {id}")
+            }
+        })
     }
 
     /// A text node or a comment has no children: Blitz panics on one, a
