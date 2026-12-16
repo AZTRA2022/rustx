@@ -1,0 +1,21 @@
+# Patched dependencies
+
+## taffy 0.16.1
+
+One change, in `src/compute/grid/track_sizing.rs` (`track_sizing_algorithm`,
+step 11.6 Maximise Tracks): under a min-content constraint in the block axis,
+tracks are maximised as under a max-content one. The min-content block size of
+a grid container is its max-content block size; the expansion steps of the
+same function already map it that way, but `maximise_tracks` still saw zero
+free space.
+
+What it fixes: a grid that is a flex item in a column (`display: flex;
+flex-direction: column`), whose rows are `auto` and whose items are scroll
+containers (`overflow: hidden`, as shadcn's `Card`). When the flex algorithm
+asks for the grid's automatic minimum size, every row came back at zero, the
+grid was shrunk below its content and the cards were cut. Browsers size those
+rows to their content. Test: `crates/rustx-native/tests/layout.rs`,
+`a_grid_of_clipped_cards_keeps_its_rows_in_a_flex_column`.
+
+The patch applies to this workspace and to applications that build rustx from
+source with the same `[patch.crates-io]`. To be proposed upstream (DioxusLabs/taffy).
