@@ -475,7 +475,10 @@ jobs:
         run: |
           set -u
           export MSYS_NO_PATHCONV=1
-          exe=$(ls dist/counter-*-windows/counter.exe)
+          # The packaged counter is native and needs no web view: this is the
+          # webview build of the same application.
+          (cd apps/counter && cargo build --no-default-features --features webview --target-dir ../../target/webview-counter)
+          exe=target/webview-counter/debug/counter.exe
           mkdir -p "$RUNNER_TEMP/no-runtime"
           export WEBVIEW2_BROWSER_EXECUTABLE_FOLDER="$(cygpath -w "$RUNNER_TEMP/no-runtime")"
           export RUSTX_BOOTSTRAP=auto

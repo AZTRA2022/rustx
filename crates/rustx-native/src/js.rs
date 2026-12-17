@@ -176,7 +176,10 @@ impl Js {
     pub(crate) fn start(doc: &mut NativeDoc, scripts: &[String]) -> Option<Js> {
         crate::mark("js: before engine");
         let rt = Runtime::new().ok()?;
-        rt.set_max_stack_size(1024 * 1024);
+        // 4 MB of the 8 MB the main thread is given everywhere (Windows: by
+        // .cargo/config.toml): React with Radix needs more than 1 MB in a
+        // debug build on Windows, whose frames are larger.
+        rt.set_max_stack_size(4 * 1024 * 1024);
         let ctx = Context::full(&rt).ok()?;
         let js = Js { ctx, rt };
         let ok = js.call(doc, "page scripts", |ctx| {
