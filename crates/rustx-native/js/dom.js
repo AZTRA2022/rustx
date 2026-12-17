@@ -3428,7 +3428,10 @@
       if (g.__rustx_profile && host.now() - a > 2) host.log("warn", `profile: event ${type} on <${(node.localName || "#")}${node.className ? "." + String(node.className).split(" ")[0] : ""}> dispatch ${(b - a).toFixed(1)} ms, settle ${(host.now() - b).toFixed(1)} ms`);
     },
     // Due timers and animation frames. Returns ms to the next one, or -1.
-    tick(now) {
+    // `budget`: the ms the timers may take this frame; the due timers left
+    // when it is spent (at least one runs) wait for the next frame, so a
+    // burst of them never holds the window's paint.
+    tick(now, budget) {
       // Sources that ended, contexts whose state changed (js/audio.js).
       if (g.__rustx_audio_events) g.__rustx_audio_events();
       // Media elements: GStreamer's news, the newest frames.
@@ -3455,8 +3458,12 @@
         try { fn(now); } catch (e) { reportError(e); }
         if (P && clock() - a > 2) host.log("warn", `profile: rAF ${(clock() - a).toFixed(1)} ms: ${where(fn)}`);
       }
+      const deadline = budget > 0 ? host.now() + budget : Infinity;
+      let ran = 0, deferred = false;
       for (const [id, t] of Array.from(timers)) {
         if (t.at > now) continue;
+        if (ran > 0 && host.now() > deadline) { deferred = true; break; }
+        ran++;
         if (t.repeat) t.at = now + Math.max(1, t.ms);
         else timers.delete(id);
         const a = P && clock();
@@ -3475,7 +3482,7 @@
         const t4 = clock();
         if (t4 - t0 > 2) host.log("warn", `profile: tick ${(t4 - t0).toFixed(1)} ms: callbacks ${(t1 - t0).toFixed(1)} (${due.length} rAF, ${timers.size} timers), resizes ${(t2 - t1).toFixed(1)}, settle ${(t3 - t2).toFixed(1)}, canvases ${(t4 - t3).toFixed(1)}`);
       }
-      let next = frames.length ? 16 : -1;
+      let next = deferred ? 0 : frames.length ? 16 : -1;
       if (pendingImages.size) next = next < 0 ? 50 : Math.min(next, 50);
       for (const t of timers.values()) {
         const ms = Math.max(0, t.at - host.now());

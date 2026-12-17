@@ -37,6 +37,42 @@ time leaves out what the graphics chip does.
 - **Idle.** rustx draws only when something changed: no timer runs while
   the window is still. GPUI refreshes every 16 ms.
 
+## Latency: from a click to the screen
+
+`RUSTX_LATENCY_LOG=1` prints, for each click, key or wheel turn, where its
+milliseconds went until the paint that showed its effect was presented: the
+frame that ran its handlers, how long the frame pacing held the paint, the
+raster and the present. A click counts from the button's release, when it
+acts; a key from its press.
+
+```text
+rustx-native latency: click 1.9 ms to the screen: frame 0.3 ms, held 0.0 ms, paint taken 0.9 ms, raster 1.0 ms, present 0.0 ms
+```
+
+20 clicks on `counter-rustx`, same machine:
+
+| | median | p95 | worst |
+|---|---|---|---|
+| 0.6 (a paint waits until 16.6 ms after the last one) | 5.3 ms | 6.1 ms | 18.4 ms |
+| 0.7 (a person's input is never held by the pacing) | **1.9 ms** | **2.2 ms** | **2.2 ms** |
+
+The screen then adds its own refresh, up to 16.7 ms at 60 Hz, for every
+program alike. GPUI has no equivalent log, so it is not in this table.
+
+Three more things keep a frame on time:
+
+- **Timers have a budget.** Due timers stop after 8 ms in a frame (at least
+  one runs); the rest run in the next frame, so a burst of them never holds
+  the paint.
+- **Endless scripts are stopped.** An event handler or timer that runs 10 s
+  without returning to the window (`RUSTX_LONG_TASK_MS` to change it) is
+  interrupted and reported; the page carries on. Start-up scripts and first
+  renders are not limited.
+- **Style is computed in parallel** on machines with more than two cores
+  (`RUSTX_STYLE_THREADS=0` to keep it on the window's thread): a theme
+  switch over 9,000 elements styles in 6.9 ms instead of 11 on 4 cores, for
+  0.2 MB of memory.
+
 ## Measuring again
 
 ```sh

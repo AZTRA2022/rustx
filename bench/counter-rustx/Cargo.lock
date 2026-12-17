@@ -88,23 +88,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "anyrender_vello_cpu"
-version = "0.20.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fd9b8ee302a2072fddb9c45ffc891e9acf1fae75dab4734c4a4b4f4cb4b6ff0f"
-dependencies = [
- "anyrender",
- "bytemuck",
- "color",
- "debug_timer",
- "glifo",
- "kurbo",
- "peniko",
- "vello_common",
- "vello_cpu",
-]
-
-[[package]]
 name = "app_units"
 version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -298,102 +281,6 @@ name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
-
-[[package]]
-name = "blitz-dom"
-version = "0.3.0-beta.7"
-dependencies = [
- "app_units",
- "atomic_refcell",
- "bitflags 2.13.2",
- "blitz-traits",
- "color",
- "cssparser",
- "cursor-icon",
- "debug_timer",
- "euclid",
- "html-escape",
- "icu_properties",
- "image",
- "keyboard-types",
- "kurbo",
- "linebender_resource_handle",
- "markup5ever",
- "objc2",
- "parlance",
- "parley",
- "parley_web",
- "percent-encoding",
- "png 0.18.1",
- "rayon",
- "selectors",
- "skrifa",
- "slotmap",
- "smallvec",
- "stylo",
- "stylo_dom",
- "stylo_static_prefs",
- "stylo_taffy",
- "stylo_traits",
- "svgtypes",
- "taffy",
- "thin-vec",
- "url",
- "usvg",
- "wuff",
-]
-
-[[package]]
-name = "blitz-html"
-version = "0.3.0-beta.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "87cd3cd98dcd00d8361dbd4880d216ac5a762e0f6fd1dbce1d037448984226ef"
-dependencies = [
- "blitz-dom",
- "blitz-traits",
- "html5ever",
- "xml5ever",
-]
-
-[[package]]
-name = "blitz-paint"
-version = "0.3.0-beta.7"
-dependencies = [
- "anyrender",
- "anyrender_svg",
- "blitz-dom",
- "blitz-traits",
- "bytemuck",
- "color",
- "kurbo",
- "parley",
- "peniko",
- "skrifa",
- "smallvec",
- "stylo",
- "taffy",
-]
-
-[[package]]
-name = "blitz-shell"
-version = "0.3.0-beta.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b950cf9cf2d64c230657e5da565ddb33da9ddb864ae41e23ac8c25d5aceb999"
-dependencies = [
- "android-activity",
- "anyrender",
- "atomic_refcell",
- "blitz-dom",
- "blitz-paint",
- "blitz-traits",
- "futures-util",
- "keyboard-types",
- "url",
- "wasm-bindgen",
- "web-sys",
- "web-time",
- "winit",
-]
 
 [[package]]
 name = "blitz-traits"
@@ -2495,8 +2382,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "rustx-anyrender-vello-cpu"
+version = "0.20.0"
+dependencies = [
+ "anyrender",
+ "bytemuck",
+ "color",
+ "debug_timer",
+ "glifo",
+ "kurbo",
+ "peniko",
+ "rustx-vello-cpu",
+ "vello_common",
+]
+
+[[package]]
 name = "rustx-app"
-version = "0.5.3"
+version = "0.6.1"
 dependencies = [
  "rustx-dom",
  "rustx-macro",
@@ -2507,8 +2409,100 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustx-blitz-dom"
+version = "0.3.0-beta.7"
+dependencies = [
+ "app_units",
+ "atomic_refcell",
+ "bitflags 2.13.2",
+ "blitz-traits",
+ "color",
+ "cssparser",
+ "cursor-icon",
+ "debug_timer",
+ "euclid",
+ "html-escape",
+ "icu_properties",
+ "image",
+ "keyboard-types",
+ "kurbo",
+ "linebender_resource_handle",
+ "markup5ever",
+ "objc2",
+ "parlance",
+ "parley",
+ "parley_web",
+ "percent-encoding",
+ "png 0.18.1",
+ "rayon",
+ "rustx-stylo-taffy",
+ "rustx-taffy",
+ "selectors",
+ "skrifa",
+ "slotmap",
+ "smallvec",
+ "stylo",
+ "stylo_dom",
+ "stylo_static_prefs",
+ "stylo_traits",
+ "svgtypes",
+ "thin-vec",
+ "url",
+ "usvg",
+ "wuff",
+]
+
+[[package]]
+name = "rustx-blitz-html"
+version = "0.3.0-beta.7"
+dependencies = [
+ "blitz-traits",
+ "html5ever",
+ "rustx-blitz-dom",
+ "xml5ever",
+]
+
+[[package]]
+name = "rustx-blitz-paint"
+version = "0.3.0-beta.7"
+dependencies = [
+ "anyrender",
+ "anyrender_svg",
+ "blitz-traits",
+ "bytemuck",
+ "color",
+ "kurbo",
+ "parley",
+ "peniko",
+ "rustx-blitz-dom",
+ "rustx-taffy",
+ "skrifa",
+ "smallvec",
+ "stylo",
+]
+
+[[package]]
+name = "rustx-blitz-shell"
+version = "0.3.0-beta.7"
+dependencies = [
+ "android-activity",
+ "anyrender",
+ "atomic_refcell",
+ "blitz-traits",
+ "futures-util",
+ "keyboard-types",
+ "rustx-blitz-dom",
+ "rustx-blitz-paint",
+ "url",
+ "wasm-bindgen",
+ "web-sys",
+ "web-time",
+ "winit",
+]
+
+[[package]]
 name = "rustx-compiler"
-version = "0.5.3"
+version = "0.6.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2516,11 +2510,11 @@ dependencies = [
 
 [[package]]
 name = "rustx-dom"
-version = "0.5.3"
+version = "0.6.1"
 
 [[package]]
 name = "rustx-macro"
-version = "0.5.3"
+version = "0.6.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2529,14 +2523,9 @@ dependencies = [
 
 [[package]]
 name = "rustx-native"
-version = "0.5.3"
+version = "0.6.1"
 dependencies = [
  "anyrender",
- "anyrender_vello_cpu",
- "blitz-dom",
- "blitz-html",
- "blitz-paint",
- "blitz-shell",
  "blitz-traits",
  "bytemuck",
  "keyboard-types",
@@ -2545,6 +2534,11 @@ dependencies = [
  "parley",
  "peniko",
  "png 0.17.16",
+ "rustx-anyrender-vello-cpu",
+ "rustx-blitz-dom",
+ "rustx-blitz-html",
+ "rustx-blitz-paint",
+ "rustx-blitz-shell",
  "rustx-os",
  "rustx-webview",
  "serde_json",
@@ -2557,7 +2551,7 @@ dependencies = [
 
 [[package]]
 name = "rustx-os"
-version = "0.5.3"
+version = "0.6.1"
 dependencies = [
  "flate2",
  "objc2",
@@ -2568,8 +2562,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustx-stylo-taffy"
+version = "0.3.0-beta.7"
+dependencies = [
+ "bitflags 2.13.2",
+ "rustx-taffy",
+ "stylo",
+ "stylo_atoms",
+]
+
+[[package]]
+name = "rustx-taffy"
+version = "0.16.1"
+dependencies = [
+ "serde",
+ "slotmap",
+ "smallvec",
+]
+
+[[package]]
+name = "rustx-vello-cpu"
+version = "0.5.0"
+dependencies = [
+ "bytemuck",
+ "fearless_simd",
+ "fearless_simd_macros",
+ "glifo",
+ "hashbrown",
+ "vello_common",
+]
+
+[[package]]
 name = "rustx-webview"
-version = "0.5.3"
+version = "0.6.1"
 dependencies = [
  "rustx-dom",
  "rustx-os",
@@ -3066,18 +3091,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "stylo_taffy"
-version = "0.3.0-beta.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5dd6b776d102f11412332558d977f16ee2fd212f5d1c98a597ffebb5e550f25d"
-dependencies = [
- "bitflags 2.13.2",
- "stylo",
- "stylo_atoms",
- "taffy",
-]
-
-[[package]]
 name = "stylo_traits"
 version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3151,15 +3164,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
-]
-
-[[package]]
-name = "taffy"
-version = "0.16.1"
-dependencies = [
- "serde",
- "slotmap",
- "smallvec",
 ]
 
 [[package]]
@@ -3551,18 +3555,6 @@ dependencies = [
  "png 0.18.1",
  "smallvec",
  "thiserror 2.0.21",
-]
-
-[[package]]
-name = "vello_cpu"
-version = "0.5.0"
-dependencies = [
- "bytemuck",
- "fearless_simd",
- "fearless_simd_macros",
- "glifo",
- "hashbrown",
- "vello_common",
 ]
 
 [[package]]
