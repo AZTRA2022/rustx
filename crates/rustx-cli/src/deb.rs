@@ -79,8 +79,11 @@ pub const NATIVE_NEEDS: &str = "libc6, libgcc-s1, libfontconfig1, libxkbcommon0,
 /// The dependencies of the program at `binary`: WebKitGTK's if it links
 /// the system webview, the native engine's otherwise.
 pub fn needs_of(binary: &Path) -> &'static str {
+    // The library's file name, as the dynamic section names it: a message
+    // that tells the user which package to install says
+    // `libwebkit2gtk-4.1-0`, and is in every binary rustx-os is in.
     let links_webkit = std::fs::read(binary)
-        .map(|bytes| bytes.windows(15).any(|w| w == b"libwebkit2gtk-4"))
+        .map(|bytes| bytes.windows(21).any(|w| w == b"libwebkit2gtk-4.1.so."))
         .unwrap_or(true);
     let links_gstreamer = std::fs::read(binary)
         .map(|bytes| bytes.windows(16).any(|w| w == b"libgstreamer-1.0"))
@@ -457,7 +460,12 @@ mod needs {
         let dir = std::env::temp_dir().join(format!("rustx-deb-needs-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (native, webview) = (dir.join("native"), dir.join("webview"));
-        std::fs::write(&native, b"\x7fELF ... libfontconfig.so.1 libasound.so.2").unwrap();
+        // The native engine carries rustx-os's message naming the package.
+        std::fs::write(
+            &native,
+            b"\x7fELF ... libfontconfig.so.1 libasound.so.2 install `libwebkit2gtk-4.1-0`",
+        )
+        .unwrap();
         std::fs::write(
             &webview,
             b"\x7fELF ... libwebkit2gtk-4.1.so.0 libgtk-3.so.0",

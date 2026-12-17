@@ -1981,6 +1981,9 @@
   // family are read from the document.
   // A text node the `.rsx` made, seen from here (no node is created).
   function rustText(id, data) {
+    // The same object each time, with the document's current text.
+    const known = nodeById(id);
+    if (known !== undefined) { known._data = String(data); return known; }
     const text = new Node(3, "#text", id);
     Object.setPrototypeOf(text, Text.prototype);
     text._data = String(data);
@@ -1999,7 +2002,7 @@
         let family = [];
         try { family = JSON.parse(host.familyOf(el._id)); } catch (_) {}
         return family.map((entry) => {
-          const child = typeof entry === "number" ? (nodeById(entry) || rustNode(entry)) : (nodeById(entry[0]) || rustText(entry[0], entry[1]));
+          const child = typeof entry === "number" ? (nodeById(entry) || rustNode(entry)) : rustText(entry[0], entry[1]);
           if (!child.parentNode) child.parentNode = el;
           return child;
         });
@@ -2160,6 +2163,10 @@
   function documentRoots(doc) {
     const roots = [doc];
     for (const el of adoptedRoots) {
+      // A node the `.rsx` made is found in Blitz's document (`fromHost`),
+      // where it is only while it is on screen: searched from here, one
+      // the page had read once stayed findable after it was taken away.
+      if (el._rust) continue;
       let top = el;
       while (top.parentNode) top = top.parentNode;
       if (top !== doc && !roots.includes(top)) roots.push(top);
