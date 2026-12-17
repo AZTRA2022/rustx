@@ -1,0 +1,62 @@
+---
+title: "Performance: rustx and GPUI"
+description: "The same counter written with rustx and with GPUI, Zed's UI framework: program size, memory, start-up and CPU, measured on one machine, and how to measure them again."
+---
+
+The repository's `bench/` folder holds the same window twice: a title, a
+number, and a button that adds one. `counter-rustx` is a `.rsx` page on the
+native engine; `counter-gpui` is the same layout in GPUI 0.3, the framework
+Zed is written with. Both are built with the same release profile
+(`opt-level = "s"`, fat LTO, one codegen unit, stripped), so what differs is
+the framework.
+
+## The numbers
+
+Measured on an HP ProBook 450 G1 (Intel Core i5 Haswell, HD Graphics 4600,
+7 GB of memory), Debian-based Linux under X11 with Xfwm4, a 360×240 window.
+rustx paints on the CPU (Vello CPU); GPUI on this machine draws through
+OpenGL (wgpu picked it; the chip's Vulkan driver is incomplete), so its CPU
+time leaves out what the graphics chip does.
+
+| | rustx (`native-core`) | rustx (`native`) | GPUI 0.3 |
+|---|---|---|---|
+| Program size | **15.4 MB** | 20.6 MB | 16.9 MB |
+| Memory (RSS) once shown | **26.9 MB** | 28.8 MB | 116 MB |
+| of which private (anonymous) | **8.1 MB** | 8.3 MB | 33 MB |
+| CPU to start and show the window | **70 ms** | 70 ms | 300 ms |
+| CPU over 10 s of doing nothing | **0 ms** | 0 ms | 70 ms |
+| CPU for 200 clicks (30 ms apart) | 540 ms | **520 ms** | 960 ms |
+| Threads | **3** | 3 | 18 |
+
+- **Size.** `native` links QuickJS, WebGL and Web Audio for npm components;
+  a program whose pages are all `.rsx` can leave them out with `native-core`
+  ([Engines](/docs/getting-started/engines)).
+- **Memory.** Most of GPUI's is the graphics driver (Mesa and LLVM, mapped
+  from disk); its private memory is four times rustx's. Most of rustx's is
+  the program's own code, read from disk as it runs.
+- **Idle.** rustx draws only when something changed: no timer runs while
+  the window is still. GPUI refreshes every 16 ms.
+
+## Measuring again
+
+```sh
+cd bench/counter-rustx && cargo build --release
+cd bench/counter-gpui  && cargo build --release   # needs libxkbcommon-x11-dev
+```
+
+Start each, then read `/proc/<pid>/status` (`VmRSS`, `RssAnon`) and the
+CPU time in `/proc/<pid>/stat` (fields 14 and 15, in clock ticks) before and
+after what you measure. The clicks above were sent with XTest, 200 at the
+button's centre, and both windows read 200 at the end.
+
+## What was found on the way
+
+Comparing the two found three costs in rustx, fixed since:
+
+- Vello CPU's glyph atlas allocated a 4096×4096 page (64 MiB) at the first
+  glyph drawn: the counter then took 90 MB. Pages are now 1024² and added as
+  they fill.
+- Nodes a page's scripts removed stayed in the engine's node table, which
+  every frame walks: a window got slower the longer it was used.
+- A tooltip repainted the whole window and re-ran layout for each of the
+  ~150 geometry reads floating-ui makes to place it.

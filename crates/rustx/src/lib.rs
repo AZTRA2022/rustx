@@ -974,7 +974,7 @@ impl App {
     /// Open the window and run until it closes.
     pub fn run(self) -> Result<(), Error> {
         // The native engine draws the window unless `RUSTX_ENGINE=webview`.
-        #[cfg(feature = "native")]
+        #[cfg(feature = "native-core")]
         rustx_native::install();
         let outcome = self.inner.run();
         // A machine without the web view runtime: say so natively, install it

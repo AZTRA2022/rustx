@@ -82,3 +82,12 @@ reading geometry forces a resolve per read, all at the same frame time, so an
 infinite animation anywhere on the page (a shimmering text) made each read a
 restyle and a relayout. Nodes are now marked once per animation time: at the
 same time their animated values are the same.
+
+## vello_cpu: glyph atlas pages of 1024², not 4096²
+
+`vello_cpu` 0.5.0, vendored whole for two lines. `render.rs`
+(`DEFAULT_GLYPH_ATLAS_SIZE`, `GLYPH_ATLAS_PAGES`) and `text.rs`
+(`GlyphAtlasResources::with_config`): the glyph atlas allocated a 4096×4096
+RGBA page at the first glyph drawn, 64 MiB resident for any window with text
+(a counter: 90 MB, 64 of them this page). Pages are now 1024² (4 MiB), up to
+16 of them, added as they fill: the same ceiling, paid only when used.

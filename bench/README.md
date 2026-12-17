@@ -10,4 +10,4 @@ cd bench/counter-rustx && cargo build --release
 cd bench/counter-gpui  && cargo build --release
 ```
 
-What is measured, and how, is in the docs: `site/content/docs/…/performance.mdx`.
+What is measured, and how, is in the docs: `site/content/docs/getting-started/performance.mdx`.
