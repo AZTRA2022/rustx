@@ -165,6 +165,33 @@ pub(crate) fn install() {
     probe();
 }
 
+/// The ms due timers may take in one frame (`tick` in js/dom.js).
+const TIMER_BUDGET_MS: f64 = 8.0;
+
+/// How long an event handler or a timer may run without returning to the
+/// window before it is stopped (10 s, as browsers wait before calling a
+/// page unresponsive; `RUSTX_LONG_TASK_MS` to change it). Stopping one
+/// can leave the page's state half-updated, so the limit is for scripts
+/// that would otherwise freeze the window for good, not for slow ones.
+fn long_task_ms() -> f64 {
+    static MS: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *MS.get_or_init(|| {
+        std::env::var("RUSTX_LONG_TASK_MS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(10_000.0)
+    })
+}
+
+// Per thread: QuickJS calls the interrupt handler on the thread that runs
+// the script, and each window's engine has its own.
+thread_local! {
+    /// When the running entry into the engine began (`now_ms`), or 0 when
+    /// none runs or it may take as long as it needs (the page's own scripts
+    /// at start-up, which a big application needs a while to evaluate).
+    static ENTERED: Cell<f64> = const { Cell::new(0.0) };
+}
+
 pub struct Js {
     // Field order: the context goes before its runtime.
     ctx: Context,
@@ -180,6 +207,10 @@ impl Js {
         // .cargo/config.toml): React with Radix needs more than 1 MB in a
         // debug build on Windows, whose frames are larger.
         rt.set_max_stack_size(4 * 1024 * 1024);
+        rt.set_interrupt_handler(Some(Box::new(|| {
+            let at = ENTERED.with(Cell::get);
+            at > 0.0 && now_ms() - at > long_task_ms()
+        })));
         let ctx = Context::full(&rt).ok()?;
         let js = Js { ctx, rt };
         let ok = js.call(doc, "page scripts", |ctx| {
@@ -221,6 +252,16 @@ impl Js {
         f: impl FnOnce(Ctx<'_>) -> rquickjs::Result<R>,
     ) -> Option<R> {
         let previous = DOC.with(|d| d.replace(doc as *mut NativeDoc));
+        // Event handlers and timers; not the page's start-up nor the first
+        // render of a component, which a big application needs a while for.
+        let timed = what == "tick" || what.starts_with("event ");
+        let entered = ENTERED.with(|e| {
+            e.replace(if timed {
+                now_ms().max(f64::MIN_POSITIVE)
+            } else {
+                0.0
+            })
+        });
         let profile = std::env::var_os("RUSTX_JS_PROFILE").is_some();
         let started = std::time::Instant::now();
         FORCED.with(|f| f.set((0, Duration::ZERO)));
@@ -229,7 +270,18 @@ impl Js {
             let out = match f(ctx.clone()).catch(&ctx) {
                 Ok(v) => Some(v),
                 Err(e) => {
-                    crate::headless::failed(format_args!("JavaScript: {e}"));
+                    let long = timed && now_ms() - ENTERED.with(Cell::get) > long_task_ms();
+                    // What runs after it (promise jobs, the DOM's flush) is
+                    // not stopped in turn.
+                    ENTERED.with(|e| e.set(0.0));
+                    if long {
+                        crate::headless::failed(format_args!(
+                            "JavaScript: a long task ({what}) ran more than {} ms without returning to the window and was stopped",
+                            long_task_ms()
+                        ));
+                    } else {
+                        crate::headless::failed(format_args!("JavaScript: {e}"));
+                    }
                     None
                 }
             };
@@ -256,6 +308,7 @@ impl Js {
             out
         });
         DOC.with(|d| d.set(previous));
+        ENTERED.with(|e| e.set(entered));
         out
     }
 
@@ -316,7 +369,7 @@ impl Js {
         let next = self.call(doc, "tick", |ctx| {
             bridge(&ctx)?
                 .get::<_, Function>("tick")?
-                .call::<_, f64>((now_ms(),))
+                .call::<_, f64>((now_ms(), TIMER_BUDGET_MS))
         });
         if let Some(ms) = next.filter(|ms| *ms >= 0.0) {
             wake_in(ms);
