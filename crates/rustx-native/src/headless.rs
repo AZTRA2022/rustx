@@ -322,11 +322,9 @@ impl Session {
         });
         drop(inner);
         self.whole.resize((w * h * 4) as usize, 0);
-        match self.painter.paint(scene, w, h, 1, &mut self.whole) {
-            crate::damage::Painted::Nothing => 0.0,
-            crate::damage::Painted::Whole(_) => 1.0,
-            crate::damage::Painted::Part(r) => r.area() / (w as f64 * h as f64),
-        }
+        self.painter
+            .paint(scene, w, h, 1, &mut self.whole)
+            .share(w, h)
     }
 
     /// The window as a PNG file.

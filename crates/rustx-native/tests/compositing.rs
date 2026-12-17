@@ -71,26 +71,27 @@ fn scroll(doc: &mut rustx_native::NativeDoc, selector: &str, dy: f64) {
         .ok()
         .flatten()
         .expect("the element");
-    doc.inner_mut().scroll_node_by(id, 0.0, dy);
+    // A wheel's delta moves the contents the other way: positive scrolls down.
+    doc.inner_mut().scroll_node_by(id, 0.0, -dy);
 }
 
 #[test]
 fn a_scrolled_box_paints_as_a_whole_paint() {
     let mut doc = doc(
-        "#box { position: absolute; left: 20px; top: 30px; width: 200px; height: 150px; overflow: auto } .row { height: 24px }",
+        "#box { position: absolute; left: 20px; top: 30px; width: 200px; height: 150px; overflow: auto; background: #fff } .row { height: 24px }",
         &format!("<div id=box>{}</div><p>outside the box</p>", rows(60)),
     );
     let mut window = WindowPixels::new();
     same_as_whole(&mut window, &mut doc, "first frame");
-    let mut parts = 0;
-    for dy in [1.0, 37.0, 400.0, -120.0, 3.0] {
+    let mut copied = 0;
+    for dy in [1.0, 37.0, 400.0, -120.0, 3.0, 2000.0, 1.0] {
         scroll(&mut doc, "#box", dy);
         same_as_whole(&mut window, &mut doc, &format!("box scrolled by {dy}"));
-        parts += usize::from(window.last == "part");
+        copied += usize::from(window.last == "scrolled");
     }
-    // The box is a part of the window: the test checks the part path, not
-    // only whole repaints.
-    assert!(parts > 0, "every scroll repainted the whole window");
+    // Small scrolls of an opaque box move its pixels: the test checks the
+    // copy, not only repaints.
+    assert!(copied >= 3, "{copied} scrolls copied");
 }
 
 #[test]
@@ -152,4 +153,66 @@ fn a_transform_animation_paints_as_a_whole_paint() {
             ));
         same_as_whole(&mut window, &mut doc, &format!("at {ms} ms"));
     }
+}
+
+#[test]
+fn a_box_over_a_gradient_is_painted_not_copied() {
+    let mut doc = doc(
+        "#wall { position: absolute; left: 0; top: 0; width: 320px; height: 240px; background: linear-gradient(#fff, #00f) } \
+         #box { position: absolute; left: 20px; top: 30px; width: 200px; height: 150px; overflow: auto } \
+         .row { height: 24px; margin-bottom: 6px; width: 60% }",
+        &format!("<div id=wall><div id=box>{}</div></div>", rows(40)),
+    );
+    let mut window = WindowPixels::new();
+    same_as_whole(&mut window, &mut doc, "first frame");
+    for dy in [5.0, 9.0] {
+        scroll(&mut doc, "#box", dy);
+        same_as_whole(&mut window, &mut doc, &format!("box scrolled by {dy}"));
+        assert_ne!(
+            window.last, "scrolled",
+            "the gradient behind the box would move"
+        );
+    }
+}
+
+/// Time to paint a scroll by copy against painting the box whole (its
+/// scene once recorded, which both pay), on a settings-like list: `cargo test --release --test compositing -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn a_scroll_by_copy_costs_a_fraction_of_a_repaint() {
+    let css = "#box { position: absolute; left: 0; top: 0; width: 900px; height: 700px; overflow: auto; background: #fafafa } \
+               .row { height: 24px; padding: 4px 12px; border-bottom: 1px solid #ddd }";
+    let open = || {
+        let mut d = doc(css, &format!("<div id=box>{}</div>", rows(400)));
+        d.inner_mut().set_viewport(blitz_traits::shell::Viewport {
+            window_size: (900, 700),
+            ..Default::default()
+        });
+        d.inner_mut()
+            .resolve_frame(blitz_traits::time::Timestamp::ZERO);
+        d
+    };
+    let time = |copy: bool| {
+        let mut d = open();
+        let mut window = if copy {
+            WindowPixels::new()
+        } else {
+            WindowPixels::without_scroll_copy()
+        };
+        window.frame(&mut d);
+        let mut best = f64::MAX;
+        for _ in 0..30 {
+            scroll(&mut d, "#box", 40.0);
+            window.frame(&mut d);
+            assert_eq!(window.last, if copy { "scrolled" } else { "whole" });
+            best = best.min(window.painted_in.as_secs_f64() * 1000.0);
+        }
+        best
+    };
+    let (repaint, copy) = (time(false), time(true));
+    eprintln!("scroll 40 px, 900x700 list: repaint {repaint:.2} ms, copy {copy:.2} ms");
+    assert!(
+        copy < repaint * 0.3,
+        "copy {copy:.2} ms, repaint {repaint:.2} ms"
+    );
 }

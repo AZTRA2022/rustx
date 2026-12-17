@@ -12,8 +12,10 @@ use crate::damage::{Painted, Painter};
 pub struct WindowPixels {
     painter: Painter,
     buffer: Vec<u8>,
-    /// What the last frame painted: "nothing", "whole" or "part".
+    /// What the last frame painted: "nothing", "whole", "part" or "scrolled".
     pub last: &'static str,
+    /// How long the last frame took to paint, its scene once recorded.
+    pub painted_in: std::time::Duration,
 }
 
 impl Default for WindowPixels {
@@ -28,26 +30,37 @@ impl WindowPixels {
             painter: Painter::new(),
             buffer: Vec::new(),
             last: "nothing",
+            painted_in: std::time::Duration::ZERO,
         }
+    }
+
+    /// Paint scrolls again rather than moving their pixels.
+    pub fn without_scroll_copy() -> Self {
+        let mut window = Self::new();
+        window.painter.copy_scrolls = false;
+        window
     }
 
     /// Paint `doc`'s current frame into the buffer; its whole picture, RGBA.
     pub fn frame(&mut self, doc: &mut NativeDoc) -> &[u8] {
         let (w, h, scene) = scene_of(doc);
         self.buffer.resize((w * h * 4) as usize, 0);
+        let started = std::time::Instant::now();
         let painted = self.painter.paint(scene, w, h, 1, &mut self.buffer);
+        self.painted_in = started.elapsed();
         self.last = match painted {
             Painted::Nothing => "nothing",
             Painted::Whole(_) => "whole",
-            Painted::Part(r) => {
-                let (x0, y0, rw) = (r.x0 as usize, r.y0 as usize, r.width() as usize);
-                for (row, line) in self.painter.region.chunks_exact(rw * 4).enumerate() {
-                    let at = ((y0 + row) * w as usize + x0) * 4;
-                    self.buffer[at..at + rw * 4].copy_from_slice(line);
-                }
-                "part"
-            }
+            Painted::Part(_) => "part",
+            Painted::Scrolled { .. } => "scrolled",
         };
+        for (r, pixels) in self.painter.parts(&painted) {
+            let (x0, y0, rw) = (r.x0 as usize, r.y0 as usize, r.width() as usize);
+            for (row, line) in pixels.chunks_exact(rw * 4).enumerate() {
+                let at = ((y0 + row) * w as usize + x0) * 4;
+                self.buffer[at..at + rw * 4].copy_from_slice(line);
+            }
+        }
         &self.buffer
     }
 }
