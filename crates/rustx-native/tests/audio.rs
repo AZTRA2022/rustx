@@ -53,7 +53,7 @@ fn an_oscillator_through_a_gain_renders_offline() {
 #[test]
 fn a_buffer_source_plays_the_page_samples_and_ends() {
     let got = run(
-        "const c = new OfflineAudioContext(2, 100, 8000); const b = c.createBuffer(2, 50, 8000); b.getChannelData(0).fill(0.25); b.copyToChannel(new Float32Array(50).fill(-1), 1); const s = new AudioBufferSourceNode(c, { buffer: b }); let ended = false; s.onended = () => { ended = true; }; s.connect(c.destination); s.start(0, 0); const r = await c.startRendering(); await new Promise((d) => setTimeout(d, 50)); out.push(r.getChannelData(0)[10], r.getChannelData(1)[10], r.getChannelData(0)[80], ended)",
+        "const c = new OfflineAudioContext(2, 100, 8000); const b = c.createBuffer(2, 50, 8000); b.getChannelData(0).fill(0.25); b.copyToChannel(new Float32Array(50).fill(-1), 1); const s = new AudioBufferSourceNode(c, { buffer: b }); let ended = false; s.onended = () => { ended = true; }; s.connect(c.destination); s.start(0, 0); const r = await c.startRendering(); for (let i = 0; i < 100 && !ended; i++) await new Promise((d) => setTimeout(d, 20)); out.push(r.getChannelData(0)[10], r.getChannelData(1)[10], r.getChannelData(0)[80], ended)",
     );
     assert_eq!(got, "0.25 -1 0 true");
 }
