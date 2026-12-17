@@ -53,11 +53,19 @@ pub(crate) fn pixmaps(ico: &[u8]) -> Result<Vec<Pixmap>, String> {
     let mut out = Vec::new();
     for i in 0..count {
         let e = 6 + i * 16;
-        let Some(entry) = ico.get(e..e + 16) else { break };
+        let Some(entry) = ico.get(e..e + 16) else {
+            break;
+        };
         let size = u32::from_le_bytes([entry[8], entry[9], entry[10], entry[11]]) as usize;
         let at = u32::from_le_bytes([entry[12], entry[13], entry[14], entry[15]]) as usize;
-        let Some(data) = ico.get(at..at.saturating_add(size)) else { continue };
-        let image = if data.starts_with(b"\x89PNG") { png_image(data) } else { bmp_image(data) };
+        let Some(data) = ico.get(at..at.saturating_add(size)) else {
+            continue;
+        };
+        let image = if data.starts_with(b"\x89PNG") {
+            png_image(data)
+        } else {
+            bmp_image(data)
+        };
         if let Some(image) = image {
             out.push(image);
         }
@@ -70,7 +78,9 @@ pub(crate) fn pixmaps(ico: &[u8]) -> Result<Vec<Pixmap>, String> {
 
 fn png_image(data: &[u8]) -> Option<Pixmap> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(data));
-    decoder.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
+    decoder.set_transformations(
+        png::Transformations::normalize_to_color8() | png::Transformations::ALPHA,
+    );
     let mut reader = decoder.read_info().ok()?;
     let mut buf = vec![0; reader.output_buffer_size()?];
     let info = reader.next_frame(&mut buf).ok()?;
@@ -144,7 +154,12 @@ impl StatusItem {
     }
     #[zbus(property)]
     fn tool_tip(&self) -> (String, Vec<Pixmap>, String, String) {
-        (String::new(), Vec::new(), self.tooltip.clone(), String::new())
+        (
+            String::new(),
+            Vec::new(),
+            self.tooltip.clone(),
+            String::new(),
+        )
     }
     #[zbus(property)]
     fn item_is_menu(&self) -> bool {
@@ -184,7 +199,9 @@ impl Menu {
             p.insert("children-display".into(), owned(Value::from("submenu")));
             return p;
         }
-        let Some(item) = self.items.get(id as usize - 1) else { return p };
+        let Some(item) = self.items.get(id as usize - 1) else {
+            return p;
+        };
         if item.label.is_empty() && item.id.is_empty() {
             p.insert("type".into(), owned(Value::from("separator")));
             return p;
@@ -233,16 +250,27 @@ impl Menu {
         Vec::new()
     }
 
-    fn get_layout(&self, parent_id: i32, recursion_depth: i32, _property_names: Vec<String>) -> (u32, (i32, Props, Vec<OwnedValue>)) {
+    fn get_layout(
+        &self,
+        parent_id: i32,
+        recursion_depth: i32,
+        _property_names: Vec<String>,
+    ) -> (u32, (i32, Props, Vec<OwnedValue>)) {
         (self.revision, self.node(parent_id, recursion_depth))
     }
 
-    fn get_group_properties(&self, ids: Vec<i32>, _property_names: Vec<String>) -> Vec<(i32, Props)> {
+    fn get_group_properties(
+        &self,
+        ids: Vec<i32>,
+        _property_names: Vec<String>,
+    ) -> Vec<(i32, Props)> {
         ids.into_iter().map(|id| (id, self.props(id))).collect()
     }
 
     fn get_property(&self, id: i32, name: String) -> OwnedValue {
-        self.props(id).remove(&name).unwrap_or_else(|| owned(Value::from("")))
+        self.props(id)
+            .remove(&name)
+            .unwrap_or_else(|| owned(Value::from("")))
     }
 
     fn event(&self, id: i32, event_id: String, _data: OwnedValue, _timestamp: u32) {
@@ -270,7 +298,11 @@ impl Menu {
     }
 
     #[zbus(signal)]
-    async fn layout_updated(emitter: &SignalEmitter<'_>, revision: u32, parent: i32) -> zbus::Result<()>;
+    async fn layout_updated(
+        emitter: &SignalEmitter<'_>,
+        revision: u32,
+        parent: i32,
+    ) -> zbus::Result<()>;
 }
 
 pub struct Icon {
@@ -285,18 +317,42 @@ fn bus(what: impl std::fmt::Display) -> OsError {
 
 impl Icon {
     pub fn new(icon: &Path, tooltip: &str) -> Result<Self, OsError> {
-        let bytes = std::fs::read(icon).map_err(|e| OsError::File(format!("{}: {e}", icon.display())))?;
-        let pixmaps = pixmaps(&bytes).map_err(|e| OsError::File(format!("{} : {e}", icon.display())))?;
+        let bytes =
+            std::fs::read(icon).map_err(|e| OsError::File(format!("{}: {e}", icon.display())))?;
+        let pixmaps =
+            pixmaps(&bytes).map_err(|e| OsError::File(format!("{} : {e}", icon.display())))?;
         let chosen = Chosen::new();
-        let name = format!("org.kde.StatusNotifierItem-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::AcqRel));
-        let id = icon.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "rustx".into());
+        let name = format!(
+            "org.kde.StatusNotifierItem-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::AcqRel)
+        );
+        let id = icon
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "rustx".into());
         let link = connection::Builder::session()
             .map_err(bus)?
             .name(name.as_str())
             .map_err(bus)?
-            .serve_at(ITEM_PATH, StatusItem { id, tooltip: tooltip.to_string(), pixmaps, chosen: chosen.clone() })
+            .serve_at(
+                ITEM_PATH,
+                StatusItem {
+                    id,
+                    tooltip: tooltip.to_string(),
+                    pixmaps,
+                    chosen: chosen.clone(),
+                },
+            )
             .map_err(bus)?
-            .serve_at(MENU_PATH, Menu { items: Vec::new(), revision: 1, chosen: chosen.clone() })
+            .serve_at(
+                MENU_PATH,
+                Menu {
+                    items: Vec::new(),
+                    revision: 1,
+                    chosen: chosen.clone(),
+                },
+            )
             .map_err(bus)?
             .build()
             .map_err(bus)?;
@@ -311,7 +367,11 @@ impl Icon {
         )
         .map_err(|e| OsError::Platform(format!("aucune barre système ne l'a acceptée (pas de StatusNotifierWatcher sur le bus de session) : {e}")))?;
         SHOWN.fetch_add(1, Ordering::AcqRel);
-        Ok(Self { link, chosen, revision: Arc::new(Mutex::new(1)) })
+        Ok(Self {
+            link,
+            chosen,
+            revision: Arc::new(Mutex::new(1)),
+        })
     }
 
     // Seul le notificateur de Windows s'en sert : ailleurs ce nom
@@ -327,7 +387,11 @@ impl Icon {
             *r += 1;
             *r
         };
-        let menu = self.link.object_server().interface::<_, Menu>(MENU_PATH).map_err(bus)?;
+        let menu = self
+            .link
+            .object_server()
+            .interface::<_, Menu>(MENU_PATH)
+            .map_err(bus)?;
         {
             let mut m = menu.get_mut();
             m.items = items.to_vec();
@@ -383,18 +447,32 @@ mod tests {
     #[test]
     fn the_menu_layout_is_dbusmenu() {
         let m = Menu {
-            items: vec![Item::new("open", "Open"), Item::separator(), Item::new("dark", "Dark").checked(true)],
+            items: vec![
+                Item::new("open", "Open"),
+                Item::separator(),
+                Item::new("dark", "Dark").checked(true),
+            ],
             revision: 3,
             chosen: Chosen::new(),
         };
         let (id, _, kids) = m.node(0, -1);
         assert_eq!((id, kids.len()), (0, 3));
-        assert_eq!(m.props(2).get("type").map(|v| v.to_string()), Some("\"separator\"".into()));
-        assert_eq!(m.props(3).get("toggle-state").map(|v| v.to_string()), Some("1".into()));
+        assert_eq!(
+            m.props(2).get("type").map(|v| v.to_string()),
+            Some("\"separator\"".into())
+        );
+        assert_eq!(
+            m.props(3).get("toggle-state").map(|v| v.to_string()),
+            Some("1".into())
+        );
         m.event(1, "clicked".into(), owned(Value::from(0i32)), 0);
         m.event(2, "clicked".into(), owned(Value::from(0i32)), 0);
         m.event(9, "clicked".into(), owned(Value::from(0i32)), 0);
         assert_eq!(m.chosen.take().as_deref(), Some("open"));
-        assert_eq!(m.chosen.take(), None, "a separator or a missing line is not a choice");
+        assert_eq!(
+            m.chosen.take(),
+            None,
+            "a separator or a missing line is not a choice"
+        );
     }
 }

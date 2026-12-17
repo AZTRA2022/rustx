@@ -458,7 +458,11 @@ mod needs {
         std::fs::create_dir_all(&dir).unwrap();
         let (native, webview) = (dir.join("native"), dir.join("webview"));
         std::fs::write(&native, b"\x7fELF ... libfontconfig.so.1 libasound.so.2").unwrap();
-        std::fs::write(&webview, b"\x7fELF ... libwebkit2gtk-4.1.so.0 libgtk-3.so.0").unwrap();
+        std::fs::write(
+            &webview,
+            b"\x7fELF ... libwebkit2gtk-4.1.so.0 libgtk-3.so.0",
+        )
+        .unwrap();
         assert_eq!(needs_of(&native), NATIVE_NEEDS);
         assert_eq!(needs_of(&webview), WEBVIEW_NEEDS);
         let _ = std::fs::remove_dir_all(dir);

@@ -92,6 +92,7 @@ impl Session {
             },
         );
         let mut doc = NativeDoc::new(html);
+        doc.page_has_scripts = !page_scripts.is_empty();
         doc.scripts = config.scripts.iter().cloned().chain(page_scripts).collect();
         doc.root = config.root.clone();
         doc.inner_mut().set_viewport(Viewport {
@@ -383,10 +384,9 @@ impl Session {
             if matches!(
                 kind.as_str(),
                 "click" | "pointerdown" | "mousedown" | "pointerup"
-            ) {
-                if let Some(node) = self.doc.ids.get(id) {
-                    out.push(*node);
-                }
+            ) && let Some(node) = self.doc.ids.get(id)
+            {
+                out.push(*node);
             }
         }
         out.sort();
@@ -505,7 +505,11 @@ impl Session {
             "nodes" => {
                 let inner = self.doc.inner();
                 let all = inner.tree().len();
-                let live = inner.tree().iter().filter(|(_, n)| n.flags.is_in_document()).count();
+                let live = inner
+                    .tree()
+                    .iter()
+                    .filter(|(_, n)| n.flags.is_in_document())
+                    .count();
                 println!("nodes: {all} held, {live} in the document");
                 Ok(())
             }
@@ -582,23 +586,40 @@ impl Session {
                     .query_selector_all(rest.trim())
                     .map_err(|_| format!("`{rest}` is not a selector"))?;
                 for id in found {
-                    let Some(node) = doc.get_node(id) else { continue };
+                    let Some(node) = doc.get_node(id) else {
+                        continue;
+                    };
                     let r = doc.get_client_bounding_rect(id);
-                    let class = node.element_data().and_then(|e| e.attr(blitz_dom::local_name!("class"))).unwrap_or("");
-                    let name = node.element_data().map(|e| e.name.local.to_string()).unwrap_or_default();
+                    let class = node
+                        .element_data()
+                        .and_then(|e| e.attr(blitz_dom::local_name!("class")))
+                        .unwrap_or("");
+                    let name = node
+                        .element_data()
+                        .map(|e| e.name.local.to_string())
+                        .unwrap_or_default();
                     match r {
-                        Some(r) => println!("rect <{name} class=\"{class:.120}\"> {:.0},{:.0} {:.0}x{:.0}", r.x, r.y, r.width, r.height),
+                        Some(r) => println!(
+                            "rect <{name} class=\"{class:.120}\"> {:.0},{:.0} {:.0}x{:.0}",
+                            r.x, r.y, r.width, r.height
+                        ),
                         None => println!("rect <{name} class=\"{class:.120}\"> not laid out"),
                     }
                     // What decides a size that looks wrong: the inline
                     // style and the animation Stylo resolved.
-                    let inline = node.element_data().and_then(|e| e.attr(blitz_dom::local_name!("style"))).unwrap_or("");
+                    let inline = node
+                        .element_data()
+                        .and_then(|e| e.attr(blitz_dom::local_name!("style")))
+                        .unwrap_or("");
                     if !inline.is_empty() {
                         println!("     style=\"{inline:.200}\"");
                     }
                     let animation = doc.resolved_style_value(id, "animation-name");
                     if !animation.is_empty() && animation != "none" {
-                        println!("     animation-name: {animation}, height: {}", doc.resolved_style_value(id, "height"));
+                        println!(
+                            "     animation-name: {animation}, height: {}",
+                            doc.resolved_style_value(id, "height")
+                        );
                     }
                 }
                 Ok(())

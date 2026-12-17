@@ -389,7 +389,11 @@ window.__rustx_react = {
         }
     }
     assert!(mid.is_some(), "no frame between the first and the last");
-    assert_eq!(attr(&doc, "data-done").as_deref(), Some("1||0"), "final value kept, animated transform removed");
+    assert_eq!(
+        attr(&doc, "data-done").as_deref(),
+        Some("1||0"),
+        "final value kept, animated transform removed"
+    );
     doc.run_js();
     assert_eq!(attr(&doc, "data-finished").as_deref(), Some("yes"));
 }

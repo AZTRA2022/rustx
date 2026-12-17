@@ -9,7 +9,9 @@ use std::cell::RefCell;
 
 use anyrender::{Glyph, PaintScene};
 use kurbo::Affine;
-use parley::{FontContext, FontFamily, FontStyle, FontWeight, Layout, LayoutContext, StyleProperty};
+use parley::{
+    FontContext, FontFamily, FontStyle, FontWeight, Layout, LayoutContext, StyleProperty,
+};
 use peniko::Fill;
 
 thread_local! {
@@ -28,7 +30,12 @@ pub(crate) struct Font {
 impl Font {
     /// The canvas `font` shorthand: `[style] [variant] [weight] size[/line-height] family`.
     pub(crate) fn parse(css: &str) -> Font {
-        let mut font = Font { family: "sans-serif".into(), size: 10.0, weight: 400.0, italic: false };
+        let mut font = Font {
+            family: "sans-serif".into(),
+            size: 10.0,
+            weight: 400.0,
+            italic: false,
+        };
         let mut rest = css.trim();
         loop {
             let (word, after) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
@@ -38,7 +45,9 @@ impl Font {
                 "normal" | "small-caps" => {}
                 "bold" | "bolder" => font.weight = 700.0,
                 "lighter" => font.weight = 300.0,
-                w if w.parse::<f32>().is_ok() && !w.ends_with("px") => font.weight = w.parse().unwrap_or(400.0),
+                w if w.parse::<f32>().is_ok() && !w.ends_with("px") => {
+                    font.weight = w.parse().unwrap_or(400.0)
+                }
                 _ => break,
             }
             rest = after.trim_start();
@@ -68,16 +77,20 @@ pub(crate) fn layout(text: &str, font: &Font, scale: f32, width: Option<f32>) ->
         let mut cell = cell.borrow_mut();
         let (fonts, layouts) = cell.get_or_insert_with(|| {
             let fonts = crate::fonts::context().unwrap_or_else(|| FontContext {
-                collection: parley::fontique::Collection::new(parley::fontique::CollectionOptions {
-                    shared: true,
-                    system_fonts: true,
-                }),
+                collection: parley::fontique::Collection::new(
+                    parley::fontique::CollectionOptions {
+                        shared: true,
+                        system_fonts: true,
+                    },
+                ),
                 source_cache: Default::default(),
             });
             (fonts, LayoutContext::new())
         });
         let mut builder = layouts.ranged_builder(fonts, text, scale, true);
-        builder.push_default(StyleProperty::FontFamily(FontFamily::Source(font.family.as_str().into())));
+        builder.push_default(StyleProperty::FontFamily(FontFamily::Source(
+            font.family.as_str().into(),
+        )));
         builder.push_default(StyleProperty::FontSize(font.size));
         builder.push_default(StyleProperty::FontWeight(FontWeight::new(font.weight)));
         if font.italic {
@@ -97,7 +110,11 @@ pub(crate) fn metrics(layout: &Layout<()>) -> (f32, f32, f32) {
         .next()
         .map(|l| {
             let m = l.metrics();
-            (m.baseline - m.content_block_min_coord, m.content_block_max_coord - m.baseline, m.baseline)
+            (
+                m.baseline - m.content_block_min_coord,
+                m.content_block_max_coord - m.baseline,
+                m.baseline,
+            )
         })
         .unwrap_or((0.0, 0.0, 0.0))
 }
@@ -112,10 +129,17 @@ pub(crate) fn draw(
 ) {
     for line in layout.lines() {
         for item in line.items() {
-            let parley::PositionedLayoutItem::GlyphRun(run) = item else { continue };
+            let parley::PositionedLayoutItem::GlyphRun(run) = item else {
+                continue;
+            };
             let font_run = run.run();
-            let coords: &[anyrender::NormalizedCoord] = bytemuck::cast_slice(font_run.normalized_coords());
-            let glyphs = run.positioned_glyphs().map(|g| Glyph { id: g.id as _, x: g.x, y: g.y });
+            let coords: &[anyrender::NormalizedCoord] =
+                bytemuck::cast_slice(font_run.normalized_coords());
+            let glyphs = run.positioned_glyphs().map(|g| Glyph {
+                id: g.id as _,
+                x: g.x,
+                y: g.y,
+            });
             match style {
                 Some(stroke) => scene.draw_glyphs(
                     font_run.font(),
@@ -156,10 +180,23 @@ mod tests {
 
     #[test]
     fn the_canvas_font_shorthand() {
-        assert_eq!(Font::parse("10px sans-serif"), Font { family: "sans-serif".into(), size: 10.0, weight: 400.0, italic: false });
+        assert_eq!(
+            Font::parse("10px sans-serif"),
+            Font {
+                family: "sans-serif".into(),
+                size: 10.0,
+                weight: 400.0,
+                italic: false
+            }
+        );
         assert_eq!(
             Font::parse("italic bold 12px/1.5 Inter, \"Open Sans\", sans-serif"),
-            Font { family: "Inter, \"Open Sans\", sans-serif".into(), size: 12.0, weight: 700.0, italic: true }
+            Font {
+                family: "Inter, \"Open Sans\", sans-serif".into(),
+                size: 12.0,
+                weight: 700.0,
+                italic: true
+            }
         );
         assert_eq!(Font::parse("600 1.5rem monospace").size, 24.0);
         assert_eq!(Font::parse("600 1.5rem monospace").weight, 600.0);

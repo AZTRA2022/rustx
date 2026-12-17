@@ -103,8 +103,6 @@ fn now_ms() -> f64 {
     start_time().elapsed().as_secs_f64() * 1000.0
 }
 
-/// A frame `ms` from now, asked by a timer or an animation frame. One
-/// sleeper per new earliest deadline.
 thread_local! {
     /// Layouts a script forced by reading geometry or computed style, and
     /// their time, for `RUSTX_JS_PROFILE`.
@@ -132,6 +130,8 @@ fn forced(resolve: impl FnOnce()) {
     });
 }
 
+/// A frame `ms` from now, asked by a timer or an animation frame. One
+/// sleeper per new earliest deadline.
 fn wake_in(ms: f64) {
     static NEXT: Mutex<Option<Instant>> = Mutex::new(None);
     let at = Instant::now() + Duration::from_secs_f64(ms.max(0.0) / 1000.0);
@@ -187,6 +187,15 @@ impl Js {
                 ctx.globals().set("__rustx_profile", true)?;
             }
             eval_stripped(&ctx, DOM_JS)?;
+            // A second window carries its route in its URL, as in the
+            // webview (`#/pause`): the page reads it from `location`.
+            if let Some(at) = rustx_webview::window::page_asked_for() {
+                let at = serde_json::to_string(&format!("#{at}")).unwrap_or_default();
+                eval_stripped(
+                    &ctx,
+                    &format!("location.hash = {at}; location.href = \"rustx://app/\" + {at};"),
+                )?;
+            }
             #[cfg(feature = "audio")]
             eval_stripped(&ctx, AUDIO_JS)?;
             for script in scripts {
@@ -256,11 +265,15 @@ impl Js {
         children: &Json,
     ) {
         let (props, children) = (props.to_string(), children.to_string());
-        self.call(doc, &format!("mount {name} ({} bytes of props)", props.len()), |ctx| {
-            bridge(&ctx)?
-                .get::<_, Function>("mount")?
-                .call::<_, ()>((id as f64, name, props, children))
-        });
+        self.call(
+            doc,
+            &format!("mount {name} ({} bytes of props)", props.len()),
+            |ctx| {
+                bridge(&ctx)?
+                    .get::<_, Function>("mount")?
+                    .call::<_, ()>((id as f64, name, props, children))
+            },
+        );
     }
 
     pub(crate) fn unmount(&self, doc: &mut NativeDoc, id: u64) {
@@ -285,7 +298,11 @@ impl Js {
     pub(crate) fn tick(&self, doc: &mut NativeDoc) {
         let queued = std::mem::take(&mut *SCRIPTS.lock().unwrap_or_else(|p| p.into_inner()));
         if !queued.is_empty() {
-            let what = format!("{} queued script(s), first: {:.80}", queued.len(), queued[0]);
+            let what = format!(
+                "{} queued script(s), first: {:.80}",
+                queued.len(),
+                queued[0]
+            );
             self.call(doc, &what, |ctx| {
                 for code in queued {
                     ctx.eval::<(), _>(code)?;
@@ -323,7 +340,9 @@ impl Js {
         let held = || doc.html.inner().tree().len();
         let now = held();
         let due = LAST.with(|l| {
-            l.get().is_none_or(|(at, after)| now > after + 500 || at.elapsed() >= Duration::from_secs(30))
+            l.get().is_none_or(|(at, after)| {
+                now > after + 500 || at.elapsed() >= Duration::from_secs(30)
+            })
         });
         if due {
             self.collect(doc);
@@ -339,7 +358,10 @@ impl Js {
         // The finalizers are jobs: run them, and send what they emitted.
         self.call(doc, "collect", |_| Ok(()));
         if crate::render::frame_log() {
-            eprintln!("rustx-native gc: {:.2} ms", started.elapsed().as_secs_f64() * 1000.0);
+            eprintln!(
+                "rustx-native gc: {:.2} ms",
+                started.elapsed().as_secs_f64() * 1000.0
+            );
         }
     }
 
@@ -528,8 +550,13 @@ fn bridge<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     ctx.globals().get("__rustx_js")
 }
 
-fn read_dropped<'js>(ctx: Ctx<'js>, path: String) -> rquickjs::Result<Option<rquickjs::ArrayBuffer<'js>>> {
-    crate::events::read_dropped(&path).map(|b| rquickjs::ArrayBuffer::new(ctx, b)).transpose()
+fn read_dropped<'js>(
+    ctx: Ctx<'js>,
+    path: String,
+) -> rquickjs::Result<Option<rquickjs::ArrayBuffer<'js>>> {
+    crate::events::read_dropped(&path)
+        .map(|b| rquickjs::ArrayBuffer::new(ctx, b))
+        .transpose()
 }
 
 fn node_of(doc: &NativeDoc, id: f64) -> Option<blitz_dom::NodeId> {
@@ -885,21 +912,29 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     // parse it.
     host.set(
         "queryAll",
-        Function::new(ctx.clone(), |root: f64, selector: String| -> Option<Vec<f64>> {
-            with_doc(|doc| {
-                let found: Vec<blitz_dom::NodeId> = {
-                    let inner = doc.html.inner();
-                    let r = if root < 0.0 {
-                        inner.query_selector_all(&selector)
-                    } else {
-                        inner.query_selector_all_in(node_of(doc, root)?, &selector)
+        Function::new(
+            ctx.clone(),
+            |root: f64, selector: String| -> Option<Vec<f64>> {
+                with_doc(|doc| {
+                    let found: Vec<blitz_dom::NodeId> = {
+                        let inner = doc.html.inner();
+                        let r = if root < 0.0 {
+                            inner.query_selector_all(&selector)
+                        } else {
+                            inner.query_selector_all_in(node_of(doc, root)?, &selector)
+                        };
+                        r.ok()?.to_vec()
                     };
-                    r.ok()?.to_vec()
-                };
-                Some(found.into_iter().map(|n| doc.adopt_node(n) as f64).collect())
-            })
-            .flatten()
-        })?,
+                    Some(
+                        found
+                            .into_iter()
+                            .map(|n| doc.adopt_node(n) as f64)
+                            .collect(),
+                    )
+                })
+                .flatten()
+            },
+        )?,
     )?;
     host.set(
         "attr",
@@ -908,7 +943,10 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
                 let node = node_of(doc, id)?;
                 let inner = doc.html.inner();
                 let el = inner.get_node(node)?.element_data()?;
-                el.attrs().iter().find(|a| &*a.name.local == name.as_str()).map(|a| a.value.to_string())
+                el.attrs()
+                    .iter()
+                    .find(|a| &*a.name.local == name.as_str())
+                    .map(|a| a.value.to_string())
             })
             .flatten()
         })?,
@@ -919,7 +957,15 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
             with_doc(|doc| {
                 let node = node_of(doc, id)?;
                 let inner = doc.html.inner();
-                Some(inner.get_node(node)?.element_data()?.attrs().iter().map(|a| a.name.local.to_string()).collect())
+                Some(
+                    inner
+                        .get_node(node)?
+                        .element_data()?
+                        .attrs()
+                        .iter()
+                        .map(|a| a.name.local.to_string())
+                        .collect(),
+                )
             })
             .flatten()
             .unwrap_or_default()
@@ -947,12 +993,58 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
                 let kids: Vec<blitz_dom::NodeId> = {
                     let inner = doc.html.inner();
                     let n = inner.get_node(node)?;
-                    n.children.iter().copied().filter(|c| inner.get_node(*c).is_some_and(|c| c.element_data().is_some())).collect()
+                    n.children
+                        .iter()
+                        .copied()
+                        .filter(|c| {
+                            inner
+                                .get_node(*c)
+                                .is_some_and(|c| c.element_data().is_some())
+                        })
+                        .collect()
                 };
                 Some(kids.into_iter().map(|c| doc.adopt_node(c) as f64).collect())
             })
             .flatten()
             .unwrap_or_default()
+        })?,
+    )?;
+    host.set(
+        "familyOf",
+        // Every child of a node, in order, as JSON: the number the page
+        // knows an element by, or `[number, text]` for a text node.
+        Function::new(ctx.clone(), |id: f64| -> String {
+            with_doc(|doc| {
+                let node = node_of(doc, id)?;
+                let kids: Vec<(blitz_dom::NodeId, bool, Option<String>)> = {
+                    let inner = doc.html.inner();
+                    inner
+                        .get_node(node)?
+                        .children
+                        .iter()
+                        .filter_map(|c| {
+                            let n = inner.get_node(*c)?;
+                            if n.element_data().is_some() {
+                                Some((*c, true, None))
+                            } else if n.is_text_node() {
+                                Some((*c, false, Some(n.text_content())))
+                            } else {
+                                None
+                            }
+                        })
+                        .collect()
+                };
+                let out: Vec<serde_json::Value> = kids
+                    .into_iter()
+                    .map(|(c, element, text)| match element {
+                        true => serde_json::json!(doc.adopt_node(c)),
+                        false => serde_json::json!([doc.adopt_node(c), text.unwrap_or_default()]),
+                    })
+                    .collect();
+                Some(serde_json::Value::Array(out).to_string())
+            })
+            .flatten()
+            .unwrap_or_else(|| "[]".into())
         })?,
     )?;
     host.set(
@@ -969,21 +1061,25 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     // run (`NativeDoc::fire_from_script`).
     host.set(
         "fireRust",
-        Function::new(ctx.clone(), |id: f64, kind: String, bubbles: bool, record: String| {
-            // Run now, as a browser runs every listener inside
-            // `dispatchEvent`: a click dispatched next must find what this
-            // handler wrote.
-            let fired = with_doc(|doc| {
-                let node = node_of(doc, id)?;
-                let record = serde_json::from_str::<Json>(&record).unwrap_or_else(|_| serde_json::json!({}));
-                doc.fire_from_script(node, &kind, bubbles, record);
-                let fired = std::mem::take(&mut doc.fired);
-                Some(crate::events::route(doc, fired))
-            })
-            .flatten()
-            .unwrap_or_default();
-            crate::events::send(fired);
-        })?,
+        Function::new(
+            ctx.clone(),
+            |id: f64, kind: String, bubbles: bool, record: String| {
+                // Run now, as a browser runs every listener inside
+                // `dispatchEvent`: a click dispatched next must find what this
+                // handler wrote.
+                let fired = with_doc(|doc| {
+                    let node = node_of(doc, id)?;
+                    let record = serde_json::from_str::<Json>(&record)
+                        .unwrap_or_else(|_| serde_json::json!({}));
+                    doc.fire_from_script(node, &kind, bubbles, record);
+                    let fired = std::mem::take(&mut doc.fired);
+                    Some(crate::events::route(doc, fired))
+                })
+                .flatten()
+                .unwrap_or_default();
+                crate::events::send(fired);
+            },
+        )?,
     )?;
     // `elementFromPoint` and drag targets: the nodes the page knows, from
     // the one under the point to the root.
@@ -1008,25 +1104,29 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     )?;
     // A dropped file's bytes (`File.arrayBuffer()` ...): only files the
     // person dropped on the window.
-    host.set(
-        "readDropped",
-        Function::new(ctx.clone(), read_dropped)?,
-    )?;
+    host.set("readDropped", Function::new(ctx.clone(), read_dropped)?)?;
     // `navigator.clipboard`: the system's clipboard (rustx-os).
     host.set(
         "clipboardText",
-        Function::new(ctx.clone(), || -> Option<String> { rustx_os::clipboard::text().ok() })?,
+        Function::new(ctx.clone(), || -> Option<String> {
+            rustx_os::clipboard::text().ok()
+        })?,
     )?;
     host.set(
         "setClipboardText",
-        Function::new(ctx.clone(), |text: String| -> bool { rustx_os::clipboard::set_text(&text).is_ok() })?,
+        Function::new(ctx.clone(), |text: String| -> bool {
+            rustx_os::clipboard::set_text(&text).is_ok()
+        })?,
     )?;
     // `localStorage`: one JSON file in the application's data folder, read
     // once and written on each change.
     host.set(
         "storageLoad",
         Function::new(ctx.clone(), || -> String {
-            rustx_os::data::read_text(&app(), STORAGE_FILE).ok().flatten().unwrap_or_else(|| "{}".into())
+            rustx_os::data::read_text(&app(), STORAGE_FILE)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| "{}".into())
         })?,
     )?;
     host.set(
@@ -1078,7 +1178,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     let stale = Function::new(ctx.clone(), || CLEAN.with(|c| c.set(false)))?;
     let wrap: Function = ctx.eval(
         r#"(host, stale) => {
-            const reads = new Set(["rect", "rects", "metrics", "computed", "supports", "now", "wake", "log", "text", "tag", "find", "viewport", "queryAll", "attr", "attrNames", "parentOf", "childrenOf", "fieldValue", "hit", "imageSize", "canvasRead", "measureText", "prefersDark", "clipboardText", "storageLoad", "readDropped"]);
+            const reads = new Set(["rect", "rects", "metrics", "computed", "supports", "now", "wake", "log", "text", "tag", "find", "viewport", "queryAll", "attr", "attrNames", "parentOf", "childrenOf", "familyOf", "fieldValue", "hit", "imageSize", "canvasRead", "measureText", "prefersDark", "clipboardText", "storageLoad", "readDropped"]);
             for (const name of Object.keys(host)) {
                 const f = host[name];
                 if (typeof f !== "function" || reads.has(name)) continue;

@@ -10,7 +10,7 @@
 use std::convert::Infallible;
 use std::sync::OnceLock;
 
-use crate::host::{Config, HostError, Hooks};
+use crate::host::{Config, Hooks, HostError};
 
 /// An engine that runs the window instead of the webview host.
 pub type Runner = fn(Config, Hooks) -> Result<Infallible, HostError>;
@@ -96,7 +96,11 @@ pub(crate) fn window_handler() -> Option<&'static (dyn Fn(crate::window::WindowO
 pub fn callback(id: u64, args: &serde_json::Value) {
     let values: Vec<crate::Value> = args
         .as_array()
-        .map(|list| list.iter().filter_map(|a| crate::protocol::json_to_value(a, 0).ok()).collect())
+        .map(|list| {
+            list.iter()
+                .filter_map(|a| crate::protocol::json_to_value(a, 0).ok())
+                .collect()
+        })
         .unwrap_or_default();
     crate::foreign::called(id, &values);
     crate::host::wake();
@@ -113,7 +117,9 @@ pub fn page_message(body: &str) {
             crate::foreign::called(id, &args);
             crate::host::wake();
         }
-        Ok(FromPage::Error { message }) => eprintln!("rustx: the page could not run a command: {message}"),
+        Ok(FromPage::Error { message }) => {
+            eprintln!("rustx: the page could not run a command: {message}")
+        }
         Ok(FromPage::Title { title }) => crate::window::set_title(&title),
         _ => {}
     }
@@ -137,10 +143,16 @@ pub(crate) fn script_handler() -> Option<&'static (dyn Fn(String) + Send + Sync)
 pub fn call_native(name: &str, args: &serde_json::Value) -> serde_json::Value {
     let values: Vec<crate::Value> = args
         .as_array()
-        .map(|list| list.iter().filter_map(|a| crate::protocol::json_to_value(a, 0).ok()).collect())
+        .map(|list| {
+            list.iter()
+                .filter_map(|a| crate::protocol::json_to_value(a, 0).ok())
+                .collect()
+        })
         .unwrap_or_default();
     match crate::renderer::call(name, &values) {
-        Ok(v) => serde_json::json!({ "ok": crate::protocol::value_to_json(&v, 0).unwrap_or(serde_json::Value::Null) }),
+        Ok(v) => {
+            serde_json::json!({ "ok": crate::protocol::value_to_json(&v, 0).unwrap_or(serde_json::Value::Null) })
+        }
         Err(why) => serde_json::json!({ "err": why }),
     }
 }

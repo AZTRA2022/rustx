@@ -69,8 +69,14 @@ fn a_transition_runs_when_a_class_changes() {
 fn height(doc: &mut rustx_native::NativeDoc, ms: u64) -> f32 {
     let mut inner = doc.inner_mut();
     inner.resolve_frame(at(ms));
-    let node = inner.query_selector("#box").ok().flatten().expect("the box");
-    inner.get_client_bounding_rect(node).map_or(f32::NAN, |r| r.height as f32)
+    let node = inner
+        .query_selector("#box")
+        .ok()
+        .flatten()
+        .expect("the box");
+    inner
+        .get_client_bounding_rect(node)
+        .map_or(f32::NAN, |r| r.height as f32)
 }
 
 /// Radix's accordion as tw-animate-css animates it: from 0 to the height
@@ -113,7 +119,12 @@ fn an_animation_cancelled_by_animation_name_none_lets_go_of_the_value() {
         json!(["ap", 1, 2]),
     ]);
     let first = height(&mut doc, 0);
-    doc.apply(&[json!(["sa", 2, "style", "transition-duration:0s;animation-name:none"])]);
+    doc.apply(&[json!([
+        "sa",
+        2,
+        "style",
+        "transition-duration:0s;animation-name:none"
+    ])]);
     // The frame that cancels it still shows it (Stylo samples before it
     // cancels, as in Servo); the next one does not, and asks for that frame.
     let _cancelling = height(&mut doc, 16);
@@ -133,7 +144,10 @@ fn the_page_hears_an_animation_start_and_end() {
     use serde_json::json;
     let html = blitz_html::HtmlDocument::from_html(
         "<html><head><style>@keyframes exit { to { opacity: 0 } } .closing { width: 10px; height: 10px; animation: exit 50ms linear }</style></head><body><div id=app></div></body></html>",
-        blitz_dom::DocumentConfig { ua_stylesheets: rustx_native::user_agent_sheets(), ..Default::default() },
+        blitz_dom::DocumentConfig {
+            ua_stylesheets: rustx_native::user_agent_sheets(),
+            ..Default::default()
+        },
     );
     let mut doc = rustx_native::NativeDoc::new(html);
     doc.set_scripts(vec![
@@ -154,6 +168,11 @@ fn the_page_hears_an_animation_start_and_end() {
     }
     let inner = doc.inner();
     let app = inner.get_element_by_id("app").unwrap();
-    let log = inner.get_node(app).unwrap().attr(blitz_dom::LocalName::from("data-log")).unwrap_or_default().to_string();
+    let log = inner
+        .get_node(app)
+        .unwrap()
+        .attr(blitz_dom::LocalName::from("data-log"))
+        .unwrap_or_default()
+        .to_string();
     assert_eq!(log, "animationstart:exit:true animationend:exit:true");
 }

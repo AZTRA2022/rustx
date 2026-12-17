@@ -21,18 +21,21 @@ use std::sync::Mutex;
 
 use rquickjs::{ArrayBuffer, Ctx, Exception, Function, Object};
 use web_audio_api::context::{
-    AudioContext, AudioContextLatencyCategory, AudioContextOptions, AudioContextState, BaseAudioContext,
-    OfflineAudioContext,
+    AudioContext, AudioContextLatencyCategory, AudioContextOptions, AudioContextState,
+    BaseAudioContext, OfflineAudioContext,
 };
 use web_audio_api::node::{
     AnalyserNode, AudioBufferSourceNode, AudioDestinationNode, AudioNode, AudioScheduledSourceNode,
     BiquadFilterNode, BiquadFilterType, ChannelCountMode, ChannelInterpretation, ChannelMergerNode,
-    ChannelSplitterNode, ConstantSourceNode, ConvolverNode, DelayNode, DistanceModelType, DynamicsCompressorNode,
-    GainNode, IIRFilterNode, MediaStreamAudioDestinationNode, OscillatorNode, OscillatorType, OverSampleType,
-    PannerNode, PanningModelType, StereoPannerNode, WaveShaperNode,
+    ChannelSplitterNode, ConstantSourceNode, ConvolverNode, DelayNode, DistanceModelType,
+    DynamicsCompressorNode, GainNode, IIRFilterNode, MediaStreamAudioDestinationNode,
+    OscillatorNode, OscillatorType, OverSampleType, PannerNode, PanningModelType, StereoPannerNode,
+    WaveShaperNode,
 };
 use web_audio_api::{AudioBuffer, AudioListener, AudioParam, PeriodicWaveOptions};
 
+// One per page, made once: boxing the larger one would buy nothing.
+#[allow(clippy::large_enum_variant)]
 enum Context {
     Online(AudioContext),
     Offline(OfflineAudioContext),
@@ -175,7 +178,10 @@ fn event(text: String) {
 
 /// `f` on the table, its panic (the crate's way of throwing) turned into
 /// the page's exception.
-fn guarded<'js, T>(ctx: &Ctx<'js>, f: impl FnOnce(&mut Table) -> Result<T, String>) -> rquickjs::Result<T> {
+fn guarded<'js, T>(
+    ctx: &Ctx<'js>,
+    f: impl FnOnce(&mut Table) -> Result<T, String>,
+) -> rquickjs::Result<T> {
     // The crate's panics are the page's exceptions, not the program's
     // failures: not printed. Others still are.
     static QUIET: std::sync::Once = std::sync::Once::new();
@@ -208,13 +214,19 @@ impl Table {
         self.next
     }
     fn context(&self, id: u32) -> Result<&Context, String> {
-        self.contexts.get(&id).ok_or_else(|| "InvalidStateError: the context is gone".into())
+        self.contexts
+            .get(&id)
+            .ok_or_else(|| "InvalidStateError: the context is gone".into())
     }
     fn node(&self, id: u32) -> Result<&Entry, String> {
-        self.nodes.get(&id).ok_or_else(|| "InvalidStateError: the node is gone".into())
+        self.nodes
+            .get(&id)
+            .ok_or_else(|| "InvalidStateError: the node is gone".into())
     }
     fn node_mut(&mut self, id: u32) -> Result<&mut Entry, String> {
-        self.nodes.get_mut(&id).ok_or_else(|| "InvalidStateError: the node is gone".into())
+        self.nodes
+            .get_mut(&id)
+            .ok_or_else(|| "InvalidStateError: the node is gone".into())
     }
     fn add(&mut self, context: u32, node: Node) -> u32 {
         let id = self.id();
@@ -228,14 +240,19 @@ fn floats(bytes: &ArrayBuffer<'_>) -> Vec<f32> {
     // SAFETY: the bytes are copied out before any JS runs that could detach
     // or resize the buffer.
     unsafe { bytes.as_bytes() }
-        .map(|b| b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+        .map(|b| {
+            b.as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
 fn float_bytes<'js>(ctx: &Ctx<'js>, data: &[f32]) -> rquickjs::Result<ArrayBuffer<'js>> {
     ArrayBuffer::new(ctx.clone(), bytemuck::cast_slice::<f32, u8>(data).to_vec())
 }
-
 
 const STATES: [&str; 3] = ["suspended", "running", "closed"];
 
@@ -255,7 +272,16 @@ fn index_of(list: &[&str], value: &str) -> Result<u32, String> {
 }
 
 const OSCILLATOR_TYPES: [&str; 5] = ["sine", "square", "sawtooth", "triangle", "custom"];
-const BIQUAD_TYPES: [&str; 8] = ["lowpass", "highpass", "bandpass", "notch", "allpass", "peaking", "lowshelf", "highshelf"];
+const BIQUAD_TYPES: [&str; 8] = [
+    "lowpass",
+    "highpass",
+    "bandpass",
+    "notch",
+    "allpass",
+    "peaking",
+    "lowshelf",
+    "highshelf",
+];
 const OVERSAMPLE: [&str; 3] = ["none", "2x", "4x"];
 
 pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Result<()> {
@@ -272,7 +298,7 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
                     _ => AudioContextLatencyCategory::Interactive,
                 };
                 let options = |sink: &str| AudioContextOptions {
-                    latency_hint: latency_hint.clone(),
+                    latency_hint,
                     sample_rate: (rate > 0.0).then_some(rate as f32),
                     sink_id: sink.to_string(),
                     ..Default::default()
@@ -299,22 +325,26 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
     )?;
     audio.set(
         "offline",
-        Function::new(ctx.clone(), |ctx: Ctx<'js>, channels: f64, length: f64, rate: f64| {
-            guarded(&ctx, |t| {
-                let context = OfflineAudioContext::new(channels as usize, length as usize, rate as f32);
-                let id = t.id();
-                let out = vec![
-                    id as f64,
-                    context.sample_rate() as f64,
-                    t.add(id, Node::Destination(context.destination())) as f64,
-                    t.add(id, Node::Listener(context.listener())) as f64,
-                    0.0,
-                    channels,
-                ];
-                t.contexts.insert(id, Context::Offline(context));
-                Ok(out)
-            })
-        })?,
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, channels: f64, length: f64, rate: f64| {
+                guarded(&ctx, |t| {
+                    let context =
+                        OfflineAudioContext::new(channels as usize, length as usize, rate as f32);
+                    let id = t.id();
+                    let out = vec![
+                        id as f64,
+                        context.sample_rate() as f64,
+                        t.add(id, Node::Destination(context.destination())) as f64,
+                        t.add(id, Node::Listener(context.listener())) as f64,
+                        0.0,
+                        channels,
+                    ];
+                    t.contexts.insert(id, Context::Offline(context));
+                    Ok(out)
+                })
+            },
+        )?,
     )?;
     // [currentTime, state (an index of STATES), outputLatency]
     audio.set(
@@ -326,7 +356,10 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
                     Context::Online(c) => c.output_latency(),
                     Context::Offline(_) => 0.0,
                 };
-                let state = STATES.iter().position(|s| *s == base!(c, |c| state_name(c.state()))).unwrap_or(0);
+                let state = STATES
+                    .iter()
+                    .position(|s| *s == base!(c, |c| state_name(c.state())))
+                    .unwrap_or(0);
                 Ok(vec![base!(c, |c| c.current_time()), state as f64, latency])
             })
         })?,
@@ -342,7 +375,9 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
                         "suspend" => c.suspend_sync(),
                         _ => c.close_sync(),
                     },
-                    Context::Offline(_) => return Err("InvalidStateError: not a realtime context".into()),
+                    Context::Offline(_) => {
+                        return Err("InvalidStateError: not a realtime context".into());
+                    }
                 }
                 if what == "close" {
                     t.contexts.remove(&id);
@@ -359,59 +394,79 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
             let channels = guarded(&ctx, |t| match t.contexts.get_mut(&id) {
                 Some(Context::Offline(c)) => {
                     let buffer = c.start_rendering_sync();
-                    Ok((0..buffer.number_of_channels()).map(|i| buffer.get_channel_data(i).to_vec()).collect::<Vec<_>>())
+                    Ok((0..buffer.number_of_channels())
+                        .map(|i| buffer.get_channel_data(i).to_vec())
+                        .collect::<Vec<_>>())
                 }
                 _ => Err("InvalidStateError: not an offline context".into()),
             })?;
-            channels.iter().map(|c| float_bytes(&ctx, c)).collect::<rquickjs::Result<Vec<_>>>()
+            channels
+                .iter()
+                .map(|c| float_bytes(&ctx, c))
+                .collect::<rquickjs::Result<Vec<_>>>()
         })?,
     )?;
     // decodeAudioData: the file's channels, resampled to the context's rate.
     audio.set(
         "decode",
-        Function::new(ctx.clone(), |ctx: Ctx<'js>, id: u32, bytes: ArrayBuffer<'js>| {
-            // SAFETY: copied out at once, before any JS runs.
-            let data = unsafe { bytes.as_bytes() }.map(<[u8]>::to_vec).unwrap_or_default();
-            let channels = guarded(&ctx, move |t| {
-                let buffer = base!(t.context(id)?, |c| c.decode_audio_data_sync(std::io::Cursor::new(data)))
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, id: u32, bytes: ArrayBuffer<'js>| {
+                // SAFETY: copied out at once, before any JS runs.
+                let data = unsafe { bytes.as_bytes() }
+                    .map(<[u8]>::to_vec)
+                    .unwrap_or_default();
+                let channels = guarded(&ctx, move |t| {
+                    let buffer = base!(t.context(id)?, |c| c
+                        .decode_audio_data_sync(std::io::Cursor::new(data)))
                     .map_err(|e| format!("EncodingError: {e}"))?;
-                Ok((0..buffer.number_of_channels()).map(|i| buffer.get_channel_data(i).to_vec()).collect::<Vec<_>>())
-            })?;
-            channels.iter().map(|c| float_bytes(&ctx, c)).collect::<rquickjs::Result<Vec<_>>>()
-        })?,
+                    Ok((0..buffer.number_of_channels())
+                        .map(|i| buffer.get_channel_data(i).to_vec())
+                        .collect::<Vec<_>>())
+                })?;
+                channels
+                    .iter()
+                    .map(|c| float_bytes(&ctx, c))
+                    .collect::<rquickjs::Result<Vec<_>>>()
+            },
+        )?,
     )?;
     // create(context, kind, numbers) -> node
     audio.set(
         "create",
-        Function::new(ctx.clone(), |ctx: Ctx<'js>, id: u32, kind: String, args: Vec<f64>| {
-            guarded(&ctx, |t| {
-                let arg = |i: usize, d: f64| args.get(i).copied().unwrap_or(d);
-                let node = base!(t.context(id)?, |c| match kind.as_str() {
-                    "gain" => Node::Gain(c.create_gain()),
-                    "oscillator" => Node::Oscillator(c.create_oscillator()),
-                    "bufferSource" => Node::BufferSource(c.create_buffer_source()),
-                    "constantSource" => Node::ConstantSource(c.create_constant_source()),
-                    "biquad" => Node::Biquad(c.create_biquad_filter()),
-                    "delay" => Node::Delay(c.create_delay(arg(0, 1.0))),
-                    "stereoPanner" => Node::StereoPanner(c.create_stereo_panner()),
-                    "compressor" => Node::Compressor(c.create_dynamics_compressor()),
-                    "analyser" => Node::Analyser(c.create_analyser()),
-                    "waveShaper" => Node::WaveShaper(c.create_wave_shaper()),
-                    "convolver" => Node::Convolver(c.create_convolver()),
-                    "splitter" => Node::Splitter(c.create_channel_splitter(arg(0, 6.0) as usize)),
-                    "merger" => Node::Merger(c.create_channel_merger(arg(0, 6.0) as usize)),
-                    "panner" => Node::Panner(c.create_panner()),
-                    "iir" => {
-                        let n = arg(0, 0.0) as usize;
-                        let forward = args.get(1..1 + n).unwrap_or_default().to_vec();
-                        let back = args.get(1 + n..).unwrap_or_default().to_vec();
-                        Node::Iir(c.create_iir_filter(forward, back))
-                    }
-                    other => return Err(format!("NotSupportedError: no {other} node")),
-                });
-                Ok(t.add(id, node))
-            })
-        })?,
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, id: u32, kind: String, args: Vec<f64>| {
+                guarded(&ctx, |t| {
+                    let arg = |i: usize, d: f64| args.get(i).copied().unwrap_or(d);
+                    let node = base!(t.context(id)?, |c| match kind.as_str() {
+                        "gain" => Node::Gain(c.create_gain()),
+                        "oscillator" => Node::Oscillator(c.create_oscillator()),
+                        "bufferSource" => Node::BufferSource(c.create_buffer_source()),
+                        "constantSource" => Node::ConstantSource(c.create_constant_source()),
+                        "biquad" => Node::Biquad(c.create_biquad_filter()),
+                        "delay" => Node::Delay(c.create_delay(arg(0, 1.0))),
+                        "stereoPanner" => Node::StereoPanner(c.create_stereo_panner()),
+                        "compressor" => Node::Compressor(c.create_dynamics_compressor()),
+                        "analyser" => Node::Analyser(c.create_analyser()),
+                        "waveShaper" => Node::WaveShaper(c.create_wave_shaper()),
+                        "convolver" => Node::Convolver(c.create_convolver()),
+                        "splitter" =>
+                            Node::Splitter(c.create_channel_splitter(arg(0, 6.0) as usize)),
+                        "merger" => Node::Merger(c.create_channel_merger(arg(0, 6.0) as usize)),
+                        "panner" => Node::Panner(c.create_panner()),
+                        "iir" => {
+                            let n = arg(0, 0.0) as usize;
+                            let forward = args.get(1..1 + n).unwrap_or_default().to_vec();
+                            let back = args.get(1 + n..).unwrap_or_default().to_vec();
+                            Node::Iir(c.create_iir_filter(forward, back))
+                        }
+                        other => return Err(format!("NotSupportedError: no {other} node")),
+                    });
+                    Ok(t.add(id, node))
+                })
+            },
+        )?,
     )?;
     audio.set(
         "streamDestination",
@@ -421,7 +476,9 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
                     let node = c.create_media_stream_destination();
                     Ok(t.add(id, Node::StreamDestination(node)))
                 }
-                Context::Offline(_) => Err("NotSupportedError: a MediaStream destination needs a realtime context".into()),
+                Context::Offline(_) => Err(
+                    "NotSupportedError: a MediaStream destination needs a realtime context".into(),
+                ),
             })
         })?,
     )?;
@@ -430,7 +487,11 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
         "shape",
         Function::new(ctx.clone(), |ctx: Ctx<'js>, id: u32| {
             guarded(&ctx, |t| {
-                let n = t.node(id)?.node.audio().ok_or("InvalidAccessError: not a node")?;
+                let n = t
+                    .node(id)?
+                    .node
+                    .audio()
+                    .ok_or("InvalidAccessError: not a node")?;
                 Ok(vec![
                     n.number_of_inputs() as f64,
                     n.number_of_outputs() as f64,
@@ -443,21 +504,30 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
     )?;
     audio.set(
         "channels",
-        Function::new(ctx.clone(), |ctx: Ctx<'js>, id: u32, count: f64, mode: f64, interpretation: f64| {
-            guarded(&ctx, |t| {
-                let n = t.node(id)?.node.audio().ok_or("InvalidAccessError: not a node")?;
-                if count >= 1.0 {
-                    n.set_channel_count(count as usize);
-                }
-                if mode >= 0.0 {
-                    n.set_channel_count_mode(ChannelCountMode::from(mode as u32));
-                }
-                if interpretation >= 0.0 {
-                    n.set_channel_interpretation(ChannelInterpretation::from(interpretation as u32));
-                }
-                Ok(())
-            })
-        })?,
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, id: u32, count: f64, mode: f64, interpretation: f64| {
+                guarded(&ctx, |t| {
+                    let n = t
+                        .node(id)?
+                        .node
+                        .audio()
+                        .ok_or("InvalidAccessError: not a node")?;
+                    if count >= 1.0 {
+                        n.set_channel_count(count as usize);
+                    }
+                    if mode >= 0.0 {
+                        n.set_channel_count_mode(ChannelCountMode::from(mode as u32));
+                    }
+                    if interpretation >= 0.0 {
+                        n.set_channel_interpretation(ChannelInterpretation::from(
+                            interpretation as u32,
+                        ));
+                    }
+                    Ok(())
+                })
+            },
+        )?,
     )?;
     // connect(from, to, output, input, param): to a node, or to its param.
     audio.set(
@@ -468,7 +538,9 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
                 guarded(&ctx, |t| {
                     let (a, b) = (t.node(from)?, t.node(to)?);
                     if a.context != b.context {
-                        return Err("InvalidAccessError: the nodes belong to different contexts".into());
+                        return Err(
+                            "InvalidAccessError: the nodes belong to different contexts".into()
+                        );
                     }
                     let source = a.node.audio().ok_or("InvalidAccessError: not a node")?;
                     if output as usize >= source.number_of_outputs() {
@@ -476,7 +548,10 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
                     }
                     match param {
                         Some(name) => {
-                            let p = b.node.param(&name).ok_or("InvalidAccessError: no such parameter")?;
+                            let p = b
+                                .node
+                                .param(&name)
+                                .ok_or("InvalidAccessError: no such parameter")?;
                             source.connect_from_output_to_input(p, output as usize, 0);
                         }
                         None => {
@@ -484,7 +559,11 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
                             if input as usize >= dest.number_of_inputs() {
                                 return Err("IndexSizeError: no such input".into());
                             }
-                            source.connect_from_output_to_input(dest, output as usize, input as usize);
+                            source.connect_from_output_to_input(
+                                dest,
+                                output as usize,
+                                input as usize,
+                            );
                         }
                     }
                     Ok(())
@@ -499,7 +578,11 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
             ctx.clone(),
             |ctx: Ctx<'js>, from: u32, to: f64, output: f64, param: Option<String>| {
                 guarded(&ctx, |t| {
-                    let source = t.node(from)?.node.audio().ok_or("InvalidAccessError: not a node")?;
+                    let source = t
+                        .node(from)?
+                        .node
+                        .audio()
+                        .ok_or("InvalidAccessError: not a node")?;
                     if to < 0.0 {
                         if output < 0.0 {
                             source.disconnect();
@@ -510,7 +593,9 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
                     }
                     let target = &t.node(to as u32)?.node;
                     let dest: &dyn AudioNode = match &param {
-                        Some(name) => target.param(name).ok_or("InvalidAccessError: no such parameter")?,
+                        Some(name) => target
+                            .param(name)
+                            .ok_or("InvalidAccessError: no such parameter")?,
                         None => target.audio().ok_or("InvalidAccessError: not a node")?,
                     };
                     if output < 0.0 {
@@ -529,14 +614,28 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
         "param",
         Function::new(
             ctx.clone(),
-            |ctx: Ctx<'js>, id: u32, name: String, method: String, args: Vec<f64>, curve: Option<ArrayBuffer<'js>>| {
+            |ctx: Ctx<'js>,
+             id: u32,
+             name: String,
+             method: String,
+             args: Vec<f64>,
+             curve: Option<ArrayBuffer<'js>>| {
                 let curve = curve.map(|c| floats(&c));
                 guarded(&ctx, move |t| {
-                    let p = t.node(id)?.node.param(&name).ok_or("InvalidAccessError: no such parameter")?;
+                    let p = t
+                        .node(id)?
+                        .node
+                        .param(&name)
+                        .ok_or("InvalidAccessError: no such parameter")?;
                     let a = |i: usize| args.get(i).copied().unwrap_or(0.0);
                     match method.as_str() {
                         "describe" => {
-                            return Ok(vec![p.default_value() as f64, p.min_value() as f64, p.max_value() as f64, p.automation_rate() as u32 as f64]);
+                            return Ok(vec![
+                                p.default_value() as f64,
+                                p.min_value() as f64,
+                                p.max_value() as f64,
+                                p.automation_rate() as u32 as f64,
+                            ]);
                         }
                         "value" => {}
                         "set" => {
@@ -555,7 +654,11 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
                             p.set_target_at_time(a(0) as f32, a(1), a(2));
                         }
                         "setValueCurveAtTime" => {
-                            p.set_value_curve_at_time(curve.as_deref().unwrap_or_default(), a(0), a(1));
+                            p.set_value_curve_at_time(
+                                curve.as_deref().unwrap_or_default(),
+                                a(0),
+                                a(1),
+                            );
                         }
                         "cancelScheduledValues" => {
                             p.cancel_scheduled_values(a(0));
@@ -578,17 +681,22 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
     // start(node, when, offset, duration or -1), stop(node, when)
     audio.set(
         "start",
-        Function::new(ctx.clone(), |ctx: Ctx<'js>, id: u32, when: f64, offset: f64, duration: f64| {
-            guarded(&ctx, |t| {
-                let entry = t.node_mut(id)?;
-                match &mut entry.node {
-                    Node::BufferSource(n) if duration >= 0.0 => n.start_at_with_offset_and_duration(when, offset, duration),
-                    Node::BufferSource(n) => n.start_at_with_offset(when, offset),
-                    other => scheduled!(other, |n| n.start_at(when)),
-                }
-                Ok(())
-            })
-        })?,
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, id: u32, when: f64, offset: f64, duration: f64| {
+                guarded(&ctx, |t| {
+                    let entry = t.node_mut(id)?;
+                    match &mut entry.node {
+                        Node::BufferSource(n) if duration >= 0.0 => {
+                            n.start_at_with_offset_and_duration(when, offset, duration)
+                        }
+                        Node::BufferSource(n) => n.start_at_with_offset(when, offset),
+                        other => scheduled!(other, |n| n.start_at(when)),
+                    }
+                    Ok(())
+                })
+            },
+        )?,
     )?;
     audio.set(
         "stop",
@@ -604,14 +712,17 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
         "watchEnded",
         Function::new(ctx.clone(), |ctx: Ctx<'js>, id: u32| {
             guarded(&ctx, |t| {
-                scheduled!(&mut t.node_mut(id)?.node, |n| n.set_onended(move |_| event(format!("ended:{id}"))));
+                scheduled!(&mut t.node_mut(id)?.node, |n| n
+                    .set_onended(move |_| event(format!("ended:{id}"))));
                 Ok(())
             })
         })?,
     )?;
     audio.set(
         "events",
-        Function::new(ctx.clone(), || std::mem::take(&mut *EVENTS.lock().unwrap_or_else(|p| p.into_inner())))?,
+        Function::new(ctx.clone(), || {
+            std::mem::take(&mut *EVENTS.lock().unwrap_or_else(|p| p.into_inner()))
+        })?,
     )?;
     // The page dropped a node: the graph keeps what still sounds.
     audio.set(
@@ -625,16 +736,30 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
         "set",
         Function::new(
             ctx.clone(),
-            |ctx: Ctx<'js>, id: u32, name: String, number: f64, text: Option<String>, data: Option<Vec<ArrayBuffer<'js>>>, rate: f64| {
+            |ctx: Ctx<'js>,
+             id: u32,
+             name: String,
+             number: f64,
+             text: Option<String>,
+             data: Option<Vec<ArrayBuffer<'js>>>,
+             rate: f64| {
                 let channels: Option<Vec<Vec<f32>>> = data.map(|d| d.iter().map(floats).collect());
                 guarded(&ctx, move |t| {
-                    let Table { contexts, nodes, .. } = t;
-                    let entry = nodes.get_mut(&id).ok_or("InvalidStateError: the node is gone")?;
-                    let context = contexts.get(&entry.context).ok_or("InvalidStateError: the context is gone")?;
+                    let Table {
+                        contexts, nodes, ..
+                    } = t;
+                    let entry = nodes
+                        .get_mut(&id)
+                        .ok_or("InvalidStateError: the node is gone")?;
+                    let context = contexts
+                        .get(&entry.context)
+                        .ok_or("InvalidStateError: the context is gone")?;
                     let text = text.unwrap_or_default();
                     let buffer = || channels.clone().map(|c| AudioBuffer::from(c, rate as f32));
                     match (&mut entry.node, name.as_str()) {
-                        (Node::Oscillator(n), "type") => n.set_type(OscillatorType::from(index_of(&OSCILLATOR_TYPES[..4], &text)?)),
+                        (Node::Oscillator(n), "type") => n.set_type(OscillatorType::from(
+                            index_of(&OSCILLATOR_TYPES[..4], &text)?,
+                        )),
                         (Node::Oscillator(n), "periodicWave") => {
                             let c = channels.clone().unwrap_or_default();
                             let wave = PeriodicWaveOptions {
@@ -657,29 +782,46 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
                             None => n.clear_buffer(),
                         },
                         (Node::Convolver(n), "normalize") => n.set_normalize(number != 0.0),
-                        (Node::Biquad(n), "type") => n.set_type(BiquadFilterType::from(index_of(&BIQUAD_TYPES, &text)?)),
-                        (Node::WaveShaper(n), "curve") => n.set_curve(channels.clone().and_then(|c| c.into_iter().next()).unwrap_or_default()),
-                        (Node::WaveShaper(n), "oversample") => n.set_oversample(OverSampleType::from(index_of(&OVERSAMPLE, &text)?)),
+                        (Node::Biquad(n), "type") => {
+                            n.set_type(BiquadFilterType::from(index_of(&BIQUAD_TYPES, &text)?))
+                        }
+                        (Node::WaveShaper(n), "curve") => n.set_curve(
+                            channels
+                                .clone()
+                                .and_then(|c| c.into_iter().next())
+                                .unwrap_or_default(),
+                        ),
+                        (Node::WaveShaper(n), "oversample") => {
+                            n.set_oversample(OverSampleType::from(index_of(&OVERSAMPLE, &text)?))
+                        }
                         (Node::Analyser(n), "fftSize") => n.set_fft_size(number as usize),
                         (Node::Analyser(n), "minDecibels") => n.set_min_decibels(number),
                         (Node::Analyser(n), "maxDecibels") => n.set_max_decibels(number),
-                        (Node::Analyser(n), "smoothingTimeConstant") => n.set_smoothing_time_constant(number),
-                        (Node::Panner(n), "panningModel") => n.set_panning_model(match text.as_str() {
-                            "HRTF" => PanningModelType::HRTF,
-                            _ => PanningModelType::EqualPower,
-                        }),
-                        (Node::Panner(n), "distanceModel") => n.set_distance_model(match text.as_str() {
-                            "linear" => DistanceModelType::Linear,
-                            "exponential" => DistanceModelType::Exponential,
-                            _ => DistanceModelType::Inverse,
-                        }),
+                        (Node::Analyser(n), "smoothingTimeConstant") => {
+                            n.set_smoothing_time_constant(number)
+                        }
+                        (Node::Panner(n), "panningModel") => {
+                            n.set_panning_model(match text.as_str() {
+                                "HRTF" => PanningModelType::HRTF,
+                                _ => PanningModelType::EqualPower,
+                            })
+                        }
+                        (Node::Panner(n), "distanceModel") => {
+                            n.set_distance_model(match text.as_str() {
+                                "linear" => DistanceModelType::Linear,
+                                "exponential" => DistanceModelType::Exponential,
+                                _ => DistanceModelType::Inverse,
+                            })
+                        }
                         (Node::Panner(n), "refDistance") => n.set_ref_distance(number),
                         (Node::Panner(n), "maxDistance") => n.set_max_distance(number),
                         (Node::Panner(n), "rolloffFactor") => n.set_rolloff_factor(number),
                         (Node::Panner(n), "coneInnerAngle") => n.set_cone_inner_angle(number),
                         (Node::Panner(n), "coneOuterAngle") => n.set_cone_outer_angle(number),
                         (Node::Panner(n), "coneOuterGain") => n.set_cone_outer_gain(number),
-                        (_, other) => return Err(format!("TypeError: this node has no setting {other}")),
+                        (_, other) => {
+                            return Err(format!("TypeError: this node has no setting {other}"));
+                        }
                     }
                     Ok(())
                 })
@@ -690,45 +832,48 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
     // source's playing position, a biquad's response.
     audio.set(
         "get",
-        Function::new(ctx.clone(), |ctx: Ctx<'js>, id: u32, what: String, args: Vec<f64>| {
-            let out = guarded(&ctx, |t| {
-                let entry = t.node_mut(id)?;
-                Ok(match (&mut entry.node, what.as_str()) {
-                    (Node::Analyser(n), "floatFrequency") => {
-                        let mut v = vec![0.0; n.frequency_bin_count()];
-                        n.get_float_frequency_data(&mut v);
-                        v
-                    }
-                    (Node::Analyser(n), "floatTime") => {
-                        let mut v = vec![0.0; n.fft_size()];
-                        n.get_float_time_domain_data(&mut v);
-                        v
-                    }
-                    (Node::Analyser(n), "byteFrequency") => {
-                        let mut v = vec![0u8; n.frequency_bin_count()];
-                        n.get_byte_frequency_data(&mut v);
-                        v.into_iter().map(f32::from).collect()
-                    }
-                    (Node::Analyser(n), "byteTime") => {
-                        let mut v = vec![0u8; n.fft_size()];
-                        n.get_byte_time_domain_data(&mut v);
-                        v.into_iter().map(f32::from).collect()
-                    }
-                    (Node::Compressor(n), "reduction") => vec![n.reduction()],
-                    (Node::BufferSource(n), "position") => vec![n.position() as f32],
-                    (Node::Biquad(n), "response") => {
-                        let freqs: Vec<f32> = args.iter().map(|f| *f as f32).collect();
-                        let (mut mag, mut phase) = (vec![0.0; freqs.len()], vec![0.0; freqs.len()]);
-                        n.get_frequency_response(&freqs, &mut mag, &mut phase);
-                        mag.into_iter().chain(phase).collect()
-                    }
-                    (_, other) => return Err(format!("TypeError: this node has no {other}")),
-                })
-            })?;
-            float_bytes(&ctx, &out)
-        })?,
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, id: u32, what: String, args: Vec<f64>| {
+                let out = guarded(&ctx, |t| {
+                    let entry = t.node_mut(id)?;
+                    Ok(match (&mut entry.node, what.as_str()) {
+                        (Node::Analyser(n), "floatFrequency") => {
+                            let mut v = vec![0.0; n.frequency_bin_count()];
+                            n.get_float_frequency_data(&mut v);
+                            v
+                        }
+                        (Node::Analyser(n), "floatTime") => {
+                            let mut v = vec![0.0; n.fft_size()];
+                            n.get_float_time_domain_data(&mut v);
+                            v
+                        }
+                        (Node::Analyser(n), "byteFrequency") => {
+                            let mut v = vec![0u8; n.frequency_bin_count()];
+                            n.get_byte_frequency_data(&mut v);
+                            v.into_iter().map(f32::from).collect()
+                        }
+                        (Node::Analyser(n), "byteTime") => {
+                            let mut v = vec![0u8; n.fft_size()];
+                            n.get_byte_time_domain_data(&mut v);
+                            v.into_iter().map(f32::from).collect()
+                        }
+                        (Node::Compressor(n), "reduction") => vec![n.reduction()],
+                        (Node::BufferSource(n), "position") => vec![n.position() as f32],
+                        (Node::Biquad(n), "response") => {
+                            let freqs: Vec<f32> = args.iter().map(|f| *f as f32).collect();
+                            let (mut mag, mut phase) =
+                                (vec![0.0; freqs.len()], vec![0.0; freqs.len()]);
+                            n.get_frequency_response(&freqs, &mut mag, &mut phase);
+                            mag.into_iter().chain(phase).collect()
+                        }
+                        (_, other) => return Err(format!("TypeError: this node has no {other}")),
+                    })
+                })?;
+                float_bytes(&ctx, &out)
+            },
+        )?,
     )?;
     host.set("audio", audio)?;
     Ok(())
 }
-

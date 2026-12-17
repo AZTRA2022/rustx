@@ -15,6 +15,8 @@
 //! GPU renderer. A page that uses them stays on the webview (`RUSTX_ENGINE=webview`).
 
 mod apply;
+#[cfg(feature = "audio")]
+mod audio;
 #[cfg(feature = "js")]
 mod canvas;
 mod damage;
@@ -24,17 +26,15 @@ pub mod headless;
 mod host;
 #[cfg(feature = "js")]
 mod js;
+#[cfg(feature = "media")]
+mod media;
 #[cfg(feature = "mem-trace")]
 mod memtrace;
 mod net;
 mod page;
-mod text;
-#[cfg(feature = "audio")]
-mod audio;
-#[cfg(feature = "media")]
-mod media;
 mod placeholder;
 mod render;
+mod text;
 mod ua;
 /// The user-agent stylesheets a native window starts with (Blitz's, then rustx's).
 pub use ua::sheets as user_agent_sheets;

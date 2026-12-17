@@ -48,10 +48,14 @@ fn wayland() -> bool {
 impl Shortcut {
     pub fn listen(modifiers: u32, key: u32, keys: &str) -> Result<Self, OsError> {
         if wayland() {
-            return Ok(Self(Inner::Portal(crate::platform::shortcut_portal::Portal::listen(modifiers, key, keys)?)));
+            return Ok(Self(Inner::Portal(
+                crate::platform::shortcut_portal::Portal::listen(modifiers, key, keys)?,
+            )));
         }
         if std::env::var_os("DISPLAY").is_none() {
-            return Err(OsError::Unsupported("les raccourcis globaux sans serveur graphique"));
+            return Err(OsError::Unsupported(
+                "les raccourcis globaux sans serveur graphique",
+            ));
         }
         Ok(Self(Inner::X11(X11::listen(modifiers, key, keys)?)))
     }
@@ -155,7 +159,14 @@ impl X11 {
         let m = mask(modifiers);
         for each in variants(m) {
             let grabbed = link
-                .grab_key(false, root, each.into(), code, GrabMode::ASYNC, GrabMode::ASYNC)
+                .grab_key(
+                    false,
+                    root,
+                    each.into(),
+                    code,
+                    GrabMode::ASYNC,
+                    GrabMode::ASYNC,
+                )
                 .map_err(x)?
                 .check();
             if grabbed.is_err() {
@@ -170,8 +181,20 @@ impl X11 {
 
         // Une fenêtre jamais montrée : de quoi réveiller le fil au `Drop`.
         let wake = link.generate_id().map_err(x)?;
-        link.create_window(0, wake, root, 0, 0, 1, 1, 0, WindowClass::INPUT_ONLY, 0, &CreateWindowAux::new().event_mask(EventMask::NO_EVENT))
-            .map_err(x)?;
+        link.create_window(
+            0,
+            wake,
+            root,
+            0,
+            0,
+            1,
+            1,
+            0,
+            WindowClass::INPUT_ONLY,
+            0,
+            &CreateWindowAux::new().event_mask(EventMask::NO_EVENT),
+        )
+        .map_err(x)?;
         link.flush().map_err(x)?;
 
         let count = Arc::new(AtomicU64::new(0));
@@ -198,7 +221,13 @@ impl X11 {
                 })
                 .map_err(|e| OsError::Platform(e.to_string()))?
         };
-        Ok(Self { count, stop, link, wake, thread: Some(thread) })
+        Ok(Self {
+            count,
+            stop,
+            link,
+            wake,
+            thread: Some(thread),
+        })
     }
 
     fn pressed(&self) -> u64 {
@@ -211,7 +240,9 @@ impl Drop for X11 {
         self.stop.store(true, Ordering::Release);
         // Le fil attend un évènement : lui en écrire un.
         let message = ClientMessageEvent::new(32, self.wake, x11rb::NONE, [0u32; 5]);
-        let _ = self.link.send_event(false, self.wake, EventMask::NO_EVENT, message);
+        let _ = self
+            .link
+            .send_event(false, self.wake, EventMask::NO_EVENT, message);
         let _ = self.link.flush();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -231,7 +262,13 @@ mod tests {
         assert_eq!(keysym(0x87), Some(0xFFD5)); // F24
         assert_eq!(keysym(0x26), Some(0xFF52)); // Up
         assert_eq!(keysym(0x99), None);
-        assert_eq!(mask(CONTROL | SHIFT), u16::from(ModMask::CONTROL) | u16::from(ModMask::SHIFT));
-        assert_eq!(mask(WIN | ALT), u16::from(ModMask::M4) | u16::from(ModMask::M1));
+        assert_eq!(
+            mask(CONTROL | SHIFT),
+            u16::from(ModMask::CONTROL) | u16::from(ModMask::SHIFT)
+        );
+        assert_eq!(
+            mask(WIN | ALT),
+            u16::from(ModMask::M4) | u16::from(ModMask::M1)
+        );
     }
 }

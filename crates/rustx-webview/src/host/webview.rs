@@ -23,7 +23,9 @@ use wry::{NewWindowResponse, WebContext, WebViewBuilder};
 use crate::assets::serve;
 use crate::policy::{Navigation, Policy};
 
-use super::{Config, Control, FLOOR, HostError, Hooks, PENDING, origin, shut_down, since_start, wake};
+use super::{
+    Config, Control, FLOOR, Hooks, HostError, PENDING, origin, shut_down, since_start, wake,
+};
 
 pub(crate) enum Command {
     Exit,

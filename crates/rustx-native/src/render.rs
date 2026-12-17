@@ -115,7 +115,9 @@ impl WindowRenderer for LeanRenderer {
         let bytes = unsafe {
             std::slice::from_raw_parts_mut(pixels.as_mut_ptr().cast::<u8>(), pixels.len() * 4)
         };
-        let painted = self.painter.paint(scene, self.width, self.height, age, bytes);
+        let painted = self
+            .painter
+            .paint(scene, self.width, self.height, age, bytes);
         if frame_log() {
             let share = match &painted {
                 Painted::Nothing => 0.0,
@@ -123,13 +125,27 @@ impl WindowRenderer for LeanRenderer {
                 Painted::Part(r) => r.area() * 100.0 / (self.width as f64 * self.height as f64),
             };
             if let Painted::Part(r) = &painted {
-                eprintln!("rustx-native frame: part {:.0}x{:.0} at ({:.0}, {:.0})", r.width(), r.height(), r.x0, r.y0);
+                eprintln!(
+                    "rustx-native frame: part {:.0}x{:.0} at ({:.0}, {:.0})",
+                    r.width(),
+                    r.height(),
+                    r.x0,
+                    r.y0
+                );
             }
             if let Painted::Whole(Some(r)) = &painted {
-                eprintln!("rustx-native frame: whole repaint for a change of {:.0}x{:.0} at ({:.0}, {:.0})", r.width(), r.height(), r.x0, r.y0);
+                eprintln!(
+                    "rustx-native frame: whole repaint for a change of {:.0}x{:.0} at ({:.0}, {:.0})",
+                    r.width(),
+                    r.height(),
+                    r.x0,
+                    r.y0
+                );
             }
             let now = std::time::Instant::now();
-            let since = LAST.with(|l| l.replace(Some(now))).map_or(0.0, |t| (now - t).as_secs_f64() * 1000.0);
+            let since = LAST
+                .with(|l| l.replace(Some(now)))
+                .map_or(0.0, |t| (now - t).as_secs_f64() * 1000.0);
             eprintln!(
                 "rustx-native frame: {:.1} ms since last; scene {:.2} ms, raster {:.2} ms; {share:.1}% of {}x{} painted (buffer age {age})",
                 since,
@@ -159,7 +175,7 @@ impl WindowRenderer for LeanRenderer {
                 let (x0, y0, rw) = (r.x0 as usize, r.y0 as usize, r.width() as usize);
                 for (row, line) in self.painter.region.chunks_exact(rw * 4).enumerate() {
                     let at = (y0 + row) * width + x0;
-                    for (px, rgba) in pixels[at..at + rw].iter_mut().zip(line.chunks_exact(4)) {
+                    for (px, rgba) in pixels[at..at + rw].iter_mut().zip(line.as_chunks::<4>().0) {
                         *px = (rgba[0] as u32) << 16 | (rgba[1] as u32) << 8 | rgba[2] as u32;
                     }
                 }

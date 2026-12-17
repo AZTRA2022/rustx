@@ -131,8 +131,16 @@ fn record(doc: &blitz_dom::BaseDocument, event: &DomEvent, current: NodeId) -> J
             mods = k.modifiers;
         }
         DomEventData::Input(i) => value = i.value.clone(),
-        DomEventData::DragEnter(d) | DomEventData::DragOver(d) | DomEventData::DragLeave(d) | DomEventData::Drop(d) => {
-            (x, y, button, mods) = (d.coords.client_x as f64, d.coords.client_y as f64, d.button as u8, d.mods);
+        DomEventData::DragEnter(d)
+        | DomEventData::DragOver(d)
+        | DomEventData::DragLeave(d)
+        | DomEventData::Drop(d) => {
+            (x, y, button, mods) = (
+                d.coords.client_x as f64,
+                d.coords.client_y as f64,
+                d.button as u8,
+                d.mods,
+            );
             drag = Some(drag_record(&d.data_transfer()));
         }
         _ => {}
@@ -171,7 +179,10 @@ fn drag_record(data: &blitz_traits::events::BlitzDataTransfer) -> Json {
     let files: Vec<Json> = data
         .files()
         .map(|p| {
-            DROPPED.lock().unwrap_or_else(|e| e.into_inner()).insert(p.to_path_buf());
+            DROPPED
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(p.to_path_buf());
             let size = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
             let modified = std::fs::metadata(p)
                 .and_then(|m| m.modified())
@@ -204,7 +215,11 @@ pub(crate) static DROPPED: std::sync::Mutex<std::collections::BTreeSet<std::path
 /// other path.
 pub(crate) fn read_dropped(path: &str) -> Option<Vec<u8>> {
     let path = std::path::PathBuf::from(path);
-    if !DROPPED.lock().unwrap_or_else(|e| e.into_inner()).contains(&path) {
+    if !DROPPED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(&path)
+    {
         return None;
     }
     std::fs::read(path).ok()
@@ -276,7 +291,15 @@ pub(crate) fn deliver(doc: &mut NativeDoc) {
 /// Kinds that fire faster than a page can render: as the webview's
 /// interpreter does, one per frame reaches the `.rsx` handlers, the last,
 /// with the turns of a wheel added up.
-const BURSTS: [&str; 7] = ["mousemove", "pointermove", "wheel", "scroll", "drag", "dragover", "touchmove"];
+const BURSTS: [&str; 7] = [
+    "mousemove",
+    "pointermove",
+    "wheel",
+    "scroll",
+    "drag",
+    "dragover",
+    "touchmove",
+];
 
 /// What must reach the runtime now, in order: a burst waits for the frame
 /// (`take_bursts`), and anything else first sends the bursts waiting, since
@@ -285,10 +308,15 @@ pub(crate) fn route(doc: &mut NativeDoc, fired: Vec<Fired>) -> Vec<Fired> {
     let mut now = Vec::new();
     for mut f in fired {
         if BURSTS.contains(&f.name.as_str()) {
-            if let Some(before) = doc.bursts.iter_mut().find(|b| b.node == f.node && b.name == f.name) {
+            if let Some(before) = doc
+                .bursts
+                .iter_mut()
+                .find(|b| b.node == f.node && b.name == f.name)
+            {
                 if f.name == "wheel" {
                     for axis in ["delta_x", "delta_y"] {
-                        let sum = f.record[axis].as_f64().unwrap_or(0.0) + before.record[axis].as_f64().unwrap_or(0.0);
+                        let sum = f.record[axis].as_f64().unwrap_or(0.0)
+                            + before.record[axis].as_f64().unwrap_or(0.0);
                         f.record[axis] = Json::from(sum);
                     }
                 }
@@ -321,7 +349,10 @@ pub(crate) fn send(fired: Vec<Fired>) {
 }
 
 fn is_move(kind: &str) -> bool {
-    matches!(kind, "mousemove" | "pointermove" | "pointerrawupdate" | "touchmove" | "dragover")
+    matches!(
+        kind,
+        "mousemove" | "pointermove" | "pointerrawupdate" | "touchmove" | "dragover"
+    )
 }
 
 /// Only the last of each move for the same target is kept: a page reads
@@ -440,7 +471,13 @@ mod tests {
         assert_eq!(doc.fired.len(), 1);
         assert_eq!(doc.fired[0].node, 1);
         assert_eq!(doc.fired[0].record["value"], "/a/clip.mp4");
-        assert_eq!((doc.fired[0].record["id"].as_str(), doc.fired[0].record["current_id"].as_str()), (Some("typed"), Some("app")));
+        assert_eq!(
+            (
+                doc.fired[0].record["id"].as_str(),
+                doc.fired[0].record["current_id"].as_str()
+            ),
+            (Some("typed"), Some("app"))
+        );
         assert!(doc.fired[0].seq > 0, "an input is numbered");
         doc.fired.clear();
         // Three turns: held, added up, sent before the next other event.
@@ -452,7 +489,10 @@ mod tests {
         doc.fire_from_script(field, "input", true, json!({}));
         let fired = std::mem::take(&mut doc.fired);
         let now = route(&mut doc, fired);
-        assert_eq!(now.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["wheel", "input"]);
+        assert_eq!(
+            now.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            ["wheel", "input"]
+        );
         assert_eq!(now[0].record["delta_y"], -300.0);
         assert!(take_bursts(&mut doc).is_empty());
     }

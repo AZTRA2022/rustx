@@ -10,10 +10,15 @@ use serde_json::json;
 fn session(script: &str) -> rustx_native::NativeDoc {
     let html = blitz_html::HtmlDocument::from_html(
         "<html><body><div id=app></div></body></html>",
-        blitz_dom::DocumentConfig { ua_stylesheets: rustx_native::user_agent_sheets(), ..Default::default() },
+        blitz_dom::DocumentConfig {
+            ua_stylesheets: rustx_native::user_agent_sheets(),
+            ..Default::default()
+        },
     );
     let mut doc = rustx_native::NativeDoc::new(html);
-    doc.set_scripts(vec![format!("window.__rustx_react = {{ mount(name, container) {{ {script} }}, unmount() {{}} }};")]);
+    doc.set_scripts(vec![format!(
+        "window.__rustx_react = {{ mount(name, container) {{ {script} }}, unmount() {{}} }};"
+    )]);
     doc.apply(&[json!(["by", 1, "app"]), json!(["fm", 1, "P", {}, []])]);
     doc.run_js();
     doc
@@ -21,6 +26,21 @@ fn session(script: &str) -> rustx_native::NativeDoc {
 
 fn nodes(doc: &mut rustx_native::NativeDoc) -> usize {
     doc.inner().tree().len()
+}
+
+/// The node count once the timer that lets go has fired and a collection
+/// has run: waited for, not slept on, since a loaded machine fires it late.
+fn settled(doc: &mut rustx_native::NativeDoc, before: usize) -> usize {
+    let mut after = before;
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while after >= 100 && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        doc.run_js();
+        doc.collect_garbage();
+        doc.run_js();
+        after = nodes(doc);
+    }
+    after
 }
 
 #[test]
@@ -39,11 +59,7 @@ fn removed_nodes_nobody_holds_are_freed() {
     doc.collect_garbage();
     doc.run_js();
     let before = nodes(&mut doc);
-    std::thread::sleep(std::time::Duration::from_millis(3100));
-    doc.run_js();
-    doc.collect_garbage();
-    doc.run_js();
-    let after = nodes(&mut doc);
+    let after = settled(&mut doc, before);
     assert!(before > 1000, "held nodes are kept: {before}");
     assert!(after < 100, "{before} nodes before, {after} after");
 }
@@ -59,7 +75,9 @@ fn a_removed_node_still_held_is_kept_and_can_come_back() {
     std::thread::sleep(std::time::Duration::from_millis(80));
     doc.run_js();
     let inner = doc.inner();
-    let pop = inner.get_element_by_id("pop").expect("the kept node is in the page again");
+    let pop = inner
+        .get_element_by_id("pop")
+        .expect("the kept node is in the page again");
     assert_eq!(inner.get_node(pop).unwrap().text_content(), "back");
 }
 
@@ -79,11 +97,7 @@ fn an_observer_left_watching_nothing_does_not_keep_what_it_saw() {
     doc.collect_garbage();
     doc.run_js();
     let before = nodes(&mut doc);
-    std::thread::sleep(std::time::Duration::from_millis(3100));
-    doc.run_js();
-    doc.collect_garbage();
-    doc.run_js();
-    let after = nodes(&mut doc);
+    let after = settled(&mut doc, before);
     assert!(before > 500, "shown nodes are kept: {before}");
     assert!(after < 100, "{before} nodes before, {after} after");
 }

@@ -49,5 +49,8 @@ pub fn enable_features() {
 /// Blitz's sheet, then this one (and the Stylo features, `enable_features`).
 pub fn sheets() -> Vec<UserAgentStylesheet> {
     enable_features();
-    vec![UserAgentStylesheet::default_sheet(), UserAgentStylesheet::parse(RULES)]
+    vec![
+        UserAgentStylesheet::default_sheet(),
+        UserAgentStylesheet::parse(RULES),
+    ]
 }

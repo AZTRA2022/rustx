@@ -1979,10 +1979,33 @@
   }
   // A node the `.rsx` made, seen from here: its attributes, text, value and
   // family are read from the document.
+  // A text node the `.rsx` made, seen from here (no node is created).
+  function rustText(id, data) {
+    const text = new Node(3, "#text", id);
+    Object.setPrototypeOf(text, Text.prototype);
+    text._data = String(data);
+    return text;
+  }
   function rustNode(id) {
     { const known = nodeById(id); if (known !== undefined) return known; }
     const el = adopt(id);
     el._rust = true;
+    // Its children are the document's: the `.rsx` puts them there, not
+    // this side.
+    Object.defineProperty(el, "childNodes", {
+      configurable: true,
+      get() {
+        flush();
+        let family = [];
+        try { family = JSON.parse(host.familyOf(el._id)); } catch (_) {}
+        return family.map((entry) => {
+          const child = typeof entry === "number" ? (nodeById(entry) || rustNode(entry)) : (nodeById(entry[0]) || rustText(entry[0], entry[1]));
+          if (!child.parentNode) child.parentNode = el;
+          return child;
+        });
+      },
+      set(_) {},
+    });
     return el;
   }
   function queryIn(root, selector, first, self) {
@@ -2042,7 +2065,11 @@
   function serialize(n) {
     if (n.nodeType === 3) return n.data.replace(/&/g, "&amp;").replace(/</g, "&lt;");
     if (n.nodeType !== 1) return "";
-    const attrs = Array.from(n._attrs, ([k, v]) => " " + k + '="' + v.replace(/"/g, "&quot;") + '"').join("");
+    // A node the `.rsx` made keeps its attributes in the document.
+    const pairs = n._rust && n._attrs.size === 0
+      ? (host.attrNames(n._id) || []).map((k) => [k, String(host.attr(n._id, k) ?? "")])
+      : Array.from(n._attrs);
+    const attrs = pairs.map(([k, v]) => " " + k + '="' + v.replace(/"/g, "&quot;") + '"').join("");
     return "<" + n.localName + attrs + ">" + n.childNodes.map(serialize).join("") + "</" + n.localName + ">";
   }
 

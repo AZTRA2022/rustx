@@ -50,6 +50,10 @@ pub struct NativeDoc {
     pub(crate) applied: u64,
     #[cfg(feature = "js")]
     js: Option<crate::js::Js>,
+    /// Whether the page (`index.html`) has scripts of its own: then the
+    /// engine starts at once, not at the first React component.
+    #[cfg_attr(not(feature = "js"), allow(dead_code))]
+    pub(crate) page_has_scripts: bool,
     #[cfg(feature = "js")]
     js_failed: bool,
 }
@@ -140,6 +144,7 @@ impl NativeDoc {
             applied: 0,
             #[cfg(feature = "js")]
             js: None,
+            page_has_scripts: false,
             #[cfg(feature = "js")]
             js_failed: false,
         }
@@ -198,7 +203,13 @@ impl NativeDoc {
     /// Hands the handlers of the page's `.rsx` what a script dispatched:
     /// `kind` at `node`, and on its ancestors if it bubbles, wherever a
     /// handler listens. Delivered at the end of the JavaScript's turn.
-    pub(crate) fn fire_from_script(&mut self, node: NodeId, kind: &str, bubbles: bool, mut record: Json) {
+    pub(crate) fn fire_from_script(
+        &mut self,
+        node: NodeId,
+        kind: &str,
+        bubbles: bool,
+        mut record: Json,
+    ) {
         let seq = if kind == "input" {
             self.last_seq += 1;
             self.seqs.insert(node, self.last_seq);
@@ -210,25 +221,40 @@ impl NativeDoc {
         record["kind"] = Json::from(kind);
         record["value"] = Json::from(field_value(&inner, node).unwrap_or_default());
         record["checked"] = Json::from(field_checked(&inner, node));
-        record["id"] = Json::from(inner.get_node(node).and_then(|n| n.attr(blitz_dom::local_name!("id"))).unwrap_or(""));
+        record["id"] = Json::from(
+            inner
+                .get_node(node)
+                .and_then(|n| n.attr(blitz_dom::local_name!("id")))
+                .unwrap_or(""),
+        );
         let x = record["x"].as_f64().unwrap_or(0.0);
         let y = record["y"].as_f64().unwrap_or(0.0);
         let mut at = Some(node);
         while let Some(n) = at {
-            if let Some(rid) = self.rids.get(&n) {
-                if self.listening.contains(&(*rid, kind.to_string())) {
-                    let mut each = record.clone();
-                    // Where the pointer is on the element that listens, as
-                    // the window's own events say it.
-                    if let Some(r) = inner.get_client_bounding_rect(n) {
-                        each["local_x"] = Json::from(x - r.x);
-                        each["local_y"] = Json::from(y - r.y);
-                        each["width"] = Json::from(r.width);
-                        each["height"] = Json::from(r.height);
-                    }
-                    each["current_id"] = Json::from(inner.get_node(n).and_then(|n| n.attr(blitz_dom::local_name!("id"))).unwrap_or(""));
-                    self.fired.push(Fired { node: *rid, name: kind.to_string(), record: each, seq });
+            if let Some(rid) = self.rids.get(&n)
+                && self.listening.contains(&(*rid, kind.to_string()))
+            {
+                let mut each = record.clone();
+                // Where the pointer is on the element that listens, as
+                // the window's own events say it.
+                if let Some(r) = inner.get_client_bounding_rect(n) {
+                    each["local_x"] = Json::from(x - r.x);
+                    each["local_y"] = Json::from(y - r.y);
+                    each["width"] = Json::from(r.width);
+                    each["height"] = Json::from(r.height);
                 }
+                each["current_id"] = Json::from(
+                    inner
+                        .get_node(n)
+                        .and_then(|n| n.attr(blitz_dom::local_name!("id")))
+                        .unwrap_or(""),
+                );
+                self.fired.push(Fired {
+                    node: *rid,
+                    name: kind.to_string(),
+                    record: each,
+                    seq,
+                });
             }
             if !bubbles {
                 break;
@@ -243,7 +269,10 @@ impl NativeDoc {
     pub fn run_js(&mut self) {
         let tasks = std::mem::take(&mut self.pending_js);
         let events = std::mem::take(&mut self.js_fired);
-        if self.js.is_none() && !tasks.is_empty() && !self.js_failed {
+        // The engine starts with the first React component, or at once
+        // when the page has scripts of its own: a `<script>` in
+        // `index.html` runs, as in a browser, components or not.
+        if self.js.is_none() && (!tasks.is_empty() || self.page_has_scripts) && !self.js_failed {
             let scripts = std::mem::take(&mut self.scripts);
             self.js = crate::js::Js::start(self, &scripts);
             self.js_failed = self.js.is_none();
@@ -321,7 +350,11 @@ impl NativeDoc {
                 continue;
             }
             let target = self.adopt_node(e.node);
-            self.js_fired.push((target, e.kind.to_string(), serde_json::json!({ "name": e.name, "elapsed": e.elapsed })));
+            self.js_fired.push((
+                target,
+                e.kind.to_string(),
+                serde_json::json!({ "name": e.name, "elapsed": e.elapsed }),
+            ));
         }
         rustx_webview::host::wake();
     }
@@ -486,16 +519,16 @@ impl NativeDoc {
                 // A live property: value and checked are the ones a page writes.
                 let node = self.node(op, 1)?;
                 let name = text(2);
-                if name == "value" {
-                    if let Some(Json::String(v)) = op.get(3) {
-                        // As the interpreter: an answer to an older keystroke, or the
-                        // value already there, would only move the caret.
-                        let ack = op.get(4).and_then(Json::as_u64).unwrap_or(0);
-                        if ack < self.seqs.get(&node).copied().unwrap_or(0)
-                            || field_value(&self.html.inner(), node).as_deref() == Some(v)
-                        {
-                            return Ok(());
-                        }
+                if name == "value"
+                    && let Some(Json::String(v)) = op.get(3)
+                {
+                    // As the interpreter: an answer to an older keystroke, or the
+                    // value already there, would only move the caret.
+                    let ack = op.get(4).and_then(Json::as_u64).unwrap_or(0);
+                    if ack < self.seqs.get(&node).copied().unwrap_or(0)
+                        || field_value(&self.html.inner(), node).as_deref() == Some(v)
+                    {
+                        return Ok(());
                     }
                 }
                 let mut doc = self.html.inner_mut();
@@ -598,7 +631,11 @@ impl Document for NativeDoc {
     }
 
     // Blitz's own, timed for `RUSTX_FRAME_LOG`.
-    fn resolve_and_settle(&mut self, now: blitz_traits::time::Timestamp, waker: Option<&std::task::Waker>) {
+    fn resolve_and_settle(
+        &mut self,
+        now: blitz_traits::time::Timestamp,
+        waker: Option<&std::task::Waker>,
+    ) {
         let started = std::time::Instant::now();
         let mut pending = {
             let mut inner = self.inner_mut();
@@ -659,8 +696,12 @@ fn animating_now(doc: &blitz_dom::BaseDocument) {
     }
     let mut found = Vec::new();
     for (_, node) in doc.tree().iter() {
-        let Some(el) = node.element_data() else { continue };
-        let Some(style) = node.primary_styles() else { continue };
+        let Some(el) = node.element_data() else {
+            continue;
+        };
+        let Some(style) = node.primary_styles() else {
+            continue;
+        };
         let names: Vec<String> = style
             .get_ui()
             .animation_name_iter()
@@ -670,9 +711,18 @@ fn animating_now(doc: &blitz_dom::BaseDocument) {
             continue;
         }
         let class = el.attr(blitz_dom::local_name!("class")).unwrap_or("");
-        found.push(format!("<{} class=\"{:.80}\"> {}", el.name.local, class, names.join(",")));
+        found.push(format!(
+            "<{} class=\"{:.80}\"> {}",
+            el.name.local,
+            class,
+            names.join(",")
+        ));
     }
-    eprintln!("rustx-native animating: {} element(s) with a CSS animation: {}", found.len(), found.join(" | "));
+    eprintln!(
+        "rustx-native animating: {} element(s) with a CSS animation: {}",
+        found.len(),
+        found.join(" | ")
+    );
 }
 
 /// What a field holds now: the text being edited, else its `value` attribute.

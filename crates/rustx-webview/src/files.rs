@@ -163,7 +163,10 @@ pub fn is_granted(path: &Path) -> bool {
 pub fn granted_path(rest: &str) -> Option<PathBuf> {
     let text = rooted(crate::assets::percent_decoded(rest)?);
     let path = PathBuf::from(text);
-    let safe = path.is_absolute() && !path.components().any(|part| matches!(part, Component::ParentDir));
+    let safe = path.is_absolute()
+        && !path
+            .components()
+            .any(|part| matches!(part, Component::ParentDir));
     (safe && granted(&path) && path.is_file()).then_some(path)
 }
 

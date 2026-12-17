@@ -72,7 +72,12 @@ pub(crate) fn key_name(vk: u32) -> Option<String> {
 /// `CTRL+SHIFT+r` : la forme de la spécification « shortcuts » de XDG.
 pub(crate) fn trigger(modifiers: u32, vk: u32) -> Option<String> {
     let mut parts = Vec::new();
-    for (bit, name) in [(CONTROL, "CTRL"), (ALT, "ALT"), (SHIFT, "SHIFT"), (WIN, "LOGO")] {
+    for (bit, name) in [
+        (CONTROL, "CTRL"),
+        (ALT, "ALT"),
+        (SHIFT, "SHIFT"),
+        (WIN, "LOGO"),
+    ] {
         if modifiers & bit != 0 {
             parts.push(name.to_string());
         }
@@ -82,8 +87,15 @@ pub(crate) fn trigger(modifiers: u32, vk: u32) -> Option<String> {
 }
 
 /// Appelle `method` et rend les résultats du `Response` qui suit.
-fn request(link: &Connection, method: &str, token: &str, call: impl FnOnce() -> zbus::Result<zbus::Message>) -> Result<Options, OsError> {
-    let me = link.unique_name().ok_or_else(|| bus("pas de nom sur le bus"))?;
+fn request(
+    link: &Connection,
+    method: &str,
+    token: &str,
+    call: impl FnOnce() -> zbus::Result<zbus::Message>,
+) -> Result<Options, OsError> {
+    let me = link
+        .unique_name()
+        .ok_or_else(|| bus("pas de nom sur le bus"))?;
     let sender = me.as_str().trim_start_matches(':').replace('.', "_");
     let path = format!("{PATH}/request/{sender}/{token}");
     let rule = MatchRule::builder()
@@ -96,7 +108,11 @@ fn request(link: &Connection, method: &str, token: &str, call: impl FnOnce() -> 
         .map_err(bus)?
         .build();
     let mut answers = MessageIterator::for_match_rule(rule, link, Some(4)).map_err(bus)?;
-    call().map_err(|e| bus(format!("{method} : {e} (ce bureau ne sert pas le portail GlobalShortcuts)")))?;
+    call().map_err(|e| {
+        bus(format!(
+            "{method} : {e} (ce bureau ne sert pas le portail GlobalShortcuts)"
+        ))
+    })?;
     let answer = answers
         .next()
         .ok_or_else(|| bus("le bus s'est fermé avant la réponse"))?
@@ -110,7 +126,11 @@ fn request(link: &Connection, method: &str, token: &str, call: impl FnOnce() -> 
 }
 
 fn token() -> String {
-    format!("rustx_{}_{}", std::process::id(), TOKEN.fetch_add(1, Ordering::AcqRel))
+    format!(
+        "rustx_{}_{}",
+        std::process::id(),
+        TOKEN.fetch_add(1, Ordering::AcqRel)
+    )
 }
 
 pub struct Portal {
@@ -123,14 +143,26 @@ pub struct Portal {
 
 impl Portal {
     pub fn listen(modifiers: u32, key: u32, keys: &str) -> Result<Self, OsError> {
-        let preferred = trigger(modifiers, key).ok_or_else(|| bus(format!("`{keys}` n'a pas de nom de touche")))?;
+        let preferred = trigger(modifiers, key)
+            .ok_or_else(|| bus(format!("`{keys}` n'a pas de nom de touche")))?;
         let link = Connection::session().map_err(bus)?;
 
         let (t, s) = (token(), token());
         let mut options = Options::new();
         options.insert("handle_token".into(), owned(Value::from(t.as_str())));
-        options.insert("session_handle_token".into(), owned(Value::from(s.as_str())));
-        let created = request(&link, "CreateSession", &t, || link.call_method(Some(DESKTOP), PATH, Some(IFACE), "CreateSession", &(options,)))?;
+        options.insert(
+            "session_handle_token".into(),
+            owned(Value::from(s.as_str())),
+        );
+        let created = request(&link, "CreateSession", &t, || {
+            link.call_method(
+                Some(DESKTOP),
+                PATH,
+                Some(IFACE),
+                "CreateSession",
+                &(options,),
+            )
+        })?;
         let session = created
             .get("session_handle")
             .and_then(|v| {
@@ -145,13 +177,22 @@ impl Portal {
         // bureau montre dans ses réglages.
         let mut properties = Options::new();
         properties.insert("description".into(), owned(Value::from(keys)));
-        properties.insert("preferred_trigger".into(), owned(Value::from(preferred.as_str())));
+        properties.insert(
+            "preferred_trigger".into(),
+            owned(Value::from(preferred.as_str())),
+        );
         let t = token();
         let mut options = Options::new();
         options.insert("handle_token".into(), owned(Value::from(t.as_str())));
         let wanted = vec![(keys.to_string(), properties)];
         let bound = request(&link, "BindShortcuts", &t, || {
-            link.call_method(Some(DESKTOP), PATH, Some(IFACE), "BindShortcuts", &(&session, wanted, "", options))
+            link.call_method(
+                Some(DESKTOP),
+                PATH,
+                Some(IFACE),
+                "BindShortcuts",
+                &(&session, wanted, "", options),
+            )
         });
         let bound = match bound {
             Ok(bound) => bound,
@@ -182,7 +223,12 @@ impl Portal {
         let count = Arc::new(AtomicU64::new(0));
         let stop = Arc::new(AtomicBool::new(false));
         let thread = {
-            let (count, stop, session, id) = (Arc::clone(&count), Arc::clone(&stop), session.clone(), keys.to_string());
+            let (count, stop, session, id) = (
+                Arc::clone(&count),
+                Arc::clone(&stop),
+                session.clone(),
+                keys.to_string(),
+            );
             std::thread::Builder::new()
                 .name("rustx-shortcut-portal".into())
                 .spawn(move || {
@@ -191,7 +237,11 @@ impl Portal {
                             break;
                         }
                         let Ok(message) = message else { break };
-                        let Ok((from, which, _, _)) = message.body().deserialize::<(OwnedObjectPath, String, u64, Options)>() else {
+                        let Ok((from, which, _, _)) =
+                            message
+                                .body()
+                                .deserialize::<(OwnedObjectPath, String, u64, Options)>()
+                        else {
                             continue;
                         };
                         if from == session && which == id {
@@ -201,7 +251,13 @@ impl Portal {
                 })
                 .map_err(|e| OsError::Platform(e.to_string()))?
         };
-        Ok(Self { count, stop, link, session, thread: Some(thread) })
+        Ok(Self {
+            count,
+            stop,
+            link,
+            session,
+            thread: Some(thread),
+        })
     }
 
     pub fn pressed(&self) -> u64 {
@@ -211,7 +267,13 @@ impl Portal {
 
 /// Fermer la session : le bureau rend la combinaison.
 fn close(link: &Connection, session: &OwnedObjectPath) {
-    let _ = link.call_method(Some(DESKTOP), session.as_str(), Some("org.freedesktop.portal.Session"), "Close", &());
+    let _ = link.call_method(
+        Some(DESKTOP),
+        session.as_str(),
+        Some("org.freedesktop.portal.Session"),
+        "Close",
+        &(),
+    );
 }
 
 impl Drop for Portal {
@@ -220,8 +282,15 @@ impl Drop for Portal {
         close(&self.link, &self.session);
         // Le fil attend un signal : lui en adresser un, à soi-même.
         if let Some(me) = self.link.unique_name() {
-            let wake = (OwnedObjectPath::try_from(WAKE).expect("a valid path"), String::new(), 0u64, Options::new());
-            let _ = self.link.emit_signal(Some(me.as_str()), WAKE, IFACE, "Activated", &wake);
+            let wake = (
+                OwnedObjectPath::try_from(WAKE).expect("a valid path"),
+                String::new(),
+                0u64,
+                Options::new(),
+            );
+            let _ = self
+                .link
+                .emit_signal(Some(me.as_str()), WAKE, IFACE, "Activated", &wake);
         }
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -235,8 +304,14 @@ mod tests {
 
     #[test]
     fn a_combination_becomes_an_xdg_trigger() {
-        assert_eq!(trigger(CONTROL | SHIFT, u32::from(b'R')).as_deref(), Some("CTRL+SHIFT+r"));
-        assert_eq!(trigger(WIN | ALT, 0x21).as_deref(), Some("ALT+LOGO+Page_Up"));
+        assert_eq!(
+            trigger(CONTROL | SHIFT, u32::from(b'R')).as_deref(),
+            Some("CTRL+SHIFT+r")
+        );
+        assert_eq!(
+            trigger(WIN | ALT, 0x21).as_deref(),
+            Some("ALT+LOGO+Page_Up")
+        );
         assert_eq!(trigger(0, 0x7B).as_deref(), Some("F12"));
         assert_eq!(trigger(CONTROL, 0x99), None);
     }

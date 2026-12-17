@@ -319,8 +319,8 @@ pub fn index_for(app: &Path) -> Option<String> {
         // carry a default: without this a page that wrote `<Editor>`
         // found nothing, while shadcn's own components — which export
         // by name — worked, and the difference was invisible.
-        let default = component_name(file)
-            .filter(|name| !named.contains(name) && has_a_default(&path));
+        let default =
+            component_name(file).filter(|name| !named.contains(name) && has_a_default(&path));
         let Some(names) = exported_names(&text) else {
             // `export * from` elsewhere: its names are not written here,
             // so the file runs at start, as every file used to.
@@ -345,9 +345,13 @@ pub fn index_for(app: &Path) -> Option<String> {
         ));
     }
     for (index, (file, default)) in eager.iter().enumerate() {
-        out.push_str(&format!("import * as eager{index} from \"../{OWN}/{file}\";\neager(eager{index});\n"));
+        out.push_str(&format!(
+            "import * as eager{index} from \"../{OWN}/{file}\";\neager(eager{index});\n"
+        ));
         if let Some(name) = default {
-            out.push_str(&format!("if (!(\"{name}\" in ui)) ui.{name} = eager{index}.default;\n"));
+            out.push_str(&format!(
+                "if (!(\"{name}\" in ui)) ui.{name} = eager{index}.default;\n"
+            ));
             named.push(name.clone());
         }
     }
@@ -362,7 +366,12 @@ pub fn exported_names(text: &str) -> Option<Vec<String>> {
     let mut names: Vec<String> = Vec::new();
     let mut add = |name: &str| {
         let name = name.trim();
-        if !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$') && !names.iter().any(|n| n == name) {
+        if !name.is_empty()
+            && name
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '_' || c == '$')
+            && !names.iter().any(|n| n == name)
+        {
             names.push(name.to_string());
         }
     };
@@ -372,22 +381,29 @@ pub fn exported_names(text: &str) -> Option<Vec<String>> {
         let after = &rest[at + "export".len()..];
         rest = after;
         // A whole word at the start of a statement.
-        let starts = before.chars().last().is_none_or(|c| c == '\n' || c == ';' || c == '}' || c.is_whitespace());
+        let starts = before
+            .chars()
+            .last()
+            .is_none_or(|c| c == '\n' || c == ';' || c == '}' || c.is_whitespace());
         if !starts || !after.starts_with(|c: char| c.is_whitespace() || c == '{' || c == '*') {
             continue;
         }
         let after = after.trim_start();
-        let word = |s: &str| -> String { s.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$').collect() };
+        let word = |s: &str| -> String {
+            s.chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$')
+                .collect()
+        };
         if let Some(star) = after.strip_prefix('*') {
             let star = star.trim_start();
-            match star.strip_prefix("as") {
-                Some(alias) => add(&word(alias.trim_start())),
-                None => return None,
-            }
+            let alias = star.strip_prefix("as")?;
+            add(&word(alias.trim_start()));
             continue;
         }
         if let Some(list) = after.strip_prefix('{') {
-            let Some(close) = list.find('}') else { continue };
+            let Some(close) = list.find('}') else {
+                continue;
+            };
             for item in list[..close].split(',') {
                 let item = item.trim();
                 if item.is_empty() || item.starts_with("type ") {
@@ -415,7 +431,11 @@ pub fn exported_names(text: &str) -> Option<Vec<String>> {
             }
             other if other.starts_with("function") => {
                 let name = after.trim_start_matches("async").trim_start();
-                let name = name.trim_start_matches("function").trim_start().trim_start_matches('*').trim_start();
+                let name = name
+                    .trim_start_matches("function")
+                    .trim_start()
+                    .trim_start_matches('*')
+                    .trim_start();
                 add(&word(name));
             }
             _ => {}
@@ -570,7 +590,9 @@ fn entry_for_with(dependencies: &[String], own: bool) -> String {
         out.push_str("\n// Each library runs the first time a page reads it.\n");
         out.push_str(LAZY);
         for (name, package) in &libraries {
-            out.push_str(&format!("lazy(libraries, \"{name}\", () => require(\"{package}\"));\n"));
+            out.push_str(&format!(
+                "lazy(libraries, \"{name}\", () => require(\"{package}\"));\n"
+            ));
         }
     }
     out

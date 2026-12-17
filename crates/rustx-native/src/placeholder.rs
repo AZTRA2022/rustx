@@ -46,21 +46,35 @@ pub(crate) fn collect(doc: &BaseDocument) {
 fn fields(doc: &BaseDocument) -> Vec<Field> {
     let mut out = Vec::new();
     for (id, node) in doc.tree().iter() {
-        let Some(el) = node.element_data() else { continue };
-        let Some(text) = el.attr(local_name!("placeholder")) else { continue };
+        let Some(el) = node.element_data() else {
+            continue;
+        };
+        let Some(text) = el.attr(local_name!("placeholder")) else {
+            continue;
+        };
         let Some(input) = el.text_input_data() else {
             if crate::render::frame_log() {
-                eprintln!("rustx-native placeholder: `{text}` not drawn, <{}> has no text field", el.name.local);
+                eprintln!(
+                    "rustx-native placeholder: `{text}` not drawn, <{}> has no text field",
+                    el.name.local
+                );
             }
             continue;
         };
         if text.is_empty() || !input.editor.raw_text().is_empty() {
             continue;
         }
-        let Some(style) = node.primary_styles() else { continue };
-        let Some(rect) = doc.get_client_bounding_rect(id) else { continue };
+        let Some(style) = node.primary_styles() else {
+            continue;
+        };
+        let Some(rect) = doc.get_client_bounding_rect(id) else {
+            continue;
+        };
         let layout = node.final_layout();
-        let (left, top) = (layout.border.left + layout.padding.left, layout.border.top + layout.padding.top);
+        let (left, top) = (
+            layout.border.left + layout.padding.left,
+            layout.border.top + layout.padding.top,
+        );
         let width = layout.content_box_width();
         let height = layout.content_box_height();
         if width <= 0.0 || height <= 0.0 {
@@ -71,16 +85,38 @@ fn fields(doc: &BaseDocument) -> Vec<Field> {
         // Covered by something else: the middle of the field hits another
         // element. (Not where the text starts: a search field's icon sits
         // there, over the field's padding.)
-        let hit = doc.hit((x + width as f64 / 2.0) as f32, (y + height as f64 / 2.0) as f32);
-        if hit.is_none_or(|h| h.node_id != id && !doc.get_node(h.node_id).is_some_and(|n| n.parent == Some(id))) {
+        let hit = doc.hit(
+            (x + width as f64 / 2.0) as f32,
+            (y + height as f64 / 2.0) as f32,
+        );
+        if hit.is_none_or(|h| {
+            h.node_id != id
+                && !doc
+                    .get_node(h.node_id)
+                    .is_some_and(|n| n.parent == Some(id))
+        }) {
             if crate::render::frame_log() {
-                let by = hit.and_then(|h| doc.get_node(h.node_id)).and_then(|n| n.element_data().map(|e| format!("<{} class=\"{:.80}\">", e.name.local, e.attr(local_name!("class")).unwrap_or(""))));
-                eprintln!("rustx-native placeholder: `{text}` not drawn, its field is covered by {}", by.unwrap_or_else(|| "nothing (outside the window)".into()));
+                let by = hit.and_then(|h| doc.get_node(h.node_id)).and_then(|n| {
+                    n.element_data().map(|e| {
+                        format!(
+                            "<{} class=\"{:.80}\">",
+                            e.name.local,
+                            e.attr(local_name!("class")).unwrap_or("")
+                        )
+                    })
+                });
+                eprintln!(
+                    "rustx-native placeholder: `{text}` not drawn, its field is covered by {}",
+                    by.unwrap_or_else(|| "nothing (outside the window)".into())
+                );
             }
             continue;
         }
         let font = style.get_font();
-        let color = style.get_inherited_text().color.to_color_space(style::color::ColorSpace::Srgb);
+        let color = style
+            .get_inherited_text()
+            .color
+            .to_color_space(style::color::ColorSpace::Srgb);
         let [r, g, b, a] = *color.raw_components();
         out.push(Field {
             text: text.to_string(),
@@ -107,8 +143,18 @@ pub(crate) fn paint(scene: &mut impl PaintScene) {
         return;
     }
     for field in &fields {
-        let font = crate::text::Font { family: field.family.clone(), size: field.size, weight: 400.0, italic: false };
-        let layout = crate::text::layout(&field.text, &font, scale as f32, field.multiline.then_some(field.width * scale as f32));
+        let font = crate::text::Font {
+            family: field.family.clone(),
+            size: field.size,
+            weight: 400.0,
+            italic: false,
+        };
+        let layout = crate::text::layout(
+            &field.text,
+            &font,
+            scale as f32,
+            field.multiline.then_some(field.width * scale as f32),
+        );
         let clip = kurbo::Rect::new(
             field.x * scale,
             field.y * scale - 2.0,
@@ -116,7 +162,13 @@ pub(crate) fn paint(scene: &mut impl PaintScene) {
             (field.y + field.height as f64) * scale + 2.0,
         );
         scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &clip);
-        crate::text::draw(scene, &layout, Affine::translate((field.x * scale, field.y * scale)), &anyrender::Paint::from(field.color), None);
+        crate::text::draw(
+            scene,
+            &layout,
+            Affine::translate((field.x * scale, field.y * scale)),
+            &anyrender::Paint::from(field.color),
+            None,
+        );
         scene.pop_layer();
     }
     PENDING.with(|p| p.borrow_mut().0 = fields);

@@ -14,14 +14,25 @@ const KEYS: &str = "Ctrl+Alt+Shift+Super+F12";
 fn code(link: &impl Connection, sym: u32) -> u8 {
     let setup = link.setup();
     let (first, last) = (setup.min_keycode, setup.max_keycode);
-    let map = link.get_keyboard_mapping(first, last - first + 1).unwrap().reply().unwrap();
+    let map = link
+        .get_keyboard_mapping(first, last - first + 1)
+        .unwrap()
+        .reply()
+        .unwrap();
     let per = usize::from(map.keysyms_per_keycode);
-    first + map.keysyms.chunks(per).position(|s| s.contains(&sym)).expect("a keycode") as u8
+    first
+        + map
+            .keysyms
+            .chunks(per)
+            .position(|s| s.contains(&sym))
+            .expect("a keycode") as u8
 }
 
 #[test]
 fn a_global_shortcut_hears_a_key_pressed_anywhere() {
-    if std::env::var_os("DISPLAY").is_none() || std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland") {
+    if std::env::var_os("DISPLAY").is_none()
+        || std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland")
+    {
         eprintln!("no X11 display: skipped");
         return;
     }
@@ -31,7 +42,10 @@ fn a_global_shortcut_hears_a_key_pressed_anywhere() {
     let (link, screen) = x11rb::connect(None).unwrap();
     let root = link.setup().roots[screen].root;
     // Control_L, Alt_L, Shift_L, Super_L, F12.
-    let keys: Vec<u8> = [0xFFE3, 0xFFE9, 0xFFE1, 0xFFEB, 0xFFC9].into_iter().map(|s| code(&link, s)).collect();
+    let keys: Vec<u8> = [0xFFE3, 0xFFE9, 0xFFE1, 0xFFEB, 0xFFC9]
+        .into_iter()
+        .map(|s| code(&link, s))
+        .collect();
     for _ in 0..2 {
         for k in &keys {
             link.xtest_fake_input(2, *k, 0, root, 0, 0, 0).unwrap(); // KeyPress

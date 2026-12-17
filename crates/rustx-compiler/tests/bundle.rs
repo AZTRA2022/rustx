@@ -18,10 +18,7 @@ fn an_entry_imports_every_dependency_under_a_usable_name() {
     assert!(entry.contains("from \"react-dom\""), "got {entry}");
     assert!(entry.contains("from \"react-dom/client\""), "got {entry}");
     assert!(entry.contains("window.rustxLibraries"), "got {entry}");
-    assert!(
-        entry.contains("\"recharts\""),
-        "got {entry}"
-    );
+    assert!(entry.contains("\"recharts\""), "got {entry}");
 }
 
 #[test]
@@ -30,7 +27,9 @@ fn a_scoped_package_gets_a_camel_case_name() {
     // writes is `<radixUiReactDialog::Root />`, or just `<Root />`.
     let entry = entry_for(&["@radix-ui/react-dialog".to_string()]);
     assert!(
-        entry.contains("lazy(libraries, \"radixUiReactDialog\", () => require(\"@radix-ui/react-dialog\"))"),
+        entry.contains(
+            "lazy(libraries, \"radixUiReactDialog\", () => require(\"@radix-ui/react-dialog\"))"
+        ),
         "got {entry}"
     );
 }
@@ -357,10 +356,7 @@ fn a_components_file_outside_ui_is_a_tag_as_well() {
     assert!(index.contains("../components/Editor.tsx"), "got {index}");
     // And the default export, under the name of its file, because
     // `export *` does not carry a default.
-    assert!(
-        index.contains("[\"Editor\", \"default\"]"),
-        "got {index}"
-    );
+    assert!(index.contains("[\"Editor\", \"default\"]"), "got {index}");
 }
 
 #[test]
@@ -515,11 +511,27 @@ fn the_names_a_component_file_exports_are_read_from_its_source() {
         export default Card;\n\
         const text = \"export const NotThis = 1\";\n";
     let names = exported_names(text).expect("names");
-    for wanted in ["Button", "load", "buttonVariants", "Store", "Size", "Card", "Title", "icons", "default"] {
-        assert!(names.contains(&wanted.to_string()), "{wanted} missing from {names:?}");
+    for wanted in [
+        "Button",
+        "load",
+        "buttonVariants",
+        "Store",
+        "Size",
+        "Card",
+        "Title",
+        "icons",
+        "default",
+    ] {
+        assert!(
+            names.contains(&wanted.to_string()),
+            "{wanted} missing from {names:?}"
+        );
     }
     for unwanted in ["Props", "Other", "Hidden", "CardTitle"] {
-        assert!(!names.contains(&unwanted.to_string()), "{unwanted} in {names:?}");
+        assert!(
+            !names.contains(&unwanted.to_string()),
+            "{unwanted} in {names:?}"
+        );
     }
     // A whole other module re-exported: its names are not written here.
     assert_eq!(exported_names("export * from \"./button\";\n"), None);

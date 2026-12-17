@@ -2,9 +2,9 @@
 //! frame run on the same thread, when the runtime asks for one.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use crate::render::LeanRenderer;
@@ -66,10 +66,8 @@ pub(crate) fn frame_with(doc: &mut NativeDoc, tick: &dyn Fn()) -> bool {
             ms(started.elapsed() - applied)
         );
     }
-    if changed {
-        if let Some(title) = doc.new_title().filter(|t| !t.is_empty()) {
-            rustx_webview::window::set_title(&title);
-        }
+    if changed && let Some(title) = doc.new_title().filter(|t| !t.is_empty()) {
+        rustx_webview::window::set_title(&title);
     }
     changed
 }
@@ -141,11 +139,19 @@ fn remember_now(title: &str, window: &dyn Window) {
 /// person would do. Then show it.
 fn place(window: &dyn Window, p: &Placement) {
     let k = window.scale_factor();
-    let screen = window.current_monitor().or_else(|| window.primary_monitor()).and_then(|m| {
-        let at = m.position().unwrap_or_default();
-        let size = m.current_video_mode()?.size();
-        Some((at.x as f64 / k, at.y as f64 / k, size.width as f64 / k, size.height as f64 / k))
-    });
+    let screen = window
+        .current_monitor()
+        .or_else(|| window.primary_monitor())
+        .and_then(|m| {
+            let at = m.position().unwrap_or_default();
+            let size = m.current_video_mode()?.size();
+            Some((
+                at.x as f64 / k,
+                at.y as f64 / k,
+                size.width as f64 / k,
+                size.height as f64 / k,
+            ))
+        });
     let (mut w, mut h) = match p.saved {
         Some((_, _, w, h, _)) => (w as f64, h as f64),
         None => (p.size.0 as f64, p.size.1 as f64),
@@ -164,7 +170,10 @@ fn place(window: &dyn Window, p: &Placement) {
         (Some((x, y, ..)), _) if !shrunk => Some((x as f64, y as f64)),
         (None, Some((x, y))) if !shrunk => Some((x as f64, y as f64)),
         _ if p.plan.centered || shrunk || p.saved.is_some() => screen.map(|(sx, sy, sw, sh)| {
-            (sx + ((sw - w) / 2.0).max(0.0), sy + ((sh - h) / 2.0).max(0.0))
+            (
+                sx + ((sw - w) / 2.0).max(0.0),
+                sy + ((sh - h) / 2.0).max(0.0),
+            )
         }),
         _ => None,
     };
@@ -194,7 +203,11 @@ impl Shell {
     /// an animation that shows nothing, unless a person or the page asked.
     fn gap(&self) -> Duration {
         let still = crate::render::STILL_FRAMES.load(Ordering::Relaxed);
-        if !self.urgent && still >= STILL_AFTER { STILL_GAP } else { FRAME }
+        if !self.urgent && still >= STILL_AFTER {
+            STILL_GAP
+        } else {
+            FRAME
+        }
     }
 
     fn run_frame(&mut self) {
@@ -276,14 +289,20 @@ impl ApplicationHandler for Shell {
             // Input, a resize, focus: the next frame is for a person.
             self.urgent = true;
         }
-        if self.remember && matches!(event, WindowEvent::SurfaceResized(_) | WindowEvent::Moved(_)) {
+        if self.remember
+            && matches!(
+                event,
+                WindowEvent::SurfaceResized(_) | WindowEvent::Moved(_)
+            )
+        {
             self.unsaved = Some(Instant::now());
         }
         let close = matches!(event, WindowEvent::CloseRequested);
-        if close && self.remember {
-            if let Some(view) = self.app.windows.get(&window_id) {
-                remember_now(&self.title, view.window.as_ref());
-            }
+        if close
+            && self.remember
+            && let Some(view) = self.app.windows.get(&window_id)
+        {
+            remember_now(&self.title, view.window.as_ref());
         }
         if close {
             if !rustx_webview::engine::close_requested() {
@@ -305,7 +324,10 @@ impl ApplicationHandler for Shell {
         }
         self.app.about_to_wait(event_loop);
         // What the user left, once they have stopped moving it.
-        if self.unsaved.is_some_and(|at| at.elapsed() > Duration::from_millis(500)) {
+        if self
+            .unsaved
+            .is_some_and(|at| at.elapsed() > Duration::from_millis(500))
+        {
             self.unsaved = None;
             for view in self.app.windows.values() {
                 remember_now(&self.title, view.window.as_ref());
@@ -383,6 +405,7 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
     crate::mark("document parsed");
     let mut native = NativeDoc::new(doc);
     // As the webview orders them: the application's scripts, then the page's.
+    native.page_has_scripts = !page_scripts.is_empty();
     native.scripts = config.scripts.iter().cloned().chain(page_scripts).collect();
     native.root = config.root.clone();
     let ids = native.element_ids();
@@ -411,7 +434,11 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
     let plan = rustx_webview::window::planned();
     #[cfg(feature = "js")]
     crate::js::set_app(&config.title);
-    let saved = if plan.remember { remembered(&config.title) } else { None };
+    let saved = if plan.remember {
+        remembered(&config.title)
+    } else {
+        None
+    };
     let (w, h) = saved.map_or(config.size, |s| (s.2, s.3));
     // Built hidden, shown once placed (`place`): no jump on the screen.
     let mut attributes = WindowAttributes::default()
@@ -431,7 +458,11 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
         attributes = attributes.with_window_level(WindowLevel::AlwaysOnTop);
     }
     let remember = plan.remember;
-    let placement = Some(Placement { plan, size: (w, h), saved });
+    let placement = Some(Placement {
+        plan,
+        size: (w, h),
+        saved,
+    });
     app.add_window(WindowConfig::with_attributes(
         Box::new(native),
         LeanRenderer::new(),

@@ -435,7 +435,9 @@ fn the_entry_point_exposes_every_library_the_scaffold_declares() {
         // first time a page reads it (`lazy`): the same name either way.
         assert!(
             entry.contains(&format!("  {name},"))
-                || entry.contains(&format!("lazy(libraries, \"{name}\", () => require(\"{package}\"))")),
+                || entry.contains(&format!(
+                    "lazy(libraries, \"{name}\", () => require(\"{package}\"))"
+                )),
             "`{package}` is imported and not handed to the page as `{name}`:\n{entry}"
         );
     }

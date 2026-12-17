@@ -19,7 +19,6 @@
 //! numbers of the `.rsx` (§7.3), so the error lands where they are
 //! looking.
 
-
 use std::path::{Path, PathBuf};
 
 use proc_macro::TokenStream;
@@ -153,7 +152,8 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
             .map(|(module, cfgs)| {
                 let module = proc_macro2::Ident::new(module, proc_macro2::Span::call_site());
                 // The module's own `#[cfg(…)]`, so it is opened when it exists.
-                let cfgs: Vec<TokenStream2> = cfgs.iter().filter_map(|cfg| cfg.parse().ok()).collect();
+                let cfgs: Vec<TokenStream2> =
+                    cfgs.iter().filter_map(|cfg| cfg.parse().ok()).collect();
                 quote! {
                     #(#cfgs)*
                     #[allow(unused_imports)]
@@ -1216,10 +1216,16 @@ mod tuned;
         let found = rustx_compiler::build::modules_of(&directory);
         let with_cfg = rustx_compiler::build::modules_with_cfg_of(&directory);
         assert!(
-            with_cfg.contains(&("tuned".to_string(), vec!["#[cfg(feature = \"webview\")]".to_string()])),
+            with_cfg.contains(&(
+                "tuned".to_string(),
+                vec!["#[cfg(feature = \"webview\")]".to_string()]
+            )),
             "a module behind a feature is opened behind it: {with_cfg:?}"
         );
-        assert!(with_cfg.contains(&("kinds".to_string(), vec![])), "{with_cfg:?}");
+        assert!(
+            with_cfg.contains(&("kinds".to_string(), vec![])),
+            "{with_cfg:?}"
+        );
 
         assert!(found.contains(&"pages".to_string()), "{found:?}");
         assert!(

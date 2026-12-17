@@ -22,10 +22,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use blitz_dom::Document as _;
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
-use blitz_dom::Document as _;
 use gstreamer_video as gst_video;
 use gstreamer_video::prelude::*;
 use rquickjs::{Ctx, Exception, Function, Object};
@@ -56,7 +56,8 @@ thread_local! {
 /// GStreamer, started once; the reason when it cannot be.
 fn started() -> Result<(), String> {
     static INIT: OnceLock<Result<(), String>> = OnceLock::new();
-    INIT.get_or_init(|| gst::init().map_err(|e| format!("GStreamer could not start: {e}"))).clone()
+    INIT.get_or_init(|| gst::init().map_err(|e| format!("GStreamer could not start: {e}")))
+        .clone()
 }
 
 /// The URI GStreamer opens for a page's `src`, or the bytes of an
@@ -71,23 +72,38 @@ fn source_of(src: &str) -> Result<Source, String> {
     if lower.starts_with("http://") || lower.starts_with("https://") {
         return Ok(Source::Uri(src.to_string()));
     }
-    if let Some(rest) = src.split(rustx_webview::files::PATH).nth(1).filter(|_| src.contains(rustx_webview::files::PATH)) {
-        let path = rustx_webview::files::granted_path(rest).ok_or("NotAllowedError: that file was not granted to the page")?;
-        return gst::glib::filename_to_uri(&path, None).map(|u| Source::Uri(u.to_string())).map_err(|e| e.to_string());
+    if let Some(rest) = src
+        .split(rustx_webview::files::PATH)
+        .nth(1)
+        .filter(|_| src.contains(rustx_webview::files::PATH))
+    {
+        let path = rustx_webview::files::granted_path(rest)
+            .ok_or("NotAllowedError: that file was not granted to the page")?;
+        return gst::glib::filename_to_uri(&path, None)
+            .map(|u| Source::Uri(u.to_string()))
+            .map_err(|e| e.to_string());
     }
     if lower.starts_with("file://") {
-        let path = gst::glib::filename_from_uri(src).map_err(|e| e.to_string())?.0;
+        let path = gst::glib::filename_from_uri(src)
+            .map_err(|e| e.to_string())?
+            .0;
         if !rustx_webview::files::is_granted(&path) {
             return Err("NotAllowedError: that file was not granted to the page".into());
         }
         return Ok(Source::Uri(src.to_string()));
     }
     // The application's own files.
-    let path = src.split("://").last().unwrap_or(src).trim_start_matches("app");
+    let path = src
+        .split("://")
+        .last()
+        .unwrap_or(src)
+        .trim_start_matches("app");
     let root = crate::js::with_doc_pub(|doc| doc.root.clone()).ok_or("the document is gone")?;
     let served = rustx_webview::assets::serve(&root, path);
     if served.status != 200 {
-        return Err(format!("NotFoundError: {src} is not one of the application's files"));
+        return Err(format!(
+            "NotFoundError: {src} is not one of the application's files"
+        ));
     }
     Ok(Source::Bytes(served.body))
 }
@@ -96,31 +112,49 @@ fn open(id: u64, src: &str) -> Result<(), String> {
     started()?;
     close(id);
     let source = source_of(src)?;
-    let playbin = gst::ElementFactory::make("playbin")
-        .build()
-        .map_err(|_| "NotSupportedError: GStreamer's playbin is not installed (gstreamer1.0-plugins-base)".to_string())?;
+    let playbin = gst::ElementFactory::make("playbin").build().map_err(|_| {
+        "NotSupportedError: GStreamer's playbin is not installed (gstreamer1.0-plugins-base)"
+            .to_string()
+    })?;
     let frame = Arc::new(Mutex::new(None));
     let size = Arc::new(Mutex::new((0u32, 0u32)));
     let sink = gst_app::AppSink::builder()
-        .caps(&gst_video::VideoCapsBuilder::new().format(gst_video::VideoFormat::Rgba).build())
+        .caps(
+            &gst_video::VideoCapsBuilder::new()
+                .format(gst_video::VideoFormat::Rgba)
+                .build(),
+        )
         .max_buffers(1)
         .drop(true)
         .build();
     let take = {
         let (frame, size) = (frame.clone(), size.clone());
         move |sample: gst::Sample| {
-            let (Some(buffer), Some(caps)) = (sample.buffer(), sample.caps()) else { return };
-            let Ok(info) = gst_video::VideoInfo::from_caps(caps) else { return };
-            let Ok(video) = gst_video::VideoFrameRef::from_buffer_ref_readable(buffer, &info) else { return };
+            let (Some(buffer), Some(caps)) = (sample.buffer(), sample.caps()) else {
+                return;
+            };
+            let Ok(info) = gst_video::VideoInfo::from_caps(caps) else {
+                return;
+            };
+            let Ok(video) = gst_video::VideoFrameRef::from_buffer_ref_readable(buffer, &info)
+            else {
+                return;
+            };
             let (w, h) = (info.width(), info.height());
             let stride = video.plane_stride()[0] as usize;
-            let Ok(data) = video.plane_data(0) else { return };
+            let Ok(data) = video.plane_data(0) else {
+                return;
+            };
             let mut rgba = Vec::with_capacity((w * h * 4) as usize);
             for row in 0..h as usize {
                 rgba.extend_from_slice(&data[row * stride..row * stride + w as usize * 4]);
             }
             *size.lock().unwrap_or_else(|p| p.into_inner()) = (w, h);
-            *frame.lock().unwrap_or_else(|p| p.into_inner()) = Some(Frame { width: w, height: h, rgba });
+            *frame.lock().unwrap_or_else(|p| p.into_inner()) = Some(Frame {
+                width: w,
+                height: h,
+                rgba,
+            });
             rustx_webview::host::wake();
         }
     };
@@ -169,15 +203,18 @@ fn open(id: u64, src: &str) -> Result<(), String> {
                                         return;
                                     }
                                     let end = (*pos + 64 * 1024).min(all.len());
-                                    let _ = src.push_buffer(gst::Buffer::from_slice(all[*pos..end].to_vec()));
+                                    let _ = src.push_buffer(gst::Buffer::from_slice(
+                                        all[*pos..end].to_vec(),
+                                    ));
                                     *pos = end;
                                 }
                             })
                             .seek_data(move |_, offset| {
-                                *at.lock().unwrap_or_else(|p| p.into_inner()) = (offset as usize).min(all.len());
+                                *at.lock().unwrap_or_else(|p| p.into_inner()) =
+                                    (offset as usize).min(all.len());
                                 true
                             })
-                        .build(),
+                            .build(),
                     );
                 }
                 None
@@ -188,7 +225,18 @@ fn open(id: u64, src: &str) -> Result<(), String> {
         .set_state(gst::State::Paused)
         .map_err(|_| "NotSupportedError: the source could not be opened".to_string())?;
     PLAYERS.with(|p| {
-        p.borrow_mut().insert(id, Player { playbin, sink: sink_kept, frame, size, rate: 1.0, ended: false, duration: f64::NAN })
+        p.borrow_mut().insert(
+            id,
+            Player {
+                playbin,
+                sink: sink_kept,
+                frame,
+                size,
+                rate: 1.0,
+                ended: false,
+                duration: f64::NAN,
+            },
+        )
     });
     Ok(())
 }
@@ -209,13 +257,30 @@ fn with<T>(id: u64, f: impl FnOnce(&mut Player) -> Result<T, String>) -> Result<
 fn seek(player: &mut Player, at: Option<f64>) -> Result<(), String> {
     let position = match at {
         Some(t) => gst::ClockTime::from_nseconds((t.max(0.0) * 1e9) as u64),
-        None => player.playbin.query_position::<gst::ClockTime>().unwrap_or(gst::ClockTime::ZERO),
+        None => player
+            .playbin
+            .query_position::<gst::ClockTime>()
+            .unwrap_or(gst::ClockTime::ZERO),
     };
     let flags = gst::SeekFlags::FLUSH | gst::SeekFlags::ACCURATE;
     let done = if player.rate >= 0.0 {
-        player.playbin.seek(player.rate, flags, gst::SeekType::Set, position, gst::SeekType::None, gst::ClockTime::NONE)
+        player.playbin.seek(
+            player.rate,
+            flags,
+            gst::SeekType::Set,
+            position,
+            gst::SeekType::None,
+            gst::ClockTime::NONE,
+        )
     } else {
-        player.playbin.seek(player.rate, flags, gst::SeekType::Set, gst::ClockTime::ZERO, gst::SeekType::Set, position)
+        player.playbin.seek(
+            player.rate,
+            flags,
+            gst::SeekType::Set,
+            gst::ClockTime::ZERO,
+            gst::SeekType::Set,
+            position,
+        )
     };
     done.map_err(|_| "the media cannot seek there".to_string())?;
     player.ended = false;
@@ -229,7 +294,9 @@ fn poll() -> Vec<(f64, String, String)> {
     let mut out = Vec::new();
     PLAYERS.with(|p| {
         for (id, player) in p.borrow_mut().iter_mut() {
-            let Some(bus) = player.playbin.bus() else { continue };
+            let Some(bus) = player.playbin.bus() else {
+                continue;
+            };
             while let Some(message) = bus.pop() {
                 use gst::MessageView;
                 match message.view() {
@@ -240,7 +307,9 @@ fn poll() -> Vec<(f64, String, String)> {
                     MessageView::Error(e) => {
                         out.push((*id as f64, "error".into(), e.error().to_string()));
                     }
-                    MessageView::AsyncDone(_) => out.push((*id as f64, "settled".into(), String::new())),
+                    MessageView::AsyncDone(_) => {
+                        out.push((*id as f64, "settled".into(), String::new()))
+                    }
                     MessageView::DurationChanged(_) => player.duration = f64::NAN,
                     _ => {}
                 }
@@ -263,7 +332,16 @@ fn present() {
     let frames: Vec<(u64, Frame)> = PLAYERS.with(|p| {
         p.borrow()
             .iter()
-            .filter_map(|(id, player)| Some((*id, player.frame.lock().unwrap_or_else(|e| e.into_inner()).take()?)))
+            .filter_map(|(id, player)| {
+                Some((
+                    *id,
+                    player
+                        .frame
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .take()?,
+                ))
+            })
             .collect()
     });
     if frames.is_empty() {
@@ -271,8 +349,16 @@ fn present() {
     }
     crate::js::with_doc_pub(|doc| {
         for (id, frame) in frames {
-            let Some(node) = doc.ids.get(&id).copied() else { continue };
-            crate::canvas::show(&mut doc.html.inner_mut(), node, frame.width, frame.height, frame.rgba);
+            let Some(node) = doc.ids.get(&id).copied() else {
+                continue;
+            };
+            crate::canvas::show(
+                &mut doc.html.inner_mut(),
+                node,
+                frame.width,
+                frame.height,
+                frame.rgba,
+            );
         }
     });
 }
@@ -283,8 +369,16 @@ fn throw<T>(ctx: &Ctx<'_>, r: Result<T, String>) -> rquickjs::Result<T> {
 
 pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Result<()> {
     let media = Object::new(ctx.clone())?;
-    media.set("open", Function::new(ctx.clone(), |ctx: Ctx<'js>, id: f64, src: String| throw(&ctx, open(id as u64, &src)))?)?;
-    media.set("close", Function::new(ctx.clone(), |id: f64| close(id as u64))?)?;
+    media.set(
+        "open",
+        Function::new(ctx.clone(), |ctx: Ctx<'js>, id: f64, src: String| {
+            throw(&ctx, open(id as u64, &src))
+        })?,
+    )?;
+    media.set(
+        "close",
+        Function::new(ctx.clone(), |id: f64| close(id as u64))?,
+    )?;
     media.set(
         "play",
         Function::new(ctx.clone(), |ctx: Ctx<'js>, id: f64| {
@@ -294,7 +388,10 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
                     if p.ended {
                         seek(p, Some(0.0))?;
                     }
-                    p.playbin.set_state(gst::State::Playing).map(|_| ()).map_err(|_| "NotSupportedError: the media cannot play".to_string())
+                    p.playbin
+                        .set_state(gst::State::Playing)
+                        .map(|_| ())
+                        .map_err(|_| "NotSupportedError: the media cannot play".to_string())
                 }),
             )
         })?,
@@ -302,12 +399,22 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
     media.set(
         "pause",
         Function::new(ctx.clone(), |ctx: Ctx<'js>, id: f64| {
-            throw(&ctx, with(id as u64, |p| p.playbin.set_state(gst::State::Paused).map(|_| ()).map_err(|_| "the media cannot pause".to_string())))
+            throw(
+                &ctx,
+                with(id as u64, |p| {
+                    p.playbin
+                        .set_state(gst::State::Paused)
+                        .map(|_| ())
+                        .map_err(|_| "the media cannot pause".to_string())
+                }),
+            )
         })?,
     )?;
     media.set(
         "seek",
-        Function::new(ctx.clone(), |ctx: Ctx<'js>, id: f64, at: f64| throw(&ctx, with(id as u64, |p| seek(p, Some(at)))))?,
+        Function::new(ctx.clone(), |ctx: Ctx<'js>, id: f64, at: f64| {
+            throw(&ctx, with(id as u64, |p| seek(p, Some(at))))
+        })?,
     )?;
     media.set(
         "rate",
@@ -326,40 +433,62 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
     )?;
     media.set(
         "volume",
-        Function::new(ctx.clone(), |ctx: Ctx<'js>, id: f64, volume: f64, muted: bool| {
-            throw(
-                &ctx,
-                with(id as u64, |p| {
-                    p.playbin.set_property("volume", volume.clamp(0.0, 1.0));
-                    p.playbin.set_property("mute", muted);
-                    Ok(())
-                }),
-            )
-        })?,
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, id: f64, volume: f64, muted: bool| {
+                throw(
+                    &ctx,
+                    with(id as u64, |p| {
+                        p.playbin.set_property("volume", volume.clamp(0.0, 1.0));
+                        p.playbin.set_property("mute", muted);
+                        Ok(())
+                    }),
+                )
+            },
+        )?,
     )?;
     // [currentTime, duration, videoWidth, videoHeight, playing]
     media.set(
         "state",
         Function::new(ctx.clone(), |id: f64| -> Vec<f64> {
             with(id as u64, |p| {
-                let position = p.playbin.query_position::<gst::ClockTime>().map_or(0.0, |t| t.nseconds() as f64 / 1e9);
+                let position = p
+                    .playbin
+                    .query_position::<gst::ClockTime>()
+                    .map_or(0.0, |t| t.nseconds() as f64 / 1e9);
                 let (mut w, mut h) = *p.size.lock().unwrap_or_else(|e| e.into_inner());
                 // Before the first frame is pulled, the size the decoder
                 // negotiated.
-                if w == 0 {
-                    if let Some(info) = p.sink.static_pad("sink").and_then(|pad| pad.current_caps()).and_then(|c| gst_video::VideoInfo::from_caps(&c).ok()) {
-                        (w, h) = (info.width(), info.height());
-                    }
+                if w == 0
+                    && let Some(info) = p
+                        .sink
+                        .static_pad("sink")
+                        .and_then(|pad| pad.current_caps())
+                        .and_then(|c| gst_video::VideoInfo::from_caps(&c).ok())
+                {
+                    (w, h) = (info.width(), info.height());
                 }
                 let playing = p.playbin.current_state() == gst::State::Playing;
-                Ok(vec![position, p.duration, w as f64, h as f64, if playing { 1.0 } else { 0.0 }])
+                Ok(vec![
+                    position,
+                    p.duration,
+                    w as f64,
+                    h as f64,
+                    if playing { 1.0 } else { 0.0 },
+                ])
             })
             .unwrap_or_default()
         })?,
     )?;
-    media.set("poll", Function::new(ctx.clone(), || -> Vec<Vec<String>> {
-        poll().into_iter().map(|(id, kind, detail)| vec![id.to_string(), kind, detail]).collect()
-    })?)?;
+    media.set(
+        "poll",
+        Function::new(ctx.clone(), || -> Vec<Vec<String>> {
+            poll()
+                .into_iter()
+                .map(|(id, kind, detail)| vec![id.to_string(), kind, detail])
+                .collect()
+        })?,
+    )?;
     media.set("present", Function::new(ctx.clone(), present)?)?;
     // What this machine can decode, by MIME type, for canPlayType.
     media.set(
@@ -368,10 +497,17 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
             if started().is_err() {
                 return String::new();
             }
-            let base = mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+            let base = mime
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
             let needs: &[&str] = match base.as_str() {
                 "video/webm" | "audio/webm" => &["matroskademux"],
-                "video/mp4" | "audio/mp4" | "audio/aac" | "audio/x-m4a" => &["qtdemux", "avdec_aac"],
+                "video/mp4" | "audio/mp4" | "audio/aac" | "audio/x-m4a" => {
+                    &["qtdemux", "avdec_aac"]
+                }
                 "video/ogg" | "audio/ogg" => &["oggdemux"],
                 "audio/mpeg" | "audio/mp3" => &["mpegaudioparse"],
                 "audio/wav" | "audio/wave" | "audio/x-wav" => &["wavparse"],
@@ -379,9 +515,14 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
                 "video/x-matroska" => &["matroskademux"],
                 _ => return String::new(),
             };
-            let codecs_ok = !mime.contains("avc1") || gst::ElementFactory::find("avdec_h264").is_some();
+            let codecs_ok =
+                !mime.contains("avc1") || gst::ElementFactory::find("avdec_h264").is_some();
             if codecs_ok && needs.iter().all(|n| gst::ElementFactory::find(n).is_some()) {
-                if mime.contains("codecs") { "probably".into() } else { "maybe".into() }
+                if mime.contains("codecs") {
+                    "probably".into()
+                } else {
+                    "maybe".into()
+                }
             } else {
                 String::new()
             }

@@ -130,6 +130,8 @@ static PENDING: AtomicBool = AtomicBool::new(false);
 
 /// Ask the loop for a frame, from any thread. A burst of asks is one
 /// frame: only the first sends anything.
+// The returns are needed with the `webview` feature, whose code follows them.
+#[allow(clippy::needless_return)]
 pub fn wake() {
     if PENDING.swap(true, Ordering::AcqRel) {
         return;
@@ -203,6 +205,8 @@ pub fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
 }
 
 /// Something for the window, to the engine that draws it.
+// The return is needed with the `webview` feature, whose code follows it.
+#[allow(clippy::needless_return)]
 pub(crate) fn window_op(op: crate::window::WindowOp) {
     if let Some(handle) = crate::engine::window_handler() {
         return handle(op);

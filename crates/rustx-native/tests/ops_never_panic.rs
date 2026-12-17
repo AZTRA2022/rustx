@@ -69,7 +69,7 @@ fn random_ops(rng: &mut Rng, count: usize) -> Vec<Json> {
     let mut next_id = 2u64;
     for _ in 0..count {
         // Mostly ids that exist, sometimes one that never did.
-        let mut any = |rng: &mut Rng| {
+        let any = |rng: &mut Rng| {
             if rng.below(10) == 0 {
                 10_000 + rng.below(5)
             } else {

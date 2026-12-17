@@ -238,6 +238,7 @@ impl Gl {
 
     /// The default framebuffer's pixels, resolved: (framebuffer to read, done).
     /// Saves and restores what it changes.
+    #[allow(clippy::too_many_arguments)] // glReadPixels' own arguments
     fn read_default(&self, x: i32, y: i32, w: i32, h: i32, format: u32, ty: u32, out: &mut [u8]) {
         let gl = &self.gl;
         // SAFETY: calls on this context, current on this thread.
@@ -433,7 +434,7 @@ fn present(id: f64, node: f64) {
             let to = (h as usize - 1 - y) * row;
             flipped[to..to + row].copy_from_slice(line);
         }
-        for px in flipped.chunks_exact_mut(4) {
+        for px in flipped.as_chunks_mut::<4>().0 {
             if !gl.attributes.alpha {
                 px[3] = 255;
             } else if gl.attributes.premultiplied && px[3] != 0 && px[3] != 255 {
@@ -464,7 +465,8 @@ fn resize(id: f64, width: f64, height: f64) {
 
 macro_rules! ops {
     ($($name:ident),* $(,)?) => {
-        #[allow(non_camel_case_types, clippy::upper_case_acronyms)]
+        // The names are the WebGL functions'.
+        #[allow(non_camel_case_types, clippy::upper_case_acronyms, clippy::enum_variant_names)]
         #[derive(Clone, Copy)]
         enum Op { $($name),* }
         const OPS: &[Op] = &[$(Op::$name),*];
@@ -969,7 +971,7 @@ fn convert(rgba: &[u8], premultiply: bool, format: u32, ty: u32) -> Option<Vec<u
         _ => return None,
     };
     let mut out = Vec::with_capacity(rgba.len() / 4 * pick.len() * 4);
-    for p in rgba.chunks_exact(4) {
+    for p in rgba.as_chunks::<4>().0 {
         let v = px(p);
         for &k in pick {
             match ty {
@@ -1163,15 +1165,21 @@ fn uniformv(
         let loc = glow::NativeUniformLocation(location as u32);
         let loc = Some(&loc);
         let f: Vec<f32> = bytes
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
             .collect();
         let i: Vec<i32> = bytes
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
             .collect();
         let u: Vec<u32> = bytes
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
             .collect();
         let gl = &c.gl;

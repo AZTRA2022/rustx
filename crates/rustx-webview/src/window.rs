@@ -248,7 +248,9 @@ pub fn obey(line: &str) {
         Some("focus") => focus(),
         Some("show") => show(),
         Some("hide") => hide(),
-        Some("maximize") => crate::host::order(rustx_os::window::Order::Spread(rustx_os::window::Spread::Maximized)),
+        Some("maximize") => crate::host::order(rustx_os::window::Order::Spread(
+            rustx_os::window::Spread::Maximized,
+        )),
         _ => {}
     }
 }

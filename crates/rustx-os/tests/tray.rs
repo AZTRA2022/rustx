@@ -54,7 +54,9 @@ fn a_bar_shows_the_icon_and_reads_its_menu() {
         return;
     };
     let mut address = String::new();
-    BufReader::new(daemon.stdout.take().unwrap()).read_line(&mut address).unwrap();
+    BufReader::new(daemon.stdout.take().unwrap())
+        .read_line(&mut address)
+        .unwrap();
     // Seul test de ce binaire : personne d'autre ne lit l'environnement.
     unsafe { std::env::set_var("DBUS_SESSION_BUS_ADDRESS", address.trim()) };
 
@@ -63,7 +65,12 @@ fn a_bar_shows_the_icon_and_reads_its_menu() {
         .unwrap()
         .name("org.kde.StatusNotifierWatcher")
         .unwrap()
-        .serve_at("/StatusNotifierWatcher", Watcher { items: Arc::clone(&items) })
+        .serve_at(
+            "/StatusNotifierWatcher",
+            Watcher {
+                items: Arc::clone(&items),
+            },
+        )
         .unwrap()
         .build()
         .unwrap();
@@ -72,12 +79,26 @@ fn a_bar_shows_the_icon_and_reads_its_menu() {
     std::fs::write(&icon_file, ico()).unwrap();
     let icon = Icon::new(&icon_file, "Mon logiciel").expect("the bar accepts it");
     assert_eq!(rustx_os::tray::shown(), 1);
-    icon.menu(&[Item::new("open", "Ouvrir"), Item::separator(), Item::new("quit", "Quitter")]).unwrap();
+    icon.menu(&[
+        Item::new("open", "Ouvrir"),
+        Item::separator(),
+        Item::new("quit", "Quitter"),
+    ])
+    .unwrap();
 
     let service = wait_for(|| items.lock().unwrap().first().cloned());
     let host = connection::Builder::session().unwrap().build().unwrap();
-    let item = zbus::blocking::Proxy::new(&host, service.as_str(), "/StatusNotifierItem", "org.kde.StatusNotifierItem").unwrap();
-    assert_eq!(item.get_property::<String>("Title").unwrap(), "Mon logiciel");
+    let item = zbus::blocking::Proxy::new(
+        &host,
+        service.as_str(),
+        "/StatusNotifierItem",
+        "org.kde.StatusNotifierItem",
+    )
+    .unwrap();
+    assert_eq!(
+        item.get_property::<String>("Title").unwrap(),
+        "Mon logiciel"
+    );
     let pixmaps: Vec<(i32, i32, Vec<u8>)> = item.get_property("IconPixmap").unwrap();
     assert_eq!(pixmaps[0].0, 2);
     let menu_path: zbus::zvariant::OwnedObjectPath = item.get_property("Menu").unwrap();
@@ -85,15 +106,31 @@ fn a_bar_shows_the_icon_and_reads_its_menu() {
     item.call_method("Activate", &(0i32, 0i32)).unwrap();
     assert_eq!(wait_for(|| icon.clicked()), rustx_os::tray::CLICK);
 
-    let menu = zbus::blocking::Proxy::new(&host, service.as_str(), menu_path.as_str(), "com.canonical.dbusmenu").unwrap();
-    let (revision, (root, _, children)): (u32, Node) =
-        menu.call("GetLayout", &(0i32, -1i32, Vec::<String>::new())).unwrap();
+    let menu = zbus::blocking::Proxy::new(
+        &host,
+        service.as_str(),
+        menu_path.as_str(),
+        "com.canonical.dbusmenu",
+    )
+    .unwrap();
+    let (revision, (root, _, children)): (u32, Node) = menu
+        .call("GetLayout", &(0i32, -1i32, Vec::<String>::new()))
+        .unwrap();
     assert!(revision >= 2, "the menu was set after the icon");
     assert_eq!((root, children.len()), (0, 3));
-    let props: Vec<(i32, HashMap<String, OwnedValue>)> = menu.call("GetGroupProperties", &(vec![3i32], Vec::<String>::new())).unwrap();
-    assert_eq!(String::try_from(props[0].1["label"].clone()).unwrap(), "Quitter");
+    let props: Vec<(i32, HashMap<String, OwnedValue>)> = menu
+        .call("GetGroupProperties", &(vec![3i32], Vec::<String>::new()))
+        .unwrap();
+    assert_eq!(
+        String::try_from(props[0].1["label"].clone()).unwrap(),
+        "Quitter"
+    );
 
-    menu.call_method("Event", &(3i32, "clicked", zbus::zvariant::Value::from(0i32), 0u32)).unwrap();
+    menu.call_method(
+        "Event",
+        &(3i32, "clicked", zbus::zvariant::Value::from(0i32), 0u32),
+    )
+    .unwrap();
     assert_eq!(wait_for(|| icon.clicked()), "quit");
 
     drop(icon);

@@ -265,7 +265,10 @@ pub fn generated_directory(manifest: &Path) -> PathBuf {
 /// of its own in every Rust file anyone writes, which is what makes
 /// reading it this way honest rather than clever.
 pub fn modules_of(manifest: &Path) -> Vec<String> {
-    modules_with_cfg_of(manifest).into_iter().map(|(name, _)| name).collect()
+    modules_with_cfg_of(manifest)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
 }
 
 /// The same, each with the `#[cfg(…)]` lines written just above its
@@ -289,7 +292,10 @@ pub fn modules_with_cfg_of(manifest: &Path) -> Vec<(String, Vec<String>)> {
                 continue;
             }
             let pending = std::mem::take(&mut cfgs);
-            let declaration = line.strip_prefix("pub(crate) ").or_else(|| line.strip_prefix("pub ")).unwrap_or(line);
+            let declaration = line
+                .strip_prefix("pub(crate) ")
+                .or_else(|| line.strip_prefix("pub "))
+                .unwrap_or(line);
             let Some(rest) = declaration.strip_prefix("mod ") else {
                 continue;
             };

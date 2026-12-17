@@ -34,7 +34,8 @@ fn bounds(command: &RenderCommand) -> Option<Rect> {
         RenderCommand::Fill(c) => c.transform.transform_rect_bbox(c.shape.bounding_box()),
         RenderCommand::Stroke(c) => {
             let reach = c.style.width * c.style.miter_limit.max(1.0) / 2.0;
-            c.transform.transform_rect_bbox(c.shape.bounding_box().inflate(reach, reach))
+            c.transform
+                .transform_rect_bbox(c.shape.bounding_box().inflate(reach, reach))
         }
         RenderCommand::GlyphRun(c) => {
             let size = c.font_size as f64;
@@ -43,7 +44,12 @@ fn bounds(command: &RenderCommand) -> Option<Rect> {
                 let (x, y) = (g.x as f64, g.y as f64);
                 // A glyph's ink from its origin: ascent above, descent below,
                 // and its advance (and a little overhang) to the right.
-                let ink = Rect::new(x - size * 0.5, y - size * 1.3, x + size * 1.5, y + size * 0.6);
+                let ink = Rect::new(
+                    x - size * 0.5,
+                    y - size * 1.3,
+                    x + size * 1.5,
+                    y + size * 0.6,
+                );
                 area = Some(area.map_or(ink, |a| a.union(ink)));
             }
             let area = area?;
@@ -57,7 +63,8 @@ fn bounds(command: &RenderCommand) -> Option<Rect> {
         }
         RenderCommand::BoxShadow(c) => {
             let reach = c.spread.abs() + c.std_dev.abs() * 3.0 + 1.0;
-            c.transform.transform_rect_bbox(c.box_shape.rect.inflate(reach, reach) + c.offset)
+            c.transform
+                .transform_rect_bbox(c.box_shape.rect.inflate(reach, reach) + c.offset)
         }
     };
     // Antialiasing reaches one pixel past a shape's edge.
@@ -66,7 +73,9 @@ fn bounds(command: &RenderCommand) -> Option<Rect> {
 
 fn kind(command: &RenderCommand) -> &'static str {
     match command {
-        RenderCommand::PushLayer(c) if c.filter.is_some() || c.backdrop_filter.is_some() => "filter layer",
+        RenderCommand::PushLayer(c) if c.filter.is_some() || c.backdrop_filter.is_some() => {
+            "filter layer"
+        }
         RenderCommand::PushLayer(_) => "layer",
         RenderCommand::PushClipLayer(_) => "clip layer",
         RenderCommand::PushMaskLayer(_) => "mask layer",
@@ -87,13 +96,18 @@ fn has_filter(command: &RenderCommand) -> bool {
 /// is. Rasterizing a small part then costs what is in it, not the whole
 /// page's paths and glyphs.
 fn cull(scene: &Scene, area: Rect) -> Scene {
-    let mut out = Scene { tolerance: scene.tolerance, commands: Vec::new() };
+    let mut out = Scene {
+        tolerance: scene.tolerance,
+        commands: Vec::new(),
+    };
     // Depth inside a layer being left out; 0 when none is.
     let mut skipping = 0usize;
     for command in &scene.commands {
         let is_push = matches!(
             command,
-            RenderCommand::PushLayer(_) | RenderCommand::PushClipLayer(_) | RenderCommand::PushMaskLayer(_)
+            RenderCommand::PushLayer(_)
+                | RenderCommand::PushClipLayer(_)
+                | RenderCommand::PushMaskLayer(_)
         );
         if skipping > 0 {
             if is_push {
@@ -104,7 +118,11 @@ fn cull(scene: &Scene, area: Rect) -> Scene {
             continue;
         }
         let outside = bounds(command).is_some_and(|b| {
-            let b = if has_filter(command) { b.inflate(FILTER_REACH, FILTER_REACH) } else { b };
+            let b = if has_filter(command) {
+                b.inflate(FILTER_REACH, FILTER_REACH)
+            } else {
+                b
+            };
             b.intersect(area).is_zero_area()
         });
         if outside {
@@ -148,7 +166,10 @@ pub(crate) fn changed(old: &Scene, new: &Scene, width: f64, height: f64) -> Opti
         return None;
     }
     let mut end = 0;
-    while end < a.len() - start && end < b.len() - start && a[a.len() - 1 - end] == b[b.len() - 1 - end] {
+    while end < a.len() - start
+        && end < b.len() - start
+        && a[a.len() - 1 - end] == b[b.len() - 1 - end]
+    {
         end += 1;
     }
     let window = Rect::new(0.0, 0.0, width, height);
@@ -180,7 +201,12 @@ pub(crate) fn changed(old: &Scene, new: &Scene, width: f64, height: f64) -> Opti
         return None;
     }
     // Whole pixels, outward.
-    Some(Rect::new(area.x0.floor(), area.y0.floor(), area.x1.ceil(), area.y1.ceil()))
+    Some(Rect::new(
+        area.x0.floor(),
+        area.y0.floor(),
+        area.x1.ceil(),
+        area.y1.ceil(),
+    ))
 }
 
 /// The pairs `(i, j)` with `a[i] == b[j]` of a longest common subsequence,
@@ -197,7 +223,11 @@ fn pair<T: PartialEq>(a: &[T], b: &[T], max: usize) -> Option<Vec<(usize, usize)
         trace.push(v.clone());
         let mut k = -d;
         while k <= d {
-            let mut x = if k == -d || (k != d && v[at(k - 1)] < v[at(k + 1)]) { v[at(k + 1)] } else { v[at(k - 1)] + 1 };
+            let mut x = if k == -d || (k != d && v[at(k - 1)] < v[at(k + 1)]) {
+                v[at(k + 1)]
+            } else {
+                v[at(k - 1)] + 1
+            };
             let mut y = x - k;
             while x < n && y < m && a[x as usize] == b[y as usize] {
                 x += 1;
@@ -217,7 +247,11 @@ fn pair<T: PartialEq>(a: &[T], b: &[T], max: usize) -> Option<Vec<(usize, usize)
     for d in (0..=last).rev() {
         let v = &trace[d as usize];
         let k = x - y;
-        let prev_k = if k == -d || (k != d && v[at(k - 1)] < v[at(k + 1)]) { k + 1 } else { k - 1 };
+        let prev_k = if k == -d || (k != d && v[at(k - 1)] < v[at(k + 1)]) {
+            k + 1
+        } else {
+            k - 1
+        };
         let prev_x = v[at(prev_k)];
         let prev_y = prev_x - prev_k;
         while x > prev_x && y > prev_y {
@@ -239,7 +273,9 @@ fn layers(commands: &[RenderCommand]) -> Vec<Option<usize>> {
     let mut open = Vec::new();
     for (i, c) in commands.iter().enumerate() {
         match c {
-            RenderCommand::PushLayer(_) | RenderCommand::PushClipLayer(_) | RenderCommand::PushMaskLayer(_) => open.push(i),
+            RenderCommand::PushLayer(_)
+            | RenderCommand::PushClipLayer(_)
+            | RenderCommand::PushMaskLayer(_) => open.push(i),
             RenderCommand::PopLayer => {
                 if let Some(p) = open.pop() {
                     closes[p] = Some(i);
@@ -255,7 +291,9 @@ fn layers(commands: &[RenderCommand]) -> Vec<Option<usize>> {
 fn reaches_past_contents(command: &RenderCommand) -> bool {
     match command {
         RenderCommand::PushLayer(c) => {
-            c.filter.is_some() || c.backdrop_filter.is_some() || c.blend != peniko::BlendMode::default()
+            c.filter.is_some()
+                || c.backdrop_filter.is_some()
+                || c.blend != peniko::BlendMode::default()
         }
         _ => false,
     }
@@ -263,7 +301,14 @@ fn reaches_past_contents(command: &RenderCommand) -> bool {
 
 /// The changed area of two whole lists, given the pairs of their middles
 /// (past `start` equal commands, before `end` equal ones).
-fn paired_area(a: &[RenderCommand], b: &[RenderCommand], start: usize, end: usize, pairs: &[(usize, usize)], window: Rect) -> Option<Rect> {
+fn paired_area(
+    a: &[RenderCommand],
+    b: &[RenderCommand],
+    start: usize,
+    end: usize,
+    pairs: &[(usize, usize)],
+    window: Rect,
+) -> Option<Rect> {
     let mut to_b: Vec<Option<usize>> = (0..a.len()).map(|i| (i < start).then_some(i)).collect();
     let mut to_a: Vec<Option<usize>> = (0..b.len()).map(|j| (j < start).then_some(j)).collect();
     for &(i, j) in pairs {
@@ -285,14 +330,21 @@ fn paired_area(a: &[RenderCommand], b: &[RenderCommand], start: usize, end: usiz
     };
     for (list, closes, other, other_closes) in [(a, &la, &to_b, &lb), (b, &lb, &to_a, &la)] {
         for (i, c) in list.iter().enumerate() {
-            let is_push = matches!(c, RenderCommand::PushLayer(_) | RenderCommand::PushClipLayer(_) | RenderCommand::PushMaskLayer(_));
+            let is_push = matches!(
+                c,
+                RenderCommand::PushLayer(_)
+                    | RenderCommand::PushClipLayer(_)
+                    | RenderCommand::PushMaskLayer(_)
+            );
             if !is_push {
                 if other[i].is_none() && !matches!(c, RenderCommand::PopLayer) {
                     add(bounds(c));
                 }
                 continue;
             }
-            let Some(pop) = closes[i] else { return Some(window) };
+            let Some(pop) = closes[i] else {
+                return Some(window);
+            };
             match (other[i], other[pop]) {
                 (Some(p), Some(q)) => {
                     // Paired both ends: the layer must close at the pair of
@@ -314,8 +366,21 @@ fn paired_area(a: &[RenderCommand], b: &[RenderCommand], start: usize, end: usiz
             }
         }
         // A pop with no push: unbalanced lists, trust nothing.
-        let pushes = list.iter().filter(|c| matches!(c, RenderCommand::PushLayer(_) | RenderCommand::PushClipLayer(_) | RenderCommand::PushMaskLayer(_))).count();
-        let pops = list.iter().filter(|c| matches!(c, RenderCommand::PopLayer)).count();
+        let pushes = list
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c,
+                    RenderCommand::PushLayer(_)
+                        | RenderCommand::PushClipLayer(_)
+                        | RenderCommand::PushMaskLayer(_)
+                )
+            })
+            .count();
+        let pops = list
+            .iter()
+            .filter(|c| matches!(c, RenderCommand::PopLayer))
+            .count();
         if pushes != pops {
             return Some(window);
         }
@@ -324,14 +389,33 @@ fn paired_area(a: &[RenderCommand], b: &[RenderCommand], start: usize, end: usiz
 }
 
 /// The frame log: what made a change large.
-fn log_large(ma: &[RenderCommand], mb: &[RenderCommand], a_len: usize, b_len: usize, window_area: f64) {
+fn log_large(
+    ma: &[RenderCommand],
+    mb: &[RenderCommand],
+    a_len: usize,
+    b_len: usize,
+    window_area: f64,
+) {
     let big: Vec<String> = ma
         .iter()
         .map(|c| ("old", c))
         .chain(mb.iter().map(|c| ("new", c)))
-        .filter_map(|(side, c)| bounds(c).filter(|r| r.area() > window_area * 0.3).map(|r| (side, c, r)))
+        .filter_map(|(side, c)| {
+            bounds(c)
+                .filter(|r| r.area() > window_area * 0.3)
+                .map(|r| (side, c, r))
+        })
         .take(4)
-        .map(|(side, c, r)| format!("{side} {} {:.0}x{:.0} at ({:.0}, {:.0})", kind(c), r.width(), r.height(), r.x0, r.y0))
+        .map(|(side, c, r)| {
+            format!(
+                "{side} {} {:.0}x{:.0} at ({:.0}, {:.0})",
+                kind(c),
+                r.width(),
+                r.height(),
+                r.x0,
+                r.y0
+            )
+        })
         .collect();
     if !big.is_empty() {
         eprintln!(
@@ -369,7 +453,12 @@ impl Painter {
         let mut renderer = VelloCpuImageRenderer::new(1, 1);
         // Text is most of a UI's pixels and repeats from frame to frame.
         renderer.set_glyph_caching(true);
-        Self { renderer, previous: None, last: None, region: Vec::new() }
+        Self {
+            renderer,
+            previous: None,
+            last: None,
+            region: Vec::new(),
+        }
     }
 
     /// The window was resized or its buffer lost: the next frame is whole.
@@ -381,7 +470,14 @@ impl Painter {
     /// Paint `scene` (`width` × `height`). `age` is how many frames old the
     /// target buffer's content is (0: unknown); `whole` receives the full
     /// window when a part will not do.
-    pub fn paint(&mut self, scene: Scene, width: u32, height: u32, age: u8, whole: &mut [u8]) -> Painted {
+    pub fn paint(
+        &mut self,
+        scene: Scene,
+        width: u32,
+        height: u32,
+        age: u8,
+        whole: &mut [u8],
+    ) -> Painted {
         let (w, h) = (width as f64, height as f64);
         let window = Rect::new(0.0, 0.0, w, h);
         let changed = match &self.previous {
@@ -409,14 +505,16 @@ impl Painter {
                 self.region.resize((rw * rh * 4) as usize, 0);
                 let shift = Affine::translate((-r.x0, -r.y0));
                 let inside = cull(&scene, r);
-                self.renderer.render(|p| inside.replay(p, shift), &mut self.region);
+                self.renderer
+                    .render(|p| inside.replay(p, shift), &mut self.region);
                 self.renderer.reset();
                 self.previous = Some(scene);
                 Painted::Part(r)
             }
             None => {
                 self.renderer.resize(width, height);
-                self.renderer.render(|p| scene.replay(p, Affine::IDENTITY), whole);
+                self.renderer
+                    .render(|p| scene.replay(p, Affine::IDENTITY), whole);
                 self.renderer.reset();
                 self.previous = Some(scene);
                 Painted::Whole(changed)
@@ -446,18 +544,44 @@ mod tests {
 
     fn square(x: f64, color: peniko::Color) -> Scene {
         record(100, 100, |s| {
-            s.fill(peniko::Fill::NonZero, Affine::IDENTITY, color, None, &Rect::new(x, 10.0, x + 10.0, 20.0), anyrender::AntiAliasing::Enabled);
-            s.fill(peniko::Fill::NonZero, Affine::IDENTITY, peniko::Color::BLACK, None, &Rect::new(60.0, 60.0, 90.0, 90.0), anyrender::AntiAliasing::Enabled);
+            s.fill(
+                peniko::Fill::NonZero,
+                Affine::IDENTITY,
+                color,
+                None,
+                &Rect::new(x, 10.0, x + 10.0, 20.0),
+                anyrender::AntiAliasing::Enabled,
+            );
+            s.fill(
+                peniko::Fill::NonZero,
+                Affine::IDENTITY,
+                peniko::Color::BLACK,
+                None,
+                &Rect::new(60.0, 60.0, 90.0, 90.0),
+                anyrender::AntiAliasing::Enabled,
+            );
         })
     }
 
     #[test]
     fn only_what_moved_is_damaged() {
         let red = peniko::Color::from_rgb8(255, 0, 0);
-        assert_eq!(changed(&square(10.0, red), &square(10.0, red), 100.0, 100.0), None, "same frame, nothing");
-        let moved = changed(&square(10.0, red), &square(30.0, red), 100.0, 100.0).expect("a change");
-        assert!(moved.contains(kurbo::Point::new(15.0, 15.0)) && moved.contains(kurbo::Point::new(35.0, 15.0)), "old and new place: {moved:?}");
-        assert!(!moved.contains(kurbo::Point::new(75.0, 75.0)), "the black square did not change: {moved:?}");
+        assert_eq!(
+            changed(&square(10.0, red), &square(10.0, red), 100.0, 100.0),
+            None,
+            "same frame, nothing"
+        );
+        let moved =
+            changed(&square(10.0, red), &square(30.0, red), 100.0, 100.0).expect("a change");
+        assert!(
+            moved.contains(kurbo::Point::new(15.0, 15.0))
+                && moved.contains(kurbo::Point::new(35.0, 15.0)),
+            "old and new place: {moved:?}"
+        );
+        assert!(
+            !moved.contains(kurbo::Point::new(75.0, 75.0)),
+            "the black square did not change: {moved:?}"
+        );
     }
 
     #[test]
@@ -465,8 +589,13 @@ mod tests {
         let red = peniko::Color::from_rgb8(255, 0, 0);
         let mut painter = Painter::new();
         let mut whole = vec![0u8; 100 * 100 * 4];
-        assert!(matches!(painter.paint(square(10.0, red), 100, 100, 0, &mut whole), Painted::Whole(_)));
-        let Painted::Part(r) = painter.paint(square(30.0, red), 100, 100, 1, &mut whole) else { panic!("a part") };
+        assert!(matches!(
+            painter.paint(square(10.0, red), 100, 100, 0, &mut whole),
+            Painted::Whole(_)
+        ));
+        let Painted::Part(r) = painter.paint(square(30.0, red), 100, 100, 1, &mut whole) else {
+            panic!("a part")
+        };
         // Put the part in place, then compare with a whole frame of the same scene.
         let (x0, y0, rw) = (r.x0 as usize, r.y0 as usize, r.width() as usize);
         for (row, line) in painter.region.chunks_exact(rw * 4).enumerate() {
@@ -476,43 +605,114 @@ mod tests {
         let mut fresh = Painter::new();
         let mut expected = vec![0u8; 100 * 100 * 4];
         fresh.paint(square(30.0, red), 100, 100, 0, &mut expected);
-        assert!(whole == expected, "the window after the part equals a whole repaint");
+        assert!(
+            whole == expected,
+            "the window after the part equals a whole repaint"
+        );
     }
 
     #[test]
     fn culling_keeps_what_touches_the_area_and_balanced_layers() {
         let scene = record(100, 100, |s| {
-            s.push_clip_layer(peniko::Fill::NonZero, Affine::IDENTITY, &Rect::new(60.0, 60.0, 90.0, 90.0));
-            s.fill(peniko::Fill::NonZero, Affine::IDENTITY, peniko::Color::BLACK, None, &Rect::new(60.0, 60.0, 90.0, 90.0), anyrender::AntiAliasing::Enabled);
+            s.push_clip_layer(
+                peniko::Fill::NonZero,
+                Affine::IDENTITY,
+                &Rect::new(60.0, 60.0, 90.0, 90.0),
+            );
+            s.fill(
+                peniko::Fill::NonZero,
+                Affine::IDENTITY,
+                peniko::Color::BLACK,
+                None,
+                &Rect::new(60.0, 60.0, 90.0, 90.0),
+                anyrender::AntiAliasing::Enabled,
+            );
             s.pop_layer();
-            s.push_clip_layer(peniko::Fill::NonZero, Affine::IDENTITY, &Rect::new(0.0, 0.0, 50.0, 50.0));
-            s.fill(peniko::Fill::NonZero, Affine::IDENTITY, peniko::Color::BLACK, None, &Rect::new(10.0, 10.0, 20.0, 20.0), anyrender::AntiAliasing::Enabled);
-            s.fill(peniko::Fill::NonZero, Affine::IDENTITY, peniko::Color::BLACK, None, &Rect::new(40.0, 40.0, 45.0, 45.0), anyrender::AntiAliasing::Enabled);
+            s.push_clip_layer(
+                peniko::Fill::NonZero,
+                Affine::IDENTITY,
+                &Rect::new(0.0, 0.0, 50.0, 50.0),
+            );
+            s.fill(
+                peniko::Fill::NonZero,
+                Affine::IDENTITY,
+                peniko::Color::BLACK,
+                None,
+                &Rect::new(10.0, 10.0, 20.0, 20.0),
+                anyrender::AntiAliasing::Enabled,
+            );
+            s.fill(
+                peniko::Fill::NonZero,
+                Affine::IDENTITY,
+                peniko::Color::BLACK,
+                None,
+                &Rect::new(40.0, 40.0, 45.0, 45.0),
+                anyrender::AntiAliasing::Enabled,
+            );
             s.pop_layer();
         });
         let kept = cull(&scene, Rect::new(5.0, 5.0, 25.0, 25.0));
         // The window's white, the second layer's push, its first fill, its pop.
         assert_eq!(kept.commands.len(), 4, "{:?}", kept.commands);
-        let pushes = kept.commands.iter().filter(|c| matches!(c, RenderCommand::PushClipLayer(_))).count();
-        let pops = kept.commands.iter().filter(|c| matches!(c, RenderCommand::PopLayer)).count();
+        let pushes = kept
+            .commands
+            .iter()
+            .filter(|c| matches!(c, RenderCommand::PushClipLayer(_)))
+            .count();
+        let pops = kept
+            .commands
+            .iter()
+            .filter(|c| matches!(c, RenderCommand::PopLayer))
+            .count();
         assert_eq!(pushes, pops);
     }
 
     fn fill(s: &mut Scene, r: Rect, c: peniko::Color) {
-        s.fill(peniko::Fill::NonZero, Affine::IDENTITY, c, None, &r, anyrender::AntiAliasing::Enabled);
+        s.fill(
+            peniko::Fill::NonZero,
+            Affine::IDENTITY,
+            c,
+            None,
+            &r,
+            anyrender::AntiAliasing::Enabled,
+        );
     }
 
     /// A page: a hover at its top, a big unchanged background, a popover at
     /// its end in a layer with opacity.
     fn page(hovered: bool, popover: bool) -> Scene {
         record(400, 300, |s| {
-            fill(s, Rect::new(10.0, 10.0, 60.0, 30.0), if hovered { peniko::Color::from_rgb8(200, 200, 255) } else { peniko::Color::WHITE });
+            fill(
+                s,
+                Rect::new(10.0, 10.0, 60.0, 30.0),
+                if hovered {
+                    peniko::Color::from_rgb8(200, 200, 255)
+                } else {
+                    peniko::Color::WHITE
+                },
+            );
             for i in 0..20 {
-                fill(s, Rect::new(0.0, 40.0, 400.0, 300.0), peniko::Color::from_rgb8(240, 240, 240));
-                fill(s, Rect::new(100.0 + i as f64 * 5.0, 100.0, 110.0 + i as f64 * 5.0, 110.0), peniko::Color::BLACK);
+                fill(
+                    s,
+                    Rect::new(0.0, 40.0, 400.0, 300.0),
+                    peniko::Color::from_rgb8(240, 240, 240),
+                );
+                fill(
+                    s,
+                    Rect::new(100.0 + i as f64 * 5.0, 100.0, 110.0 + i as f64 * 5.0, 110.0),
+                    peniko::Color::BLACK,
+                );
             }
             if popover {
-                s.push_layer(peniko::Fill::NonZero, peniko::BlendMode::default(), 0.8, Affine::IDENTITY, &Rect::new(0.0, 0.0, 400.0, 300.0), None, None);
+                s.push_layer(
+                    peniko::Fill::NonZero,
+                    peniko::BlendMode::default(),
+                    0.8,
+                    Affine::IDENTITY,
+                    &Rect::new(0.0, 0.0, 400.0, 300.0),
+                    None,
+                    None,
+                );
                 fill(s, Rect::new(70.0, 10.0, 150.0, 30.0), peniko::Color::BLACK);
                 s.pop_layer();
             }
@@ -522,11 +722,24 @@ mod tests {
     #[test]
     fn a_hover_and_a_popover_damage_their_own_places_only() {
         let area = changed(&page(false, false), &page(true, true), 400.0, 300.0).expect("a change");
-        assert!(area.contains(kurbo::Point::new(20.0, 20.0)), "the hover: {area:?}");
-        assert!(area.contains(kurbo::Point::new(100.0, 20.0)), "the popover: {area:?}");
-        assert!(area.y1 < 40.0, "the background between them did not change: {area:?}");
-        let closed = changed(&page(true, true), &page(true, false), 400.0, 300.0).expect("a change");
-        assert!(closed.y1 < 40.0 && closed.x0 > 60.0, "the popover alone: {closed:?}");
+        assert!(
+            area.contains(kurbo::Point::new(20.0, 20.0)),
+            "the hover: {area:?}"
+        );
+        assert!(
+            area.contains(kurbo::Point::new(100.0, 20.0)),
+            "the popover: {area:?}"
+        );
+        assert!(
+            area.y1 < 40.0,
+            "the background between them did not change: {area:?}"
+        );
+        let closed =
+            changed(&page(true, true), &page(true, false), 400.0, 300.0).expect("a change");
+        assert!(
+            closed.y1 < 40.0 && closed.x0 > 60.0,
+            "the popover alone: {closed:?}"
+        );
     }
 
     /// Random scenes of fills and nested layers (opacity, clips), changed at
@@ -559,7 +772,15 @@ mod tests {
                     match op {
                         Op::Fill(r, g) => fill(s, *r, peniko::Color::from_rgb8(*g, 255 - *g, 128)),
                         Op::Layer(alpha, r) => {
-                            s.push_layer(peniko::Fill::NonZero, peniko::BlendMode::default(), *alpha, Affine::IDENTITY, r, None, None);
+                            s.push_layer(
+                                peniko::Fill::NonZero,
+                                peniko::BlendMode::default(),
+                                *alpha,
+                                Affine::IDENTITY,
+                                r,
+                                None,
+                                None,
+                            );
                             depth += 1;
                         }
                         Op::Clip(r) => {
@@ -609,7 +830,9 @@ mod tests {
             let (pa, pb) = (pixels(build(&old)), pixels(build(&ops)));
             for y in 0..64 {
                 for x in 0..64 {
-                    let inside = area.is_some_and(|r| r.contains(kurbo::Point::new(x as f64 + 0.5, y as f64 + 0.5)));
+                    let inside = area.is_some_and(|r| {
+                        r.contains(kurbo::Point::new(x as f64 + 0.5, y as f64 + 0.5))
+                    });
                     let at = (y * 64 + x) * 4;
                     assert!(
                         inside || pa[at..at + 4] == pb[at..at + 4],
