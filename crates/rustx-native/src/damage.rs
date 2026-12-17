@@ -64,6 +64,20 @@ fn bounds(command: &RenderCommand) -> Option<Rect> {
     Some(rect.inflate(2.0, 2.0))
 }
 
+fn kind(command: &RenderCommand) -> &'static str {
+    match command {
+        RenderCommand::PushLayer(c) if c.filter.is_some() || c.backdrop_filter.is_some() => "filter layer",
+        RenderCommand::PushLayer(_) => "layer",
+        RenderCommand::PushClipLayer(_) => "clip layer",
+        RenderCommand::PushMaskLayer(_) => "mask layer",
+        RenderCommand::PopLayer => "pop",
+        RenderCommand::Fill(_) => "fill",
+        RenderCommand::Stroke(_) => "stroke",
+        RenderCommand::GlyphRun(_) => "text",
+        RenderCommand::BoxShadow(_) => "shadow",
+    }
+}
+
 fn has_filter(command: &RenderCommand) -> bool {
     matches!(command, RenderCommand::PushLayer(c) if c.filter.is_some() || c.backdrop_filter.is_some())
 }
@@ -104,8 +118,26 @@ fn cull(scene: &Scene, area: Rect) -> Scene {
     out
 }
 
+/// Past this many differences, commands are no longer paired one by one (the
+/// pairing costs their product): all between the first and the last
+/// difference counts as changed.
+const MAX_EDITS: usize = 400;
+
 /// What changed from `old` to `new`, as one rectangle of the window: `None`
 /// when nothing did.
+///
+/// The two lists are paired command by command (the longest common
+/// subsequence, Myers' diff): a command in one list with no equal in the
+/// other changed its pixels, and only those, inside its bounds. A hover at
+/// the top of the page and a tooltip added at its end damage two small
+/// rectangles' union, not every command drawn in between.
+///
+/// Layers: what a layer does (clip, opacity, mask) shows only where its
+/// contents draw, so a layer whose push or pop has no equal counts all of
+/// its contents as changed, in both lists, and its own clip too if it
+/// filters or blends other than normally (those reach pixels its contents do
+/// not). If paired pushes and pops nest differently in the two lists, the
+/// whole window is said to have changed.
 pub(crate) fn changed(old: &Scene, new: &Scene, width: f64, height: f64) -> Option<Rect> {
     let (a, b) = (&old.commands, &new.commands);
     let mut start = 0;
@@ -120,15 +152,26 @@ pub(crate) fn changed(old: &Scene, new: &Scene, width: f64, height: f64) -> Opti
         end += 1;
     }
     let window = Rect::new(0.0, 0.0, width, height);
-    let mut area: Option<Rect> = None;
-    for command in a[start..a.len() - end].iter().chain(&b[start..b.len() - end]) {
-        if let Some(r) = bounds(command) {
-            area = Some(area.map_or(r, |a| a.union(r)));
+    let (ma, mb) = (&a[start..a.len() - end], &b[start..b.len() - end]);
+    let area = match pair(ma, mb, MAX_EDITS) {
+        Some(pairs) => paired_area(a, b, start, end, &pairs, window),
+        None => {
+            // Too many differences: everything in between.
+            let mut area: Option<Rect> = None;
+            for command in ma.iter().chain(mb) {
+                if let Some(r) = bounds(command) {
+                    area = Some(area.map_or(r, |x| x.union(r)));
+                }
+            }
+            // Only pops changed: their layers' pixels are what the pushes
+            // bound, which this cannot pair up; say everything.
+            Some(area.unwrap_or(window))
         }
+    };
+    if crate::render::frame_log() {
+        log_large(ma, mb, a.len(), b.len(), width * height);
     }
-    // Only pops changed: their layers' pixels are what the pushes bound,
-    // which the comparison cannot pair up here; say everything.
-    let mut area = area.unwrap_or(window);
+    let mut area = area?;
     if a.iter().chain(b).any(has_filter) {
         area = area.inflate(FILTER_REACH, FILTER_REACH);
     }
@@ -138,6 +181,166 @@ pub(crate) fn changed(old: &Scene, new: &Scene, width: f64, height: f64) -> Opti
     }
     // Whole pixels, outward.
     Some(Rect::new(area.x0.floor(), area.y0.floor(), area.x1.ceil(), area.y1.ceil()))
+}
+
+/// The pairs `(i, j)` with `a[i] == b[j]` of a longest common subsequence,
+/// in order, or `None` past `max` differences (Myers, O((n + m) d)).
+fn pair<T: PartialEq>(a: &[T], b: &[T], max: usize) -> Option<Vec<(usize, usize)>> {
+    let (n, m) = (a.len() as isize, b.len() as isize);
+    let max = max.min(a.len() + b.len()) as isize;
+    let offset = max + 1;
+    let at = |k: isize| (k + offset) as usize;
+    let mut v = vec![0isize; (2 * max + 3) as usize];
+    let mut trace: Vec<Vec<isize>> = Vec::new();
+    let mut found = None;
+    'search: for d in 0..=max {
+        trace.push(v.clone());
+        let mut k = -d;
+        while k <= d {
+            let mut x = if k == -d || (k != d && v[at(k - 1)] < v[at(k + 1)]) { v[at(k + 1)] } else { v[at(k - 1)] + 1 };
+            let mut y = x - k;
+            while x < n && y < m && a[x as usize] == b[y as usize] {
+                x += 1;
+                y += 1;
+            }
+            v[at(k)] = x;
+            if x >= n && y >= m {
+                found = Some(d);
+                break 'search;
+            }
+            k += 2;
+        }
+    }
+    let last = found?;
+    let mut pairs = Vec::new();
+    let (mut x, mut y) = (n, m);
+    for d in (0..=last).rev() {
+        let v = &trace[d as usize];
+        let k = x - y;
+        let prev_k = if k == -d || (k != d && v[at(k - 1)] < v[at(k + 1)]) { k + 1 } else { k - 1 };
+        let prev_x = v[at(prev_k)];
+        let prev_y = prev_x - prev_k;
+        while x > prev_x && y > prev_y {
+            x -= 1;
+            y -= 1;
+            pairs.push((x as usize, y as usize));
+        }
+        if d > 0 {
+            (x, y) = (prev_x, prev_y);
+        }
+    }
+    pairs.reverse();
+    Some(pairs)
+}
+
+/// For each push of `commands`, the index of the pop that closes it.
+fn layers(commands: &[RenderCommand]) -> Vec<Option<usize>> {
+    let mut closes = vec![None; commands.len()];
+    let mut open = Vec::new();
+    for (i, c) in commands.iter().enumerate() {
+        match c {
+            RenderCommand::PushLayer(_) | RenderCommand::PushClipLayer(_) | RenderCommand::PushMaskLayer(_) => open.push(i),
+            RenderCommand::PopLayer => {
+                if let Some(p) = open.pop() {
+                    closes[p] = Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    closes
+}
+
+/// Whether a layer reaches pixels its contents do not draw.
+fn reaches_past_contents(command: &RenderCommand) -> bool {
+    match command {
+        RenderCommand::PushLayer(c) => {
+            c.filter.is_some() || c.backdrop_filter.is_some() || c.blend != peniko::BlendMode::default()
+        }
+        _ => false,
+    }
+}
+
+/// The changed area of two whole lists, given the pairs of their middles
+/// (past `start` equal commands, before `end` equal ones).
+fn paired_area(a: &[RenderCommand], b: &[RenderCommand], start: usize, end: usize, pairs: &[(usize, usize)], window: Rect) -> Option<Rect> {
+    let mut to_b: Vec<Option<usize>> = (0..a.len()).map(|i| (i < start).then_some(i)).collect();
+    let mut to_a: Vec<Option<usize>> = (0..b.len()).map(|j| (j < start).then_some(j)).collect();
+    for &(i, j) in pairs {
+        to_b[start + i] = Some(start + j);
+        to_a[start + j] = Some(start + i);
+    }
+    // The equal ends pair up too.
+    for k in 0..end {
+        let (i, j) = (a.len() - end + k, b.len() - end + k);
+        to_b[i] = Some(j);
+        to_a[j] = Some(i);
+    }
+    let (la, lb) = (layers(a), layers(b));
+    let mut area: Option<Rect> = None;
+    let mut add = |r: Option<Rect>| {
+        if let Some(r) = r {
+            area = Some(area.map_or(r, |x| x.union(r)));
+        }
+    };
+    for (list, closes, other, other_closes) in [(a, &la, &to_b, &lb), (b, &lb, &to_a, &la)] {
+        for (i, c) in list.iter().enumerate() {
+            let is_push = matches!(c, RenderCommand::PushLayer(_) | RenderCommand::PushClipLayer(_) | RenderCommand::PushMaskLayer(_));
+            if !is_push {
+                if other[i].is_none() && !matches!(c, RenderCommand::PopLayer) {
+                    add(bounds(c));
+                }
+                continue;
+            }
+            let Some(pop) = closes[i] else { return Some(window) };
+            match (other[i], other[pop]) {
+                (Some(p), Some(q)) => {
+                    // Paired both ends: the layer must close at the pair of
+                    // its pop in the other list too.
+                    if other_closes[p] != Some(q) {
+                        return Some(window);
+                    }
+                }
+                _ => {
+                    for inner in &list[i + 1..pop] {
+                        if !matches!(inner, RenderCommand::PopLayer) {
+                            add(bounds(inner));
+                        }
+                    }
+                    if reaches_past_contents(c) {
+                        add(bounds(c));
+                    }
+                }
+            }
+        }
+        // A pop with no push: unbalanced lists, trust nothing.
+        let pushes = list.iter().filter(|c| matches!(c, RenderCommand::PushLayer(_) | RenderCommand::PushClipLayer(_) | RenderCommand::PushMaskLayer(_))).count();
+        let pops = list.iter().filter(|c| matches!(c, RenderCommand::PopLayer)).count();
+        if pushes != pops {
+            return Some(window);
+        }
+    }
+    area
+}
+
+/// The frame log: what made a change large.
+fn log_large(ma: &[RenderCommand], mb: &[RenderCommand], a_len: usize, b_len: usize, window_area: f64) {
+    let big: Vec<String> = ma
+        .iter()
+        .map(|c| ("old", c))
+        .chain(mb.iter().map(|c| ("new", c)))
+        .filter_map(|(side, c)| bounds(c).filter(|r| r.area() > window_area * 0.3).map(|r| (side, c, r)))
+        .take(4)
+        .map(|(side, c, r)| format!("{side} {} {:.0}x{:.0} at ({:.0}, {:.0})", kind(c), r.width(), r.height(), r.x0, r.y0))
+        .collect();
+    if !big.is_empty() {
+        eprintln!(
+            "rustx-native damage: {} old and {} new commands between the first and last difference (of {a_len} and {b_len}); large among them: {}",
+            ma.len(),
+            mb.len(),
+            big.join("; ")
+        );
+    }
 }
 
 /// The pixels of a frame, painted where they changed.
@@ -293,5 +496,127 @@ mod tests {
         let pushes = kept.commands.iter().filter(|c| matches!(c, RenderCommand::PushClipLayer(_))).count();
         let pops = kept.commands.iter().filter(|c| matches!(c, RenderCommand::PopLayer)).count();
         assert_eq!(pushes, pops);
+    }
+
+    fn fill(s: &mut Scene, r: Rect, c: peniko::Color) {
+        s.fill(peniko::Fill::NonZero, Affine::IDENTITY, c, None, &r, anyrender::AntiAliasing::Enabled);
+    }
+
+    /// A page: a hover at its top, a big unchanged background, a popover at
+    /// its end in a layer with opacity.
+    fn page(hovered: bool, popover: bool) -> Scene {
+        record(400, 300, |s| {
+            fill(s, Rect::new(10.0, 10.0, 60.0, 30.0), if hovered { peniko::Color::from_rgb8(200, 200, 255) } else { peniko::Color::WHITE });
+            for i in 0..20 {
+                fill(s, Rect::new(0.0, 40.0, 400.0, 300.0), peniko::Color::from_rgb8(240, 240, 240));
+                fill(s, Rect::new(100.0 + i as f64 * 5.0, 100.0, 110.0 + i as f64 * 5.0, 110.0), peniko::Color::BLACK);
+            }
+            if popover {
+                s.push_layer(peniko::Fill::NonZero, peniko::BlendMode::default(), 0.8, Affine::IDENTITY, &Rect::new(0.0, 0.0, 400.0, 300.0), None, None);
+                fill(s, Rect::new(70.0, 10.0, 150.0, 30.0), peniko::Color::BLACK);
+                s.pop_layer();
+            }
+        })
+    }
+
+    #[test]
+    fn a_hover_and_a_popover_damage_their_own_places_only() {
+        let area = changed(&page(false, false), &page(true, true), 400.0, 300.0).expect("a change");
+        assert!(area.contains(kurbo::Point::new(20.0, 20.0)), "the hover: {area:?}");
+        assert!(area.contains(kurbo::Point::new(100.0, 20.0)), "the popover: {area:?}");
+        assert!(area.y1 < 40.0, "the background between them did not change: {area:?}");
+        let closed = changed(&page(true, true), &page(true, false), 400.0, 300.0).expect("a change");
+        assert!(closed.y1 < 40.0 && closed.x0 > 60.0, "the popover alone: {closed:?}");
+    }
+
+    /// Random scenes of fills and nested layers (opacity, clips), changed at
+    /// random: wherever the area says nothing changed, a whole repaint of the
+    /// new scene has the pixels the old one had.
+    #[test]
+    fn what_the_area_leaves_out_did_not_change() {
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % n
+        };
+        #[derive(Clone)]
+        enum Op {
+            Fill(Rect, u8),
+            Layer(f32, Rect),
+            Clip(Rect),
+            Pop,
+        }
+        let rect = |next: &mut dyn FnMut(u64) -> u64| {
+            let (x, y) = (next(56) as f64, next(56) as f64);
+            Rect::new(x, y, x + 4.0 + next(40) as f64, y + 4.0 + next(40) as f64)
+        };
+        let build = |ops: &[Op]| {
+            record(64, 64, |s| {
+                let mut depth = 0;
+                for op in ops {
+                    match op {
+                        Op::Fill(r, g) => fill(s, *r, peniko::Color::from_rgb8(*g, 255 - *g, 128)),
+                        Op::Layer(alpha, r) => {
+                            s.push_layer(peniko::Fill::NonZero, peniko::BlendMode::default(), *alpha, Affine::IDENTITY, r, None, None);
+                            depth += 1;
+                        }
+                        Op::Clip(r) => {
+                            s.push_clip_layer(peniko::Fill::NonZero, Affine::IDENTITY, r);
+                            depth += 1;
+                        }
+                        Op::Pop if depth > 0 => {
+                            s.pop_layer();
+                            depth -= 1;
+                        }
+                        Op::Pop => {}
+                    }
+                }
+                for _ in 0..depth {
+                    s.pop_layer();
+                }
+            })
+        };
+        let pixels = |scene: Scene| {
+            let mut out = vec![0u8; 64 * 64 * 4];
+            Painter::new().paint(scene, 64, 64, 0, &mut out);
+            out
+        };
+        for round in 0..300 {
+            let mut ops: Vec<Op> = (0..12)
+                .map(|_| match next(5) {
+                    0 => Op::Layer(0.5, rect(&mut next)),
+                    1 => Op::Clip(rect(&mut next)),
+                    2 => Op::Pop,
+                    _ => Op::Fill(rect(&mut next), next(255) as u8),
+                })
+                .collect();
+            let old = ops.clone();
+            for _ in 0..1 + next(3) {
+                let at = next(ops.len() as u64 + 1) as usize;
+                match next(4) {
+                    0 if !ops.is_empty() => {
+                        ops.remove(at.min(ops.len() - 1));
+                    }
+                    1 => ops.insert(at, Op::Pop),
+                    2 => ops.insert(at, Op::Layer(0.5, rect(&mut next))),
+                    _ => ops.insert(at, Op::Fill(rect(&mut next), next(255) as u8)),
+                }
+            }
+            let (a, b) = (build(&old), build(&ops));
+            let area = changed(&a, &b, 64.0, 64.0);
+            let (pa, pb) = (pixels(build(&old)), pixels(build(&ops)));
+            for y in 0..64 {
+                for x in 0..64 {
+                    let inside = area.is_some_and(|r| r.contains(kurbo::Point::new(x as f64 + 0.5, y as f64 + 0.5)));
+                    let at = (y * 64 + x) * 4;
+                    assert!(
+                        inside || pa[at..at + 4] == pb[at..at + 4],
+                        "round {round}: pixel ({x}, {y}) changed outside {area:?}"
+                    );
+                }
+            }
+        }
     }
 }

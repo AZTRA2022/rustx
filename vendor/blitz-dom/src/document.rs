@@ -379,6 +379,9 @@ pub struct BaseDocument {
     // TODO: collapse animating state into a bitflags
     /// Whether there are active CSS animations/transitions (so we should re-render every frame)
     pub(crate) has_active_animations: bool,
+    /// rustx patch: the animation time animating nodes were last marked for
+    /// restyle at (see `resolve_stylist`).
+    pub(crate) animations_ticked_at: Option<f64>,
     /// rustx patch: elements whose animation or transition was cancelled
     /// in the last style traversal, restyled at the start of the next one.
     pub(crate) restyle_after_cancel: Vec<NodeId>,
@@ -588,6 +591,7 @@ impl BaseDocument {
             active_node_id: None,
             mousedown_node_id: None,
             has_active_animations: false,
+            animations_ticked_at: None,
             restyle_after_cancel: Vec::new(),
             animation_events: Vec::new(),
             subdoc_is_animating: false,

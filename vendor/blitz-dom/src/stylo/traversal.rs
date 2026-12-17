@@ -60,6 +60,7 @@ impl crate::document::BaseDocument {
         }
 
         // Mark actively animating nodes as dirty
+        let ticked_at = self.animations_ticked_at.replace(now);
         let mut sets = self.animations.sets.write();
         for (key, set) in sets.iter_mut() {
             let node_id = NodeId::from_u64(key.node.id() as u64);
@@ -82,7 +83,10 @@ impl crate::document::BaseDocument {
 
             // Finished `animation-fill-mode: forwards` animations stay in the set
             // but their values no longer change, so they don't need restyling.
-            if set.needs_animation_ticks() {
+            // rustx patch: nor do running ones twice at the same time — a
+            // script reading geometry resolves many times in one frame, and
+            // each restyle of an animating node was a relayout too.
+            if set.needs_animation_ticks() && ticked_at != Some(now) {
                 self.nodes[node_id].set_restyle_hint(RestyleHint::RESTYLE_SELF);
             }
 

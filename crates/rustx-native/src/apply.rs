@@ -267,6 +267,16 @@ impl NativeDoc {
         self.js = Some(js);
     }
 
+    /// Frees now what the page's scripts no longer reach (done on its own
+    /// when the window is idle, at most every two seconds), with the Blitz
+    /// nodes behind it.
+    #[cfg(feature = "js")]
+    pub fn collect_garbage(&mut self) {
+        let Some(js) = self.js.take() else { return };
+        js.collect(self);
+        self.js = Some(js);
+    }
+
     #[cfg(not(feature = "js"))]
     pub fn run_js(&mut self) {
         if !self.pending_js.is_empty() {

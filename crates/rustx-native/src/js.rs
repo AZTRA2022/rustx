@@ -105,6 +105,33 @@ fn now_ms() -> f64 {
 
 /// A frame `ms` from now, asked by a timer or an animation frame. One
 /// sleeper per new earliest deadline.
+thread_local! {
+    /// Layouts a script forced by reading geometry or computed style, and
+    /// their time, for `RUSTX_JS_PROFILE`.
+    static FORCED: Cell<(u32, Duration)> = const { Cell::new((0, Duration::ZERO)) };
+}
+
+thread_local! {
+    /// Whether the layout is up to date for this JavaScript entry: set by a
+    /// forced resolve, cleared by every host function that may change the
+    /// document and at the start of each entry (events, timers and time came
+    /// in between). floating-ui reads geometry a hundred and fifty times to
+    /// place one tooltip; each read resolved again, with nothing changed.
+    static CLEAN: Cell<bool> = const { Cell::new(false) };
+}
+
+fn forced(resolve: impl FnOnce()) {
+    if CLEAN.with(|c| c.replace(true)) {
+        return;
+    }
+    let started = Instant::now();
+    resolve();
+    FORCED.with(|f| {
+        let (n, t) = f.get();
+        f.set((n + 1, t + started.elapsed()));
+    });
+}
+
 fn wake_in(ms: f64) {
     static NEXT: Mutex<Option<Instant>> = Mutex::new(None);
     let at = Instant::now() + Duration::from_secs_f64(ms.max(0.0) / 1000.0);
@@ -135,6 +162,7 @@ pub(crate) fn install() {
         SCRIPTS.lock().unwrap_or_else(|p| p.into_inner()).push(code);
         rustx_webview::host::wake();
     });
+    probe();
 }
 
 pub struct Js {
@@ -183,6 +211,8 @@ impl Js {
         let previous = DOC.with(|d| d.replace(doc as *mut NativeDoc));
         let profile = std::env::var_os("RUSTX_JS_PROFILE").is_some();
         let started = std::time::Instant::now();
+        FORCED.with(|f| f.set((0, Duration::ZERO)));
+        CLEAN.with(|c| c.set(false));
         let out = self.ctx.with(|ctx| {
             let out = match f(ctx.clone()).catch(&ctx) {
                 Ok(v) => Some(v),
@@ -202,11 +232,13 @@ impl Js {
             if profile && started.elapsed().as_millis() > 2 {
                 let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
                 eprintln!(
-                    "rustx-native profile: JS entry {what} {:.1} ms (call {:.1}, promise jobs {:.1}, flush {:.1})",
+                    "rustx-native profile: JS entry {what} {:.1} ms (call {:.1}, promise jobs {:.1}, flush {:.1}); {} layouts forced, {:.1} ms",
                     ms(started.elapsed()),
                     ms(called),
                     ms(drained - called),
-                    ms(started.elapsed() - drained)
+                    ms(started.elapsed() - drained),
+                    FORCED.with(|f| f.get().0),
+                    ms(FORCED.with(|f| f.get().1))
                 );
             }
             out
@@ -268,6 +300,46 @@ impl Js {
         });
         if let Some(ms) = next.filter(|ms| *ms >= 0.0) {
             wake_in(ms);
+        }
+        self.collect_when_quiet(doc, next);
+    }
+
+    /// Runs the collector when nothing is due for a while and Blitz holds
+    /// 500 nodes more than after the last run (or 30 s went by): the page's
+    /// detached nodes are cycles (parent and children point at each other)
+    /// that only the collector frees, and their finalizers free the Blitz
+    /// nodes behind them (`reaper` in dom.js). A run costs tens of
+    /// milliseconds on a big page: rare, never while timers or frames are
+    /// due, and decided on a count read for free (QuickJS's own heap size
+    /// walks every object).
+    fn collect_when_quiet(&self, doc: &mut NativeDoc, next: Option<f64>) {
+        thread_local! {
+            static LAST: Cell<Option<(Instant, usize)>> = const { Cell::new(None) };
+        }
+        let quiet = next.is_none_or(|ms| ms < 0.0 || ms > 50.0);
+        if !quiet {
+            return;
+        }
+        let held = || doc.html.inner().tree().len();
+        let now = held();
+        let due = LAST.with(|l| {
+            l.get().is_none_or(|(at, after)| now > after + 500 || at.elapsed() >= Duration::from_secs(30))
+        });
+        if due {
+            self.collect(doc);
+            let after = doc.html.inner().tree().len();
+            LAST.with(|l| l.set(Some((Instant::now(), after))));
+        }
+    }
+
+    /// Runs the collector now, and the finalizers it queued.
+    pub(crate) fn collect(&self, doc: &mut NativeDoc) {
+        let started = Instant::now();
+        self.rt.run_gc();
+        // The finalizers are jobs: run them, and send what they emitted.
+        self.call(doc, "collect", |_| Ok(()));
+        if crate::render::frame_log() {
+            eprintln!("rustx-native gc: {:.2} ms", started.elapsed().as_secs_f64() * 1000.0);
         }
     }
 
@@ -480,7 +552,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
             with_doc(|doc| {
                 let node = node_of(doc, id)?;
                 let mut inner = doc.html.inner_mut();
-                inner.resolve_at_frame_time();
+                forced(|| inner.resolve_at_frame_time());
                 let r = inner.get_client_bounding_rect(node)?;
                 Some(format!("[{},{},{},{}]", r.x, r.y, r.width, r.height))
             })
@@ -496,7 +568,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
             with_doc(|doc| {
                 let nodes: Vec<_> = ids.iter().map(|id| node_of(doc, *id)).collect();
                 let mut inner = doc.html.inner_mut();
-                inner.resolve_at_frame_time();
+                forced(|| inner.resolve_at_frame_time());
                 let mut out = Vec::with_capacity(ids.len() * 4);
                 for node in nodes {
                     match node.and_then(|n| inner.get_client_bounding_rect(n)) {
@@ -515,7 +587,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
         Function::new(ctx.clone(), |id: f64| -> String {
             with_doc(|doc| {
                 let mut inner = doc.html.inner_mut();
-                inner.resolve_at_frame_time();
+                forced(|| inner.resolve_at_frame_time());
                 let root = inner.try_root_element().map(|r| r.id);
                 let node = if id < 0.0 {
                     root?
@@ -586,7 +658,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
                         return;
                     };
                     let mut inner = doc.html.inner_mut();
-                    inner.resolve_at_frame_time();
+                    forced(|| inner.resolve_at_frame_time());
                     let behavior = if smooth {
                         ScrollBehavior::Smooth
                     } else {
@@ -704,7 +776,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
             with_doc(|doc| {
                 let node = node_of(doc, id)?;
                 let mut inner = doc.html.inner_mut();
-                inner.resolve_at_frame_time();
+                forced(|| inner.resolve_at_frame_time());
                 Some(inner.resolved_style_value(node, &property))
             })
             .flatten()
@@ -919,7 +991,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
         "hit",
         Function::new(ctx.clone(), |x: f64, y: f64| -> Vec<f64> {
             with_doc(|doc| {
-                doc.html.inner_mut().resolve_at_frame_time();
+                forced(|| doc.html.inner_mut().resolve_at_frame_time());
                 let inner = doc.html.inner();
                 let mut out = Vec::new();
                 let mut node = inner.hit(x as f32, y as f32).map(|h| h.node_id);
@@ -1001,6 +1073,44 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     crate::audio::install(ctx, &host)?;
     #[cfg(feature = "media")]
     crate::media::install(ctx, &host)?;
+    // Every host function but the reads below may change the document: it
+    // marks the layout stale, so the next read resolves again (`forced`).
+    let stale = Function::new(ctx.clone(), || CLEAN.with(|c| c.set(false)))?;
+    let wrap: Function = ctx.eval(
+        r#"(host, stale) => {
+            const reads = new Set(["rect", "rects", "metrics", "computed", "supports", "now", "wake", "log", "text", "tag", "find", "viewport", "queryAll", "attr", "attrNames", "parentOf", "childrenOf", "fieldValue", "hit", "imageSize", "canvasRead", "measureText", "prefersDark", "clipboardText", "storageLoad", "readDropped"]);
+            for (const name of Object.keys(host)) {
+                const f = host[name];
+                if (typeof f !== "function" || reads.has(name)) continue;
+                host[name] = function (...args) { stale(); try { return f.apply(this, args); } finally { stale(); } };
+            }
+        }"#,
+    )?;
+    wrap.call::<_, ()>((host.clone(), stale))?;
     ctx.globals().set("__host", host)?;
     Ok(())
+}
+
+/// A console for a running window, for whoever develops it: with
+/// `RUSTX_PROBE_DIR=<folder>`, a file `in.js` written there is taken (and
+/// removed), its expression evaluated in the page, and the answer printed on
+/// stderr as `js warn: = …`. Looked at three times a second by a thread of its
+/// own, and only when the variable is set: nothing otherwise.
+fn probe() {
+    let Some(dir) = std::env::var_os("RUSTX_PROBE_DIR").map(std::path::PathBuf::from) else {
+        return;
+    };
+    let _ = std::thread::Builder::new().name("rustx-probe".into()).spawn(move || {
+        let file = dir.join("in.js");
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let Ok(code) = std::fs::read_to_string(&file) else { continue };
+            let _ = std::fs::remove_file(&file);
+            let code = serde_json::to_string(code.trim()).unwrap_or_default();
+            queue(format!(
+                "try {{ console.warn('= ' + String((0, eval)({code}))) }} catch (e) {{ console.warn('= threw ' + e) }}"
+            ));
+            rustx_webview::host::wake();
+        }
+    });
 }

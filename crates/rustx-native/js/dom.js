@@ -41,7 +41,29 @@
   class DOMPoint extends DOMPointReadOnly {}
   // Containers handed to React (see `adopt`); declared first: `adopt` runs during start-up.
   const adoptedRoots = new Set();
+  // The page's nodes by id. A node rustx made (its id given by Rust) is
+  // held here for good: the runtime frees it with its own `rm`. A node the
+  // page's scripts made is held weakly: while it is in a tree the page can
+  // reach, it lives; once nothing reaches it (removed and forgotten, or made
+  // and never inserted), the collector takes it and its Blitz node is freed
+  // too. Without this every tooltip, popover and list row ever shown stayed
+  // in Blitz's node table, which its passes walk each frame: the window got
+  // slower the longer it was used.
   const byId = new Map();
+  const weakById = new Map();
+  const reaper = typeof FinalizationRegistry === "function" && typeof WeakRef === "function"
+    ? new FinalizationRegistry((id) => {
+      weakById.delete(id);
+      emit(["rm", id]);
+      host.wake(0);
+    })
+    : null;
+  function nodeById(id) {
+    const node = byId.get(id);
+    if (node !== undefined) return node;
+    const ref = weakById.get(id);
+    return ref === undefined ? undefined : ref.deref();
+  }
   const listenedTypes = new Set();
 
   function emit(op) {
@@ -562,7 +584,12 @@
       this.parentNode = null;
       this.childNodes = [];
       this._id = id === undefined ? nextId++ : id;
-      byId.set(this._id, this);
+      if (id === undefined && reaper) {
+        weakById.set(this._id, new WeakRef(this));
+        reaper.register(this, this._id);
+      } else {
+        byId.set(this._id, this);
+      }
     }
     get ownerDocument() { return this === document ? null : document; }
     get parentElement() { return this.parentNode && this.parentNode.nodeType === 1 ? this.parentNode : null; }
@@ -1234,7 +1261,7 @@
     if (!mediaElements.size) return;
     if (M()) {
       for (const [id, kind, detail] of M().poll()) {
-        const el = byId.get(Number(id));
+        const el = nodeById(Number(id));
         if (el && el._m) el._event(kind, detail);
       }
       M().present();
@@ -1953,7 +1980,7 @@
   // A node the `.rsx` made, seen from here: its attributes, text, value and
   // family are read from the document.
   function rustNode(id) {
-    if (byId.has(id)) return byId.get(id);
+    { const known = nodeById(id); if (known !== undefined) return known; }
     const el = adopt(id);
     el._rust = true;
     return el;
@@ -2092,7 +2119,7 @@
 
   // A node the rustx runtime made (a container React gets), seen from here.
   function adopt(id, tag) {
-    if (byId.has(id)) return byId.get(id);
+    { const known = nodeById(id); if (known !== undefined) return known; }
     const el = makeElement(tag || host.tag(id) || "div", HTML_NS, id);
     el._adopted = true;
     adoptedRoots.add(el);
@@ -2140,8 +2167,12 @@
       resizeObservers.add(this);
       host.wake(0);
     }
+    // An observer watching nothing is not kept by the window: a browser
+    // collects it, and its callback with what it holds. Radix's `useSize`
+    // unobserves and never disconnects.
     unobserve(el) {
       this.targets.delete(el);
+      if (!this.targets.size) resizeObservers.delete(this);
     }
     disconnect() {
       this.targets.clear();
@@ -2180,6 +2211,7 @@
     }
     unobserve(el) {
       this.targets.delete(el);
+      if (!this.targets.size) intersectionObservers.delete(this);
     }
     disconnect() {
       this.targets.clear();
@@ -2928,7 +2960,7 @@
     flush();
     const out = [];
     for (const id of host.hit(Number(x), Number(y))) {
-      const el = byId.get(id);
+      const el = nodeById(id);
       if (el && el.nodeType === 1 && !out.includes(el)) out.push(el);
     }
     return out;
@@ -3343,13 +3375,13 @@
         host.log("warn", `profile: mount ${name} ${props.length + children.length} bytes: parse ${(t1 - t0).toFixed(1)} ms, React ${(t2 - t1).toFixed(1)} ms, settle ${(host.now() - t2).toFixed(1)} ms`);
     },
     unmount(id) {
-      const node = byId.get(id);
+      const node = nodeById(id);
       if (g.__rustx_react && node) g.__rustx_react.unmount(node);
       if (node) adoptedRoots.delete(node);
       settle();
     },
     event(target, type, record) {
-      const node = byId.get(target);
+      const node = nodeById(target);
       if (!node) return;
       const r = JSON.parse(record);
       if (node.nodeType === 1 && (type === "input" || type === "change")) node._live.value = r.value;
@@ -3418,7 +3450,7 @@
       return next;
     },
     flush,
-    known: (id) => byId.has(id),
+    known: (id) => nodeById(id) !== undefined,
   };
 
   // The runtime's `{__rustx_cb: n}`: a function that calls its closure.

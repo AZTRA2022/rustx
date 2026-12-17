@@ -490,6 +490,7 @@ impl Session {
                 #[cfg(feature = "js")]
                 {
                     let code = serde_json::to_string(rest).unwrap_or_default();
+                    // The same evaluation as `RUSTX_PROBE_DIR` (js.rs).
                     crate::js::queue(format!(
                         "try {{ console.warn('= ' + String((0, eval)({code}))) }} catch (e) {{ console.warn('= threw ' + e) }}"
                     ));
@@ -498,6 +499,28 @@ impl Session {
                 }
                 #[cfg(not(feature = "js"))]
                 Err("built without JavaScript".to_string())
+            }
+            // Blitz's nodes: all it holds, and those in the document; what
+            // the page let go of and Blitz still holds is the difference.
+            "nodes" => {
+                let inner = self.doc.inner();
+                let all = inner.tree().len();
+                let live = inner.tree().iter().filter(|(_, n)| n.flags.is_in_document()).count();
+                println!("nodes: {all} held, {live} in the document");
+                Ok(())
+            }
+            // The pointer moved to a point, nothing pressed: hover.
+            "move" => {
+                let mut xy = rest.split_whitespace().map(str::parse::<f32>);
+                match (xy.next(), xy.next()) {
+                    (Some(Ok(x)), Some(Ok(y))) => {
+                        self.pointer(x, y, None);
+                        self.frames(1);
+                        self.paint_changed();
+                        Ok(())
+                    }
+                    _ => Err("move <x> <y>".into()),
+                }
             }
             // A press at a point of the window, on whatever is there (or nothing).
             "tap" => {

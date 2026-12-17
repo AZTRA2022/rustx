@@ -73,3 +73,12 @@ its own position (only its ancestors' scrolling moves it); a scrolled panel's
 `getBoundingClientRect` moved by its `scrollTop`. `scroll_into_view` scrolls
 every scrolling ancestor, innermost first, then the viewport (upstream: the
 viewport only).
+
+## Animating nodes restyled once per animation time
+
+`stylo/traversal.rs`, `document.rs` (`animations_ticked_at`): `resolve_stylist`
+marked every node with a running animation for restyle on each call. A script
+reading geometry forces a resolve per read, all at the same frame time, so an
+infinite animation anywhere on the page (a shimmering text) made each read a
+restyle and a relayout. Nodes are now marked once per animation time: at the
+same time their animated values are the same.
