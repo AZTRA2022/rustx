@@ -5,6 +5,11 @@
 //!
 //! Only what changed since the last frame is painted and presented
 //! (`crate::damage`): the buffer keeps the rest from the frame before.
+//!
+//! With the `gpu` feature, Vello on wgpu paints instead when the machine has
+//! a GPU (`RUSTX_RENDERER=cpu` keeps the processor's painter, `=gpu` refuses
+//! a software adapter's fallback). A frame that changed nothing is not
+//! drawn; one that did is drawn whole, which costs a GPU next to nothing.
 
 use std::{num::NonZero, sync::Arc};
 
@@ -19,8 +24,15 @@ struct Active {
     surface: Surface<Arc<dyn WindowHandle>, Arc<dyn WindowHandle>>,
 }
 
+/// The painter a window got.
+enum Backend {
+    Cpu(Active),
+    #[cfg(feature = "gpu")]
+    Gpu(Box<gpu::Gpu>),
+}
+
 pub struct LeanRenderer {
-    active: Option<Active>,
+    active: Option<Backend>,
     _window: Option<Arc<dyn WindowHandle>>,
     painter: Painter,
     width: u32,
@@ -58,6 +70,14 @@ impl WindowRenderer for LeanRenderer {
         height: u32,
         on_ready: F,
     ) {
+        #[cfg(feature = "gpu")]
+        if let Some(gpu) = gpu::Gpu::start(window.clone(), width, height) {
+            self.active = Some(Backend::Gpu(Box::new(gpu)));
+            self._window = Some(window);
+            (self.width, self.height) = (width.max(1), height.max(1));
+            on_ready();
+            return;
+        }
         let Ok(context) = Context::new(window.clone()) else {
             eprintln!("rustx-native: no display for a software surface");
             return;
@@ -66,10 +86,10 @@ impl WindowRenderer for LeanRenderer {
             eprintln!("rustx-native: no software surface for the window");
             return;
         };
-        self.active = Some(Active {
+        self.active = Some(Backend::Cpu(Active {
             _context: context,
             surface,
-        });
+        }));
         self._window = Some(window);
         self.set_size(width, height);
         on_ready();
@@ -86,7 +106,11 @@ impl WindowRenderer for LeanRenderer {
 
     fn set_size(&mut self, width: u32, height: u32) {
         (self.width, self.height) = (width.max(1), height.max(1));
-        if let Some(active) = &mut self.active {
+        #[cfg(feature = "gpu")]
+        if let Some(Backend::Gpu(gpu)) = &mut self.active {
+            gpu.resize(self.width, self.height);
+        }
+        if let Some(Backend::Cpu(active)) = &mut self.active {
             let _ = active.surface.resize(
                 NonZero::new(self.width).unwrap(),
                 NonZero::new(self.height).unwrap(),
@@ -96,15 +120,37 @@ impl WindowRenderer for LeanRenderer {
     }
 
     fn render<F: FnOnce(&mut Self::ScenePainter<'_>)>(&mut self, draw_fn: F) {
-        let Some(active) = &mut self.active else {
+        if self.active.is_none() {
             return;
-        };
+        }
         let started = std::time::Instant::now();
         let scene = crate::damage::record(self.width, self.height, |p| {
             draw_fn(p);
             crate::placeholder::paint(p);
         });
         let recorded = started.elapsed();
+        let active = match &mut self.active {
+            Some(Backend::Cpu(active)) => active,
+            #[cfg(feature = "gpu")]
+            Some(Backend::Gpu(gpu)) => {
+                let drawn = gpu.draw(scene, self.width, self.height);
+                if drawn {
+                    STILL_FRAMES.store(0, std::sync::atomic::Ordering::Relaxed);
+                } else {
+                    STILL_FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+                if frame_log() {
+                    eprintln!(
+                        "rustx-native frame (gpu): scene {:.2} ms, {} {:.2} ms",
+                        recorded.as_secs_f64() * 1000.0,
+                        if drawn { "drawn in" } else { "unchanged," },
+                        (started.elapsed() - recorded).as_secs_f64() * 1000.0,
+                    );
+                }
+                return;
+            }
+            None => return,
+        };
         let Ok(mut buffer) = active.surface.buffer_mut() else {
             return;
         };
@@ -207,4 +253,132 @@ pub(crate) fn frame_log() -> bool {
 fn to_0rgb(px: u32) -> u32 {
     let [r, g, b, _] = px.to_ne_bytes();
     (r as u32) << 16 | (g as u32) << 8 | b as u32
+}
+
+/// Vello on wgpu, for a window whose machine has a GPU.
+#[cfg(feature = "gpu")]
+mod gpu {
+    use std::sync::Arc;
+
+    use anyrender::{Scene, WindowHandle, WindowRenderer};
+    use anyrender_vello::{AaConfig, VelloRendererOptions, VelloWindowRenderer};
+    use kurbo::Affine;
+
+    pub(super) struct Gpu {
+        renderer: VelloWindowRenderer,
+        /// The last scene drawn: a frame equal to it is not drawn again.
+        last: Option<Scene>,
+    }
+
+    /// `RUSTX_RENDERER`: `cpu`, `gpu`, or unset (the GPU unless it is a
+    /// software adapter, which is slower than this crate's own painter).
+    fn wanted() -> Option<bool> {
+        match std::env::var("RUSTX_RENDERER").ok()?.as_str() {
+            "cpu" => Some(false),
+            "gpu" => Some(true),
+            _ => None,
+        }
+    }
+
+    /// Whether wgpu sees a GPU that is not a software one, asked before
+    /// compiling any shader (a second or more on a software adapter).
+    /// OpenGL needs the window's display to list its adapters: asked for
+    /// (`WGPU_BACKEND`), it is taken on trust.
+    fn hardware_adapter() -> bool {
+        use anyrender_vello::wgpu;
+        let backends = wgpu::Backends::from_env().unwrap_or(wgpu::Backends::PRIMARY);
+        if backends.contains(wgpu::Backends::GL) {
+            return true;
+        }
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        pollster::block_on(instance.enumerate_adapters(backends))
+            .iter()
+            .any(|a| a.get_info().device_type != wgpu::DeviceType::Cpu)
+    }
+
+    impl Gpu {
+        /// The GPU painter on `window`, or `None` when there is no usable GPU:
+        /// wgpu's set-up panics then, and the window falls back to the
+        /// processor's painter.
+        pub(super) fn start(window: Arc<dyn WindowHandle>, width: u32, height: u32) -> Option<Gpu> {
+            let wanted = wanted();
+            if wanted == Some(false) {
+                return None;
+            }
+            if wanted.is_none() && !hardware_adapter() {
+                if super::frame_log() {
+                    eprintln!("rustx-native: no hardware GPU; painting on the processor");
+                }
+                return None;
+            }
+            // Asked for by name, the reason it fails is printed.
+            let quiet = wanted.is_none().then(|| {
+                let before = std::panic::take_hook();
+                std::panic::set_hook(Box::new(|_| {}));
+                before
+            });
+            let started = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                // Area antialiasing, as the processor's painter: the same picture,
+                // and one set of shaders to compile instead of three.
+                let mut renderer = VelloWindowRenderer::with_options(
+                    VelloRendererOptions::new().antialiasing_method(AaConfig::Area),
+                );
+                renderer.resume(window, width.max(1), height.max(1), || {});
+                renderer.complete_resume().then_some(renderer)
+            }));
+            if let Some(before) = quiet {
+                std::panic::set_hook(before);
+            }
+            let Ok(Some(renderer)) = started else {
+                eprintln!("rustx-native: no GPU for this window; painting on the processor");
+                return None;
+            };
+            let info = renderer
+                .current_device_handle()
+                .map(|d| d.adapter.get_info());
+            let software = info
+                .as_ref()
+                .is_some_and(|i| i.device_type == anyrender_vello::wgpu::DeviceType::Cpu);
+            if software && wanted != Some(true) {
+                eprintln!(
+                    "rustx-native: the GPU is a software adapter ({}); painting on the processor",
+                    info.map(|i| i.name).unwrap_or_default()
+                );
+                return None;
+            }
+            if super::frame_log()
+                && let Some(i) = &info
+            {
+                eprintln!(
+                    "rustx-native: painting on {} ({:?}, {:?})",
+                    i.name, i.device_type, i.backend
+                );
+            }
+            Some(Gpu {
+                renderer,
+                last: None,
+            })
+        }
+
+        pub(super) fn resize(&mut self, width: u32, height: u32) {
+            self.renderer.set_size(width, height);
+            self.last = None;
+        }
+
+        /// Draw `scene` unless it is the picture already on screen.
+        pub(super) fn draw(&mut self, scene: Scene, width: u32, height: u32) -> bool {
+            if let Some(last) = &self.last
+                && crate::damage::changed(last, &scene, width as f64, height as f64).is_none()
+            {
+                return false;
+            }
+            self.renderer
+                .render(|painter| scene.replay(painter, Affine::IDENTITY));
+            self.last = Some(scene);
+            true
+        }
+    }
 }

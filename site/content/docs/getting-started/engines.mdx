@@ -47,7 +47,8 @@ that both engines share.
 | the webview only | `rustx = { package = "rustx-app", version = "0.5", default-features = false, features = ["webview"] }` |
 | both, native by default, webview on demand | `rustx = { package = "rustx-app", version = "0.5", features = ["webview"] }` |
 | native, painting on every core but one | `rustx = { package = "rustx-app", version = "0.5", features = ["parallel-paint"] }` |
-| native, the engine alone (no JavaScript, WebGL or Web Audio: for `.rsx` pages with no npm component; a smaller program) | `rustx = { package = "rustx-app", version = "0.5", default-features = false, features = ["native-core"] }` |
+| native, the engine alone (no JavaScript, WebGL or Web Audio: for `.rsx` pages with no npm component; a smaller program) | `rustx = { package = "rustx-app", version = "0.6", default-features = false, features = ["native-core"] }` |
+| native, painted on the GPU (Vello on wgpu: Vulkan, Metal, DirectX 12) where there is one, on the processor otherwise; for large, animated or much-scrolled windows. A larger program (about +35 MB) and more memory at rest | `rustx = { package = "rustx-app", version = "0.6", features = ["gpu"] }` |
 
 With both features on, **the native engine draws** unless the environment says
 otherwise (next section).
@@ -267,3 +268,45 @@ the cache off.
 The history, the alternatives that were measured (GPUI, Servo, a hand-made
 renderer) and the road map are in
 `docs/architecture/rendering-engine-evaluation.md`, in French.
+
+## Painting on the GPU
+
+Off by default. With the `gpu` feature, a native window is painted by Vello on
+wgpu (Vulkan, Metal, DirectX 12) when the machine has a hardware GPU:
+
+```toml
+rustx = { package = "rustx-app", version = "0.6", features = ["gpu"] }
+```
+
+Without one (a virtual machine, a remote desktop, a GPU wgpu only reaches
+through a software adapter such as llvmpipe), the window is painted on the
+processor as without the feature: the program runs everywhere. Finding out
+costs about 45 ms at start-up on a machine with no hardware GPU.
+
+| `RUSTX_RENDERER` | painter |
+|---|---|
+| unset | the GPU if it is a hardware one, the processor otherwise |
+| `cpu` | the processor, always |
+| `gpu` | the GPU, even a software adapter; why it could not start is printed |
+
+`RUSTX_FRAME_LOG=1` names the adapter in use and times each frame.
+
+A frame that changes nothing is not drawn. One that changes something is
+drawn whole: on a GPU that costs less than finding the part that changed.
+The GPU path uses the same area antialiasing as the processor's, so both
+paint the same picture; its shaders are compiled at the first frame (the
+driver caches them for the next start).
+
+### OpenGL
+
+OpenGL is left out unless asked for with `WGPU_BACKEND=gl` (with
+`RUSTX_RENDERER=gpu`): Vello paints with compute shaders, and some OpenGL
+drivers crash compiling them, beyond what a program can catch (Mesa's
+crocus, Intel Haswell and older). Try it on the machine first.
+
+### Cost
+
+The feature adds wgpu and Vello's shaders: about 35 MB to the program, and
+the GPU driver's own memory once a window is painted on it. For small
+windows the processor's painter, which only paints what changed, is as fast;
+`gpu` pays off for large, animated or much-scrolled windows.
