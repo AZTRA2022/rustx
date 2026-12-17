@@ -382,6 +382,9 @@ pub struct BaseDocument {
     /// rustx patch: the animation time animating nodes were last marked for
     /// restyle at (see `resolve_stylist`).
     pub(crate) animations_ticked_at: Option<f64>,
+    /// rustx patch: a layout pass has rounded the layouts at least once (a
+    /// later pass that computes none can skip rounding).
+    pub(crate) layout_rounded: bool,
     /// rustx patch: elements whose animation or transition was cancelled
     /// in the last style traversal, restyled at the start of the next one.
     pub(crate) restyle_after_cancel: Vec<NodeId>,
@@ -592,6 +595,7 @@ impl BaseDocument {
             mousedown_node_id: None,
             has_active_animations: false,
             animations_ticked_at: None,
+            layout_rounded: false,
             restyle_after_cancel: Vec::new(),
             animation_events: Vec::new(),
             subdoc_is_animating: false,

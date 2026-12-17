@@ -216,3 +216,41 @@ fn a_scroll_by_copy_costs_a_fraction_of_a_repaint() {
         "copy {copy:.2} ms, repaint {repaint:.2} ms"
     );
 }
+
+/// Where a frame's time goes when a small spinner turns over a heavy page:
+/// recording the scene (the whole page is walked) against painting what
+/// changed. `--ignored --nocapture`, release.
+#[test]
+#[ignore]
+fn a_spinner_over_a_heavy_page_costs() {
+    let cards: String = (0..1500)
+        .map(|i| format!("<div class=card><h3>Card {i}</h3><p>Some text for card {i}, wrapped over a line or two.</p><button>Open</button></div>"))
+        .collect();
+    let mut d = doc(
+        "@keyframes spin { to { transform: rotate(360deg) } } \
+         #spin { position: fixed; right: 8px; top: 8px; width: 24px; height: 24px; border: 3px solid #36c; border-top-color: transparent; border-radius: 50%; animation: spin 1s linear infinite } \
+         body { display: flex; flex-wrap: wrap } .card { width: 140px; margin: 6px; padding: 8px; border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 1px 3px #0003 }",
+        &format!("<div id=spin></div>{cards}"),
+    );
+    d.inner_mut().set_viewport(blitz_traits::shell::Viewport {
+        window_size: (1280, 800),
+        ..Default::default()
+    });
+    let (mut resolve, mut record) = (f64::MAX, f64::MAX);
+    for f in 0..40u64 {
+        let t = std::time::Instant::now();
+        d.inner_mut()
+            .resolve_frame(blitz_traits::time::Timestamp::from_duration(
+                std::time::Duration::from_millis(f * 16),
+            ));
+        let r = t.elapsed().as_secs_f64() * 1000.0;
+        let t = std::time::Instant::now();
+        let mut scene = anyrender::Scene::new();
+        blitz_paint::paint_scene(&mut scene, &mut d.inner_mut(), 1.0, 1280, 800, 0, 0);
+        let p = t.elapsed().as_secs_f64() * 1000.0;
+        if f > 2 {
+            (resolve, record) = (resolve.min(r), record.min(p));
+        }
+    }
+    eprintln!("spinner over 1500 cards, 1280x800: resolve {resolve:.2} ms, record {record:.2} ms");
+}

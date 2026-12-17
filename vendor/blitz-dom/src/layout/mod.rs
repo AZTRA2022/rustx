@@ -105,6 +105,9 @@ pub struct LayoutPassState<'doc> {
     /// size, against which its percentage padding resolves (see `layout::writing_mode`).
     #[cfg(feature = "writing-mode")]
     pub(crate) orthogonal_percent_basis: Option<(crate::NodeId, f32)>,
+    /// rustx patch: how many layouts this pass changed. None: the rounded
+    /// layouts of the last pass still hold.
+    pub(crate) layouts_set: usize,
 }
 
 impl<'doc> LayoutPassState<'doc> {
@@ -143,6 +146,7 @@ impl<'doc> LayoutPassState<'doc> {
             current_align_axis_is_inline: false,
             #[cfg(feature = "writing-mode")]
             orthogonal_percent_basis: None,
+            layouts_set: 0,
         }
     }
 }
@@ -709,7 +713,11 @@ impl LayoutPartialTree for LayoutPassState<'_> {
     }
 
     fn set_unrounded_layout(&mut self, node_id: NodeId, layout: &Layout) {
-        *self.node_from_id_mut(node_id).unrounded_layout_mut() = *layout;
+        let stored = self.node_from_id_mut(node_id).unrounded_layout_mut();
+        if *stored != *layout {
+            *stored = *layout;
+            self.layouts_set += 1;
+        }
     }
 
     fn resolve_calc_value(&self, calc: CalcHandle, parent_size: f32) -> f32 {
