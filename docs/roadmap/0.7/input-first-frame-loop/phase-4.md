@@ -1,5 +1,5 @@
 ---
-status: pending
+status: done
 ---
 
 # Instruction: Style in parallel
@@ -34,3 +34,11 @@ status: pending
 | Task | Acceptance criteria |
 | --- | --- |
 | 1 | the theme toggle restyles at least 1.5× faster on 4 cores; RSS of `bench/counter-rustx` within 3 MB; all rustx-native tests and `scripts/headless.sh` pass |
+
+## Result
+
+`tests/style_bench.rs` (release, 4 cores, theme switch over ~9,000 elements):
+style 11 ms sequential, 6.9 ms parallel (1.6×); the whole `resolve` 23.9 to
+20.2 ms, since layout (8.5 ms) runs again though only colours changed (a
+Blitz damage issue, left to the layers plan). `bench/counter-rustx`: RSS
+26.7 to 27.0 MB, 3 to 5 threads.
