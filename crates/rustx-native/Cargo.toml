@@ -9,9 +9,9 @@ authors.workspace = true
 description = "A rustx window drawn by rustx itself: Blitz (Stylo, Taffy, Parley) and Vello, no webview."
 
 [dependencies]
-rustx-webview = { path = "../rustx-webview", version = "0.6.0", default-features = false }
+rustx-webview = { path = "../rustx-webview", version = "0.6.1", default-features = false }
 serde_json = "1"
-rustx-os = { path = "../rustx-os", version = "0.6.0" }
+rustx-os = { path = "../rustx-os", version = "0.6.1" }
 # No ICU data, AccessKit tree, file input or custom widgets: each costs memory
 # a counter-sized window does not need (budget: a few MB). `a11y` brings AccessKit back.
 blitz-dom = { package = "rustx-blitz-dom", path = "../../vendor/blitz-dom", version = "=0.3.0-beta.7", default-features = false, features = ["svg", "woff", "system-fonts", "scrollbars", "autofocus"] }

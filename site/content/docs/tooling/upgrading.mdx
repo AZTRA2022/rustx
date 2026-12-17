@@ -5,7 +5,7 @@ description: "What a version number promises before 1.0, how to move a project t
 
 ## What a version says
 
-The workspace is at `0.6.0`, in `[workspace.package]` of the repository's
+The workspace is at `0.6.1`, in `[workspace.package]` of the repository's
 `Cargo.toml`, in one place for all nine crates (and the eight `rustx-taffy`,
 `rustx-blitz-*`, `rustx-vello-cpu`... forks the native engine is drawn with,
 which keep their own upstream versions). A `0.x` version says that
@@ -59,6 +59,12 @@ report.
 - The engine is compiled into your program (the native engine) or is the
   system's web view: either way there is nothing to fetch at run time.
 - Rust 1.88 or later is required.
+
+## To 0.6.1
+
+Nothing to change: `version = "0.6"` takes it. New, off by default: the
+`gpu` feature paints native windows on the GPU where there is a hardware one
+(see [Engines](/docs/getting-started/engines#painting-on-the-gpu)).
 
 ## To 0.6.0
 
