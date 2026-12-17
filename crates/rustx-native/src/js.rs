@@ -1171,7 +1171,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     crate::webgl::install(ctx, &host)?;
     #[cfg(feature = "audio")]
     crate::audio::install(ctx, &host)?;
-    #[cfg(feature = "media")]
+    #[cfg(all(feature = "media", not(windows)))]
     crate::media::install(ctx, &host)?;
     // Every host function but the reads below may change the document: it
     // marks the layout stale, so the next read resolves again (`forced`).

@@ -26,7 +26,7 @@ pub mod headless;
 mod host;
 #[cfg(feature = "js")]
 mod js;
-#[cfg(feature = "media")]
+#[cfg(all(feature = "media", not(windows)))]
 mod media;
 #[cfg(feature = "mem-trace")]
 mod memtrace;

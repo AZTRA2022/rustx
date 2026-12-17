@@ -37,10 +37,14 @@ png = "0.17"
 # page hands a node to React, so a page without it pays nothing at run time.
 rquickjs = { version = "0.15", optional = true }
 web-audio-api = { version = "1.8", optional = true, default-features = false, features = ["cpal", "wav", "mp3", "ogg", "flac"] }
+parley = "0.14"
+
+# GStreamer, for `media`: on Linux and macOS, where the system has it. A
+# Windows build with `media` plays no <video> natively (src/lib.rs).
+[target.'cfg(not(windows))'.dependencies]
 gstreamer = { version = "0.25", optional = true }
 gstreamer-app = { version = "0.25", optional = true }
 gstreamer-video = { version = "0.25", optional = true }
-parley = "0.14"
 
 [dependencies.glow]
 version = "0.18"

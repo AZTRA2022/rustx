@@ -1,5 +1,5 @@
 //! <video> and <audio> played by GStreamer (src/media.rs, feature `media`).
-#![cfg(feature = "media")]
+#![cfg(all(feature = "media", not(windows)))]
 
 use blitz_dom::Document as _;
 use serde_json::json;

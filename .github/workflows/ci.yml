@@ -115,7 +115,13 @@ jobs:
       - name: Fonts and what winit links
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-dejavu-core fontconfig libfontconfig1-dev libxkbcommon-dev libasound2-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-good gstreamer1.0-tools
+          sudo apt-get install -y --no-install-recommends fonts-dejavu-core fonts-noto-core fontconfig libfontconfig1-dev libxkbcommon-dev libasound2-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-good gstreamer1.0-tools
+          # sans-serif is Noto Sans, as on Debian: the layout tests measure
+          # text, and DejaVu's metrics are not Noto's.
+          mkdir -p ~/.config/fontconfig
+          printf '%s\n' '<?xml version="1.0"?>' '<!DOCTYPE fontconfig SYSTEM "fonts.dtd">' '<fontconfig><alias binding="strong"><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias></fontconfig>' > ~/.config/fontconfig/fonts.conf
+          fc-cache -f >/dev/null
+          fc-match sans-serif
       - name: What the example applications declare
         shell: bash
         run: |
@@ -291,7 +297,9 @@ jobs:
             dpkg-deb -c dist/*.deb | head -20
             # And it installs, which is the only check that covers the
             # paths, the modes and the symbolic link all at once.
-            sudo dpkg -i dist/*.deb
+            # apt, not dpkg: what the package says it needs comes with it,
+            # as on a user's machine.
+            sudo apt-get install -y --no-install-recommends "$PWD"/dist/*.deb
             test -x /usr/bin/counter
             test -f /usr/share/applications/counter.desktop
             desktop-file-validate /usr/share/applications/counter.desktop
