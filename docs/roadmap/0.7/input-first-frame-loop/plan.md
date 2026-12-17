@@ -1,6 +1,6 @@
 ---
 objective: "A key press or click in a native rustx window reaches the screen in under one frame, and no script, style pass or layout ever makes a frame miss its deadline."
-status: pending
+status: done
 ---
 
 # Plan: Input-first frame loop (rustx 0.7, 1 of 5)
