@@ -59,6 +59,18 @@ window.__rustx_react = {
         .to_string()
 }
 
+/// `rects` parsed: name to (x, y, width, height).
+fn parsed(rects: &str) -> std::collections::HashMap<String, [i64; 4]> {
+    rects
+        .split_whitespace()
+        .filter_map(|part| {
+            let (name, numbers) = part.split_once('=')?;
+            let n: Vec<i64> = numbers.split(',').filter_map(|v| v.parse().ok()).collect();
+            Some((name.to_string(), [n[0], n[1], n[2], n[3]]))
+        })
+        .collect()
+}
+
 /// shadcn's cards (`overflow: hidden`) in a dashboard grid that is a flex
 /// item of a column: the rows keep the cards' height (patched taffy,
 /// vendor/README.md). They were cut to their padding.
@@ -74,9 +86,17 @@ fn a_grid_of_clipped_cards_keeps_its_rows_in_a_flex_column() {
     let markup = format!(
         "<div class=scroll><div class=col><div style=\"height:30px\">tabs</div><div style=\"display:contents\"><div class=g data-p=grid><div class=card data-p=card><div>h</div><div>v</div><div>f</div></div>{card}{card}{card}</div></div><div class=rest data-p=rest>r</div></div></div>"
     );
+    // What text measures (the tabs' line) depends on the system's font;
+    // what the fix is about does not: the cards keep their height and the
+    // rest starts below the grid.
+    let r = parsed(&rects(css, &markup));
+    let (grid, card, rest) = (r["grid"], r["card"], r["rest"]);
+    assert_eq!((grid[0], grid[2], grid[3]), (18, 400, 300), "{r:?}");
+    assert_eq!((card[1], card[2], card[3]), (grid[1], 196, 146), "{r:?}");
     assert_eq!(
-        rects(css, &markup),
-        "grid=18,50,400,300 card=18,50,196,146 rest=18,360,400,200"
+        (rest[1], rest[2], rest[3]),
+        (grid[1] + 310, 400, 200),
+        "{r:?}"
     );
 }
 
@@ -98,10 +118,13 @@ fn a_radix_scroll_area_shows_its_content() {
 fn has_selects_a_parent_by_its_children() {
     let css = ".h{display:grid;width:400px}.h:has(>[data-slot=a]){grid-template-columns:1fr auto}.a{grid-column-start:2;grid-row:1/span 2;width:100px;height:20px}";
     let markup = "<div class=h data-p=h><div data-p=t>Title</div><div class=a data-slot=a data-p=a>x</div></div>";
-    assert_eq!(
-        rects(css, markup),
-        "h=8,8,400,22 t=8,8,300,22 a=308,8,100,20"
-    );
+    // The action is in a second column of 100px; the title fills the rest.
+    let r = parsed(&rects(css, markup));
+    let (h, t, a) = (r["h"], r["t"], r["a"]);
+    assert_eq!((h[0], h[1], h[2]), (8, 8, 400), "{r:?}");
+    assert_eq!((t[0], t[1], t[2]), (8, 8, 300), "{r:?}");
+    assert_eq!(a, [308, 8, 100, 20], "{r:?}");
+    assert_eq!(h[3], t[3].max(20), "{r:?}");
 }
 
 /// A `<select>` shows its chosen option (Blitz draws none: src/ua.rs and
@@ -110,8 +133,11 @@ fn has_selects_a_parent_by_its_children() {
 fn a_select_shows_its_chosen_option() {
     let css = "select{padding:4px 8px;font:16px sans-serif}";
     let markup = "<select data-p=select><option data-p=a value=a>Memory</option><option data-p=b value=b selected>CPU</option></select>";
-    assert_eq!(
-        rects(css, markup),
-        "select=8,8,47,30 a=8,8,0,0 b=16,12,31,22"
-    );
+    // The chosen option is shown, inside the padding; the other is not.
+    let r = parsed(&rects(css, markup));
+    let (select, a, b) = (r["select"], r["a"], r["b"]);
+    assert_eq!(a[2..], [0, 0], "{r:?}");
+    assert_eq!((b[0], b[1]), (select[0] + 8, select[1] + 4), "{r:?}");
+    assert!(b[2] > 20 && b[3] > 10, "CPU is drawn: {r:?}");
+    assert!(select[2] >= b[2] + 16 && select[3] >= b[3] + 8, "{r:?}");
 }
