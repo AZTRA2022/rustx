@@ -24,8 +24,9 @@ fn the_graph_the_tabs_the_history_the_timeline_and_the_export_work() {
     // Play moves the playhead.
     assert_eq!(get("playing"), "true", "{}", report.raw());
     assert_eq!(get("playhead"), "true", "{}", report.raw());
-    // The export is recorded for real where the web view can record, and written through the native.
-    if !report.raw().contains("no MediaRecorder") {
+    // The export is recorded for real where the engine can record and the
+    // machine gives WebGL, and written through the native.
+    if !report.raw().contains("no MediaRecorder") && !report.raw().contains("no WebGL") {
         assert_eq!(get("export_ext"), "webm", "{}", report.raw());
         assert!(
             get("export_bytes").parse::<u64>().unwrap_or(0) > 10_000,

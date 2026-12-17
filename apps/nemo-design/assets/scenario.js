@@ -96,6 +96,9 @@
       // Export: five seconds, recorded for real, written through the native (stood in for here).
       if (typeof MediaRecorder === "undefined") {
         report("export", "no MediaRecorder");
+      } else if (!document.querySelector("canvas")) {
+        // Nothing to record: the machine gave the preview no WebGL.
+        report("export", "no WebGL");
       } else {
         await open(label("Duration"));
         await choose("5 seconds");
