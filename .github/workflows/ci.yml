@@ -96,6 +96,11 @@ jobs:
         shell: pwsh
         run: ./scripts/gates.ps1 -Only fmt,clippy,build,test,docs,package
 
+      # Off by default: the gates above build without it.
+      - name: rustx-native painted on the GPU (gpu feature) compiles
+        shell: pwsh
+        run: cargo clippy -p rustx-native --features gpu -- -D warnings
+
   # ----------------------------------------------------- other platforms
   #
   # The native engine, run for real: its own tests (random command and
@@ -132,7 +137,7 @@ jobs:
       - name: rustx-native, its tests
         run: cargo test -p rustx-native
       - name: rustx-native, painted on the GPU (compiles; the runner has none)
-        run: cargo check -p rustx-native --features gpu
+        run: cargo clippy -p rustx-native --features gpu -- -D warnings
       - name: rustx-native, <video> and <audio> (GStreamer)
         run: cargo test -p rustx-native --features media --test media
       - name: Every application, headless
@@ -182,6 +187,11 @@ jobs:
 
       - name: rustx-os, for this platform
         run: cargo check -p rustx-os --all-targets
+
+      # Metal, through wgpu (the gpu feature is off by default).
+      - name: rustx-native painted on the GPU compiles (macOS)
+        if: runner.os == 'macOS'
+        run: cargo clippy -p rustx-native --features gpu -- -D warnings
 
       - name: The webview host, for this platform
         run: cargo check -p rustx-webview --all-targets

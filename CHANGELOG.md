@@ -4,7 +4,8 @@
 
 ### Added
 
-- **`gpu`: native windows painted on the GPU** (Vello on wgpu) where there is one, on the processor otherwise. `RUSTX_RENDERER=cpu|gpu` decides at run time; a software adapter (llvmpipe) is passed over for the processor's own painter, which is faster.
+- **`gpu` (off by default): native windows painted on the GPU** (Vello on wgpu: Vulkan, Metal, DirectX 12) when the machine has a hardware one, on the processor otherwise (checked before any shader is compiled, about 45 ms). `RUSTX_RENDERER=cpu|gpu` decides at run time. Only the area antialiasing's shaders are compiled (13 s to 1.5 s on llvmpipe). OpenGL only with `WGPU_BACKEND=gl`: some drivers crash on Vello's compute shaders.
+- Two more forks, `rustx-wgpu-context` 0.11.0 and `rustx-anyrender-vello` 0.17.0: the wgpu instance gets the window's display (OpenGL needs it), shaders are compiled on one thread under OpenGL, and only the antialiasing in use is compiled.
 
 ## 0.6.0
 

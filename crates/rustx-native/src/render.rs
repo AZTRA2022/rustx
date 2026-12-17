@@ -261,7 +261,7 @@ mod gpu {
     use std::sync::Arc;
 
     use anyrender::{Scene, WindowHandle, WindowRenderer};
-    use anyrender_vello::VelloWindowRenderer;
+    use anyrender_vello::{AaConfig, VelloRendererOptions, VelloWindowRenderer};
     use kurbo::Affine;
 
     pub(super) struct Gpu {
@@ -280,6 +280,25 @@ mod gpu {
         }
     }
 
+    /// Whether wgpu sees a GPU that is not a software one, asked before
+    /// compiling any shader (a second or more on a software adapter).
+    /// OpenGL needs the window's display to list its adapters: asked for
+    /// (`WGPU_BACKEND`), it is taken on trust.
+    fn hardware_adapter() -> bool {
+        use anyrender_vello::wgpu;
+        let backends = wgpu::Backends::from_env().unwrap_or(wgpu::Backends::PRIMARY);
+        if backends.contains(wgpu::Backends::GL) {
+            return true;
+        }
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        pollster::block_on(instance.enumerate_adapters(backends))
+            .iter()
+            .any(|a| a.get_info().device_type != wgpu::DeviceType::Cpu)
+    }
+
     impl Gpu {
         /// The GPU painter on `window`, or `None` when there is no usable GPU:
         /// wgpu's set-up panics then, and the window falls back to the
@@ -289,6 +308,12 @@ mod gpu {
             if wanted == Some(false) {
                 return None;
             }
+            if wanted.is_none() && !hardware_adapter() {
+                if super::frame_log() {
+                    eprintln!("rustx-native: no hardware GPU; painting on the processor");
+                }
+                return None;
+            }
             // Asked for by name, the reason it fails is printed.
             let quiet = wanted.is_none().then(|| {
                 let before = std::panic::take_hook();
@@ -296,7 +321,11 @@ mod gpu {
                 before
             });
             let started = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let mut renderer = VelloWindowRenderer::new();
+                // Area antialiasing, as the processor's painter: the same picture,
+                // and one set of shaders to compile instead of three.
+                let mut renderer = VelloWindowRenderer::with_options(
+                    VelloRendererOptions::new().antialiasing_method(AaConfig::Area),
+                );
                 renderer.resume(window, width.max(1), height.max(1), || {});
                 renderer.complete_resume().then_some(renderer)
             }));

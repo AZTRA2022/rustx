@@ -11,10 +11,12 @@ published under their own names, with upstream's library names and versions:
 | vello_cpu 0.5.0 | `rustx-vello-cpu` | yes (below) |
 | stylo_taffy, blitz-html, blitz-shell 0.3.0-beta.7 | `rustx-stylo-taffy`, `rustx-blitz-html`, `rustx-blitz-shell` | only their manifest: they depend on the forks above |
 | anyrender_vello_cpu 0.20.0 | `rustx-anyrender-vello-cpu` | only its manifest |
+| wgpu_context 0.11.0 | `rustx-wgpu-context` | yes (below) |
+| anyrender_vello 0.17.0 | `rustx-anyrender-vello` | yes (below) |
 
 Each keeps upstream's licence files. Publish them in that order (a crate after
 what it depends on): taffy, stylo_taffy, blitz-dom, blitz-html, blitz-paint,
-blitz-shell, vello_cpu, anyrender_vello_cpu.
+blitz-shell, vello_cpu, anyrender_vello_cpu, wgpu_context, anyrender_vello.
 
 ## taffy 0.16.1
 
@@ -107,3 +109,18 @@ same time their animated values are the same.
 RGBA page at the first glyph drawn, 64 MiB resident for any window with text
 (a counter: 90 MB, 64 of them this page). Pages are now 1024² (4 MiB), up to
 16 of them, added as they fill: the same ceiling, paid only when used.
+
+## wgpu_context 0.11.0 and anyrender_vello 0.17.0 (the `gpu` feature)
+
+`wgpu_context`: `WGPUContext::with_display` makes the wgpu instance with the
+display the windows are on (an upstream `TODO`): wgpu's OpenGL backend (EGL)
+cannot make a surface for a window without it. Its backends are Vulkan,
+Metal and DirectX 12 unless `WGPU_BACKEND` names others, since some OpenGL
+drivers (Mesa's crocus, Intel Haswell) crash compiling compute shaders.
+
+`anyrender_vello`, `src/window_renderer.rs`: `resume` makes its context again
+with the window's display before its first surface; shaders are compiled on
+one thread under OpenGL (a GL context is current on one thread: several
+deadlocked); only the shaders of the antialiasing in use are compiled
+(upstream: all three, 13 s on llvmpipe instead of 1.5). `AaConfig` is
+re-exported. To be proposed upstream (DioxusLabs/anyrender).

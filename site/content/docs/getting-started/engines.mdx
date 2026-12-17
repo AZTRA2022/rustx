@@ -271,18 +271,42 @@ renderer) and the road map are in
 
 ## Painting on the GPU
 
-With the `gpu` feature, a native window is painted by Vello on wgpu when the
-machine has a GPU. Without one (a virtual machine, a remote desktop, a GPU
-wgpu only reaches through a software adapter such as llvmpipe), it is painted
-on the processor as without the feature: the program runs everywhere.
+Off by default. With the `gpu` feature, a native window is painted by Vello on
+wgpu (Vulkan, Metal, DirectX 12) when the machine has a hardware GPU:
 
-`RUSTX_RENDERER=cpu` keeps the processor's painter; `RUSTX_RENDERER=gpu`
-takes the GPU even when it is a software adapter, and prints why it could
-not start when it cannot. `RUSTX_FRAME_LOG=1` names the adapter in use.
+```toml
+rustx = { package = "rustx-app", version = "0.6", features = ["gpu"] }
+```
+
+Without one (a virtual machine, a remote desktop, a GPU wgpu only reaches
+through a software adapter such as llvmpipe), the window is painted on the
+processor as without the feature: the program runs everywhere. Finding out
+costs about 45 ms at start-up on a machine with no hardware GPU.
+
+| `RUSTX_RENDERER` | painter |
+|---|---|
+| unset | the GPU if it is a hardware one, the processor otherwise |
+| `cpu` | the processor, always |
+| `gpu` | the GPU, even a software adapter; why it could not start is printed |
+
+`RUSTX_FRAME_LOG=1` names the adapter in use and times each frame.
 
 A frame that changes nothing is not drawn. One that changes something is
 drawn whole: on a GPU that costs less than finding the part that changed.
+The GPU path uses the same area antialiasing as the processor's, so both
+paint the same picture; its shaders are compiled at the first frame (the
+driver caches them for the next start).
 
-Not yet: wgpu's OpenGL backend (older GPUs whose Vulkan driver is
-incomplete, such as Intel Haswell) is not reached, so those machines paint on
-the processor.
+### OpenGL
+
+OpenGL is left out unless asked for with `WGPU_BACKEND=gl` (with
+`RUSTX_RENDERER=gpu`): Vello paints with compute shaders, and some OpenGL
+drivers crash compiling them, beyond what a program can catch (Mesa's
+crocus, Intel Haswell and older). Try it on the machine first.
+
+### Cost
+
+The feature adds wgpu and Vello's shaders: about 35 MB to the program, and
+the GPU driver's own memory once a window is painted on it. For small
+windows the processor's painter, which only paints what changed, is as fast;
+`gpu` pays off for large, animated or much-scrolled windows.

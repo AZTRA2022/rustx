@@ -26,7 +26,8 @@ blitz-traits = "=0.3.0-beta.7"
 anyrender = "0.16"
 # The GPU painter (`gpu`): Vello on wgpu, tried first, the processor's if it
 # cannot start (no GPU, a virtual machine, `RUSTX_RENDERER=cpu`).
-anyrender_vello = { version = "0.17", optional = true }
+anyrender_vello = { package = "rustx-anyrender-vello", path = "../../vendor/anyrender_vello", version = "=0.17.0", optional = true }
+pollster = { version = "1", optional = true }
 anyrender_vello_cpu = { package = "rustx-anyrender-vello-cpu", path = "../../vendor/anyrender_vello_cpu", version = "=0.20.0" }
 softbuffer = "0.4"
 kurbo = "0.13.1"
@@ -82,4 +83,4 @@ parallel-paint = ["anyrender_vello_cpu/multithreading"]
 # Paint on the GPU (Vello on wgpu: Vulkan, Metal, DirectX 12, OpenGL), the
 # processor's painter when there is none. Larger and heavier at rest; for
 # windows that are large, animated or scrolled a lot.
-gpu = ["dep:anyrender_vello"]
+gpu = ["dep:anyrender_vello", "dep:pollster"]
