@@ -36,7 +36,13 @@ pub(crate) fn input(kind: &'static str) {
         return;
     }
     PENDING.with(|p| {
-        p.borrow_mut().get_or_insert(Pending {
+        let mut p = p.borrow_mut();
+        // A press whose paint changed nothing is followed by its release,
+        // which the line is for.
+        if kind == "click" && p.as_ref().is_some_and(|p| p.kind == "press") {
+            *p = None;
+        }
+        p.get_or_insert(Pending {
             at: Instant::now(),
             kind,
             frame: None,
@@ -75,15 +81,13 @@ pub(crate) fn held() {
     });
 }
 
-/// A paint begins.
+/// A paint begins (the latest one before the line is printed counts).
 pub(crate) fn paint_begun() {
     if !on() {
         return;
     }
     PENDING.with(|p| {
-        if let Some(p) = p.borrow_mut().as_mut()
-            && p.paint.is_none()
-        {
+        if let Some(p) = p.borrow_mut().as_mut() {
             p.paint = Some(Instant::now());
         }
     });
@@ -95,10 +99,20 @@ pub(crate) fn presented(raster_done: Instant, changed: bool) {
     if !on() {
         return;
     }
-    let Some(p) = PENDING.with(|p| p.borrow_mut().take()) else {
+    let now = Instant::now();
+    // A paint that changed nothing (Blitz repaints on a button's release,
+    // before the handlers have run) does not end the wait: the line is for
+    // the paint that showed the input's effect, or for none after 100 ms.
+    let Some(p) = PENDING.with(|p| {
+        let mut p = p.borrow_mut();
+        let waited = p.as_ref()?.at.elapsed();
+        if !changed && waited < std::time::Duration::from_millis(100) {
+            return None;
+        }
+        p.take()
+    }) else {
         return;
     };
-    let now = Instant::now();
     let ms = |from: Instant, to: Instant| to.saturating_duration_since(from).as_secs_f64() * 1000.0;
     let paint = p.paint.unwrap_or(raster_done);
     eprintln!(

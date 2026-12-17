@@ -75,6 +75,10 @@ pub struct VelloRendererOptions {
     /// lower values reduce memory usage and input latency at the cost of less
     /// buffering to absorb slow frames.
     pub desired_maximum_frame_latency: u32,
+    /// rustx: present with `Mailbox` where the surface offers it (a frame
+    /// reaches the screen at the next refresh, never queued behind
+    /// another), `AutoVsync` otherwise.
+    pub low_latency_present: bool,
 }
 
 impl Default for VelloRendererOptions {
@@ -93,6 +97,7 @@ impl VelloRendererOptions {
             composite_alpha_mode: anyrender::CompositeAlphaMode::Auto,
             pipeline_cache: None,
             desired_maximum_frame_latency: 1,
+            low_latency_present: false,
         }
     }
 
@@ -134,6 +139,14 @@ impl VelloRendererOptions {
     pub fn pipeline_cache(self, pipeline_cache: PipelineCache) -> Self {
         Self {
             pipeline_cache: Some(pipeline_cache),
+            ..self
+        }
+    }
+
+    /// rustx: see [`Self::low_latency_present`].
+    pub fn low_latency_present(self, low_latency_present: bool) -> Self {
+        Self {
+            low_latency_present,
             ..self
         }
     }
@@ -349,6 +362,7 @@ impl WindowRenderer for VelloWindowRenderer {
             },
         };
         let desired_maximum_frame_latency = self.config.desired_maximum_frame_latency;
+        let low_latency_present = self.config.low_latency_present;
         let existing_device_handle = self
             .wgpu_context
             .find_compatible_device_handle(Some(&surface));
@@ -368,6 +382,12 @@ impl WindowRenderer for VelloWindowRenderer {
 
             let adapter = &device_handle.adapter;
             let caps = surface.get_capabilities(adapter);
+            let present_mode =
+                if low_latency_present && caps.present_modes.contains(&PresentMode::Mailbox) {
+                    PresentMode::Mailbox
+                } else {
+                    PresentMode::AutoVsync
+                };
             let mut alpha_modes = caps.alpha_modes;
 
             if !alpha_modes.contains(&composite_alpha_mode) {
@@ -420,7 +440,7 @@ impl WindowRenderer for VelloWindowRenderer {
                     formats: vec![TextureFormat::Rgba8Unorm, TextureFormat::Bgra8Unorm],
                     width,
                     height,
-                    present_mode: PresentMode::AutoVsync,
+                    present_mode,
                     desired_maximum_frame_latency,
                     alpha_mode: composite_alpha_mode,
                     view_formats: vec![],

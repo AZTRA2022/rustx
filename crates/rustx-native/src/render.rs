@@ -329,7 +329,9 @@ mod gpu {
                 // Area antialiasing, as the processor's painter: the same picture,
                 // and one set of shaders to compile instead of three.
                 let mut renderer = VelloWindowRenderer::with_options(
-                    VelloRendererOptions::new().antialiasing_method(AaConfig::Area),
+                    VelloRendererOptions::new()
+                        .antialiasing_method(AaConfig::Area)
+                        .low_latency_present(true),
                 );
                 renderer.resume(window, width.max(1), height.max(1), || {});
                 renderer.complete_resume().then_some(renderer)

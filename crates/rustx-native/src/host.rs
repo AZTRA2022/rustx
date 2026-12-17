@@ -90,6 +90,10 @@ struct Shell {
     remember: bool,
     /// A person or the page asked for the next frame: never slowed down.
     urgent: bool,
+    /// Paints that the pacing lets through at once: a person's input
+    /// gives two (the one Blitz asks for, and the one showing what its
+    /// handlers wrote), so a click is never held behind an animation.
+    unpaced: u8,
 }
 
 /// Where the size and position the user left are kept (as the webview host).
@@ -199,9 +203,10 @@ const STILL_GAP: Duration = Duration::from_millis(250);
 const STILL_AFTER: u32 = 6;
 
 /// Whether a redraw asked for at `now` waits: the window was last painted
-/// at `last`, and paints are at least `gap` apart.
-fn hold(now: Instant, last: Instant, gap: Duration) -> bool {
-    now < last + gap
+/// at `last`, and paints are at least `gap` apart, unless it shows a
+/// person's input.
+fn hold(now: Instant, last: Instant, gap: Duration, input: bool) -> bool {
+    !input && now < last + gap
 }
 
 impl Shell {
@@ -286,21 +291,30 @@ impl ApplicationHandler for Shell {
             let now = Instant::now();
             let gap = self.gap();
             let slot = self.paced.entry(window_id).or_insert((now - gap, false));
-            if hold(now, slot.0, gap) {
+            let input = self.unpaced > 0;
+            if hold(now, slot.0, gap, input) {
                 crate::latency::held();
                 slot.1 = true;
                 return;
             }
             *slot = (now, false);
             self.urgent = false;
+            self.unpaced = self.unpaced.saturating_sub(1);
         } else {
             // Input, a resize, focus: the next frame is for a person.
             self.urgent = true;
-            match event {
-                WindowEvent::PointerButton { .. } => crate::latency::input("click"),
-                WindowEvent::KeyboardInput { .. } => crate::latency::input("key"),
-                WindowEvent::MouseWheel { .. } => crate::latency::input("wheel"),
-                _ => {}
+            // A button acts on its release, a key on its press.
+            let kind = match &event {
+                WindowEvent::PointerButton { state, .. } => {
+                    Some(if state.is_pressed() { "press" } else { "click" })
+                }
+                WindowEvent::KeyboardInput { event, .. } if event.state.is_pressed() => Some("key"),
+                WindowEvent::MouseWheel { .. } => Some("wheel"),
+                _ => None,
+            };
+            if let Some(kind) = kind {
+                crate::latency::input(kind);
+                self.unpaced = 2;
             }
         }
         if self.remember
@@ -492,6 +506,7 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
         unsaved: None,
         remember,
         urgent: true,
+        unpaced: 0,
     };
     event_loop
         .run_app(Box::new(shell))
@@ -506,14 +521,31 @@ mod tests {
     #[test]
     fn a_redraw_sooner_than_a_frame_after_a_paint_waits() {
         let last = Instant::now();
-        assert!(hold(last + Duration::from_millis(5), last, FRAME));
-        assert!(!hold(last + FRAME, last, FRAME));
+        assert!(hold(last + Duration::from_millis(5), last, FRAME, false));
+        assert!(!hold(last + FRAME, last, FRAME, false));
     }
 
     #[test]
     fn an_animation_nobody_sees_waits_a_quarter_second() {
         let last = Instant::now();
-        assert!(hold(last + Duration::from_millis(100), last, STILL_GAP));
-        assert!(!hold(last + STILL_GAP, last, STILL_GAP));
+        assert!(hold(
+            last + Duration::from_millis(100),
+            last,
+            STILL_GAP,
+            false
+        ));
+        assert!(!hold(last + STILL_GAP, last, STILL_GAP, false));
+    }
+
+    #[test]
+    fn a_paint_that_shows_input_never_waits() {
+        let last = Instant::now();
+        assert!(!hold(last + Duration::from_millis(1), last, FRAME, true));
+        assert!(!hold(
+            last + Duration::from_millis(1),
+            last,
+            STILL_GAP,
+            true
+        ));
     }
 }

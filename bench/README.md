@@ -14,13 +14,17 @@ What is measured, and how, is in the docs: `site/content/docs/getting-started/pe
 
 ## Input latency (rustx 0.7 roadmap, plan 1)
 
-`RUSTX_LATENCY_LOG=1` prints, for each click, key or wheel turn that reached
-the screen, where its milliseconds went. 20 clicks on `counter-rustx`
-(release build, CPU painter, Intel Haswell i5, X11), from the click to
-`present`:
+`RUSTX_LATENCY_LOG=1` prints, for each click, key or wheel turn, where its
+milliseconds went until the paint that showed its effect reached `present`
+(a click counts from the button's release, when it acts; a key from its
+press). 20 clicks on `counter-rustx` (release build, CPU painter, Intel
+Haswell i5, X11):
 
-| | median | p95 |
-|---|---|---|
-| 0.6.1 (paint held until 16.6 ms after the last one) | 5.2 ms | 17.6 ms |
+| | median | p95 | worst |
+|---|---|---|---|
+| 0.6.1: a paint waits until 16.6 ms after the last one | 5.3 ms | 6.1 ms | 18.4 ms |
+| input paints are never held by the pacing | 1.9 ms | 2.2 ms | 2.2 ms |
 
-The clicks the p95 catches were held a whole frame by the animation pacing.
+The worst case of 0.6.1 is a click held a whole frame by the animation
+pacing. The display then adds its own refresh (up to 16.7 ms at 60 Hz),
+for every program alike.
