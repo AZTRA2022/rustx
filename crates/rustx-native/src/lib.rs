@@ -35,6 +35,8 @@ mod net;
 mod page;
 mod placeholder;
 mod render;
+#[doc(hidden)]
+pub mod testing;
 mod text;
 mod ua;
 /// The user-agent stylesheets a native window starts with (Blitz's, then rustx's).
