@@ -38,7 +38,38 @@ fn own_profile(root: &Path, extra: &[&str]) -> Vec<String> {
     ]
 }
 
+/// Probes running at once. Each starts a whole system webview (WebView2:
+/// several processes); a CI runner's two to four cores, with every test of
+/// a file starting one together, took longer than a probe's seconds to
+/// show the first page, and the probe ended with nothing said.
+static RUNNING: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+static FREED: std::sync::Condvar = std::sync::Condvar::new();
+
+struct Slot;
+
+impl Slot {
+    fn take() -> Slot {
+        let most = std::thread::available_parallelism()
+            .map_or(2, |n| n.get() / 2)
+            .max(1);
+        let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        while *running >= most {
+            running = FREED.wait(running).unwrap_or_else(|e| e.into_inner());
+        }
+        *running += 1;
+        Slot
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        *RUNNING.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+        FREED.notify_one();
+    }
+}
+
 pub fn probe(root: &Path, extra: &[&str], envs: &[(&str, &Path)]) -> Run {
+    let _slot = Slot::take();
     let mut command = Command::new(env!("CARGO_BIN_EXE_probe"));
     command
         .arg("--root")
