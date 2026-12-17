@@ -253,6 +253,7 @@ pub fn stage(archive: &Path) -> Result<PathBuf, OsError> {
 /// [`clean`] deletes the renamed files, and is called at the next
 /// start rather than here: this process still has them open.
 pub fn apply(staged: &Path) -> Result<usize, OsError> {
+    crate::refuse_when_headless("apply an update")?;
     let into = beside_the_program()?;
     let mut moved = 0;
     let mut files = Vec::new();
@@ -319,6 +320,7 @@ pub fn clean() -> usize {
 /// with, minus the program's own name: an application opened on a
 /// document reopens on the same document.
 pub fn restart() -> Result<(), OsError> {
+    crate::refuse_when_headless("restart")?;
     let exe = std::env::current_exe()
         .map_err(|error| OsError::Platform(format!("this program's own path ({error})")))?;
     let arguments: Vec<String> = std::env::args().skip(1).collect();

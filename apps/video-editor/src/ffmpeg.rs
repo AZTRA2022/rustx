@@ -41,7 +41,9 @@ use std::sync::OnceLock;
 
 /// A program run for the window must not open a console of its own, which a
 /// windowed application on Windows would otherwise show for every call.
-fn quiet(mut command: std::process::Command) -> std::process::Command {
+fn quiet(
+    #[cfg_attr(not(windows), allow(unused_mut))] mut command: std::process::Command,
+) -> std::process::Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -50,7 +52,9 @@ fn quiet(mut command: std::process::Command) -> std::process::Command {
     command
 }
 
-fn quiet_async(mut command: rustx::tokio::process::Command) -> rustx::tokio::process::Command {
+fn quiet_async(
+    #[cfg_attr(not(windows), allow(unused_mut))] mut command: rustx::tokio::process::Command,
+) -> rustx::tokio::process::Command {
     #[cfg(windows)]
     command.creation_flags(0x0800_0000);
     command
@@ -1246,7 +1250,8 @@ mod tests {
         assert_eq!(
             plan.subtitles,
             vec![(
-                PathBuf::from("C:\\cache\\subtitle-0.txt"),
+                // Joined as this system joins paths: `\` on Windows, `/` elsewhere.
+                Path::new("C:\\cache").join("subtitle-0.txt"),
                 "C'est l'été: 50% off".to_string()
             )]
         );

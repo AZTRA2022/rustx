@@ -1,0 +1,109 @@
+# Patched dependencies
+
+A `[patch]` does not travel with a published crate, so the crates below are
+published under their own names, with upstream's library names and versions:
+
+| upstream | published as | changed |
+|---|---|---|
+| taffy 0.16.1 | `rustx-taffy` | yes (below) |
+| blitz-dom 0.3.0-beta.7 | `rustx-blitz-dom` | yes (below) |
+| blitz-paint 0.3.0-beta.7 | `rustx-blitz-paint` | yes (below) |
+| vello_cpu 0.5.0 | `rustx-vello-cpu` | yes (below) |
+| stylo_taffy, blitz-html, blitz-shell 0.3.0-beta.7 | `rustx-stylo-taffy`, `rustx-blitz-html`, `rustx-blitz-shell` | only their manifest: they depend on the forks above |
+| anyrender_vello_cpu 0.20.0 | `rustx-anyrender-vello-cpu` | only its manifest |
+
+Each keeps upstream's licence files. Publish them in that order (a crate after
+what it depends on): taffy, stylo_taffy, blitz-dom, blitz-html, blitz-paint,
+blitz-shell, vello_cpu, anyrender_vello_cpu.
+
+## taffy 0.16.1
+
+One change, in `src/compute/grid/track_sizing.rs` (`track_sizing_algorithm`,
+step 11.6 Maximise Tracks): under a min-content constraint in the block axis,
+tracks are maximised as under a max-content one. The min-content block size of
+a grid container is its max-content block size; the expansion steps of the
+same function already map it that way, but `maximise_tracks` still saw zero
+free space.
+
+What it fixes: a grid that is a flex item in a column (`display: flex;
+flex-direction: column`), whose rows are `auto` and whose items are scroll
+containers (`overflow: hidden`, as shadcn's `Card`). When the flex algorithm
+asks for the grid's automatic minimum size, every row came back at zero, the
+grid was shrunk below its content and the cards were cut. Browsers size those
+rows to their content. Test: `crates/rustx-native/tests/layout.rs`,
+`a_grid_of_clipped_cards_keeps_its_rows_in_a_flex_column`.
+
+The patch applies to this workspace and to applications that build rustx from
+source with the same `[patch.crates-io]`. To be proposed upstream (DioxusLabs/taffy).
+
+## blitz-dom 0.3.0-beta.7
+
+Two changes.
+
+In `src/node/node.rs` (`Node::hit`): an element whose transform
+is not invertible (`scale(0)`, `scaleX(0)`, which motion and CSS animations
+start from) is not hit, nor is anything in it. The inverse of such a
+transform is NaN; every bounds comparison with NaN is false, so the box
+matched every point of the window and took every click (a 2 px scroll
+progress bar at `scaleX(0)` swallowed the clicks of the page under it).
+To be proposed upstream (DioxusLabs/blitz).
+
+In `src/stylo/traversal.rs` (`resolve_stylist`, with a field
+`restyle_after_cancel` in `src/document.rs`): an element whose CSS
+animation or transition is cancelled is restyled at the next frame. Stylo
+samples the animations before it processes the new style, so the style
+computed in the traversal that cancels one still holds the cancelled
+animation's value; Servo restyles such an element on its next tick, and
+Blitz never did, so the element kept that value for good. Radix opens an
+accordion that starts open by writing `animation-name: none`, which left
+it 0 px high with its content clipped. Test:
+`crates/rustx-native/tests/animation.rs`. To be proposed upstream.
+
+## blitz-paint 0.3.0-beta.7
+
+One change, in `src/render.rs` (`draw_inline_layout`, new `ElementCx::ellipsis`):
+`text-overflow: ellipsis`. Blitz parsed the property (rustx enables Stylo's
+`layout.css.text-overflow.enabled`) but never painted it: Tailwind's
+`truncate` cut text mid-letter with no ellipsis. When a box that clips its
+inline overflow has a first line wider than its content box, the line is
+clipped after its last glyph that leaves room for "…" (U+2026, or three dots
+when the font has none), drawn in the line's first font and the box's colour.
+Test: `crates/rustx-native/tests/paint.rs`. To be proposed upstream
+(DioxusLabs/blitz).
+
+### blitz-dom: CSS animation and transition events (rustx)
+
+`BaseDocument::take_animation_events` returns the `animationstart`,
+`animationiteration`, `animationend`, `animationcancel`, `transitionrun`,
+`transitionstart`, `transitionend` and `transitioncancel` of the style passes,
+recorded where the traversal changes an animation's state
+(`stylo/traversal.rs`). Upstream dispatches none; Radix's `Presence` waits for
+`animationend` to unmount a closing popover, so without them every animated
+Select, Dialog or menu stayed on screen. rustx-native delivers them to the
+page's JavaScript.
+
+### blitz-dom: geometry of a scrolled box, and scrollIntoView (rustx)
+
+`physical_unrounded_geometry` no longer takes a box's own scroll offset off
+its own position (only its ancestors' scrolling moves it); a scrolled panel's
+`getBoundingClientRect` moved by its `scrollTop`. `scroll_into_view` scrolls
+every scrolling ancestor, innermost first, then the viewport (upstream: the
+viewport only).
+
+## Animating nodes restyled once per animation time
+
+`stylo/traversal.rs`, `document.rs` (`animations_ticked_at`): `resolve_stylist`
+marked every node with a running animation for restyle on each call. A script
+reading geometry forces a resolve per read, all at the same frame time, so an
+infinite animation anywhere on the page (a shimmering text) made each read a
+restyle and a relayout. Nodes are now marked once per animation time: at the
+same time their animated values are the same.
+
+## vello_cpu: glyph atlas pages of 1024², not 4096²
+
+`vello_cpu` 0.5.0, vendored whole for two lines. `render.rs`
+(`DEFAULT_GLYPH_ATLAS_SIZE`, `GLYPH_ATLAS_PAGES`) and `text.rs`
+(`GlyphAtlasResources::with_config`): the glyph atlas allocated a 4096×4096
+RGBA page at the first glyph drawn, 64 MiB resident for any window with text
+(a counter: 90 MB, 64 of them this page). Pages are now 1024² (4 MiB), up to
+16 of them, added as they fill: the same ceiling, paid only when used.

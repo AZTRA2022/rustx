@@ -265,17 +265,37 @@ pub fn generated_directory(manifest: &Path) -> PathBuf {
 /// of its own in every Rust file anyone writes, which is what makes
 /// reading it this way honest rather than clever.
 pub fn modules_of(manifest: &Path) -> Vec<String> {
-    let mut found = Vec::new();
+    modules_with_cfg_of(manifest)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
+}
+
+/// The same, each with the `#[cfg(…)]` lines written just above its
+/// `mod`: a module compiled only with a feature is opened only with it,
+/// or a build without the feature fails on a `use` of a module that is
+/// not there.
+pub fn modules_with_cfg_of(manifest: &Path) -> Vec<(String, Vec<String>)> {
+    let mut found: Vec<(String, Vec<String>)> = Vec::new();
     for entry in ["src/main.rs", "src/lib.rs"] {
         let Ok(source) = std::fs::read_to_string(manifest.join(entry)) else {
             continue;
         };
+        let mut cfgs: Vec<String> = Vec::new();
         for line in source.lines() {
             let line = line.trim();
             if line.starts_with("//") {
                 continue;
             }
-            let declaration = line.strip_prefix("pub ").unwrap_or(line);
+            if line.starts_with("#[cfg") && line.ends_with(']') {
+                cfgs.push(line.to_string());
+                continue;
+            }
+            let pending = std::mem::take(&mut cfgs);
+            let declaration = line
+                .strip_prefix("pub(crate) ")
+                .or_else(|| line.strip_prefix("pub "))
+                .unwrap_or(line);
             let Some(rest) = declaration.strip_prefix("mod ") else {
                 continue;
             };
@@ -287,9 +307,9 @@ pub fn modules_of(manifest: &Path) -> Vec<String> {
                 .chars()
                 .all(|letter| letter.is_alphanumeric() || letter == '_')
                 && !name.is_empty()
-                && !found.iter().any(|already| already == name)
+                && !found.iter().any(|(already, _)| already == name)
             {
-                found.push(name.to_string());
+                found.push((name.to_string(), pending));
             }
         }
     }

@@ -5,7 +5,7 @@ description: "The eight crates, the two logs, the test suites, and what a machin
 
 The repository is a cargo workspace, and each part has a boundary that can be held in one's head.
 
-## The eight crates
+## The nine crates
 
 |                  |                                                                                              |
 | ---------------- | -------------------------------------------------------------------------------------------- |
@@ -13,14 +13,17 @@ The repository is a cargo workspace, and each part has a boundary that can be he
 | `rustx-macros`   | `#[rustx::main]` and `#[derive(ToValue)]`. Published as `rustx-macro`                        |
 | `rustx-compiler` | the `.rsx` read, rewritten and emitted as Rust; the route table; esbuild and Tailwind called |
 | `rustx-dom`      | `Element`, `Event`, `Value`, the state, the routes — what depends on no system               |
-| `rustx-webview`  | the system web view (wry, tao), the page interpreter, the frames, the router, the tasks      |
+| `rustx-webview`  | the runtime both engines share (the frames, the router, the tasks), and behind its `webview` feature the system web view (wry, tao) and the page interpreter |
+| `rustx-native`   | the native engine, the default: Blitz, Vello, winit, QuickJS-NG and `js/dom.js`, headless runs |
 | `rustx-os`       | what speaks to the system: window, clipboard, dialogs, tray, shortcuts, devices              |
-| `rustx-cli`      | `rustx new`, `rustx dev`, `rustx build`                                                      |
+| `rustx-cli`      | `rustx new`, `rustx dev`, `rustx build`, `rustx run`, `rustx package`                        |
 | `rustx-lsp`      | the language server                                                                          |
 
-`apps/` holds the proof applications — `counter`, `catalogue`,
-`hybrid`, `monitor`, `capture`, `zoo` — which exist to be opened
-by the tests. `editors/vscode` holds the extension. `site/` holds this site.
+`apps/` holds the proof applications — `counter`, `catalogue`, `hybrid`,
+`monitor`, `capture`, `zoo`, `agent-manager`, `data-intel`, `vault-storage`,
+`ops-monitor`, `multitask-hub`, `utility-hub`, `nemo-design`, `video-editor` —
+which exist to be opened by the tests; every one with a `headless.txt` is run
+headless in CI by `scripts/headless.sh` (see [headless testing](/docs/tooling/headless)). `editors/vscode` holds the extension. `site/` holds this site.
 
 ## Where the state of the framework is written
 

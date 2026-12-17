@@ -802,13 +802,10 @@ pub struct App {
 }
 
 impl App {
-    /// Check the configuration, and — in a sub-process — leave.
-    ///
-    /// CEF runs its render and utility processes by starting this same
-    /// binary again, and such a process must do its work and exit
-    /// without opening anything. That happens here, after the
-    /// application's own hooks are registered and before anything else,
-    /// because the render process is where those hooks run.
+    /// Check the configuration and get the window ready: the routes and
+    /// components declared, the permissions and updates, the system pages
+    /// of an installable binary (`--install --silent` and `--uninstall
+    /// --silent` exit here, with no window).
     pub fn new(config: Config) -> Result<Self, Error> {
         let routes = ROUTES.with(Cell::get);
         let components = COMPONENTS.with(|held| held.borrow().clone());
@@ -976,6 +973,9 @@ impl App {
 
     /// Open the window and run until it closes.
     pub fn run(self) -> Result<(), Error> {
+        // The native engine draws the window unless `RUSTX_ENGINE=webview`.
+        #[cfg(feature = "native-core")]
+        rustx_native::install();
         let outcome = self.inner.run();
         // A machine without the web view runtime: say so natively, install it
         // when allowed, and start again.

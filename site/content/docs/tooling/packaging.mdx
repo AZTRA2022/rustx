@@ -15,8 +15,8 @@ a Linux one on Linux, a macOS one on a Mac.
 
 | | you need |
 |---|---|
-| Windows | Rust with the MSVC toolchain (Visual Studio Build Tools). Running it needs the WebView2 Runtime, which Windows 11 and current Windows 10 already have |
-| Linux | `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxdo-dev`, and `desktop-file-utils` if you want the `.deb` checked |
+| Windows | Rust with the MSVC toolchain (Visual Studio Build Tools). With the webview engine, running it needs the WebView2 Runtime, which Windows 11 and current Windows 10 already have |
+| Linux | native engine (default): `libfontconfig1-dev libxkbcommon-dev`. Webview engine: `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxdo-dev`. And `desktop-file-utils` if you want the `.deb` checked |
 | macOS | the Xcode command line tools (`xcode-select --install`) |
 
 Node is only needed if the project has a `package.json`.
@@ -49,7 +49,7 @@ Put the files in `assets/` and name the one your system uses in `Config`:
 | file | used for | how it is found |
 |---|---|---|
 | `assets/icon.ico` | Windows: the window, the taskbar, the `.exe` in the explorer, the Start-menu shortcut | found by its name, or `.icon("assets/icon.ico")` |
-| `assets/icon.png` (256x256) | Linux: the `.deb`, and the desktop entry of the self-installed copy | found by its name |
+| `assets/icon.png` (256x256) | the native engine's window, on every system; Linux: the `.deb`, and the desktop entry of the self-installed copy | found by its name |
 | `assets/icon.icns` | macOS: the `.app`, the Dock, the installer | **named**: `.icon("assets/icon.icns")` (the name lookup is for `icon.ico` only) |
 
 A file with the wrong extension is refused with a sentence, not shipped: a `.png` renamed
@@ -136,9 +136,12 @@ for `--release` says so instead of doing nothing.
 
 ## Why the folder is the application
 
-The `.exe` the linker makes draws its window with the webview the system
-already has (WebView2, WKWebView or WebKitGTK), so it carries no engine
-and is a few megabytes. What it reads from beside itself is the
+With the native engine (the default), the engine is **inside** the binary:
+Blitz, Stylo, Vello and QuickJS-NG are linked in, and nothing else is needed
+on the user's machine beyond a font and a display. With the webview engine,
+the `.exe` draws its window with the web view the system already has
+(WebView2, WKWebView or WebKitGTK), so it carries no engine and is a few
+megabytes. Either way, nothing is downloaded at run time. What it reads from beside itself is the
 application's own `assets/`, which is why the folder, and not the `.exe`
 alone, is what ships.
 
@@ -403,17 +406,28 @@ replace `1.2.0`.
 Two folders, and they are not the same thing.
 
 ```text
-%LOCALAPPDATA%\rustx\<title, lowercased, dashes between words>\
+%LOCALAPPDATA%\rustx\<title, lowercased, dashes between words>\assets\
 ```
 
-is the webview's profile folder on Windows: its caches and cookies. Do not
-store your own files there.
+is where the `assets/` carried inside the binary are unpacked, when no
+`assets/` folder sits beside the executable. With the webview engine on
+Windows,
+
+```text
+%LOCALAPPDATA%\<title, with _ for anything but letters, digits, - and _>\webview\
+```
+
+is the web view's profile: its caches, cookies and `localStorage`. Do not
+store your own files in either.
 
 Your own files go in [`rustx::data`](/docs/the-system/app-data), which is
 a different folder on purpose: one the webview may clear and one it may
 not.
 
 ## A machine without the web view
+
+This section is about the webview engine only: a native build has no runtime
+to install.
 
 A Windows machine without the Microsoft Edge WebView2 Runtime is asked, in
 a native box (there is no page yet): download Microsoft's Evergreen
@@ -425,6 +439,13 @@ downloads and runs a stand-in installer over loopback, and a CI step on a Window
 with `RUSTX_BOOTSTRAP=auto`, which downloads Microsoft's real bootstrapper. That step has not
 run yet. On Linux the
 `libwebkit2gtk-4.1` package has to be installed, which the `.deb` declares.
+
+<Callout type="warn" title="The .deb and the native engine">
+`rustx package` writes `Depends: libc6, libgcc-s1, libstdc++6, libgtk-3-0, libwebkit2gtk-4.1-0`
+into every `.deb` (`WEBVIEW_NEEDS` in `crates/rustx-cli/src/deb.rs`), including
+one built with the native engine only, which needs neither GTK nor WebKitGTK.
+Installing it pulls them in anyway. It works; it is heavier than it should be.
+</Callout>
 
 
 ## What is still not written

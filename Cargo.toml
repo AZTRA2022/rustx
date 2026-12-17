@@ -1,10 +1,12 @@
 [workspace]
 resolver = "3"
 members = ["apps/catalogue", "apps/capture", "apps/hybrid", "apps/counter", "apps/monitor", "apps/zoo", "apps/agent-manager", "apps/data-intel", "apps/vault-storage", "apps/ops-monitor", "apps/multitask-hub", "apps/utility-hub", "apps/nemo-design", "apps/video-editor", "crates/rustx", "crates/rustx-compiler", "crates/rustx-dom", "crates/rustx-cli",
- "crates/rustx-lsp", "crates/rustx-macros", "crates/rustx-os", "crates/rustx-webview"]
+ "crates/rustx-lsp", "crates/rustx-macros", "crates/rustx-os", "crates/rustx-webview", "crates/rustx-native"]
+# Each is a project of its own: a GPUI build must not join this lockfile.
+exclude = ["bench", "vendor"]
 
 [workspace.package]
-version = "0.5.2"
+version = "0.6.0"
 edition = "2024"
 # Edition 2024, so 1.85 is the floor. Said out loud, because a compiler
 # error about an edition is a worse way to learn it than a refusal that
@@ -12,7 +14,6 @@ edition = "2024"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/AZTRA2022/rustx"
-homepage = "https://github.com/AZTRA2022/rustx"
 readme = "README.md"
 authors = ["aztra"]
 
@@ -20,3 +21,17 @@ authors = ["aztra"]
 # backtraces and breakpoints by line, and make `target` and linking much smaller.
 [profile.dev]
 debug = "line-tables-only"
+
+# The smallest program: what a native window maps and touches is mostly its
+# own code (Stylo is large), so size is memory. `cargo build --profile lean`.
+# Unwinding stays: the runtime catches a panicking handler (panics.rs).
+[profile.lean]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
+
+# Taffy, Blitz and vello_cpu with rustx's fixes are published as
+# rustx-taffy, rustx-blitz-*, rustx-vello-cpu (vendor/README.md): the
+# dependency that names them is the path and the version both.

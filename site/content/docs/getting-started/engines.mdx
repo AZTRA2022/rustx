@@ -1,0 +1,269 @@
+---
+title: "Engines: native and webview"
+description: "The two engines that can draw a rustx window, which one you get by default, how to choose, and what each one can and cannot do."
+---
+
+A rustx window is drawn by one of two engines. Your `.rsx` pages, your state,
+your router and your `main.rs` are the same for both: the runtime writes the
+page as the same short list of commands, and the engine applies them. What
+changes is what draws the pixels and what runs the JavaScript.
+
+| | **native** (the default) | **webview** (opt-in) |
+|---|---|---|
+| Cargo feature of `rustx-app` | `native`, on by default | `webview` |
+| crate | `rustx-native` | `rustx-webview` with its `webview` feature (wry and tao) |
+| HTML and CSS | [Blitz](https://github.com/DioxusLabs/blitz): Stylo (Firefox's CSS engine) for style, Taffy for layout (block, flex, grid), Parley for text | the system's web view: WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux |
+| pixels | Vello, on the CPU, written into the window through `softbuffer` | the web view's own compositor |
+| JavaScript | QuickJS-NG (`rquickjs`), started the first time a page mounts a library component, with a DOM written in JavaScript (`crates/rustx-native/js/dom.js`) | the web view's JavaScript engine (V8 in WebView2, JavaScriptCore elsewhere) |
+| processes | one: the window, your Rust and the JavaScript share one thread | yours, plus the web view's own processes |
+| memory, `apps/counter` measured on Linux (X11) | 32 MB resident, 5.2 MB anonymous (release); 4.9 MB private dirty with the `lean` profile | 154 MB + 189 MB (the process and the web view) |
+| network from page JavaScript | none: `fetch` reads the application's own files and `data:` URLs | what the web view allows |
+
+The figures come from `docs/architecture/rendering-engine-evaluation.md`
+(§13.1), measured in the repository on Linux. They are one machine and one
+application, not a promise.
+
+## Which one you get
+
+A new project asks for `rustx-app` with its default features, and the default
+is `native`:
+
+```toml
+# Cargo.toml, as `rustx new` writes it
+[dependencies]
+rustx = { package = "rustx-app", version = "0.5" }
+```
+
+That build links **no web view at all**: wry, tao, WebKitGTK and WebView2 are
+not compiled in. `rustx-webview` is still a dependency, with its default
+features turned off, because it holds the runtime (render, diff, router, tasks)
+that both engines share.
+
+## Choosing at build time
+
+| what you want | `Cargo.toml` |
+|---|---|
+| the native engine only (default) | `rustx = { package = "rustx-app", version = "0.5" }` |
+| the webview only | `rustx = { package = "rustx-app", version = "0.5", default-features = false, features = ["webview"] }` |
+| both, native by default, webview on demand | `rustx = { package = "rustx-app", version = "0.5", features = ["webview"] }` |
+| native, painting on every core but one | `rustx = { package = "rustx-app", version = "0.5", features = ["parallel-paint"] }` |
+| native, the engine alone (no JavaScript, WebGL or Web Audio: for `.rsx` pages with no npm component; a smaller program) | `rustx = { package = "rustx-app", version = "0.5", default-features = false, features = ["native-core"] }` |
+
+With both features on, **the native engine draws** unless the environment says
+otherwise (next section).
+
+The repository's own example applications declare the choice as features of
+their own, so one `cargo run` flag switches them:
+
+```toml
+# apps/counter/Cargo.toml
+[dependencies]
+rustx = { package = "rustx-app", path = "../../crates/rustx", default-features = false }
+
+[features]
+default = ["native"]
+# Drawn by rustx itself (Blitz + Vello), no webview linked.
+native = ["rustx/native"]
+# `cargo run --no-default-features --features webview`: the system webview.
+webview = ["rustx/webview"]
+```
+
+Every feature of every crate is listed on [Cargo features](/docs/tooling/features).
+
+## Choosing at run time: `RUSTX_ENGINE`
+
+`App::run` asks `rustx-native` to install itself when the `native` feature is
+on. Then, when the window opens, the runtime reads `RUSTX_ENGINE`:
+
+| `RUSTX_ENGINE` | built with `native` and `webview` | built with `native` only | built with `webview` only |
+|---|---|---|---|
+| unset, or any value but `webview` | native | native | webview |
+| `webview` | webview | **error**: "this program was built without the webview engine (rustx-webview feature `webview`) and no other engine was set" | webview |
+
+```sh
+cargo run                         # native
+RUSTX_ENGINE=webview cargo run    # the webview, if it was compiled in
+```
+
+There is no setting in `Config` and no per-window choice: the engine is chosen
+once per process, and a second window (`window::open`) is the same executable
+started again, so it follows the same rule.
+
+`RUSTX_HEADLESS` also needs the native engine: it is the native engine,
+without a window. See [headless testing](/docs/tooling/headless).
+
+## What the native engine does
+
+- **All of `.rsx`.** Elements, attributes, `style`, `className`, events
+  (pointer, keyboard, focus, input, wheel), form fields with their values,
+  scrolling, the router, layouts, `<title>` per page, second windows.
+- **CSS through Stylo**: selectors, the cascade, `@layer`, custom properties,
+  `@media`, `@font-face` (WOFF, WOFF2, TTF, OTF), flexbox, grid,
+  backgrounds and gradients, borders and radii, box shadows, outlines,
+  opacity, transforms, filters, `clip-path`, masks, blend modes,
+  `object-fit`, text decorations and shadows, **CSS animations and
+  transitions** (advanced on every frame), with their events for scripts:
+  `animationstart`, `animationiteration`, `animationend`, `animationcancel`,
+  `transitionrun`, `transitionstart`, `transitionend`, `transitioncancel` —
+  what Radix waits for before it removes a closing popover or dialog. See [styling](/docs/getting-started/styling).
+- **Images and SVG** read from the application's own files: `<img src>`,
+  `url(…)` in CSS, inline `<svg>`.
+- **Fonts from the system** (fontconfig on Linux), plus any font a page
+  declares with `@font-face`. See [fonts](/docs/getting-started/fonts).
+- **npm libraries.** React and the libraries built on it run in QuickJS-NG
+  against a DOM written for them: nodes, attributes, `style`, `classList`,
+  events with capture and bubbling, `querySelector`, timers,
+  `requestAnimationFrame`, `getBoundingClientRect`, focus, scrolling
+  (`scrollIntoView` scrolls every scrolling panel the element is in, then the
+  window),
+  `getComputedStyle` and `CSS.supports` (read from Stylo), `innerHTML`,
+  `ResizeObserver`, `IntersectionObserver`, `TreeWalker`, `NodeIterator`,
+  `DOMRect`, `DOMPoint`, and a minimal English `Intl`.
+- **Canvas 2D**: paths, arcs, rectangles, transforms, `save`/`restore`,
+  line dashes, `fill`, `stroke`, `clip`, linear and radial gradients,
+  `globalAlpha`, text (`fillText`, `strokeText`, `measureText` with the real
+  font, `textAlign`, `textBaseline`, `maxWidth`), `drawImage` (from an
+  `<img>`, a canvas, an `ImageBitmap` or an `ImageData`), `getImageData`,
+  `putImageData`, `createImageData`, `ImageData`, `createImageBitmap`,
+  `Path2D`, painted by the same Vello renderer as the window.
+- **WebGL 1 and 2** on the system's OpenGL ES 3 (EGL, loaded at run time):
+  Three.js scenes run (`apps/nemo-design`). A machine without it answers
+  `null` to `getContext("webgl2")`, as a browser without WebGL does.
+- **The Web Audio API**: `AudioContext`, `OfflineAudioContext`, the standard
+  nodes, `AudioParam` automation and `decodeAudioData` (WAV, MP3, Ogg, FLAC),
+  rendered by the `web-audio-api` crate and played through the system's
+  output (ALSA or PipeWire, WASAPI, CoreAudio).
+- **`<video>` and `<audio>`** with the `media` feature, played by GStreamer:
+  play, pause, seeking, volume, rate, loop, the media events. See below.
+- **Drag and drop**: `draggable="true"` elements with the HTML drag events
+  and `DataTransfer`, and files dropped from other applications, readable as
+  `File` objects. `elementFromPoint` uses the engine's hit test.
+- **Scripts and the `.rsx` share one document**: `document.querySelector`
+  finds the nodes a page's `.rsx` made, reads their attributes, style, text
+  and field values, and an event a script dispatches on one runs its `.rsx`
+  handlers, as in the webview. Pointer moves and wheel turns reach the
+  `.rsx` once per frame, the turns of a wheel added up.
+- **Files the application granted** with `rustx::files::url` load in
+  `<img>`, CSS and `fetch`.
+- **Web APIs a library expects**: `localStorage` (kept in the application's
+  data folder) and `sessionStorage`, `matchMedia` (re-evaluated on resize,
+  with `prefers-color-scheme` from the desktop), `navigator.clipboard` (the
+  system clipboard), `structuredClone`, `Blob`, `File`, `Request`, the Web
+  Animations API (`element.animate()`), and Selectors Level 4 in
+  `querySelector` (`:is`, `:where`, `:has`, `:nth-child(… of S)`).
+- **Every `rustx::os` module**: they talk to the system, not to the page, so
+  they behave the same under either engine.
+- **The window controls** of `rustx::window`: title, size, position, minimum
+  and maximum size, resizable, minimize, maximize, full screen, always on top,
+  frameless, drag, focus, visible, click-through, close. See the exceptions
+  below.
+
+## What the native engine does not do yet
+
+Each of these is read from the code (`crates/rustx-native`), not guessed.
+
+**JavaScript and the page**
+
+- **A page's `<script>` runs only once the JavaScript engine has started**, and
+  it starts the first time a page mounts a component of an npm library. A
+  window made only of `.rsx` never runs the scripts of `assets/index.html`
+  (checked: a script that writes into a `<div>` leaves it untouched). The
+  same goes for what the framework adds through scripts: the compiled
+  Tailwind stylesheet, `Config::without_scrollbars()`, and `RUSTX_THEME`.
+- **No network from JavaScript.** `fetch` answers `GET` and `HEAD` for the
+  application's own files (`/data.json`, `rustx://app/…`) and `data:` URLs;
+  an `http://` or `https://` URL is rejected with "no network in the native
+  window; use a Rust command", and any other method with "only GET in the
+  native window; use a Rust command". Network goes through Rust: a
+  [native](/docs/javascript-libraries/rust-bridge) or a
+  [task](/docs/async/network-calls). Remote images, stylesheets and fonts
+  are not loaded either.
+- **No `XMLHttpRequest`, `WebSocket`, `Worker` or `indexedDB`.** A library
+  that touches one at load time throws. Keep data in Rust:
+  [`rustx::data`](/docs/the-system/app-data).
+- **Stand-ins, not implementations**: `MutationObserver` observes nothing;
+  `alert` does nothing, `confirm` answers `false`, `prompt` answers `null`;
+  `window.open` answers `null`; `history` and `location` are fixed;
+  `getSelection()` is empty; `devicePixelRatio` is 1 and `screen` is
+  1920 by 1080.
+- **`contenteditable` does not take typing.** Fields do; a rich text editor
+  built on `contenteditable` shows its content only.
+- **`<video>` and `<audio>` need the `media` feature**, which links GStreamer
+  (`rustx = { …, features = ["media"] }`; on Debian the program then needs
+  `libgstreamer1.0-0` and the plugins of the formats it plays, which
+  `rustx package` declares). Without it a source fails with
+  `MEDIA_ERR_SRC_NOT_SUPPORTED`. `MediaRecorder`, `captureStream` and
+  `getUserMedia` are not written yet.
+- **`Intl` is English only**, and small: `NumberFormat`, `DateTimeFormat`,
+  `Collator`, `PluralRules`, `RelativeTimeFormat`, `ListFormat`, `Segmenter`.
+
+**Drawing**
+
+- **Canvas 2D gaps**: `createPattern` answers `null`, a conic gradient is
+  drawn as a linear one, and shadows and `globalCompositeOperation` are kept
+  but not applied. `toDataURL()` answers
+  `"data:,"` and `toBlob` gives `null`.
+- **No GPU renderer.** Vello paints on the CPU. A large window at a high frame
+  rate is what the `parallel-paint` feature is for.
+
+**The window and the system**
+
+- **`window::center()`, skipping the taskbar and `print` do nothing** in a
+  native window.
+- **The window's icon is `assets/icon.png`**, any PNG, found by its name. The
+  `.ico` of `Config::icon` is for the webview and for the stamped `.exe`.
+- **No developer tools.** Debug with [headless runs](/docs/tooling/headless),
+  `RUSTX_JS_DEBUG` and `RUSTX_JS_LOG`.
+- **Accessibility is off by default.** The `a11y` feature of `rustx-native`
+  brings AccessKit back.
+- **Measured on Linux only.** The native engine is built on winit and
+  softbuffer, which support Windows and macOS, and the CI job `native` runs
+  on `ubuntu-latest`. Nobody has run it on Windows or macOS yet.
+
+## When to choose the webview
+
+- the page needs a library that uses `WebSocket`, `XMLHttpRequest` or a
+  `Worker` directly, or a `contenteditable` editor;
+- the page **loads remote content** from JavaScript: images, scripts, an API
+  called with `fetch` from a library you cannot change;
+- you need **printing** or **developer tools**;
+- you ship on **Windows or macOS today** and want the engine that has been run
+  there.
+
+Otherwise the native engine is the default for a reason: one process, no web
+view to install, and a fraction of the memory.
+
+## What does not change between them
+
+- the `.rsx` syntax, the compiler, the language server;
+- `rustx::App`, `Config`, `#[rustx::main]`, `rustx::window`, `rustx::os`;
+- `npm install`, the esbuild bundle, Tailwind;
+- `rustx package` and the updater;
+- the threading model: the window thread owns the state, a `task` posts to it.
+
+## How it works
+
+The runtime (`rustx-webview` without its `webview` feature) renders each
+component, compares the tree with the previous one, and writes the difference
+as commands: `el` (create an element), `tx` (a text node), `sa` and `ra`
+(set and remove an attribute), `sp` (a property, such as a field's value),
+`ap`, `ib` and `rm` (append, insert before, remove), `on` (listen), `fm` and
+`fu` (mount and unmount a library component), and a few more.
+
+- The **webview host** sends them as JSON to an interpreter in the page, which
+  applies them to the browser's DOM.
+- The **native host** applies them in process to a Blitz document, on the
+  window's own thread. Events go back with the same short record the
+  interpreter builds, so a page cannot tell which engine drew it.
+
+When a command mounts a library component (`fm`), the native engine starts
+QuickJS-NG, runs `dom.js`, then the scripts the page would have run in a
+browser (the framework's, the bundle, the page's own), and hands the node to
+React. React writes to `dom.js`, which writes to the same Blitz document with
+the same commands. Compiled scripts are cached as bytecode in
+`$XDG_CACHE_HOME/rustx/js` (or `~/.cache/rustx/js`); `RUSTX_JS_NO_CACHE` turns
+the cache off.
+
+The history, the alternatives that were measured (GPUI, Servo, a hand-made
+renderer) and the road map are in
+`docs/architecture/rendering-engine-evaluation.md`, in French.

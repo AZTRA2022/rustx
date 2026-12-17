@@ -7,4 +7,11 @@ license.workspace = true
 description = "The counter of the design document, written in .rsx."
 
 [dependencies]
-rustx = { package = "rustx-app", path = "../../crates/rustx" }
+rustx = { package = "rustx-app", path = "../../crates/rustx", default-features = false }
+
+[features]
+default = ["native"]
+# Drawn by rustx itself (Blitz + Vello), no webview linked.
+native = ["rustx/native"]
+# `cargo run --no-default-features --features webview`: the system webview.
+webview = ["rustx/webview"]

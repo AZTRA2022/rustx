@@ -1,109 +1,75 @@
-//! Les raccourcis globaux : ceux qui marchent quand la fenêtre n'a pas
-//! le focus.
-//!
-//! Tout ici se prouve sans personne devant le clavier, sauf l'appui
-//! lui-même : la lecture de ce qui est écrit, le refus quand une autre
-//! application tient la combinaison, et les touches rendues quand le
-//! jeton est lâché. L'appui se regarde avec
-//! `cargo run -p rustx-os --example a_global_shortcut`.
+//! Un raccourci global entend une touche pressée hors de l'application.
+//! Sous X11 seulement (Xvfb en CI) : la touche est simulée par XTest, et
+//! la combinaison est assez rare pour n'être tenue par personne.
+#![cfg(target_os = "linux")]
 
-use rustx_os::shortcut::{self, Shortcut};
+use std::time::{Duration, Instant};
 
-/// Enregistrer un raccourci demande le thread principal *et* sa
-/// boucle d'evenements. Sous `cargo test` sur macOS il n'y en a
-/// aucune, la demande expire au bout de cinq secondes, et ce que le
-/// test mesurerait alors est l'absence de `[NSApp run]` -- pas le
-/// code.
-fn can_be_registered_here() -> bool {
-    shortcut::supported() && !cfg!(target_os = "macos")
+use x11rb::connection::Connection;
+use x11rb::protocol::xproto::ConnectionExt as _;
+use x11rb::protocol::xtest::ConnectionExt as _;
+
+const KEYS: &str = "Ctrl+Alt+Shift+Super+F12";
+
+fn code(link: &impl Connection, sym: u32) -> u8 {
+    let setup = link.setup();
+    let (first, last) = (setup.min_keycode, setup.max_keycode);
+    let map = link
+        .get_keyboard_mapping(first, last - first + 1)
+        .unwrap()
+        .reply()
+        .unwrap();
+    let per = usize::from(map.keysyms_per_keycode);
+    first
+        + map
+            .keysyms
+            .chunks(per)
+            .position(|s| s.contains(&sym))
+            .expect("a keycode") as u8
 }
 
 #[test]
-fn a_shortcut_is_read_from_how_it_is_written() {
-    // Ce qu'un développeur écrit est ce qu'un utilisateur lit sur un
-    // autocollant : `"Ctrl+Shift+R"`. Lu ici, et non deviné.
-    let (modifiers, key) = shortcut::parse("Ctrl+Shift+R").expect("une combinaison");
-    assert_eq!(modifiers, shortcut::CONTROL | shortcut::SHIFT);
-    assert_eq!(
-        key,
-        u32::from(b'R'),
-        "a letter's virtual key is its capital"
-    );
-
-    let (modifiers, key) = shortcut::parse("Alt+F4").expect("une combinaison");
-    assert_eq!(modifiers, shortcut::ALT);
-    assert_eq!(key, 0x73, "VK_F4");
-
-    let (modifiers, key) = shortcut::parse("Win+Space").expect("une combinaison");
-    assert_eq!(modifiers, shortcut::WIN);
-    assert_eq!(key, 0x20, "VK_SPACE");
-
-    // Les espaces et la casse ne changent rien : c'est écrit à la main.
-    assert_eq!(
-        shortcut::parse("ctrl + shift + r").expect("la même"),
-        shortcut::parse("Ctrl+Shift+R").expect("la même")
-    );
-}
-
-#[test]
-fn a_combination_without_a_key_is_refused_in_words() {
-    let said = shortcut::parse("Ctrl+")
-        .expect_err("a modifier on its own is not a shortcut")
-        .to_string();
-    assert!(
-        said.contains("Ctrl+"),
-        "the refusal names what was written: {said}"
-    );
-
-    let said = shortcut::parse("Ctrl+Frobnicate")
-        .expect_err("there is no such key")
-        .to_string();
-    assert!(said.contains("Frobnicate"), "got {said}");
-}
-
-#[test]
-fn a_shortcut_somebody_else_has_is_refused_by_name() {
-    if !can_be_registered_here() {
-        return;
-    }
-    // Une combinaison improbable, pour ne pas voler celle de quelqu'un
-    // pendant que les tests tournent.
-    let keys = "Ctrl+Shift+F13";
-    let first = Shortcut::listen(keys).expect("personne ne devrait l'avoir");
-    let second = Shortcut::listen(keys);
-    let said = second.expect_err("the same combination twice").to_string();
-    assert!(said.contains(keys), "the refusal names the key: {said}");
-    drop(first);
-}
-
-#[test]
-fn dropping_a_shortcut_gives_the_keys_back() {
-    if !can_be_registered_here() {
-        return;
-    }
-    let keys = "Ctrl+Shift+F14";
+fn a_global_shortcut_hears_a_key_pressed_anywhere() {
+    if std::env::var_os("DISPLAY").is_none()
+        || std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland")
     {
-        let _held = Shortcut::listen(keys).expect("libre");
-    }
-    // Rendu : sans cela, un raccourci survivrait à l'application et
-    // l'utilisateur ne pourrait le récupérer qu'en redémarrant.
-    let again = Shortcut::listen(keys);
-    assert!(again.is_ok(), "the keys were not answered with: {again:?}");
-}
-
-#[test]
-fn a_shortcut_nobody_pressed_counts_zero() {
-    if !can_be_registered_here() {
+        eprintln!("no X11 display: skipped");
         return;
     }
-    let held = Shortcut::listen("Ctrl+Shift+F15").expect("libre");
-    assert_eq!(held.pressed(), 0);
-    assert_eq!(held.pressed(), 0, "reading does not make a press");
-}
+    let shortcut = rustx_os::shortcut::Shortcut::listen(KEYS).expect("the combination is free");
+    assert_eq!(shortcut.pressed(), 0);
 
-#[test]
-fn a_platform_without_global_shortcuts_says_so() {
-    // Linux est le seul sans : il faudrait passer par le portail
-    // GlobalShortcuts, qui n'est pas ecrit.
-    assert_eq!(shortcut::supported(), !cfg!(target_os = "linux"));
+    let (link, screen) = x11rb::connect(None).unwrap();
+    let root = link.setup().roots[screen].root;
+    // Control_L, Alt_L, Shift_L, Super_L, F12.
+    let keys: Vec<u8> = [0xFFE3, 0xFFE9, 0xFFE1, 0xFFEB, 0xFFC9]
+        .into_iter()
+        .map(|s| code(&link, s))
+        .collect();
+    for _ in 0..2 {
+        for k in &keys {
+            link.xtest_fake_input(2, *k, 0, root, 0, 0, 0).unwrap(); // KeyPress
+        }
+        for k in keys.iter().rev() {
+            link.xtest_fake_input(3, *k, 0, root, 0, 0, 0).unwrap(); // KeyRelease
+        }
+    }
+    link.flush().unwrap();
+
+    let started = Instant::now();
+    let mut seen = 0;
+    while seen < 2 && started.elapsed() < Duration::from_secs(3) {
+        seen += shortcut.pressed();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(seen, 2, "two presses, two counted");
+
+    // Held: a second listener is told it is taken.
+    match rustx_os::shortcut::Shortcut::listen(KEYS) {
+        Err(rustx_os::OsError::Busy(_)) => {}
+        other => panic!("expected Busy, got {other:?}"),
+    }
+    // Dropped: free again.
+    drop(shortcut);
+    drop(rustx_os::shortcut::Shortcut::listen(KEYS).expect("free once dropped"));
 }

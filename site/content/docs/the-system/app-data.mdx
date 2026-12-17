@@ -17,9 +17,8 @@ let folder = rustx::data::directory()?;                // for a crate that wants
 ```
 
 This is `app.getPath("userData")` in Electron and the path API in Tauri.
-It is **not** `localStorage`, and it is not the engine's profile folder:
-that one belongs to the web view, and an application that writes in it is one
-the web view may clear.
+It is **not** `localStorage` (which the native engine does not have), and it is
+not the web view's profile folder, which the web view may clear.
 
 Three folders, because the systems distinguish three things:
 
@@ -50,24 +49,38 @@ exists.
 
 ## What the framework already writes
 
-At the first start the engine makes this folder:
+Two folders, neither of them yours to write in:
 
 ```text
-%LOCALAPPDATA%\rustx\<title in lowercase, words joined by dashes>\
+%LOCALAPPDATA%\rustx\<title in lowercase, words joined by dashes>\assets\
 ```
 
-`Config::new("My app")` gives `my-app`. If `LOCALAPPDATA` is not set, the engine
-uses the system's temporary folder.
+holds the files of `assets/` the binary carries, unpacked at start when no
+`assets/` folder sits beside the executable, and rewritten only when their
+bytes differ. `Config::new("My app")` gives `my-app`. If `LOCALAPPDATA` is not
+set (macOS, Linux), the system's temporary folder is used instead.
 
-It holds the web view's profile, its cookies and caches. It
-exists so that two applications never share a profile. Leave it to the engine:
-do not write your own files there, and do not read the profile.
+With the **webview** engine on Windows,
+
+```text
+%LOCALAPPDATA%\<title, with _ for anything but letters, digits, - and _>\webview\
+```
+
+holds the web view's profile: its cookies, caches and `localStorage`. It exists
+so that two applications never share a profile. On macOS and Linux the
+profile is where wry puts it. Leave it to the engine: do not write your own
+files there, and do not read the profile.
 
 Two consequences of the title:
 
 - changing `Config::new("…")` starts a fresh profile, since the name is a new one;
 - `localStorage` and cookies in the page live in that profile. They are
   the browser's, and nothing in Rust reads them. Prefer a file you own.
+
+The **native** engine has no profile: its JavaScript has no `localStorage` and
+no cookies at all. It keeps one cache, the compiled form of large scripts, in
+`$XDG_CACHE_HOME/rustx/js` (or `~/.cache/rustx/js`), which can be deleted at
+any time.
 
 ## A settings file
 

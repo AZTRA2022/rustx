@@ -15,10 +15,11 @@ so a crate cannot be published before the siblings it names are there.
     2. rustx-compiler    nothing internal
     3. rustx-os          nothing internal
     4. rustx-macro       rustx-compiler
-    5. rustx-engine      rustx-dom, rustx-os
-    6. rustx-app         rustx-dom, rustx-engine, rustx-macro, rustx-os, rustx-compiler
-    7. rustx-cli         rustx-compiler, rustx-dom
-    8. rustx-lsp         rustx-compiler
+    5. rustx-webview     rustx-dom, rustx-os
+    6. rustx-native      rustx-webview, rustx-os
+    7. rustx-app         rustx-dom, rustx-webview, rustx-native, rustx-macro, rustx-os, rustx-compiler
+    8. rustx-cli         rustx-compiler, rustx-dom
+    9. rustx-lsp         rustx-compiler
 
 The first three can go in any order among themselves, and in parallel.
 After each publish, crates.io takes a moment to index; `cargo publish`

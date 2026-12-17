@@ -64,11 +64,40 @@ pub struct Package {
     pub files: Vec<Entry>,
 }
 
-/// What a desktop Linux needs to draw the window: WebKitGTK, the engine of
-/// the system webview. A package that declares none of it installs and then
-/// dies on the first `dlopen`, which looks to a user like the application
-/// is broken rather than incomplete.
+/// What a desktop Linux needs to draw a webview application's window:
+/// WebKitGTK, the engine of the system webview. A package that declares
+/// none of it installs and then dies on the first `dlopen`, which looks to
+/// a user like the application is broken rather than incomplete.
 pub const WEBVIEW_NEEDS: &str = "libc6, libgcc-s1, libstdc++6, libgtk-3-0, libwebkit2gtk-4.1-0";
+
+/// What the native engine needs (it draws the window itself): the C
+/// library, fonts through fontconfig, the keyboard map, ALSA for sound
+/// (PipeWire and PulseAudio serve it), and a display server's libraries,
+/// which winit loads at run time.
+pub const NATIVE_NEEDS: &str = "libc6, libgcc-s1, libfontconfig1, libxkbcommon0, libxkbcommon-x11-0, libasound2t64 | libasound2, libwayland-client0 | libx11-6";
+
+/// The dependencies of the program at `binary`: WebKitGTK's if it links
+/// the system webview, the native engine's otherwise.
+pub fn needs_of(binary: &Path) -> &'static str {
+    // The library's file name, as the dynamic section names it: a message
+    // that tells the user which package to install says
+    // `libwebkit2gtk-4.1-0`, and is in every binary rustx-os is in.
+    let links_webkit = std::fs::read(binary)
+        .map(|bytes| bytes.windows(21).any(|w| w == b"libwebkit2gtk-4.1.so."))
+        .unwrap_or(true);
+    let links_gstreamer = std::fs::read(binary)
+        .map(|bytes| bytes.windows(16).any(|w| w == b"libgstreamer-1.0"))
+        .unwrap_or(false);
+    match (links_webkit, links_gstreamer) {
+        (true, _) => WEBVIEW_NEEDS,
+        (false, true) => NATIVE_MEDIA_NEEDS,
+        (false, false) => NATIVE_NEEDS,
+    }
+}
+
+/// The native engine with `<video>` (feature `media`): GStreamer and the
+/// plugins that decode the common formats.
+pub const NATIVE_MEDIA_NEEDS: &str = "libc6, libgcc-s1, libfontconfig1, libxkbcommon0, libxkbcommon-x11-0, libasound2t64 | libasound2, libwayland-client0 | libx11-6, libgstreamer1.0-0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-libav";
 
 /// Debian's name for the architecture this build runs on.
 pub fn architecture() -> &'static str {
@@ -419,5 +448,31 @@ mod tests {
         assert!(split(&long).is_err(), "a 300-character name was accepted");
         let fine = format!("/opt/my-app/{}", "b".repeat(80));
         assert!(split(&fine).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod needs {
+    use super::*;
+
+    #[test]
+    fn a_native_program_does_not_need_webkit() {
+        let dir = std::env::temp_dir().join(format!("rustx-deb-needs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (native, webview) = (dir.join("native"), dir.join("webview"));
+        // The native engine carries rustx-os's message naming the package.
+        std::fs::write(
+            &native,
+            b"\x7fELF ... libfontconfig.so.1 libasound.so.2 install `libwebkit2gtk-4.1-0`",
+        )
+        .unwrap();
+        std::fs::write(
+            &webview,
+            b"\x7fELF ... libwebkit2gtk-4.1.so.0 libgtk-3.so.0",
+        )
+        .unwrap();
+        assert_eq!(needs_of(&native), NATIVE_NEEDS);
+        assert_eq!(needs_of(&webview), WEBVIEW_NEEDS);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

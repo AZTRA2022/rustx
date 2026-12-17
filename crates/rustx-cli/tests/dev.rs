@@ -204,6 +204,8 @@ fn every_turn_launches_its_own_copy_so_a_held_one_blocks_nothing() {
     let _ = fs::remove_dir_all(&project);
 }
 
+// A running .exe cannot be deleted only on Windows, and PING.EXE is its own.
+#[cfg(windows)]
 #[test]
 fn a_leftover_copy_that_will_not_go_away_is_not_an_error() {
     // Tidying up is a courtesy, not the job: a copy still held by a

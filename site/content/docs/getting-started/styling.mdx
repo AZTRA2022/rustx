@@ -1,0 +1,157 @@
+---
+title: "Styling"
+description: "Every way CSS reaches a rustx window, in which order, and what each engine supports."
+---
+
+A rustx window is styled with CSS, the same CSS as a web page: there is no
+styling API in Rust. This page says where the CSS can live, how it reaches the
+window in each engine, and what the native engine draws.
+
+## Where CSS can live
+
+| | how | when to use it |
+|---|---|---|
+| `style={{ … }}` on a tag | an object in JSX spelling, read at compile time; a value may be computed | a value that depends on state: a width, a colour |
+| `style={format!("…")}` | a CSS string, built at run time | custom properties: `style={format!("--filled: {percent}%")}` |
+| `className="…"` | classes, styled by a stylesheet | everything used twice |
+| a `<style>` in `assets/index.html` | ordinary CSS | a small application with no build step |
+| `<link rel="stylesheet" href="app.css">` in `assets/index.html` | a file under `assets/` | a larger stylesheet, without Tailwind |
+| `assets/tailwind.css` | compiled by the framework with Tailwind | utility classes, shadcn/ui |
+| a library's CSS (`import "x/styles.css"` in your TypeScript) | bundled by esbuild with the JavaScript | a component library that ships its CSS |
+
+The details of `style` and `className` in a `.rsx` file are in
+[attributes and events](/docs/getting-started/attributes-and-events#style).
+
+```rust
+fn Progress(percent: u32, done: bool) -> Element {
+    return <div
+        className={if done { "bar bar-done" } else { "bar" }}
+        style={format!("--filled: {percent}%")}
+    >
+        <span style={{ width: "var(--filled)" }}></span>
+    </div>;
+}
+```
+
+```css
+/* assets/index.html */
+.bar { height: 6px; background: var(--rx-border); border-radius: 3px; overflow: hidden; }
+.bar > span { display: block; height: 100%; background: var(--rx-accent); transition: width 200ms ease; }
+.bar-done > span { background: #16a34a; }
+```
+
+## The order of the cascade
+
+From the weakest to the strongest:
+
+1. the engine's user-agent stylesheet (the browser's in the webview; Blitz's
+   in the native engine);
+2. the framework's defaults, in `@layer rustx-base`: the font on `html` and the
+   `--rx-*` variables (see [fonts](/docs/getting-started/fonts) and
+   [themes](/docs/getting-started/themes));
+3. **your stylesheets, in document order**: `assets/index.html`'s own, then the
+   compiled Tailwind sheet, which the framework appends at the end of `<head>`;
+4. `style` attributes;
+5. `Config::without_scrollbars()`, a sheet marked `!important` and put last, so
+   that it wins over a component library's scrollbar rules.
+
+Because the framework's rules sit in a layer and yours do not, a rule of yours
+wins over a framework default **even when it is less specific**. Inside your
+own CSS, the ordinary rules of specificity and order apply.
+
+## How CSS reaches the window
+
+### The webview
+
+The webview loads `assets/index.html` as a browser loads a page, from the
+application's own origin (`http://rustx.localhost` on Windows,
+`rustx://localhost` elsewhere), with `assets/` as its root. A `<link>` is
+fetched, `url(…)` resolves as on the web, and the framework adds two `<style>`
+elements with JavaScript: `rustx-base` first, and the compiled Tailwind sheet
+when there is one.
+
+### The native engine
+
+The native engine reads `assets/index.html` itself, before the window opens:
+
+- every `<link rel="stylesheet" href="…">` whose `href` is not remote is read
+  from `assets/` and **inlined as a `<style>`** in its place. A relative
+  `url(…)` inside it then resolves against the document, not against the CSS
+  file: write `url("/fonts/x.woff2")` to mean the same thing in both engines;
+- when the page links **no** stylesheet, every `.css` file at the top of
+  `assets/` is inlined instead, `tailwind.css` first;
+- the framework's defaults are put first in `<head>`;
+- `<script>` elements are taken out, to be run by the JavaScript engine when
+  it starts.
+
+<Callout type="warn" title="Tailwind in the native engine, today">
+The **compiled** Tailwind stylesheet is put in the page by a script, and the
+native engine runs scripts only once a page has mounted a component of an npm
+library (React, shadcn…). In a window made only of `.rsx`, the utility classes
+are therefore missing: checked on 2026-12-15 with a page whose only content was
+`<div className="bg-red-500 p-8">` (the compiled sheet had the rule; the window
+did not). What the native engine inlines instead is your **source**
+`assets/tailwind.css`, so your own plain rules in it (`:root` variables,
+`@font-face`, `@layer base`) do apply. Until this is fixed, a Tailwind
+application with no library component runs as intended under the
+[webview](/docs/getting-started/engines).
+</Callout>
+
+## What the native engine supports
+
+The native engine styles with **Stylo**, the CSS engine of Firefox, so parsing,
+selectors, the cascade and computed values are a browser's. Layout is
+**Taffy**; text is **Parley**; painting is `blitz-paint` on Vello. What a page
+can count on, read from those crates:
+
+| | |
+|---|---|
+| selectors | what Stylo parses: types, classes, ids, attributes, combinators, `:hover`, `:focus`, `:checked`, `:nth-child()`, `:is()`, `:where()`, `:not()` |
+| the cascade | `@layer`, `!important`, specificity, inheritance |
+| variables | custom properties and `var()`, `calc()` |
+| conditions | `@media` (width, height, `prefers-color-scheme`), `@supports` |
+| layout | `display: block`, `inline`, `inline-block`, `flex`, `grid`, `table`, `none`; `position: relative`, `absolute`, `fixed`; `overflow` with scrolling; `gap`; `aspect-ratio`; `box-sizing` |
+| boxes | backgrounds (colours, images, linear, radial and conic gradients), borders and `border-radius`, `box-shadow`, `outline`, `opacity` |
+| effects | `transform`, `filter`, `backdrop-filter`, `clip-path`, `mask`, `mix-blend-mode`, `object-fit` |
+| text | `@font-face`, `font-*`, `line-height`, `letter-spacing`, `text-align`, `text-decoration`, `text-shadow`, `white-space` |
+| motion | `transition` and `@keyframes` with `animation`, advanced on every frame |
+| images | PNG, JPEG, GIF, WebP and SVG read from `assets/` or a `data:` URL, as `<img>` or `url(…)`. Not AVIF |
+
+And what it does not:
+
+- **`position: sticky`** is laid out as `relative`: the element does not stick;
+- **`float`**: Blitz's `floats` feature is not enabled in `rustx-native`, so do not build a layout on floats;
+- **remote resources**: an `https://` stylesheet, image or font is not loaded;
+- **`src: local()`** in `@font-face`;
+- anything that needs a script to apply (see the callout above).
+
+A property Stylo parses but Blitz does not paint is ignored silently, as a
+browser ignores what it does not know. When a page looks wrong in the native
+engine and right in the webview, a `shot` step in a
+[headless run](/docs/tooling/headless) gives the native picture to compare.
+
+## Tailwind
+
+`assets/tailwind.css` is your Tailwind entry, and the framework runs Tailwind's
+command line on every build, with your pages as the sources: `app/**/*.rsx`,
+`src/**/*.rs`, `components/**` and `lib/**`. The result is compiled into the
+binary. Tailwind 3 and 4 are both detected. A stylesheet that declares
+`--background` must also declare `@theme inline` for `bg-background` to exist:
+see [Tailwind](/docs/javascript-libraries/tailwind).
+
+Deleting `assets/tailwind.css` makes the framework ask Tailwind for the
+utilities alone, without its reset, for a page that brings its own stylesheet.
+
+## Scrollbars
+
+The window scrolls like a page. `Config::without_scrollbars()` keeps the
+scrolling and stops drawing the bars, everywhere, with an `!important` sheet
+that wins over a component library's own scrollbar rules. In the native engine
+it is a script too, so it applies once the JavaScript engine has started.
+
+## Checking a style
+
+- **Webview, debug build**: the developer tools are on; inspect the element.
+- **Native**: `RUSTX_HEADLESS="shot /tmp/a.png" cargo run` paints the window
+  into a PNG. In page JavaScript, `getComputedStyle(element)` reads Stylo's
+  computed values property by property.

@@ -47,7 +47,7 @@ const ARGUMENTS = [
   {
     titre: "One process",
     texte:
-      "A Chromium window and the Rust in the same process: an onClick is a function call, not a serialized message, and props cross the boundary as V8 values.",
+      "The window, your Rust and the npm libraries in one process: rustx draws with its own engine (Blitz, Vello, QuickJS), and an onClick is a function call. The system web view is one feature away.",
   },
   {
     titre: "Zero lines of JavaScript",
@@ -69,17 +69,17 @@ const ARGUMENTS = [
 const OS = [
   {
     os: "Linux",
-    version: "0.2.0",
+    version: "0.5.3",
     logo: linux_logo,
   },
   {
     os: "Windows",
-    version: "0.2.0",
+    version: "0.5.3",
     logo: windows_logo,
   },
   {
     os: "MacOS",
-    version: "0.2.0",
+    version: "0.5.3",
     logo: apple_logo,
   },
 ];
@@ -111,7 +111,7 @@ export default async function HomePage() {
         </div>
         <PageHeaderHeading>
           Native software, written in{" "}
-          <span className="text-orange-500">Rust</span>, drawn by a browser
+          <span className="text-orange-500">Rust</span>, drawn by its own
           engine.
         </PageHeaderHeading>
         <PageHeaderDescription>
@@ -182,8 +182,8 @@ export default async function HomePage() {
                   Install
                 </h2>
                 <p className="text-sm text-muted-foreground">
-                  Rust 1.88 or later, and nothing else: CEF arrives at the first
-                  build.
+                  Rust 1.88 or later. The engine is compiled into your
+                  program: nothing is downloaded at run time.
                 </p>
               </div>
               <figure className="relative overflow-hidden rounded-2xl bg-code text-sm text-code-foreground">

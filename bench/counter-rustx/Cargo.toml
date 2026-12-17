@@ -1,0 +1,16 @@
+[package]
+name = "counter-rustx"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+rustx = { package = "rustx-app", path = "../../crates/rustx", default-features = false, features = ["native-core"] }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
+
+# The engine's own patches, as the workspace applies them.

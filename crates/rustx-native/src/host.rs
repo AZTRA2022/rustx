@@ -1,0 +1,486 @@
+//! The window and its loop: winit through `blitz-shell`, with the rustx
+//! frame run on the same thread, when the runtime asks for one.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::convert::Infallible;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use crate::render::LeanRenderer;
+use blitz_dom::DocumentConfig;
+use blitz_html::HtmlDocument;
+use blitz_shell::{BlitzApplication, BlitzShellProxy, WindowConfig};
+use rustx_webview::host::{Config, FLOOR, Hooks, HostError};
+use winit::application::ApplicationHandler;
+use winit::dpi::{LogicalPosition, LogicalSize};
+use winit::event::WindowEvent;
+use winit::event_loop::{ActiveEventLoop, ControlFlow};
+use winit::window::{Window, WindowAttributes, WindowId, WindowLevel};
+
+use crate::apply::NativeDoc;
+
+/// A frame was asked for (`rustx_webview::host::wake`) and has not run.
+static WANTED: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    /// The application's per-frame hook (`Hooks::on_tick`).
+    static ON_TICK: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+}
+
+/// One rustx frame on `doc`: the runtime runs, its commands are applied.
+/// Returns whether the document changed.
+pub(crate) fn frame(doc: &mut NativeDoc) -> bool {
+    frame_with(doc, &|| {
+        ON_TICK.with(|t| match t.borrow().as_ref() {
+            Some(tick) => tick(),
+            None => rustx_webview::frame::tick(),
+        })
+    })
+}
+
+/// The same with the application's per-frame hook given (headless runs).
+pub(crate) fn frame_with(doc: &mut NativeDoc, tick: &dyn Fn()) -> bool {
+    let started = std::time::Instant::now();
+    rustx_webview::engine::frame_begun();
+    // The pointer moves and wheel turns of the last frame, before the
+    // runtime renders what they changed.
+    crate::events::send(crate::events::take_bursts(doc));
+    tick();
+    let ticked = started.elapsed();
+    let ops = rustx_webview::engine::take_ops();
+    let count = ops.len();
+    let mut changed = doc.apply(&ops) > 0;
+    let applied = started.elapsed();
+    // What React was given, the window's events for it, its timers: their
+    // writes are applied inside, so the document may have changed.
+    let before = doc.applied;
+    doc.run_js();
+    changed |= doc.applied != before;
+    if crate::render::frame_log() {
+        let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+        eprintln!(
+            "rustx-native tick: runtime {:.2} ms, {count} ops applied in {:.2} ms, JavaScript {:.2} ms, changed: {changed}",
+            ms(ticked),
+            ms(applied - ticked),
+            ms(started.elapsed() - applied)
+        );
+    }
+    if changed && let Some(title) = doc.new_title().filter(|t| !t.is_empty()) {
+        rustx_webview::window::set_title(&title);
+    }
+    changed
+}
+
+struct Shell {
+    app: BlitzApplication<LeanRenderer>,
+    /// The page's element ids, sent once the window exists.
+    ready: Option<Vec<String>>,
+    /// Hand freed start-up memory back at the next quiet wake.
+    trim_after_paint: bool,
+    /// Per window: when it was last painted, and whether a paint asked for
+    /// sooner than one frame after it waits (`FRAME`).
+    paced: HashMap<WindowId, (Instant, bool)>,
+    /// Where and how big the window opens, applied once it exists.
+    placement: Option<Placement>,
+    /// The application's name, for the saved window state.
+    title: String,
+    /// The user moved or resized the window; saved once they stop.
+    unsaved: Option<Instant>,
+    remember: bool,
+    /// A person or the page asked for the next frame: never slowed down.
+    urgent: bool,
+}
+
+/// Where the size and position the user left are kept (as the webview host).
+const STATE_FILE: &str = "window-state.json";
+
+/// How the window opens: the facade's `Config` (`min_size`, `centered`,
+/// `position`, `remember_window`...), said before the loop starts.
+struct Placement {
+    plan: rustx_webview::window::Plan,
+    /// Logical pixels.
+    size: (u32, u32),
+    /// What the user left last time: x, y, width, height, maximized.
+    saved: Option<(i32, i32, u32, u32, bool)>,
+}
+
+fn remembered(title: &str) -> Option<(i32, i32, u32, u32, bool)> {
+    let text = rustx_os::data::read_text(title, STATE_FILE).ok()??;
+    let saved: serde_json::Value = serde_json::from_str(&text).ok()?;
+    Some((
+        saved["x"].as_i64()? as i32,
+        saved["y"].as_i64()? as i32,
+        (saved["w"].as_u64()? as u32).max(200),
+        (saved["h"].as_u64()? as u32).max(150),
+        saved["maximized"].as_bool().unwrap_or(false),
+    ))
+}
+
+fn remember_now(title: &str, window: &dyn Window) {
+    if window.is_minimized() == Some(true) || window.fullscreen().is_some() {
+        return;
+    }
+    let k = window.scale_factor();
+    let Ok(at) = window.outer_position() else {
+        return;
+    };
+    let size = window.surface_size();
+    let saved = serde_json::json!({
+        "x": (at.x as f64 / k).round() as i64, "y": (at.y as f64 / k).round() as i64,
+        "w": (size.width as f64 / k).round() as u64, "h": (size.height as f64 / k).round() as u64,
+        "maximized": window.is_maximized(),
+    });
+    let _ = rustx_os::data::write_text(title, STATE_FILE, &saved.to_string());
+}
+
+/// Put the new window where it was asked to be, never larger than its
+/// screen: a size that does not fit is shrunk and the window centred, as a
+/// person would do. Then show it.
+fn place(window: &dyn Window, p: &Placement) {
+    let k = window.scale_factor();
+    let screen = window
+        .current_monitor()
+        .or_else(|| window.primary_monitor())
+        .and_then(|m| {
+            let at = m.position().unwrap_or_default();
+            let size = m.current_video_mode()?.size();
+            Some((
+                at.x as f64 / k,
+                at.y as f64 / k,
+                size.width as f64 / k,
+                size.height as f64 / k,
+            ))
+        });
+    let (mut w, mut h) = match p.saved {
+        Some((_, _, w, h, _)) => (w as f64, h as f64),
+        None => (p.size.0 as f64, p.size.1 as f64),
+    };
+    let mut shrunk = false;
+    if let Some((_, _, sw, sh)) = screen {
+        // Room for a panel and the window's frame.
+        let (fw, fh) = (sw.min(w), (sh - 40.0).max(sh * 0.8).min(h));
+        if fw < w || fh < h {
+            shrunk = true;
+            (w, h) = (fw, fh);
+            let _ = window.request_surface_size(LogicalSize::new(w, h).into());
+        }
+    }
+    let at = match (p.saved, p.plan.position) {
+        (Some((x, y, ..)), _) if !shrunk => Some((x as f64, y as f64)),
+        (None, Some((x, y))) if !shrunk => Some((x as f64, y as f64)),
+        _ if p.plan.centered || shrunk || p.saved.is_some() => screen.map(|(sx, sy, sw, sh)| {
+            (
+                sx + ((sw - w) / 2.0).max(0.0),
+                sy + ((sh - h) / 2.0).max(0.0),
+            )
+        }),
+        _ => None,
+    };
+    if let Some((x, y)) = at {
+        window.set_outer_position(LogicalPosition::new(x, y).into());
+    }
+    if matches!(p.saved, Some((.., true))) {
+        window.set_maximized(true);
+    }
+    window.set_visible(true);
+}
+
+/// The shortest time between two paints of one window: 60 a second. An
+/// animation asks for a redraw after every paint; without this, it would
+/// paint (and run a script frame) as fast as the processor allows.
+const FRAME: Duration = Duration::from_micros(16_600);
+
+/// The gap between two paints of an animation that has changed no pixel
+/// for `STILL_AFTER` frames: one on an element nobody sees (clipped, under
+/// another, transparent). Browsers stop ticking those; this paints it four
+/// times a second, enough to notice when it shows again.
+const STILL_GAP: Duration = Duration::from_millis(250);
+const STILL_AFTER: u32 = 6;
+
+impl Shell {
+    /// The shortest time before the next paint: a frame, or `STILL_GAP` for
+    /// an animation that shows nothing, unless a person or the page asked.
+    fn gap(&self) -> Duration {
+        let still = crate::render::STILL_FRAMES.load(Ordering::Relaxed);
+        if !self.urgent && still >= STILL_AFTER {
+            STILL_GAP
+        } else {
+            FRAME
+        }
+    }
+
+    fn run_frame(&mut self) {
+        let mut close = false;
+        for view in self.app.windows.values() {
+            close |= crate::window::drain(view.window.as_ref());
+        }
+        if close {
+            rustx_webview::engine::shut_down();
+            std::process::exit(0);
+        }
+        for view in self.app.windows.values_mut() {
+            let doc = view.downcast_doc_mut::<NativeDoc>();
+            if frame(doc) {
+                self.urgent = true;
+                view.request_redraw();
+            }
+        }
+    }
+}
+
+impl ApplicationHandler for Shell {
+    fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
+        self.app.can_create_surfaces(event_loop);
+        if let Some(p) = self.placement.take() {
+            for view in self.app.windows.values() {
+                place(view.window.as_ref(), &p);
+            }
+        }
+        if let Some(ids) = self.ready.take() {
+            // What the interpreter's `ready` says: mount, then draw at once.
+            crate::mark("window + renderer");
+            rustx_webview::engine::ready(ids);
+            crate::mark("page mounted");
+            WANTED.store(false, Ordering::Release);
+            self.run_frame();
+            crate::mark("first frame applied");
+            // After the first paint has run (it is on its way), not before.
+            std::thread::spawn(|| {
+                std::thread::sleep(Duration::from_secs(2));
+                rustx_webview::host::wake();
+            });
+            self.trim_after_paint = true;
+        }
+    }
+
+    fn destroy_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
+        self.app.destroy_surfaces(event_loop);
+    }
+
+    fn proxy_wake_up(&mut self, event_loop: &dyn ActiveEventLoop) {
+        self.app.proxy_wake_up(event_loop);
+        if std::mem::take(&mut self.trim_after_paint) {
+            crate::mark("after first paint");
+            trim();
+        }
+        if WANTED.swap(false, Ordering::AcqRel) {
+            self.run_frame();
+        }
+    }
+
+    fn window_event(
+        &mut self,
+        event_loop: &dyn ActiveEventLoop,
+        window_id: WindowId,
+        event: WindowEvent,
+    ) {
+        if matches!(event, WindowEvent::RedrawRequested) {
+            let now = Instant::now();
+            let gap = self.gap();
+            let slot = self.paced.entry(window_id).or_insert((now - gap, false));
+            if now < slot.0 + gap {
+                slot.1 = true;
+                return;
+            }
+            *slot = (now, false);
+            self.urgent = false;
+        } else {
+            // Input, a resize, focus: the next frame is for a person.
+            self.urgent = true;
+        }
+        if self.remember
+            && matches!(
+                event,
+                WindowEvent::SurfaceResized(_) | WindowEvent::Moved(_)
+            )
+        {
+            self.unsaved = Some(Instant::now());
+        }
+        let close = matches!(event, WindowEvent::CloseRequested);
+        if close
+            && self.remember
+            && let Some(view) = self.app.windows.get(&window_id)
+        {
+            remember_now(&self.title, view.window.as_ref());
+        }
+        if close {
+            if !rustx_webview::engine::close_requested() {
+                return;
+            }
+            rustx_webview::engine::shut_down();
+        }
+        self.app.window_event(event_loop, window_id, event);
+        // What handlers wrote is applied once the events waiting now are
+        // all handled (`about_to_wait`): one frame for a burst of them.
+        if close && WANTED.swap(false, Ordering::AcqRel) {
+            self.run_frame();
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
+        if WANTED.swap(false, Ordering::AcqRel) {
+            self.run_frame();
+        }
+        self.app.about_to_wait(event_loop);
+        // What the user left, once they have stopped moving it.
+        if self
+            .unsaved
+            .is_some_and(|at| at.elapsed() > Duration::from_millis(500))
+        {
+            self.unsaved = None;
+            for view in self.app.windows.values() {
+                remember_now(&self.title, view.window.as_ref());
+            }
+        }
+        // Paints held back by `FRAME`: asked for once it has passed.
+        let now = Instant::now();
+        let gap = self.gap();
+        let mut next: Option<Instant> = None;
+        for (id, (last, pending)) in self.paced.iter_mut() {
+            if !*pending {
+                continue;
+            }
+            let due = *last + gap;
+            if due <= now {
+                *pending = false;
+                if let Some(view) = self.app.windows.get(id) {
+                    view.window.request_redraw();
+                }
+            } else {
+                next = Some(next.map_or(due, |n| n.min(due)));
+            }
+        }
+        if let Some(due) = next {
+            match event_loop.control_flow() {
+                ControlFlow::Poll => {}
+                ControlFlow::WaitUntil(t) => {
+                    event_loop.set_control_flow(ControlFlow::WaitUntil(t.min(due)))
+                }
+                _ => event_loop.set_control_flow(ControlFlow::WaitUntil(due)),
+            }
+        }
+    }
+}
+
+/// One malloc arena and memory handed back early: the window's whole life
+/// is on one thread, and a few MB is the budget.
+fn lean_malloc() {
+    #[cfg(target_env = "gnu")]
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 1);
+        libc::mallopt(libc::M_TRIM_THRESHOLD, 128 * 1024);
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 128 * 1024);
+    }
+}
+
+/// Give back what start-up freed (parsing, the first style and layout).
+fn trim() {
+    #[cfg(target_env = "gnu")]
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
+pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
+    lean_malloc();
+    crate::mark("start");
+    let (html, page_scripts) =
+        crate::page::load(&config.root, &config.entry, config.document.as_deref());
+    crate::mark("page read");
+    let font_ctx = crate::fonts::context();
+    crate::mark("fonts (if RUSTX_FONTS)");
+    let doc = HtmlDocument::from_html(
+        &html,
+        DocumentConfig {
+            base_url: Some(crate::net::ORIGIN.to_string()),
+            net_provider: Some(std::sync::Arc::new(crate::net::Files {
+                root: config.root.clone(),
+            })),
+            ua_stylesheets: crate::ua::sheets(),
+            font_ctx,
+            ..Default::default()
+        },
+    );
+    crate::mark("document parsed");
+    let mut native = NativeDoc::new(doc);
+    // As the webview orders them: the application's scripts, then the page's.
+    native.page_has_scripts = !page_scripts.is_empty();
+    native.scripts = config.scripts.iter().cloned().chain(page_scripts).collect();
+    native.root = config.root.clone();
+    let ids = native.element_ids();
+
+    crate::window::install();
+    #[cfg(feature = "js")]
+    crate::js::install();
+    let event_loop = blitz_shell::create_default_event_loop();
+    crate::mark("event loop (X11)");
+    let (proxy, receiver) = BlitzShellProxy::new(event_loop.create_proxy());
+    let waker = proxy.clone();
+    rustx_webview::engine::set_waker(move || {
+        WANTED.store(true, Ordering::Release);
+        waker.wake_up();
+    });
+    ON_TICK.with(|t| *t.borrow_mut() = Some(hooks.on_tick));
+    // The floor under work nothing announces, as the webview host has.
+    std::thread::spawn(|| {
+        loop {
+            std::thread::sleep(FLOOR.max(Duration::from_millis(16)));
+            rustx_webview::host::wake();
+        }
+    });
+
+    let mut app = BlitzApplication::new(proxy, receiver);
+    let plan = rustx_webview::window::planned();
+    #[cfg(feature = "js")]
+    crate::js::set_app(&config.title);
+    let saved = if plan.remember {
+        remembered(&config.title)
+    } else {
+        None
+    };
+    let (w, h) = saved.map_or(config.size, |s| (s.2, s.3));
+    // Built hidden, shown once placed (`place`): no jump on the screen.
+    let mut attributes = WindowAttributes::default()
+        .with_title(config.title.clone())
+        .with_surface_size(LogicalSize::new(w as f64, h as f64))
+        .with_decorations(config.decorations)
+        .with_resizable(plan.resizable)
+        .with_visible(false)
+        .with_window_icon(crate::window::icon(&config.root));
+    if let Some((w, h)) = plan.min_size {
+        attributes = attributes.with_min_surface_size(LogicalSize::new(w as f64, h as f64));
+    }
+    if let Some((w, h)) = plan.max_size {
+        attributes = attributes.with_max_surface_size(LogicalSize::new(w as f64, h as f64));
+    }
+    if plan.always_on_top {
+        attributes = attributes.with_window_level(WindowLevel::AlwaysOnTop);
+    }
+    let remember = plan.remember;
+    let placement = Some(Placement {
+        plan,
+        size: (w, h),
+        saved,
+    });
+    app.add_window(WindowConfig::with_attributes(
+        Box::new(native),
+        LeanRenderer::new(),
+        attributes,
+    ));
+    let shell = Shell {
+        app,
+        ready: Some(ids),
+        trim_after_paint: false,
+        paced: HashMap::new(),
+        placement,
+        title: config.title.clone(),
+        unsaved: None,
+        remember,
+        urgent: true,
+    };
+    event_loop
+        .run_app(Box::new(shell))
+        .map_err(|e| HostError(format!("the native window could not run: {e}")))?;
+    std::process::exit(0)
+}

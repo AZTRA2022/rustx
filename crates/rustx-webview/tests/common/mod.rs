@@ -90,7 +90,11 @@ pub fn probe(root: &Path, extra: &[&str], envs: &[(&str, &Path)]) -> Run {
             .join()
             .unwrap_or_default()
             .lines()
-            .filter(|line| !line.contains("dbind-WARNING") && !line.contains("libEGL warning"))
+            .filter(|line| {
+                !line.contains("dbind-WARNING")
+                    && !line.contains("libEGL warning")
+                    && !line.contains("MESA-EGL: warning")
+            })
             .collect::<Vec<_>>()
             .join(
                 "

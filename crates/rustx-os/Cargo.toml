@@ -5,7 +5,6 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-homepage.workspace = true
 readme.workspace = true
 authors.workspace = true
 description = "What the web cannot do: the clipboard, native dialogs, the tray, global shortcuts, a terminal, one instance."
@@ -72,12 +71,20 @@ features = [
 # Deux extensions X11, chacune derrière sa feature : `screensaver` pour
 # l'inactivité (`system::idle`), `randr` pour la liste des écrans.
 x11rb = { version = "0.13", features = ["screensaver", "randr"] }
+# L'icône de barre système : StatusNotifierItem et dbusmenu sur le bus de
+# session (`linux/tray.rs`), et son image lue d'un `.ico` (entrées PNG).
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+png = "0.18"
 
 # La fenêtre, la barre de menus et les raccourcis, sous macOS :
-# `objc2` seul, déjà dans l'arbre parce que `cef` s'en sert sur macOS.
+# `objc2` seul, celui que winit utilise déjà sur macOS.
 # Ni `objc2-app-kit` ni `objc2-foundation` : les quelques classes
 # touchées le sont par `msg_send!`, et une famille de dépendances de
 # plus — dont ce poste ne peut même pas vérifier les noms de features —
 # n'est pas justifiée pour une vingtaine de sélecteurs.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+# Pour presser une touche comme un clavier le ferait, dans le test des raccourcis.
+x11rb = { version = "0.13", features = ["xtest"] }

@@ -36,9 +36,18 @@ fn main() -> Result<(), rustx::Error> {
 The closure is `Fn(&[Value]) -> Result<Value, NativeError>`. It is not `Send`
 and not `Sync`: it runs on the window thread, while the page waits.
 
-It is registered inside `on_context_created` because the page's JavaScript
-context exists in the renderer process, and the renderer never reaches the
-body of your `main`. The hook runs there, once per process.
+It is registered inside `on_context_created`: the hook runs once per process,
+just before the window opens, which is the moment the natives are handed to
+the page's JavaScript. A native registered after the window has opened is
+never seen by the page.
+
+The same native works under both [engines](/docs/getting-started/engines):
+
+| | webview | native |
+|---|---|---|
+| how the page reaches it | a synchronous request from the web view to your process | a direct call: QuickJS-NG runs on the window's thread and calls your closure |
+| when it is there | as soon as the page's scripts run | once the JavaScript engine has started, at the first library component a page mounts |
+| `register_async_native` | a promise, settled when the future ends | the same |
 
 ## Calling it
 
@@ -101,6 +110,42 @@ try {
 A panic inside the closure is caught at the edge and thrown as
 `internal error in 'word_count'`. The window carries on. The panic itself is
 printed to the terminal.
+
+## Network goes through a native
+
+In the native engine, page JavaScript has no network: `fetch` reads only the
+application's own files and `data:` URLs, and rejects anything else with
+"no network in the native window; use a Rust command". A library that needs
+data from a server gets it from a native, which can call any Rust HTTP client
+or [`rustx::net`](/docs/async/network-calls):
+
+```rust
+use rustx::{Config, NativeError, Value, register_async_native};
+
+Config::new("Weather").on_context_created(|| {
+    register_async_native("forecast", |arguments| {
+        // Read the arguments before the future: it cannot borrow them.
+        let city = arguments.first().and_then(Value::as_str).map(str::to_string);
+        async move {
+            let Some(city) = city else {
+                return Err(NativeError::new("forecast takes a city"));
+            };
+            let text = fetch_forecast(&city).await.map_err(|e| NativeError::new(e.to_string()))?;
+            Ok(Value::String(text))
+        }
+    });
+})
+```
+
+```tsx
+declare function forecast(city: string): Promise<string>
+
+const text = await forecast("Lyon")
+```
+
+`fetch_forecast` is your own `async fn`. Keep the address and any key on the
+Rust side: what ships in the JavaScript bundle is readable by anyone with the
+executable.
 
 ## What a native cannot do
 

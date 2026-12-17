@@ -98,6 +98,44 @@ jobs:
 
   # ----------------------------------------------------- other platforms
   #
+  # The native engine, run for real: its own tests (random command and
+  # input sequences included), then every example application with a
+  # headless.txt, driven with no window (RUSTX_HEADLESS). A click that
+  # throws, a promise rejected, console.error or a panic fails the job.
+  native:
+    name: native engine, headless (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: native-headless
+      - name: Fonts and what winit links
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-dejavu-core fonts-noto-core fontconfig libfontconfig1-dev libxkbcommon-dev libasound2-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-good gstreamer1.0-tools
+          # sans-serif is Noto Sans, as on Debian: the layout tests measure
+          # text, and DejaVu's metrics are not Noto's.
+          mkdir -p ~/.config/fontconfig
+          printf '%s\n' '<?xml version="1.0"?>' '<!DOCTYPE fontconfig SYSTEM "fonts.dtd">' '<fontconfig><alias binding="strong"><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias></fontconfig>' > ~/.config/fontconfig/fonts.conf
+          fc-cache -f >/dev/null
+          fc-match sans-serif
+      - name: What the example applications declare
+        shell: bash
+        run: |
+          set -eu
+          for manifest in apps/*/package.json; do
+            (cd "$(dirname "$manifest")" && npm ci --no-audit --no-fund)
+          done
+      - name: rustx-native, its tests
+        run: cargo test -p rustx-native
+      - name: rustx-native, <video> and <audio> (GStreamer)
+        run: cargo test -p rustx-native --features media --test media
+      - name: Every application, headless
+        run: ./scripts/headless.sh
+
   # What compiles away from Windows. See the note at the top: this is a
   # narrower claim than "rustx works on Linux", and it is the only one
   # these jobs are entitled to make.
@@ -138,7 +176,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends             libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxdo-dev xvfb
+          sudo apt-get install -y --no-install-recommends             libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxdo-dev libasound2-dev xvfb
 
       - name: rustx-os, for this platform
         run: cargo check -p rustx-os --all-targets
@@ -163,7 +201,8 @@ jobs:
       # Retried once: a macOS runner sometimes cannot fork the next test binary
       # ("Resource temporarily unavailable") after the device tests.
       - name: rustx-os, its own tests
-        run: cargo test -p rustx-os || cargo test -p rustx-os -- --test-threads=1
+        # Under Xvfb on Linux: the global shortcut test presses keys through XTest.
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}cargo test -p rustx-os || ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}cargo test -p rustx-os -- --test-threads=1
 
       # The compiler, the DOM, the macros and the language server are
       # plain Rust: they have no business being platform-dependent, and
@@ -214,7 +253,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends             libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxdo-dev             desktop-file-utils xvfb
+          sudo apt-get install -y --no-install-recommends             libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxdo-dev libasound2-dev             desktop-file-utils xvfb
 
       - name: Package the example application
         shell: bash
@@ -258,7 +297,9 @@ jobs:
             dpkg-deb -c dist/*.deb | head -20
             # And it installs, which is the only check that covers the
             # paths, the modes and the symbolic link all at once.
-            sudo dpkg -i dist/*.deb
+            # apt, not dpkg: what the package says it needs comes with it,
+            # as on a user's machine.
+            sudo apt-get install -y --no-install-recommends "$PWD"/dist/*.deb
             test -x /usr/bin/counter
             test -f /usr/share/applications/counter.desktop
             desktop-file-validate /usr/share/applications/counter.desktop
@@ -434,7 +475,10 @@ jobs:
         run: |
           set -u
           export MSYS_NO_PATHCONV=1
-          exe=$(ls dist/counter-*-windows/counter.exe)
+          # The packaged counter is native and needs no web view: this is the
+          # webview build of the same application.
+          (cd apps/counter && cargo build --no-default-features --features webview --target-dir ../../target/webview-counter)
+          exe=target/webview-counter/debug/counter.exe
           mkdir -p "$RUNNER_TEMP/no-runtime"
           export WEBVIEW2_BROWSER_EXECUTABLE_FOLDER="$(cygpath -w "$RUNNER_TEMP/no-runtime")"
           export RUSTX_BOOTSTRAP=auto

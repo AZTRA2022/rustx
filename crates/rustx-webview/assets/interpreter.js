@@ -99,7 +99,10 @@
     if (value === null || typeof value !== "object") return value;
     if ("__rustx_cb" in value) {
       const id = value.__rustx_cb;
-      return (...args) => post({ t: "callback", id, args: args.map((each) => wire(each, 0)) });
+      const fn = (...args) => post({ t: "callback", id, args: args.map((each) => wire(each, 0)) });
+      // Its number, so the runtime can tell two renders' same function apart.
+      fn.__rustx_cb = id;
+      return fn;
     }
     return Object.fromEntries(Object.entries(value).map(([name, each]) => [name, revive(each)]));
   }

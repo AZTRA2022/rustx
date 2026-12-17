@@ -21,3 +21,5 @@ dist/
 **/clean**
 aidd_docs/
 **/.playwright**
+REASERCHME.md
+AUDIT.md

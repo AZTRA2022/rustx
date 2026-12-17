@@ -112,11 +112,16 @@ pub fn run_hybrid_scenario_named(scenario: &str) -> Report {
     // that into a failure that looks like a bug in the application.
     wait_for_report(&report_file, "svg_after_leave", Duration::from_secs(150));
 
+    // The application does not quit on its own once it has reported: it is
+    // stopped, with what it started (taskkill /T on Windows).
+    #[cfg(windows)]
     let _ = Command::new("taskkill")
         .args(["/T", "/F", "/PID", &child.id().to_string()])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
+    #[cfg(not(windows))]
+    let _ = child.kill();
     let _ = child.wait();
 
     let mut raw = String::new();

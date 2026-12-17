@@ -191,6 +191,13 @@ pub fn open(what: What) -> Result<Window, crate::error::EngineError> {
     }) {
         return Ok(Window { name });
     }
+    // A run with no window (`RUSTX_HEADLESS`) opens none either: the second
+    // window is this program again, which would run the same script, open
+    // its own, and so on without end.
+    if std::env::var_os("RUSTX_HEADLESS").is_some() {
+        eprintln!("rustx headless: would open the window {name:?}");
+        return Ok(Window { name });
+    }
     let spec = serde_json::json!({
         "title": what.title, "width": what.width, "height": what.height,
         "at": route(&what.at), "frameless": what.dressing == Dressing::None,
@@ -241,7 +248,9 @@ pub fn obey(line: &str) {
         Some("focus") => focus(),
         Some("show") => show(),
         Some("hide") => hide(),
-        Some("maximize") => with(|w| w.set_maximized(true)),
+        Some("maximize") => crate::host::order(rustx_os::window::Order::Spread(
+            rustx_os::window::Spread::Maximized,
+        )),
         _ => {}
     }
 }
@@ -264,6 +273,7 @@ pub fn page_asked_for() -> Option<String> {
 
 // ------------------------------------------------------- absolute control
 
+#[cfg(feature = "webview")]
 pub use tao;
 
 /// How the first window is made, said before it opens (see the facade's
@@ -308,7 +318,8 @@ pub fn plan(plan: Plan) {
     *planned_cell().lock().unwrap_or_else(|p| p.into_inner()) = plan;
 }
 
-pub(crate) fn planned() -> Plan {
+/// How the window was asked to be made (what [`plan`] last said).
+pub fn planned() -> Plan {
     planned_cell()
         .lock()
         .unwrap_or_else(|p| p.into_inner())
@@ -351,15 +362,42 @@ pub fn state() -> State {
     *state_cell().lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// Something to do to the window, whichever engine draws it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WindowOp {
+    Title(String),
+    /// The page area, in logical pixels.
+    Size(u32, u32),
+    /// Logical pixels.
+    Position(i32, i32),
+    MinSize(Option<(u32, u32)>),
+    MaxSize(Option<(u32, u32)>),
+    Resizable(bool),
+    Center,
+    Focus,
+    Visible(bool),
+    SkipTaskbar(bool),
+    ClickThrough(bool),
+    /// One of the orders a page gives (`rustx_os::window::Order`).
+    Order(rustx_os::window::Order),
+    /// The system's print dialog for the page.
+    Print,
+}
+
 /// Do anything tao allows with the window: `f` runs on the loop's thread,
-/// from whichever thread asked. The other functions here are this, named.
+/// from whichever thread asked. Webview engine only; the functions below
+/// work with every engine.
+#[cfg(feature = "webview")]
 pub fn with(f: impl FnOnce(&tao::window::Window) + Send + 'static) {
     crate::host::with_window(Box::new(f));
 }
 
+fn op(op: WindowOp) {
+    crate::host::window_op(op);
+}
+
 pub fn set_title(title: &str) {
-    let title = title.to_string();
-    with(move |w| w.set_title(&title));
+    op(WindowOp::Title(title.to_string()));
 }
 /// Resize the page area, in logical pixels.
 pub fn set_size(width: u32, height: u32) {
@@ -376,73 +414,94 @@ pub fn set_size(width: u32, height: u32) {
     if let Some((a, b)) = max {
         (width, height) = (width.min(a), height.min(b));
     }
-    with(move |w| w.set_inner_size(tao::dpi::LogicalSize::new(width, height)));
+    op(WindowOp::Size(width, height));
 }
 /// Move the window, in logical pixels.
 pub fn set_position(x: i32, y: i32) {
-    with(move |w| w.set_outer_position(tao::dpi::LogicalPosition::new(x, y)));
+    op(WindowOp::Position(x, y));
 }
 pub fn set_min_size(size: Option<(u32, u32)>) {
     planned_cell()
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .min_size = size;
-    with(move |w| w.set_min_inner_size(size.map(|(a, b)| tao::dpi::LogicalSize::new(a, b))));
+    op(WindowOp::MinSize(size));
 }
 pub fn set_max_size(size: Option<(u32, u32)>) {
     planned_cell()
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .max_size = size;
-    with(move |w| w.set_max_inner_size(size.map(|(a, b)| tao::dpi::LogicalSize::new(a, b))));
+    op(WindowOp::MaxSize(size));
 }
 pub fn set_resizable(resizable: bool) {
-    with(move |w| w.set_resizable(resizable));
+    op(WindowOp::Resizable(resizable));
 }
 /// Put the window in the middle of the screen it is on.
 pub fn center() {
-    with(|w| {
-        if let Some(monitor) = w.current_monitor() {
-            let (m, s) = (monitor.size(), w.outer_size());
-            let origin = monitor.position();
-            w.set_outer_position(tao::dpi::PhysicalPosition::new(
-                origin.x + (m.width as i32 - s.width as i32) / 2,
-                origin.y + (m.height as i32 - s.height as i32) / 2,
-            ));
-        }
-    });
+    op(WindowOp::Center);
 }
 /// Bring it to the front and give it the keyboard.
 pub fn focus() {
-    with(|w| w.set_focus());
+    op(WindowOp::Focus);
 }
 pub fn show() {
-    with(|w| w.set_visible(true));
+    op(WindowOp::Visible(true));
 }
 pub fn hide() {
-    with(|w| w.set_visible(false));
+    op(WindowOp::Visible(false));
 }
 /// Keep it off the taskbar (Windows and Linux).
 pub fn skip_taskbar(skip: bool) {
-    with(move |w| {
-        #[cfg(windows)]
-        {
-            use tao::platform::windows::WindowExtWindows;
-            let _ = w.set_skip_taskbar(skip);
-        }
-        #[cfg(target_os = "linux")]
-        {
-            use tao::platform::unix::WindowExtUnix;
-            let _ = w.set_skip_taskbar(skip);
-        }
-        let _ = (w, skip);
-    });
+    op(WindowOp::SkipTaskbar(skip));
 }
 /// Let mouse events through the window to what is behind it.
 pub fn click_through(through: bool) {
-    with(move |w| {
-        let _ = w.set_ignore_cursor_events(through);
-    });
+    op(WindowOp::ClickThrough(through));
+}
+
+/// What a [`WindowOp`] does to a tao window.
+#[cfg(feature = "webview")]
+pub(crate) fn on_tao(w: &tao::window::Window, op: WindowOp) {
+    use tao::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
+    match op {
+        WindowOp::Title(title) => w.set_title(&title),
+        WindowOp::Size(width, height) => w.set_inner_size(LogicalSize::new(width, height)),
+        WindowOp::Position(x, y) => w.set_outer_position(LogicalPosition::new(x, y)),
+        WindowOp::MinSize(size) => w.set_min_inner_size(size.map(|(a, b)| LogicalSize::new(a, b))),
+        WindowOp::MaxSize(size) => w.set_max_inner_size(size.map(|(a, b)| LogicalSize::new(a, b))),
+        WindowOp::Resizable(resizable) => w.set_resizable(resizable),
+        WindowOp::Center => {
+            if let Some(monitor) = w.current_monitor() {
+                let (m, s) = (monitor.size(), w.outer_size());
+                let origin = monitor.position();
+                w.set_outer_position(PhysicalPosition::new(
+                    origin.x + (m.width as i32 - s.width as i32) / 2,
+                    origin.y + (m.height as i32 - s.height as i32) / 2,
+                ));
+            }
+        }
+        WindowOp::Focus => w.set_focus(),
+        WindowOp::Visible(on) => w.set_visible(on),
+        WindowOp::SkipTaskbar(skip) => {
+            #[cfg(windows)]
+            {
+                use tao::platform::windows::WindowExtWindows;
+                let _ = w.set_skip_taskbar(skip);
+            }
+            #[cfg(target_os = "linux")]
+            {
+                use tao::platform::unix::WindowExtUnix;
+                let _ = w.set_skip_taskbar(skip);
+            }
+            let _ = skip;
+        }
+        WindowOp::ClickThrough(through) => {
+            let _ = w.set_ignore_cursor_events(through);
+        }
+        // Routed to the loop by `host::window_op` before this.
+        WindowOp::Order(_) | WindowOp::Print => {}
+    }
 }
 
 /// What happened to the window.

@@ -1,6 +1,6 @@
 ---
 title: "Introduction"
-description: "Native software, written in Rust, drawn by a browser engine."
+description: "Native software, written in Rust, drawn by rustx itself or by the system's web view."
 ---
 
 Components are written in `.rsx` files — the syntax of JSX,
@@ -11,14 +11,23 @@ macro, no `store::`. <Brand name="npm" /> libraries
 `.rsx` itself. The `main.rs` of a project
 is four lines, because the ceremony is the framework's job.
 
-<Brand name="rust" /> and <Brand name="react" /> meet in one window: your Rust runs in the application's process, React in the
-system webview's page. An `onClick` runs your Rust closure, and props cross the
-boundary as JSON.
+<Brand name="rust" /> and <Brand name="react" /> meet in one window. By default
+rustx draws that window **itself**: HTML and CSS through Blitz (Stylo, Taffy,
+Parley), pixels through Vello, and React with the other npm libraries in an
+embedded JavaScript engine, QuickJS-NG, all in one process. The system's web
+view (WebView2, WKWebView, WebKitGTK) is the other engine, one Cargo feature
+away, for pages that need a whole browser. An `onClick` runs your Rust
+closure, and props cross to a library component as JSON. See
+[engines](/docs/getting-started/engines).
 
 <Callout title="Status">
-Windows is written and measured. macOS and Linux compile and refuse by
-naming the file they are missing. The version is `0.5.0`, on crates.io: the API may
-still change.
+The workspace is at `0.6.0`, and the API may still change. The native engine is
+the default and is run on Linux, in CI, headless, against every example
+application; nobody has run it on Windows or macOS yet. The webview engine is
+written and measured on Windows, and run on Ubuntu and macOS runners in CI.
+`rustx-os` is complete on Windows; on macOS and Linux most capabilities are
+written, and those that are not refuse by naming the platform. See
+[platforms](/docs/the-system/platforms) and [what's left](/docs/whats-left).
 </Callout>
 
 ## Where to start
@@ -30,7 +39,14 @@ still change.
 - [State](/docs/getting-started/state) — a `let mut`, and where it sits sets its
   scope;
 - [Routes](/docs/getting-started/routes) — the `app/` folder, in the
-  manner of Next.
+  manner of Next;
+- [Engines](/docs/getting-started/engines) — native or webview, and what each
+  one draws;
+- [Every default](/docs/getting-started/defaults) — what you get when you say
+  nothing;
+- [Styling](/docs/getting-started/styling), [fonts](/docs/getting-started/fonts)
+  and [themes](/docs/getting-started/themes) — CSS, `@font-face`, dark mode and
+  a theme switch.
 
 Then, by topic:
 
@@ -43,8 +59,9 @@ Then, by topic:
   shadcn, Tailwind, props that cross;
 - [The system](/docs/the-system) — the clipboard, dialogs, the
   system tray, shortcuts, dropped files;
-- [Tooling](/docs/tooling) — the commands, the editor, troubleshooting,
-  contributing.
+- [Tooling](/docs/tooling) — the commands, the editor,
+  [Cargo features](/docs/tooling/features),
+  [headless testing](/docs/tooling/headless), troubleshooting, contributing.
 
 ## What it looks like
 

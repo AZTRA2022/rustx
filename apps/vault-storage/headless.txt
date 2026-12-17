@@ -1,0 +1,4 @@
+# Run by scripts/headless.sh: the native engine, no window.
+# 200 clicks on whatever a person could click, the same ones every run.
+frames 3
+monkey 200

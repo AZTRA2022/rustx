@@ -8,27 +8,37 @@ nor place an icon next to the clock.
 This is what `rustx-os` does, and it is written in a page like the rest.
 
 ```rust
-use rustx::{autostart, clipboard, data, devices, dialog, instance, menu, notify, shortcut, terminal, tray, update};
+use rustx::{clipboard, dialog, notify, tray, shortcut, data, update};
 ```
 
-Those are on the facade under a short name, so a page writes
-`clipboard::text()` without declaring anything in its `Cargo.toml`.
-[`data`](/docs/the-system/app-data) and
-[`update`](/docs/tooling/packaging) are there and not under `rustx::os`
-for one reason: they need the application's own name and version, which
-the facade already knows and the layer below it does not.
+Every system module is on the facade under its own short name, so a page writes
+`clipboard::text()` without declaring anything in its `Cargo.toml`:
+`about`, `attention`, `audio`, `autostart`, `bluetooth`, `capture`,
+`clipboard`, `color`, `devices`, `dialog`, `instance`, `menu`, `net`,
+`notify`, `print`, `screen`, `secret`, `shell`, `shortcut`, `system`,
+`terminal`, `tray`. [`data`](/docs/the-system/app-data) and
+[`update`](/docs/tooling/packaging) are the facade's own: they need the
+application's name and version, which the facade knows and the layer below
+it does not.
 
-The other capabilities are reached through `rustx::os`:
+`rustx::os` is the whole layer, `rustx-os`, under one name. Three of its
+modules are reached only through it:
 
-```rust
-use rustx::os::{about, attention, audio, bluetooth, capture, color, net, print, screen, secret, shell, system};
-```
+| | |
+|---|---|
+| `rustx::os::window` | the window as the system knows it. `rustx::window` is the name the **page** uses to command its own window, and two things cannot carry one name |
+| `rustx::os::blocking`, `rustx::os::patience` | for code that calls these modules, not for a page |
 
-Same crate, same error type; only the path is longer, because
-`rustx::window` is the name the **page** uses to command its own window
-and `rustx::os::window` is the window as the system knows it. See
-[platforms](/docs/the-system/platforms) for which of these does anything
-on which operating system.
+`rustx::os::clipboard` and `rustx::clipboard` are the same module; older pages
+of this documentation write the longer path, and both compile. See
+[platforms](/docs/the-system/platforms) for which of these does anything on
+which operating system.
+
+The system modules do not depend on the [engine](/docs/getting-started/engines):
+they behave the same whether the window is native or a web view. In a
+[headless run](/docs/tooling/headless), dialogs answer "cancelled",
+notifications are not shown, the clipboard is the process's own, and
+installing, updating and restarting are refused.
 
 ## Two rules, for the whole module
 

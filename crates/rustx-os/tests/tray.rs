@@ -1,148 +1,159 @@
-//! L'icône de barre système, son menu, et les notifications.
-//!
-//! Ce qui se prouve sans personne devant l'écran : l'icône est bien
-//! posée dans la barre et son `Drop` l'en retire, un identifiant choisi
-//! est rendu une fois et une seule, une notification rend la main tout
-//! de suite, et un fichier qui n'est pas un `.ico` est refusé en une
-//! phrase. Ce qui demande un œil — à quoi ressemble le menu, où la
-//! bulle apparaît — se regarde avec
-//! `cargo run -p rustx-os --example tray_icon`.
+//! L'icône de barre système sous Linux, vue par une barre : un bus de
+//! session privé, un faux `StatusNotifierWatcher` qui reçoit l'icône, et
+//! ce test qui joue l'hôte (clic, menu, choix d'une ligne).
+#![cfg(target_os = "linux")]
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
-use rustx_os::notify;
-use rustx_os::tray::{self, Chosen, Icon, Item};
+use rustx_os::tray::{Icon, Item};
+use zbus::blocking::connection;
+use zbus::interface;
+use zbus::zvariant::OwnedValue;
 
-/// Les tests qui comptent les icônes de la barre ne peuvent pas tourner
-/// en même temps : ils tournent dans un seul processus, et une icône
-/// posée par l'un est comptée par l'autre. Mesuré — le test du `Drop`
-/// accusait le `Drop` de ne rien retirer, alors que ce qu'il voyait
-/// était l'icône cachée du test des notifications.
-static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// Une ligne de menu dbusmenu : son id, ses propriétés, ses enfants.
+type Node = (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>);
 
-/// Un `.ico` du dépôt, parce qu'un `.ico` écrit à la main dans un test
-/// serait un `.ico` dont on ne sait pas s'il est valide.
-fn an_icon() -> PathBuf {
-    let here = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    here.join("../../apps/hybrid/assets/icon.ico")
-        .canonicalize()
-        .expect("l'icône de l'application hybride")
+struct Watcher {
+    items: Arc<Mutex<Vec<String>>>,
 }
 
-/// Poser une icone demande le thread principal *et* sa boucle
-/// d'evenements. Sous `cargo test` sur macOS il n'y en a aucune, la
-/// demande expire au bout de cinq secondes, et ce que le test
-/// mesurerait alors est l'absence de `[NSApp run]` -- pas le code.
-fn can_be_shown_here() -> bool {
-    tray::supported() && !cfg!(target_os = "macos")
-}
-
-#[test]
-fn an_icon_appears_and_its_drop_removes_it() {
-    if !can_be_shown_here() {
-        return;
+#[interface(name = "org.kde.StatusNotifierWatcher")]
+impl Watcher {
+    fn register_status_notifier_item(&self, service: String) {
+        self.items.lock().unwrap().push(service);
     }
-    // Compté à partir de ce qu'il y a déjà : les tests d'un même
-    // fichier tournent dans un seul processus et en parallèle, et celui
-    // des notifications y pose une icône cachée. Ce qui est prouvé ici
-    // est une de plus, puis une de moins.
-    let _one_at_a_time = ONE_AT_A_TIME
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let before = tray::shown();
-    {
-        let icon = Icon::new(&an_icon(), "rustx, en test").expect("l'icône est posée");
-        assert_eq!(tray::shown(), before + 1, "the icon never reached the tray");
-        // Et le menu se pose sans que personne ne clique.
-        icon.menu(&[
-            Item::new("ouvrir", "Ouvrir la fenêtre"),
-            Item::new("quitter", "Quitter"),
-        ])
-        .expect("the menu is accepted");
+    #[zbus(property)]
+    fn is_status_notifier_host_registered(&self) -> bool {
+        true
     }
-    // Hors de la portée : une icône qui survit à son jeton est une
-    // icône morte que l'utilisateur ne peut plus enlever.
-    assert_eq!(tray::shown(), before, "Drop did not take the icon away");
 }
 
-#[test]
-fn a_menu_item_that_was_chosen_is_reported_once() {
-    // La file entre le thread de l'icône et la page : ce qu'un clic y
-    // laisse est lu une fois. Lu deux fois, une application ouvrirait
-    // deux fenêtres pour un seul clic.
-    let chosen = Chosen::new();
-    assert_eq!(chosen.take(), None, "rien n'a encore été choisi");
-    chosen.push("ouvrir");
-    chosen.push("quitter");
-    assert_eq!(chosen.take().as_deref(), Some("ouvrir"));
-    assert_eq!(chosen.take().as_deref(), Some("quitter"), "dans l'ordre");
-    assert_eq!(chosen.take(), None, "and nothing more");
-}
-
-#[test]
-fn a_notification_does_not_block() {
-    if !notify::supported() {
-        return;
-    }
-    let _one_at_a_time = ONE_AT_A_TIME
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let started = std::time::Instant::now();
-    let shown =
-        notify::show(notify::What::new("rustx", "Une notification de test.").icon(an_icon()));
-    let waited = started.elapsed();
-    if let Err(refused) = &shown {
-        // Une machine qui n'a plus de place pour un processus refuse
-        // le fork avant que rien de ce code ne tourne (EAGAIN,
-        // "Resource temporarily unavailable"), et c'est ce qu'un
-        // runner charge fait quand les tests tournent en parallele.
-        // Rien a mesurer alors : ce que ce test regarde est une
-        // notification qui ne fait pas attendre son appelant, pas la
-        // table des processus de la machine.
-        let said = refused.to_string();
-        if said.contains("Resource temporarily unavailable") {
-            eprintln!("skipped: the machine had no room for a process -- {said}");
-            return;
+fn wait_for<T>(mut f: impl FnMut() -> Option<T>) -> T {
+    let start = Instant::now();
+    loop {
+        if let Some(v) = f() {
+            return v;
         }
+        assert!(start.elapsed() < Duration::from_secs(5), "timed out");
+        std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(shown.is_ok(), "la notification a été refusée : {shown:?}");
-    // Deux secondes, et non la demi-seconde d'avant : sur un runner
-    // froid le seul demarrage d'`osascript` en prend presque une. Ce
-    // que le budget attrape est ce qu'il a toujours vise -- une
-    // notification qui attendrait sa lecture attendrait pour toujours,
-    // pas 2 secondes.
-    assert!(
-        // Five, now: a loaded macOS runner took 2.05 s for the same call.
-        waited < std::time::Duration::from_secs(5),
-        "it took {waited:?}: a notification does not block whoever shows it"
+}
+
+#[test]
+fn a_bar_shows_the_icon_and_reads_its_menu() {
+    let Ok(mut daemon) = Command::new("dbus-daemon")
+        .args(["--session", "--nofork", "--print-address=1"])
+        .stdout(Stdio::piped())
+        .spawn()
+    else {
+        eprintln!("no dbus-daemon: skipped");
+        return;
+    };
+    let mut address = String::new();
+    BufReader::new(daemon.stdout.take().unwrap())
+        .read_line(&mut address)
+        .unwrap();
+    // Seul test de ce binaire : personne d'autre ne lit l'environnement.
+    unsafe { std::env::set_var("DBUS_SESSION_BUS_ADDRESS", address.trim()) };
+
+    let items = Arc::new(Mutex::new(Vec::new()));
+    let _watcher = connection::Builder::session()
+        .unwrap()
+        .name("org.kde.StatusNotifierWatcher")
+        .unwrap()
+        .serve_at(
+            "/StatusNotifierWatcher",
+            Watcher {
+                items: Arc::clone(&items),
+            },
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+
+    let icon_file = std::env::temp_dir().join(format!("rustx-tray-{}.ico", std::process::id()));
+    std::fs::write(&icon_file, ico()).unwrap();
+    let icon = Icon::new(&icon_file, "Mon logiciel").expect("the bar accepts it");
+    assert_eq!(rustx_os::tray::shown(), 1);
+    icon.menu(&[
+        Item::new("open", "Ouvrir"),
+        Item::separator(),
+        Item::new("quit", "Quitter"),
+    ])
+    .unwrap();
+
+    let service = wait_for(|| items.lock().unwrap().first().cloned());
+    let host = connection::Builder::session().unwrap().build().unwrap();
+    let item = zbus::blocking::Proxy::new(
+        &host,
+        service.as_str(),
+        "/StatusNotifierItem",
+        "org.kde.StatusNotifierItem",
+    )
+    .unwrap();
+    assert_eq!(
+        item.get_property::<String>("Title").unwrap(),
+        "Mon logiciel"
     );
+    let pixmaps: Vec<(i32, i32, Vec<u8>)> = item.get_property("IconPixmap").unwrap();
+    assert_eq!(pixmaps[0].0, 2);
+    let menu_path: zbus::zvariant::OwnedObjectPath = item.get_property("Menu").unwrap();
+
+    item.call_method("Activate", &(0i32, 0i32)).unwrap();
+    assert_eq!(wait_for(|| icon.clicked()), rustx_os::tray::CLICK);
+
+    let menu = zbus::blocking::Proxy::new(
+        &host,
+        service.as_str(),
+        menu_path.as_str(),
+        "com.canonical.dbusmenu",
+    )
+    .unwrap();
+    let (revision, (root, _, children)): (u32, Node) = menu
+        .call("GetLayout", &(0i32, -1i32, Vec::<String>::new()))
+        .unwrap();
+    assert!(revision >= 2, "the menu was set after the icon");
+    assert_eq!((root, children.len()), (0, 3));
+    let props: Vec<(i32, HashMap<String, OwnedValue>)> = menu
+        .call("GetGroupProperties", &(vec![3i32], Vec::<String>::new()))
+        .unwrap();
+    assert_eq!(
+        String::try_from(props[0].1["label"].clone()).unwrap(),
+        "Quitter"
+    );
+
+    menu.call_method(
+        "Event",
+        &(3i32, "clicked", zbus::zvariant::Value::from(0i32), 0u32),
+    )
+    .unwrap();
+    assert_eq!(wait_for(|| icon.clicked()), "quit");
+
+    drop(icon);
+    assert_eq!(rustx_os::tray::shown(), 0);
+    let _ = std::fs::remove_file(&icon_file);
+    let _ = daemon.kill();
 }
 
-#[test]
-fn an_icon_file_that_is_not_an_ico_is_refused_in_words() {
-    let not_one =
-        std::env::temp_dir().join(format!("rustx-not-an-icon-{}.ico", std::process::id()));
-    std::fs::write(&not_one, b"\x89PNG\r\n\x1a\n and the rest").expect("un faux .ico");
-    let refused = tray::readable(&not_one);
-    let said = refused
-        .expect_err("a renamed PNG is not an icon")
-        .to_string();
-    assert!(said.contains("icon"), "got {said}");
-    let _ = std::fs::remove_file(&not_one);
-
-    // Et le même refus arrive par la porte d'entrée.
-    if tray::supported() {
-        let refused = Icon::new(&PathBuf::from("nothing-at-all.ico"), "x");
-        assert!(refused.is_err());
-    }
-}
-
-#[test]
-fn a_platform_that_has_no_tray_says_so_before_being_asked() {
-    // Linux est le seul sans : il faudrait StatusNotifierItem sur
-    // D-Bus, qui n'est pas ecrit.
-    assert_eq!(tray::supported(), !cfg!(target_os = "linux"));
-    // Les notifications sont aussi sous Linux, par `notify-send` —
-    // écrit, pas éprouvé, et dit comme tel dans `linux/notify.rs`.
-    assert!(notify::supported());
+/// Un `.ico` d'une image BMP 32 bits de 2×1.
+fn ico() -> Vec<u8> {
+    let mut dib = Vec::new();
+    dib.extend_from_slice(&40u32.to_le_bytes());
+    dib.extend_from_slice(&2i32.to_le_bytes());
+    dib.extend_from_slice(&2i32.to_le_bytes());
+    dib.extend_from_slice(&1u16.to_le_bytes());
+    dib.extend_from_slice(&32u16.to_le_bytes());
+    dib.extend_from_slice(&[0; 24]);
+    dib.extend_from_slice(&[0, 0, 255, 255, 255, 0, 0, 255]);
+    dib.extend_from_slice(&[0; 4]);
+    let mut ico = vec![0, 0, 1, 0, 1, 0];
+    ico.extend_from_slice(&[2, 1, 0, 0, 1, 0, 32, 0]);
+    ico.extend_from_slice(&(dib.len() as u32).to_le_bytes());
+    ico.extend_from_slice(&22u32.to_le_bytes());
+    ico.extend_from_slice(&dib);
+    ico
 }

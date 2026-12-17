@@ -166,18 +166,33 @@ pub fn supported() -> bool {
 /// `let Ok(paths) = dialog::open(…) else { return; }` et se comporte
 /// juste.
 pub fn open(ask: Ask) -> Result<Vec<PathBuf>, DialogError> {
+    // A run with no window: nobody is there to answer, so it is closed.
+    if std::env::var_os("RUSTX_HEADLESS").is_some() {
+        eprintln!("rustx headless: would ask with a file dialog (cancelled)");
+        return Err(DialogError::Cancelled);
+    }
     crate::blocking::waiting("a file dialog");
     crate::platform::dialog::open(&ask)
 }
 
 /// Demander où écrire un fichier.
 pub fn save(ask: Ask) -> Result<PathBuf, DialogError> {
+    // A run with no window: nobody is there to answer, so it is closed.
+    if std::env::var_os("RUSTX_HEADLESS").is_some() {
+        eprintln!("rustx headless: would ask with a file dialog (cancelled)");
+        return Err(DialogError::Cancelled);
+    }
     crate::blocking::waiting("a file dialog");
     crate::platform::dialog::save(&ask)
 }
 
 /// Demander un dossier.
 pub fn folder(ask: Ask) -> Result<PathBuf, DialogError> {
+    // A run with no window: nobody is there to answer, so it is closed.
+    if std::env::var_os("RUSTX_HEADLESS").is_some() {
+        eprintln!("rustx headless: would ask with a folder dialog (cancelled)");
+        return Err(DialogError::Cancelled);
+    }
     crate::blocking::waiting("a folder dialog");
     crate::platform::dialog::folder(&ask)
 }

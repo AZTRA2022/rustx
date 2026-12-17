@@ -11,7 +11,11 @@ print::silently(&label)?;        // straight to the default printer
 let all = print::printers()?;    // the default first
 ```
 
-`print` is reached through `rustx::os` — see
+These print **files**, through the system, and work under either engine.
+Printing the **window's page** (`window::print()`, the web view's own print
+dialog) is the webview engine's: in a native window it does nothing.
+
+`print` is on the facade as `rustx::print`, and under `rustx::os` too — see
 [the system](/docs/the-system).
 
 ## It prints a file, not the page

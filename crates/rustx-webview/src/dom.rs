@@ -95,6 +95,10 @@ pub(crate) fn acknowledge(node: u64, seq: u64) {
 
 /// Everything written since the last call, as the text of a JSON list, or
 /// `None` when nothing was written.
+pub(crate) fn take_op_list() -> Vec<Json> {
+    OPS.with(|ops| std::mem::take(&mut *ops.borrow_mut()))
+}
+
 pub(crate) fn take_ops() -> Option<String> {
     let ops = OPS.with(|ops| std::mem::take(&mut *ops.borrow_mut()));
     (!ops.is_empty()).then(|| Json::Array(ops).to_string())

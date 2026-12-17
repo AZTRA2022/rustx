@@ -47,7 +47,17 @@ const Viewport = forwardRef<ViewportHandle, ViewportProps>(function Viewport(pro
 
   useEffect(() => {
     const el = mount.current!
-    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
+    // A machine with no WebGL (a virtual machine, a remote desktop, no GL
+    // driver) still gets the rest of the application, and is told why the
+    // preview is empty.
+    let renderer: THREE.WebGLRenderer
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
+    } catch {
+      el.textContent = "3D preview unavailable: this machine gives no WebGL context."
+      el.className = "absolute inset-0 grid place-items-center text-sm text-muted-foreground"
+      return
+    }
     renderer.shadowMap.enabled = true
     el.appendChild(renderer.domElement)
     renderer.domElement.className = "block size-full"

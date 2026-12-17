@@ -1041,7 +1041,7 @@ fn linux(read: &build::Project, folder: &Path, binary: &str, pages: &Pages) -> M
         maintainer: maintainer(&read.about.publisher),
         description: described(read),
         architecture: deb::architecture().to_string(),
-        depends: deb::WEBVIEW_NEEDS.to_string(),
+        depends: deb::needs_of(&folder.join(binary)).to_string(),
         section: "utils".to_string(),
         homepage: String::new(),
         files,
