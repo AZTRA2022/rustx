@@ -255,22 +255,26 @@ pub(crate) fn declare_permissions(names: Vec<String>) {
     PERMISSIONS.with(|held| *held.borrow_mut() = names);
 }
 
-thread_local! {
-    static UPDATES: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
-}
+/// Where the releases are (`Config::updates`): for the whole process, since
+/// the check runs in a `task`, on another thread than the one that set it.
+static UPDATES: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
 
 pub(crate) fn declare_updates(repository: Option<String>) {
-    UPDATES.with(|held| *held.borrow_mut() = repository);
+    if let Ok(mut held) = UPDATES.write() {
+        *held = repository;
+    }
 }
 
 /// Whether the application said where its releases are (`Config::updates`).
 pub fn updates_known() -> bool {
-    UPDATES.with(|held| held.borrow().is_some())
+    UPDATES.read().is_ok_and(|held| held.is_some())
 }
 
 fn repository() -> Result<String, String> {
     UPDATES
-        .with(|held| held.borrow().clone())
+        .read()
+        .ok()
+        .and_then(|held| held.clone())
         .ok_or_else(|| "this application did not say where its releases are".to_string())
 }
 

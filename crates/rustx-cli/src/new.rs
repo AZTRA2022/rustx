@@ -31,6 +31,7 @@ pub fn write(name: &str, into: &Path) -> Result<Vec<PathBuf>, String> {
         (root.join("src").join("main.rs"), main_for(name)),
         (root.join("app").join("page.rsx"), page()),
         (root.join(".gitignore"), ignored()),
+        (root.join(".cargo").join("config.toml"), cargo_config()),
         (root.join("assets").join("readme.md"), assets_note()),
         (root.join("package.json"), package_json(name)),
         (root.join("tsconfig.json"), tsconfig()),
@@ -592,5 +593,15 @@ fn assets_note() -> String {
     "What the window needs and the pages use: an `icon.ico`, images, a\n\
      stylesheet. `Config::new(\"…\").icon(\"assets/icon.ico\")` names the\n\
      icon; nothing else here has to be declared.\n"
+        .to_string()
+}
+
+/// Windows gives the main thread 1 MB of stack, where the native engine runs
+/// the page's JavaScript and Stylo: 8 MB, as on Linux and macOS.
+fn cargo_config() -> String {
+    "[target.'cfg(all(windows, target_env = \"msvc\"))']\n\
+     rustflags = [\"-C\", \"link-arg=/STACK:8388608\"]\n\n\
+     [target.'cfg(all(windows, target_env = \"gnu\"))']\n\
+     rustflags = [\"-C\", \"link-arg=-Wl,--stack,8388608\"]\n"
         .to_string()
 }

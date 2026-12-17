@@ -1,0 +1,8 @@
+# Windows gives the main thread 1 MB of stack; the native engine runs the
+# page's JavaScript (QuickJS, up to 1 MB of its own) and Stylo on that
+# thread, and React with Radix overflowed it. Linux and macOS give 8 MB.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "link-arg=/STACK:8388608"]
+
+[target.'cfg(all(windows, target_env = "gnu"))']
+rustflags = ["-C", "link-arg=-Wl,--stack,8388608"]

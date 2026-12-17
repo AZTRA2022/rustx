@@ -1,5 +1,5 @@
 //! The window's host: what every engine shares (the configuration, the hooks,
-//! the frame requests), and the webview engine itself in [`webview`] (feature
+//! the frame requests), and the webview engine itself in `host::webview` (feature
 //! `webview`, on by default). Another engine plugs in through [`crate::engine`].
 
 use std::convert::Infallible;
