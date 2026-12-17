@@ -123,6 +123,7 @@ impl WindowRenderer for LeanRenderer {
         if self.active.is_none() {
             return;
         }
+        crate::latency::paint_begun();
         let started = std::time::Instant::now();
         let scene = crate::damage::record(self.width, self.height, |p| {
             draw_fn(p);
@@ -134,6 +135,7 @@ impl WindowRenderer for LeanRenderer {
             #[cfg(feature = "gpu")]
             Some(Backend::Gpu(gpu)) => {
                 let drawn = gpu.draw(scene, self.width, self.height);
+                crate::latency::presented(std::time::Instant::now(), drawn);
                 if drawn {
                     STILL_FRAMES.store(0, std::sync::atomic::Ordering::Relaxed);
                 } else {
@@ -208,6 +210,8 @@ impl WindowRenderer for LeanRenderer {
         } else {
             STILL_FRAMES.store(0, std::sync::atomic::Ordering::Relaxed);
         }
+        let raster_done = std::time::Instant::now();
+        let changed = !matches!(painted, Painted::Nothing);
         match painted {
             Painted::Nothing => {}
             Painted::Whole(_) => {
@@ -234,6 +238,7 @@ impl WindowRenderer for LeanRenderer {
                 let _ = buffer.present_with_damage(&[damage]);
             }
         }
+        crate::latency::presented(raster_done, changed);
     }
 }
 

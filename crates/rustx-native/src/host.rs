@@ -198,6 +198,12 @@ const FRAME: Duration = Duration::from_micros(16_600);
 const STILL_GAP: Duration = Duration::from_millis(250);
 const STILL_AFTER: u32 = 6;
 
+/// Whether a redraw asked for at `now` waits: the window was last painted
+/// at `last`, and paints are at least `gap` apart.
+fn hold(now: Instant, last: Instant, gap: Duration) -> bool {
+    now < last + gap
+}
+
 impl Shell {
     /// The shortest time before the next paint: a frame, or `STILL_GAP` for
     /// an animation that shows nothing, unless a person or the page asked.
@@ -226,6 +232,7 @@ impl Shell {
                 view.request_redraw();
             }
         }
+        crate::latency::frame_ran();
     }
 }
 
@@ -279,7 +286,8 @@ impl ApplicationHandler for Shell {
             let now = Instant::now();
             let gap = self.gap();
             let slot = self.paced.entry(window_id).or_insert((now - gap, false));
-            if now < slot.0 + gap {
+            if hold(now, slot.0, gap) {
+                crate::latency::held();
                 slot.1 = true;
                 return;
             }
@@ -288,6 +296,12 @@ impl ApplicationHandler for Shell {
         } else {
             // Input, a resize, focus: the next frame is for a person.
             self.urgent = true;
+            match event {
+                WindowEvent::PointerButton { .. } => crate::latency::input("click"),
+                WindowEvent::KeyboardInput { .. } => crate::latency::input("key"),
+                WindowEvent::MouseWheel { .. } => crate::latency::input("wheel"),
+                _ => {}
+            }
         }
         if self.remember
             && matches!(
@@ -483,4 +497,23 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
         .run_app(Box::new(shell))
         .map_err(|e| HostError(format!("the native window could not run: {e}")))?;
     std::process::exit(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_redraw_sooner_than_a_frame_after_a_paint_waits() {
+        let last = Instant::now();
+        assert!(hold(last + Duration::from_millis(5), last, FRAME));
+        assert!(!hold(last + FRAME, last, FRAME));
+    }
+
+    #[test]
+    fn an_animation_nobody_sees_waits_a_quarter_second() {
+        let last = Instant::now();
+        assert!(hold(last + Duration::from_millis(100), last, STILL_GAP));
+        assert!(!hold(last + STILL_GAP, last, STILL_GAP));
+    }
 }
