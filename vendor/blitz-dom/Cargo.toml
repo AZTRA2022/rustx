@@ -12,7 +12,7 @@
 [package]
 edition = "2024"
 rust-version = "1.96.0"
-name = "blitz-dom"
+name = "rustx-blitz-dom"
 version = "0.3.0-beta.7"
 build = false
 autolib = false
@@ -20,12 +20,11 @@ autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
-description = "Blitz DOM implementation"
-documentation = "https://docs.rs/blitz-dom"
+description = "Blitz DOM implementation (fork for rustx: see vendor/README.md in the rustx repository)"
 readme = false
 categories = ["gui"]
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/dioxuslabs/blitz"
+repository = "https://github.com/AZTRA2022/rustx"
 resolver = "2"
 
 [features]
@@ -187,6 +186,8 @@ version = "0.25.0"
 package = "stylo_traits"
 
 [dependencies.stylo_taffy]
+package = "rustx-stylo-taffy"
+path = "../stylo_taffy"
 version = "=0.3.0-beta.7"
 features = ["default"]
 default-features = false
@@ -196,6 +197,8 @@ version = "0.16.2"
 optional = true
 
 [dependencies.taffy]
+package = "rustx-taffy"
+path = "../taffy"
 version = "0.16.1"
 features = [
     "std",

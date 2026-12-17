@@ -12,7 +12,7 @@
 [package]
 edition = "2024"
 rust-version = "1.85"
-name = "taffy"
+name = "rustx-taffy"
 version = "0.16.1"
 authors = [
     "Alice Cecile <alice.i.cecile@gmail.com>",
@@ -25,13 +25,14 @@ include = [
     "examples/**/*",
     "Cargo.toml",
     "README.md",
+    "LICENSE",
 ]
 autolib = false
 autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
-description = "A flexible UI layout library "
+description = "A flexible UI layout library  (fork for rustx: see vendor/README.md in the rustx repository)"
 readme = "README.md"
 keywords = [
     "cross-platform",
@@ -42,7 +43,7 @@ keywords = [
 ]
 categories = ["gui"]
 license = "MIT"
-repository = "https://github.com/DioxusLabs/taffy"
+repository = "https://github.com/AZTRA2022/rustx"
 
 [package.metadata.docs.rs]
 all-features = true

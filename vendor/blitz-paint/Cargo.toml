@@ -12,7 +12,7 @@
 [package]
 edition = "2024"
 rust-version = "1.96.0"
-name = "blitz-paint"
+name = "rustx-blitz-paint"
 version = "0.3.0-beta.7"
 build = false
 autolib = false
@@ -20,12 +20,11 @@ autobins = false
 autoexamples = false
 autotests = false
 autobenches = false
-description = "Paint a Blitz Document using anyrender"
-documentation = "https://docs.rs/blitz-paint"
+description = "Paint a Blitz Document using anyrender (fork for rustx: see vendor/README.md in the rustx repository)"
 readme = false
 categories = ["gui"]
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/dioxuslabs/blitz"
+repository = "https://github.com/AZTRA2022/rustx"
 resolver = "2"
 
 [features]
@@ -59,6 +58,8 @@ optional = true
 default-features = false
 
 [dependencies.blitz-dom]
+package = "rustx-blitz-dom"
+path = "../blitz-dom"
 version = "=0.3.0-beta.7"
 default-features = false
 
@@ -99,6 +100,8 @@ version = "0.25.0"
 package = "stylo"
 
 [dependencies.taffy]
+package = "rustx-taffy"
+path = "../taffy"
 version = "0.16.1"
 features = [
     "std",

@@ -14,8 +14,3 @@ codegen-units = 1
 strip = true
 
 # The engine's own patches, as the workspace applies them.
-[patch.crates-io]
-taffy = { path = "../../vendor/taffy" }
-blitz-dom = { path = "../../vendor/blitz-dom" }
-blitz-paint = { path = "../../vendor/blitz-paint" }
-vello_cpu = { path = "../../vendor/vello_cpu" }

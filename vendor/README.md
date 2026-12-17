@@ -1,5 +1,21 @@
 # Patched dependencies
 
+A `[patch]` does not travel with a published crate, so the crates below are
+published under their own names, with upstream's library names and versions:
+
+| upstream | published as | changed |
+|---|---|---|
+| taffy 0.16.1 | `rustx-taffy` | yes (below) |
+| blitz-dom 0.3.0-beta.7 | `rustx-blitz-dom` | yes (below) |
+| blitz-paint 0.3.0-beta.7 | `rustx-blitz-paint` | yes (below) |
+| vello_cpu 0.5.0 | `rustx-vello-cpu` | yes (below) |
+| stylo_taffy, blitz-html, blitz-shell 0.3.0-beta.7 | `rustx-stylo-taffy`, `rustx-blitz-html`, `rustx-blitz-shell` | only their manifest: they depend on the forks above |
+| anyrender_vello_cpu 0.20.0 | `rustx-anyrender-vello-cpu` | only its manifest |
+
+Each keeps upstream's licence files. Publish them in that order (a crate after
+what it depends on): taffy, stylo_taffy, blitz-dom, blitz-html, blitz-paint,
+blitz-shell, vello_cpu, anyrender_vello_cpu.
+
 ## taffy 0.16.1
 
 One change, in `src/compute/grid/track_sizing.rs` (`track_sizing_algorithm`,

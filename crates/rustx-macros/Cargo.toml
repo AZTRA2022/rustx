@@ -21,4 +21,4 @@ path = "src/lib.rs"
 [dependencies]
 proc-macro2 = "1"
 quote = "1"
-rustx-compiler = { path = "../rustx-compiler", version = "0.5.3" }
+rustx-compiler = { path = "../rustx-compiler", version = "0.6.0" }

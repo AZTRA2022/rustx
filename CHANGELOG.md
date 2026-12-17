@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.0
+
+### Added
+
+- **`native-core`**: the native engine without the JS engine, WebGL and audio, for an application made only of `.rsx` (15 MB binary, 27 MB resident for a counter).
+- `RUSTX_PROBE_DIR=<dir>`: a script written to `<dir>/in.js` is run in the open window, its result on stderr. `RUSTX_JS_PROFILE=1` also counts the layouts a script forced.
+
+### Changed
+
+- **The native engine is drawn with rustx's forks, published**: `rustx-taffy`, `rustx-stylo-taffy`, `rustx-blitz-dom`, `rustx-blitz-html`, `rustx-blitz-paint`, `rustx-blitz-shell`, `rustx-vello-cpu`, `rustx-anyrender-vello-cpu` (vendor/README.md). A `[patch.crates-io]` for any of their upstreams is no longer needed, and no longer applies.
+- **Glyphs are cached in 1024×1024 pages** instead of one 4096×4096 atlas: a native counter falls from 90 MB to 27 MB resident.
+- `media` (GStreamer) is a Linux and macOS feature; on Windows it compiles to nothing.
+- A native `.deb` depends on `libxkbcommon-x11-0`.
+
+### Fixed
+
+- **No slowdown with use**: nodes a page removes are freed (a weak registry, a reaper, a collection when the tree has grown), and an observer left watching nothing no longer keeps what it saw (Radix's `useSize`).
+- **Tooltips and popovers repaint their own place only**: frames are compared command by command (a Myers pairing), not by prefix and suffix; a tooltip costs 4 forced layouts instead of 158.
+- Popovers, menus and selects close on a click elsewhere; `animationend` and `transitionend` reach the page; `scrollIntoView` scrolls nested boxes.
+- A `<script>` in `assets/index.html` runs at start, as in a browser, components or not.
+- An element written in `.rsx` shows its children and attributes to page JavaScript (`innerHTML`, `firstChild`).
+- A second window finds its route in `location.hash`.
+
 ## 0.5.3 (unreleased)
 
 ### Added

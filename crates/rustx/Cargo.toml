@@ -12,16 +12,16 @@ keywords = ["gui", "desktop", "react", "native", "rsx"]
 categories = ["gui", "web-programming"]
 
 [dependencies]
-rustx-dom = { path = "../rustx-dom", version = "0.5.3" }
+rustx-dom = { path = "../rustx-dom", version = "0.6.0" }
 # The system webview. The facade names it `rustx_engine`, so an application and
 # the code the compiler writes need no change.
-rustx-webview = { path = "../rustx-webview", version = "0.5.3", default-features = false }
-rustx-macros = { package = "rustx-macro", path = "../rustx-macros", version = "0.5.3" }
+rustx-webview = { path = "../rustx-webview", version = "0.6.0", default-features = false }
+rustx-macros = { package = "rustx-macro", path = "../rustx-macros", version = "0.6.0" }
 # Ce que le web ne sait pas faire : le presse-papiers, les dialogues, les
 # appareils. Un répertoire par système, à l'intérieur.
-rustx-os = { path = "../rustx-os", version = "0.5.3" }
+rustx-os = { path = "../rustx-os", version = "0.6.0" }
 # The window drawn by rustx itself (Blitz + Vello), instead of the webview.
-rustx-native = { path = "../rustx-native", version = "0.5.3", optional = true, default-features = false }
+rustx-native = { path = "../rustx-native", version = "0.6.0", optional = true, default-features = false }
 # Reexporte, pas utilise : une page ecrit `rustx::time::sleep` et ne
 # nomme jamais tokio dans son `Cargo.toml`. C'est le meme runtime que
 # celui de `rustx-engine`, par la meme version du workspace.
@@ -61,7 +61,7 @@ webview = ["rustx-webview/webview"]
 # Pour lire les exemples du README et les compiler. Un exemple faux dans
 # la documentation est un bug, et le seul moyen de le savoir est de
 # passer le compilateur dessus.
-rustx-compiler = { path = "../rustx-compiler", version = "0.5.3" }
+rustx-compiler = { path = "../rustx-compiler", version = "0.6.0" }
 # Et pour lire ce qu'il en sort. Le transpileur peut emettre du Rust
 # qui ne tient pas -- une accolade de trop, un `else` sans place -- et
 # `rustc` ne peut pas le dire ici, parce que les exemples nomment des

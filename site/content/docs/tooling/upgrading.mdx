@@ -5,8 +5,10 @@ description: "What a version number promises before 1.0, how to move a project t
 
 ## What a version says
 
-The workspace is at `0.5.3`, in `[workspace.package]` of the repository's
-`Cargo.toml`, in one place for all nine crates. A `0.x` version says that
+The workspace is at `0.6.0`, in `[workspace.package]` of the repository's
+`Cargo.toml`, in one place for all nine crates (and the eight `rustx-taffy`,
+`rustx-blitz-*`, `rustx-vello-cpu`... forks the native engine is drawn with,
+which keep their own upstream versions). A `0.x` version says that
 the API may still move. `1.0.0` will say that it will not. What remains to be
 written (macOS, Linux, media, parts of async) will still touch signatures before
 then.
@@ -58,6 +60,31 @@ report.
   system's web view: either way there is nothing to fetch at run time.
 - Rust 1.88 or later is required.
 
+## To 0.6.0
+
+Change `version = "0.5"` to `version = "0.6"` for `rustx-app` (and any other
+rustx crate you name). Nothing in your `.rsx` changes. What a native window
+does differently:
+
+- a `<script>` in `assets/index.html` runs at start, whether or not a
+  library component is mounted, as in a browser;
+- an element written in `.rsx` shows its children and attributes to page
+  JavaScript (`innerHTML`, `firstChild`, `getAttribute`);
+- a second window (`rustx::window::open(...).at("/route")`) finds its route in
+  `location.hash`, as in the webview;
+- the native engine is drawn with Taffy, Blitz and vello_cpu as rustx fixes
+  them, published as `rustx-taffy`, `rustx-blitz-dom`, `rustx-blitz-paint`,
+  `rustx-blitz-html`, `rustx-blitz-shell`, `rustx-stylo-taffy`,
+  `rustx-vello-cpu` and `rustx-anyrender-vello-cpu` (the library names are
+  upstream's: `blitz_dom`, `taffy`...). A project that had a
+  `[patch.crates-io]` for any of them removes it;
+- `native-core` is the native engine without the JS engine, WebGL and audio:
+  `rustx-app = { version = "0.6", default-features = false, features = ["native-core"] }`
+  for an application made only of `.rsx`;
+- `localStorage` is kept in the application's data folder;
+- `media` (GStreamer) is a Linux and macOS feature: on Windows it compiles
+  to nothing.
+
 ## To the native engine (0.5.3)
 
 `rustx-app` now has `default = ["native"]`: a project that depends on it with
@@ -69,7 +96,7 @@ has to change. What can change is what the window does:
 |---|---|
 | is `.rsx` with plain CSS | nothing to do. Check the font: name one on `html` or `body` (see [fonts](/docs/getting-started/fonts)) |
 | styles `.rsx` pages with Tailwind and mounts no npm component | the utility classes do not reach a native window yet: stay on the webview for now (see [styling](/docs/getting-started/styling)) |
-| relies on a `<script>` in `assets/index.html` | it runs only once a library component is mounted |
+| relies on a `<script>` in `assets/index.html` | it runs only once a library component is mounted (from 0.6.0, at start) |
 | calls a server from page JavaScript (`fetch`, a client library) | move the call into Rust (see [the Rust bridge](/docs/javascript-libraries/rust-bridge#network-goes-through-a-native)) |
 | uses `localStorage`, `WebSocket`, a `Worker` or WebGL | stay on the webview |
 | sets `Config::min_size`, `position`, `centered`, `always_on_top`, `remember_window` or `background` | they are not applied when a native window opens |

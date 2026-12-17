@@ -1,0 +1,3 @@
+# Upstream code, kept as upstream wrote it: a diff against it shows
+# only the fixes (README.md).
+disable_all_formatting = true
