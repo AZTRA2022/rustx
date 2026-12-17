@@ -52,6 +52,9 @@ audio = ["js", "rustx-native?/audio"]
 media = ["native", "rustx-native/media"]
 # The native engine paints on every core but one.
 parallel-paint = ["native-core", "rustx-native/parallel-paint"]
+# Paint on the GPU (Vello on wgpu) where there is one; the processor's
+# painter otherwise. `RUSTX_RENDERER=cpu|gpu` decides at run time.
+gpu = ["native-core", "rustx-native/gpu"]
 # The system webview draws the window instead, for pages that need a full
 # browser: `default-features = false, features = ["webview"]`. With both
 # features on, the native engine draws.

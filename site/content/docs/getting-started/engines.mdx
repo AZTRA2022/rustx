@@ -47,7 +47,8 @@ that both engines share.
 | the webview only | `rustx = { package = "rustx-app", version = "0.5", default-features = false, features = ["webview"] }` |
 | both, native by default, webview on demand | `rustx = { package = "rustx-app", version = "0.5", features = ["webview"] }` |
 | native, painting on every core but one | `rustx = { package = "rustx-app", version = "0.5", features = ["parallel-paint"] }` |
-| native, the engine alone (no JavaScript, WebGL or Web Audio: for `.rsx` pages with no npm component; a smaller program) | `rustx = { package = "rustx-app", version = "0.5", default-features = false, features = ["native-core"] }` |
+| native, the engine alone (no JavaScript, WebGL or Web Audio: for `.rsx` pages with no npm component; a smaller program) | `rustx = { package = "rustx-app", version = "0.6", default-features = false, features = ["native-core"] }` |
+| native, painted on the GPU (Vello on wgpu: Vulkan, Metal, DirectX 12) where there is one, on the processor otherwise; for large, animated or much-scrolled windows. A larger program (about +35 MB) and more memory at rest | `rustx = { package = "rustx-app", version = "0.6", features = ["gpu"] }` |
 
 With both features on, **the native engine draws** unless the environment says
 otherwise (next section).
@@ -267,3 +268,21 @@ the cache off.
 The history, the alternatives that were measured (GPUI, Servo, a hand-made
 renderer) and the road map are in
 `docs/architecture/rendering-engine-evaluation.md`, in French.
+
+## Painting on the GPU
+
+With the `gpu` feature, a native window is painted by Vello on wgpu when the
+machine has a GPU. Without one (a virtual machine, a remote desktop, a GPU
+wgpu only reaches through a software adapter such as llvmpipe), it is painted
+on the processor as without the feature: the program runs everywhere.
+
+`RUSTX_RENDERER=cpu` keeps the processor's painter; `RUSTX_RENDERER=gpu`
+takes the GPU even when it is a software adapter, and prints why it could
+not start when it cannot. `RUSTX_FRAME_LOG=1` names the adapter in use.
+
+A frame that changes nothing is not drawn. One that changes something is
+drawn whole: on a GPU that costs less than finding the part that changed.
+
+Not yet: wgpu's OpenGL backend (older GPUs whose Vulkan driver is
+incomplete, such as Intel Haswell) is not reached, so those machines paint on
+the processor.

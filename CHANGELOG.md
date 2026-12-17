@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`gpu`: native windows painted on the GPU** (Vello on wgpu) where there is one, on the processor otherwise. `RUSTX_RENDERER=cpu|gpu` decides at run time; a software adapter (llvmpipe) is passed over for the processor's own painter, which is faster.
+
 ## 0.6.0
 
 ### Added

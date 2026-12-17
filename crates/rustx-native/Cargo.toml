@@ -24,6 +24,9 @@ blitz-shell = { package = "rustx-blitz-shell", path = "../../vendor/blitz-shell"
 blitz-paint = { package = "rustx-blitz-paint", path = "../../vendor/blitz-paint", version = "=0.3.0-beta.7", default-features = false, features = ["svg", "scrollbars"] }
 blitz-traits = "=0.3.0-beta.7"
 anyrender = "0.16"
+# The GPU painter (`gpu`): Vello on wgpu, tried first, the processor's if it
+# cannot start (no GPU, a virtual machine, `RUSTX_RENDERER=cpu`).
+anyrender_vello = { version = "0.17", optional = true }
 anyrender_vello_cpu = { package = "rustx-anyrender-vello-cpu", path = "../../vendor/anyrender_vello_cpu", version = "=0.20.0" }
 softbuffer = "0.4"
 kurbo = "0.13.1"
@@ -76,3 +79,7 @@ mem-trace = []
 # Paint on every core but one (vello_cpu worker threads): large windows at
 # full frame rate, for a few hundred KB of memory per thread.
 parallel-paint = ["anyrender_vello_cpu/multithreading"]
+# Paint on the GPU (Vello on wgpu: Vulkan, Metal, DirectX 12, OpenGL), the
+# processor's painter when there is none. Larger and heavier at rest; for
+# windows that are large, animated or scrolled a lot.
+gpu = ["dep:anyrender_vello"]

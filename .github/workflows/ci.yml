@@ -131,6 +131,8 @@ jobs:
           done
       - name: rustx-native, its tests
         run: cargo test -p rustx-native
+      - name: rustx-native, painted on the GPU (compiles; the runner has none)
+        run: cargo check -p rustx-native --features gpu
       - name: rustx-native, <video> and <audio> (GStreamer)
         run: cargo test -p rustx-native --features media --test media
       - name: Every application, headless
