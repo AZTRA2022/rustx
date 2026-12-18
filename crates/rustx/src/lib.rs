@@ -38,6 +38,8 @@ pub use rustx_dom;
 // Named `rustx_engine` still: the compiler's generated code writes that path.
 #[doc(hidden)]
 pub use rustx_webview as rustx_engine;
+/// Bytes from Rust to the page, pulled by the page with `rustx.stream(id)`.
+pub use rustx_webview::stream;
 
 /// The rest of the runtime, for an application that wants more than
 /// time: `rustx::tokio::sync`, `rustx::tokio::select!`.

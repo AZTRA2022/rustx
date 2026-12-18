@@ -18,7 +18,7 @@ use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::WindowBuilder;
 use wry::http::{Response, header::CONTENT_TYPE};
-use wry::{NewWindowResponse, WebContext, WebViewBuilder};
+use wry::{NewWindowResponse, RequestAsyncResponder, WebContext, WebViewBuilder};
 
 use crate::assets::serve;
 use crate::policy::{Navigation, Policy};
@@ -364,18 +364,16 @@ pub(super) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
                     "window.__rustx_origin = {};{INTERPRETER}",
                     serde_json::json!(origin(&config.scheme))
                 ))
-                .with_custom_protocol(config.scheme.clone(), {
+                .with_asynchronous_custom_protocol(config.scheme.clone(), {
                     // Its own copy: wry wants this closure to be `Send + Sync`,
                     // though it only ever runs on the thread of the window.
                     let policy = std::sync::Arc::new(Policy::new(
                         &origin(&config.scheme),
                         &config.allow.iter().map(String::as_str).collect::<Vec<_>>(),
                     ));
-                    move |_id, request| {
+                    // What answers at once: the page's files and the files route.
+                    let from_disk = move |request: &wry::http::Request<Vec<u8>>| {
                         let path = request.uri().path();
-                        if let Some(name) = path.strip_prefix(NATIVE_PATH) {
-                            return native(&policy, name, &request);
-                        }
                         if let Some(rest) = path.strip_prefix(crate::files::PATH) {
                             let header = |name: &str| {
                                 request.headers().get(name).and_then(|v| v.to_str().ok())
@@ -411,6 +409,19 @@ pub(super) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
                             .header("X-Content-Type-Options", "nosniff")
                             .body(Cow::Owned(served.body))
                             .unwrap_or_else(|_| Response::new(Cow::Borrowed(&b""[..])))
+                    };
+                    move |_id, request, responder| {
+                        let path = request.uri().path().to_string();
+                        if let Some(name) = path.strip_prefix(NATIVE_PATH) {
+                            return responder.respond(native(&policy, name, request));
+                        }
+                        if let Some(name) = path.strip_prefix(ASYNC_PATH) {
+                            return native_async(&policy, name, request, responder);
+                        }
+                        if let Some(id) = path.strip_prefix(STREAM_PATH) {
+                            return stream_route(&policy, id, &request, responder);
+                        }
+                        responder.respond(from_disk(&request))
                     }
                 })
                 .with_ipc_handler({
@@ -655,58 +666,181 @@ pub(super) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
 /// gets back answers with a value, as it always has.
 const NATIVE_PATH: &str = "/__rustx/native/";
 
-/// Run a native for the page and answer `{ok}` or `{err}`. Only a page of
-/// the application may: the request says where it comes from.
+/// Where a page calls an asynchronous native: a `fetch` the host answers
+/// when the native's future is done, without the window waiting for it.
+const ASYNC_PATH: &str = "/__rustx/async/";
+
+/// Where a page reads the next chunk of a stream (`POST`), or says it is
+/// done with it (`POST` with `?cancel`).
+const STREAM_PATH: &str = "/__rustx/stream/";
+
+/// Whether the request comes from a page of the application: its `Origin`, which
+/// a `fetch` of WebKitGTK does not send to a custom scheme, else its `Referer`
+/// (the page asked for the origin only). A page cannot set either header.
+fn from_application(policy: &Policy, headers: &wry::http::HeaderMap) -> bool {
+    let header = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .filter(|value| !value.is_empty())
+    };
+    policy.ipc_allowed(header("origin").or(header("referer")).unwrap_or_default())
+}
+
+/// The arguments of a call: a frame when the page sent bytes, else JSON, in
+/// the address (small) or in the body. Only a page of the application may
+/// call: the request says where it comes from.
+fn arguments(
+    policy: &Policy,
+    request: wry::http::Request<Vec<u8>>,
+) -> Result<Vec<crate::value::Value>, String> {
+    use crate::protocol::{FRAME_TYPE, decode_frame_owned, json_to_value};
+    let (request, body) = request.into_parts();
+    if !from_application(policy, &request.headers) {
+        return Err("only the application's own pages may call a native".to_string());
+    }
+    let framed = request
+        .headers
+        .get(CONTENT_TYPE)
+        .and_then(|kind| kind.to_str().ok())
+        .is_some_and(|kind| kind.starts_with(FRAME_TYPE));
+    let value = if framed {
+        decode_frame_owned(body).map_err(|error| error.to_string())?
+    } else {
+        // Small arguments travel in the address (`?a=`), large ones in the body.
+        let text = request
+            .uri
+            .query()
+            .and_then(|query| query.split('&').find_map(|pair| pair.strip_prefix("a=")))
+            .and_then(crate::assets::percent_decoded)
+            .map(Ok)
+            .unwrap_or_else(|| String::from_utf8(body).map_err(|error| error.to_string()))?;
+        let json = serde_json::from_str::<serde_json::Value>(&text).map_err(|e| e.to_string())?;
+        json_to_value(&json, 0).map_err(|error| error.to_string())?
+    };
+    match value {
+        crate::value::Value::List(args) => Ok(args),
+        _ => Err("the arguments are not a list".to_string()),
+    }
+}
+
+/// What a native answered, as the page reads it: bytes as they are
+/// (`application/octet-stream`), a value with bytes in it as a frame, anything
+/// else as `{"ok": value}` or `{"err": message}`, JSON in ASCII.
+fn answer(outcome: Result<crate::value::Value, String>) -> Response<Cow<'static, [u8]>> {
+    use crate::protocol::{FRAME_TYPE, encode_frame, holds_bytes, json_ascii, value_to_json};
+    use crate::value::Value;
+    let (kind, body) = match outcome {
+        Ok(Value::Bytes(bytes)) => ("application/octet-stream", Ok(bytes)),
+        Ok(value) if holds_bytes(&value) => (
+            FRAME_TYPE,
+            encode_frame(&value).map_err(|error| error.to_string()),
+        ),
+        Ok(value) => (
+            "application/json",
+            value_to_json(&value, 0)
+                .map(|value| json_ascii(&serde_json::json!({ "ok": value })).into_bytes())
+                .map_err(|error| error.to_string()),
+        ),
+        Err(message) => (
+            "application/json",
+            Ok(json_ascii(&serde_json::json!({ "err": message })).into_bytes()),
+        ),
+    };
+    let (kind, body) = match body {
+        Ok(body) => (kind, body),
+        Err(message) => (
+            "application/json",
+            json_ascii(&serde_json::json!({ "err": message })).into_bytes(),
+        ),
+    };
+    Response::builder()
+        .header(CONTENT_TYPE, kind)
+        .body(Cow::Owned(body))
+        .unwrap_or_else(|_| Response::new(Cow::Borrowed(&b""[..])))
+}
+
+/// The page pulls the next chunk of a stream, or cancels it. The answer is
+/// the chunk's bytes, `204` for the end, `409` if another pull of the same
+/// stream is waiting; it is sent by whoever sends the chunk, so this returns
+/// at once and the window's loop never waits.
+fn stream_route(
+    policy: &Policy,
+    id: &str,
+    request: &wry::http::Request<Vec<u8>>,
+    responder: RequestAsyncResponder,
+) {
+    use crate::stream::Pull;
+    let status = |code: u16| {
+        Response::builder()
+            .status(code)
+            .body(Cow::Borrowed(&b""[..]))
+            .unwrap_or_else(|_| Response::new(Cow::Borrowed(&b""[..])))
+    };
+    let Ok(id) = id.parse::<u64>() else {
+        return responder.respond(status(400));
+    };
+    if !from_application(policy, request.headers()) {
+        return responder.respond(status(403));
+    }
+    if request.uri().query() == Some("cancel") {
+        crate::stream::cancel(id);
+        return responder.respond(status(204));
+    }
+    crate::stream::pull(
+        id,
+        Box::new(move |pull| {
+            responder.respond(match pull {
+                Pull::Chunk(bytes) => Response::builder()
+                    .header(CONTENT_TYPE, "application/octet-stream")
+                    .body(Cow::Owned(bytes))
+                    .unwrap_or_else(|_| status(500)),
+                Pull::End => status(204),
+                Pull::Busy => status(409),
+            })
+        }),
+    );
+}
+
+/// Run a native for the page and answer it.
 fn native(
     policy: &Policy,
     name: &str,
-    request: &wry::http::Request<Vec<u8>>,
+    request: wry::http::Request<Vec<u8>>,
 ) -> Response<Cow<'static, [u8]>> {
-    let from = request
-        .headers()
-        .get("origin")
-        .and_then(|origin| origin.to_str().ok())
-        .unwrap_or_default();
-    let outcome = if !policy.ipc_allowed(from) {
-        Err("only the application's own pages may call a native".to_string())
-    } else {
-        let name = name.to_string();
-        // Small arguments travel in the address (`?a=`), large ones in the body.
-        let in_address = request
-            .uri()
-            .query()
-            .and_then(|query| query.split('&').find_map(|pair| pair.strip_prefix("a=")))
-            .and_then(crate::assets::percent_decoded);
-        in_address
-            .map(Ok)
-            .unwrap_or_else(|| {
-                std::str::from_utf8(request.body())
-                    .map(str::to_string)
-                    .map_err(|error| error.to_string())
-            })
-            .and_then(|text| {
-                serde_json::from_str::<serde_json::Value>(&text).map_err(|error| error.to_string())
-            })
-            .and_then(|json| {
-                crate::protocol::json_to_value(&json, 0).map_err(|error| error.to_string())
-            })
-            .and_then(|args| match args {
-                crate::value::Value::List(args) => crate::renderer::call(&name, &args),
-                _ => Err("the arguments are not a list".to_string()),
-            })
-    };
+    let traced = std::env::var_os("RUSTX_TRACE").is_some().then(Instant::now);
+    let args = arguments(policy, request);
+    let read = traced.map(|started| started.elapsed());
+    let outcome = args.and_then(|args| crate::renderer::call(name, &args));
+    let called = traced.map(|started| started.elapsed());
     // What the native wrote to the DOM goes out with the next frame.
     wake();
-    let body = match outcome
-        .and_then(|value| crate::protocol::value_to_json(&value, 0).map_err(|e| e.to_string()))
-    {
-        Ok(value) => serde_json::json!({ "ok": value }),
-        Err(message) => serde_json::json!({ "err": message }),
-    };
-    Response::builder()
-        .header(CONTENT_TYPE, "application/json")
-        .body(Cow::Owned(body.to_string().into_bytes()))
-        .unwrap_or_else(|_| Response::new(Cow::Borrowed(&b""[..])))
+    let response = answer(outcome);
+    if let (Some(started), Some(read), Some(called)) = (traced, read, called) {
+        eprintln!(
+            "rustx: native `{name}`: arguments {read:?}, run {:?}, reply {:?} ({} bytes)",
+            called - read,
+            started.elapsed() - called,
+            response.body().len()
+        );
+    }
+    response
+}
+
+/// Start an asynchronous native for the page; `responder` answers when it is done.
+fn native_async(
+    policy: &Policy,
+    name: &str,
+    request: wry::http::Request<Vec<u8>>,
+    responder: RequestAsyncResponder,
+) {
+    match arguments(policy, request) {
+        Ok(args) => crate::renderer::call_async_then(name, &args, move |outcome| {
+            wake();
+            responder.respond(answer(outcome));
+        }),
+        Err(message) => responder.respond(answer(Err(message))),
+    }
 }
 
 /// What the interpreter on the page is made of.

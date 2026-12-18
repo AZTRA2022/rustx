@@ -16,7 +16,6 @@
     if (!editable && String(window.getSelection()).length === 0) event.preventDefault();
   });
   const waiting = new Map(); // call id -> {resolve, reject}
-  let calls = 0;
   const post = (message) => window.ipc.postMessage(JSON.stringify(message));
 
   // A node left the document: forget its id and the ids of everything
@@ -91,6 +90,68 @@
     if (prototype !== Object.prototype && prototype !== null) return null;
     return Object.fromEntries(Object.entries(value).map(([name, each]) => [name, wire(each, depth + 1)]));
   }
+
+  // Bytes and what holds them cross a native call in a frame: a little-endian
+  // u32 with the length of a JSON header, the header ({v: the value, n: the
+  // length of each buffer}), then the buffers as they are. `json` is the value as text.
+  const FRAME = "application/x-rustx-frame";
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  function frame(json, sides) {
+    const header = encoder.encode('{"v":' + json + ',"n":' + JSON.stringify(sides.map((side) => side.byteLength)) + "}");
+    const out = new Uint8Array(4 + header.length + sides.reduce((sum, side) => sum + side.byteLength, 0));
+    new DataView(out.buffer).setUint32(0, header.length, true);
+    out.set(header, 4);
+    let at = 4 + header.length;
+    for (const side of sides) {
+      out.set(side, at);
+      at += side.byteLength;
+    }
+    return out;
+  }
+  // The value of a frame: each placeholder is the ArrayBuffer it names.
+  function unframe(buffer) {
+    const header = JSON.parse(decoder.decode(new Uint8Array(buffer, 4, new DataView(buffer).getUint32(0, true))));
+    const starts = [];
+    let at = 4 + new DataView(buffer).getUint32(0, true);
+    for (const length of header.n) {
+      starts.push(buffer.slice(at, at + length));
+      at += length;
+    }
+    const fill = (value) => {
+      if (Array.isArray(value)) return value.map(fill);
+      if (value === null || typeof value !== "object") return value;
+      if (Object.keys(value).length === 1 && "__rustx_bytes" in value) return starts[value.__rustx_bytes];
+      return Object.fromEntries(Object.entries(value).map(([name, each]) => [name, fill(each)]));
+    };
+    return fill(header.v);
+  }
+  const isBinary = (value) => value instanceof ArrayBuffer || ArrayBuffer.isView(value);
+  function holdsBinary(value, depth) {
+    if (isBinary(value)) return true;
+    if (value === null || typeof value !== "object" || depth > 64) return false;
+    return (Array.isArray(value) ? value : Object.values(value)).some((each) => holdsBinary(each, depth + 1));
+  }
+  // A call's arguments as what to send: [body, content type]. Without bytes
+  // they are what JSON.stringify makes of them; with, they are a frame.
+  function pack(args) {
+    if (!holdsBinary(args, 0)) return [JSON.stringify(args), "application/json"];
+    const sides = [];
+    const json = JSON.stringify(args, (_, value) => {
+      if (!isBinary(value)) return value;
+      sides.push(value instanceof ArrayBuffer ? new Uint8Array(value) : new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
+      return { __rustx_bytes: sides.length - 1 };
+    });
+    return [frame(json, sides), FRAME];
+  }
+  // The host's reply to a call: JSON ({ok} or {err}), bytes, or a frame.
+  const reply = (type, take) => {
+    if (type.startsWith("application/octet-stream")) return take("buffer");
+    if (type.startsWith(FRAME)) return unframe(take("buffer"));
+    const answer = take("json");
+    if ("err" in answer) throw new Error(answer.err);
+    return answer.ok;
+  };
 
   // The reverse of what the host wrote: `{__rustx_cb: n}` is a function
   // that says it was called.
@@ -309,34 +370,74 @@
     natives(names, asynchronous) {
       if (location.origin !== window.__rustx_origin) return;
       // An asynchronous native answers with a promise, and the page keeps
-      // running while the host works: the answer comes back to `settle`.
+      // running while the host works: a `fetch` the host answers when it is done.
       for (const name of asynchronous || []) {
-        window[name] = (...args) =>
-          new Promise((resolve, reject) => {
-            const id = ++calls;
-            waiting.set(id, { resolve, reject });
-            post({ t: "call", id, name, args: args.map((each) => wire(each, 0)) });
+        window[name] = async (...args) => {
+          const [body, type] = pack(args);
+          const response = await fetch(window.__rustx_origin + "/__rustx/async/" + encodeURIComponent(name), {
+            method: "POST",
+            // The host reads where the call comes from in the Referer: the origin is enough.
+            referrerPolicy: "origin",
+            headers: { "Content-Type": type },
+            body,
           });
+          const bytes = await response.arrayBuffer();
+          return reply(response.headers.get("content-type") || "", (as) =>
+            as === "buffer" ? bytes : JSON.parse(decoder.decode(bytes))
+          );
+        };
       }
       for (const name of names) {
         window[name] = (...args) => {
           const request = new XMLHttpRequest();
-          // The arguments go in the address when they are small: WebKitGTK
-          // hands a custom protocol no request body. A large one goes in the
-          // body, which the other systems deliver.
-          const json = JSON.stringify(args);
-          const inAddress = json.length < 200000;
+          const [body, type] = pack(args);
+          // Small JSON arguments go in the address, which every system
+          // delivers; the rest in the body (WebKitGTK 2.40 and later has one
+          // for a custom protocol).
+          const inAddress = type === "application/json" && body.length < 200000;
           request.open(
             "POST",
-            window.__rustx_origin + "/__rustx/native/" + encodeURIComponent(name) + (inAddress ? "?a=" + encodeURIComponent(json) : ""),
+            window.__rustx_origin + "/__rustx/native/" + encodeURIComponent(name) + (inAddress ? "?a=" + encodeURIComponent(body) : ""),
             false
           );
-          request.send(inAddress ? "" : json);
-          const answer = JSON.parse(request.responseText);
-          if ("err" in answer) throw new Error(answer.err);
-          return answer.ok;
+          // A synchronous request cannot ask for an ArrayBuffer: the reply is
+          // read as text in which each character is a byte (x-user-defined).
+          request.overrideMimeType("text/plain; charset=x-user-defined");
+          if (!inAddress) request.setRequestHeader("Content-Type", type);
+          request.send(inAddress ? "" : body);
+          const text = request.responseText;
+          return reply(request.getResponseHeader("content-type") || "", (as) => {
+            if (as === "json") return JSON.parse(text);
+            const bytes = new Uint8Array(text.length);
+            for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+            return bytes.buffer;
+          });
         };
       }
+    },
+    // The bytes Rust sends on stream `id` (`rustx::stream::open`): an async
+    // iterator of ArrayBuffers that ends when Rust is done, and tells Rust
+    // when the loop that reads it is left. Only the application's own pages.
+    stream(id) {
+      if (location.origin !== window.__rustx_origin) throw new Error("only the application's own pages may read a stream");
+      const address = window.__rustx_origin + "/__rustx/stream/" + encodeURIComponent(id);
+      const ask = (suffix) => fetch(address + suffix, { method: "POST", referrerPolicy: "origin" });
+      return (async function* () {
+        let ended = false;
+        try {
+          for (;;) {
+            const response = await ask("");
+            if (response.status === 204) {
+              ended = true;
+              return;
+            }
+            if (response.status !== 200) throw new Error("the stream is read elsewhere or does not exist (" + response.status + ")");
+            yield await response.arrayBuffer();
+          }
+        } finally {
+          if (!ended) ask("?cancel").catch(() => {});
+        }
+      })();
     },
     settle(id, ok, value) {
       const call = waiting.get(id);
@@ -355,6 +456,9 @@
       }
     },
   };
+
+  // `rustx.stream(id)`, next to what the framework's runtime puts on `window.rustx`.
+  window.rustx = Object.assign(window.rustx || {}, { stream: (id) => window.__rustx.stream(id) });
 
   // What the page's own scripts throw would otherwise stay in a console
   // nobody opened.

@@ -44,6 +44,13 @@ fn page(script: &str) -> String {
     )
 }
 
+/// What the host says of its own work, with `RUSTX_TRACE=1`.
+fn traced(run: &common::Run) {
+    for line in run.stderr.lines().filter(|l| l.contains("rustx: native `")) {
+        println!("{line}");
+    }
+}
+
 fn numbers(run: &common::Run) -> Vec<String> {
     run.messages
         .iter()
@@ -96,6 +103,192 @@ fn a_sixteen_megabyte_request_body_reaches_the_host() {
         run.messages.iter().any(|m| m == "echoed=true"),
         "{:?}\n{}",
         run.messages,
+        run.stderr
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Bytes as bytes, through a synchronous and an asynchronous native.
+#[test]
+fn bytes_cross_both_ways_as_bytes_and_come_back_whole() {
+    let root = folder(
+        "transfer-bytes",
+        &page(
+            "const sync = (bytes) => new Uint8Array(echo_bytes(bytes));
+             const later = async (n) => {
+               const bytes = pattern(n);
+               peak_rss_reset();
+               const [host0, web0] = peak_rss();
+               let best = Infinity, back;
+               for (let i = 0; i < (n > 1048576 ? 1 : 5); i++) {
+                 const t0 = performance.now();
+                 back = new Uint8Array(await echo_bytes_async(bytes));
+                 best = Math.min(best, performance.now() - t0);
+               }
+               const [host, web] = peak_rss();
+               say('transfer async-bytes ' + label(n) + ' ms=' + best.toFixed(1) + ' ok=' + same(bytes, back) + ' host_mib=' + ((host - host0) / 1024).toFixed(1) + ' web_mib=' + ((web - web0) / 1024).toFixed(1));
+             };
+             const warm = (go) => go(pattern(1024));
+             warm(sync);
+             for (const n of SIZES) measure('bytes', n, sync, n > 1048576 ? 1 : 5);
+             for (const n of SIZES) await later(n);
+             // A view on part of a buffer sends the part; a DataView and a Float32Array are bytes too.
+             const whole = pattern(100);
+             say('view=' + same(new Uint8Array(echo_bytes(whole.subarray(10, 20))), whole.slice(10, 20)));
+             say('float=' + (new Uint8Array(echo_bytes(new Float32Array([1, 2]))).length === 8));
+             // Bytes inside a list and a record, both ways; text and numbers beside them.
+             const got = describe(1, 'x', [pattern(5), { deep: pattern(7).buffer, n: 2 }]);
+             say('lengths=' + got.lengths.join(','));
+             say('bytes=' + (got.bytes instanceof ArrayBuffer) + ':' + new Uint8Array(got.bytes).join(','));
+             say('text=' + (got.text === 'é\u{1F980}'));
+             say('plain=' + (echo_text('é\u{1F980} \u{2028}') === 'é\u{1F980} \u{2028}') + ',' + (await echo_text_async('ü') === 'ü'));
+             say('done');",
+        ),
+    );
+    let run = probe(&root, &["--scenario", "transfer", "--seconds", "60"], &[]);
+    let lines = numbers(&run);
+    traced(&run);
+    for line in &lines {
+        println!("{line}");
+    }
+    let said = |prefix: &str| run.messages.iter().find(|m| m.starts_with(prefix));
+    assert_eq!(
+        said("view="),
+        Some(&"view=true".to_string()),
+        "{:?}\n{}",
+        run.messages,
+        run.stderr
+    );
+    assert_eq!(said("float="), Some(&"float=true".to_string()));
+    assert_eq!(said("lengths="), Some(&"lengths=5,7".to_string()));
+    assert_eq!(said("bytes="), Some(&"bytes=true:1,2,3,250".to_string()));
+    assert_eq!(said("text="), Some(&"text=true".to_string()));
+    assert_eq!(said("plain="), Some(&"plain=true,true".to_string()));
+    assert_eq!(lines.len(), 6, "{lines:?}");
+    assert!(
+        lines.iter().all(|line| line.contains("ok=true")),
+        "{lines:?}"
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A stream of 1 MB chunks at 60 a second: every chunk arrives, in order,
+/// and memory is the queue's, not the stream's.
+#[test]
+fn a_stream_of_six_hundred_megabyte_chunks_arrives_in_order_within_bounded_memory() {
+    let root = folder(
+        "transfer-stream",
+        &page(
+            "const id = stream_start(600, 1 << 20, 60);
+             peak_rss_reset();
+             const [host0, web0] = peak_rss();
+             const t0 = performance.now();
+             let count = 0, inOrder = true, sizes = true;
+             for await (const chunk of rustx.stream(id)) {
+               const view = new DataView(chunk);
+               if (view.getUint32(0, true) !== count) inOrder = false;
+               if (chunk.byteLength !== (1 << 20) || new Uint8Array(chunk)[chunk.byteLength - 1] !== count % 251) sizes = false;
+               count++;
+             }
+             const seconds = (performance.now() - t0) / 1000;
+             const [host, web] = peak_rss();
+             say('stream count=' + count + ' in_order=' + inOrder + ' whole=' + sizes + ' seconds=' + seconds.toFixed(1) + ' host_mib=' + ((host - host0) / 1024).toFixed(1) + ' web_mib=' + ((web - web0) / 1024).toFixed(1));
+             say('done');",
+        ),
+    );
+    let run = probe(&root, &["--scenario", "transfer", "--seconds", "40"], &[]);
+    let line = run
+        .messages
+        .iter()
+        .find(|m| m.starts_with("stream "))
+        .unwrap_or_else(|| panic!("{:?}\n{}", run.messages, run.stderr));
+    println!("{line}");
+    assert!(
+        line.contains("count=600 in_order=true whole=true"),
+        "{line}"
+    );
+    let number = |key: &str| -> f64 {
+        line.split(&format!("{key}="))
+            .nth(1)
+            .and_then(|rest| rest.split(' ').next())
+            .and_then(|text| text.parse().ok())
+            .unwrap_or(f64::NAN)
+    };
+    assert!(number("seconds") < 20.0, "{line}");
+    // 600 MB went through: what stayed is a few chunks, not hundreds.
+    assert!(
+        number("host_mib") < 100.0 && number("web_mib") < 150.0,
+        "{line}"
+    );
+    assert!(
+        run.reports
+            .iter()
+            .any(|(k, v)| k == "stream_ended" && v == "sent 600"),
+        "{:?}",
+        run.reports
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A page that does not read holds the producer back at the queue's size.
+#[test]
+fn a_page_that_does_not_read_holds_the_producer_at_the_queue_and_one_read_makes_room() {
+    let root = folder(
+        "transfer-backpressure",
+        &page(
+            "const [id, accepted] = stream_fill(3);
+             say('accepted=' + accepted);
+             say('more_before=' + stream_more());
+             const seen = [];
+             const reader = rustx.stream(id)[Symbol.asyncIterator]();
+             for (let i = 0; i < 4; i++) {
+               const { value } = await reader.next();
+               seen.push(new DataView(value).getUint32(0, true));
+               if (i === 0) say('more_after_read=' + stream_more());
+             }
+             say('order=' + seen.join(','));
+             stream_finish();
+             const end = await reader.next();
+             say('ended=' + end.done);",
+        ),
+    );
+    let run = probe(&root, &["--scenario", "transfer", "--seconds", "20"], &[]);
+    assert_eq!(
+        run.messages,
+        vec![
+            "accepted=3",
+            "more_before=false",
+            "more_after_read=true",
+            "order=0,1,2,99",
+            "ended=true"
+        ],
+        "{}",
+        run.stderr
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Closing the window ends the stream, and the thread that sends is told.
+#[test]
+fn closing_the_window_in_the_middle_of_a_stream_ends_it_for_the_sender() {
+    let root = folder(
+        "transfer-close",
+        &page(
+            "const id = stream_start(100000, 1 << 16, 200);
+             let count = 0;
+             for await (const chunk of rustx.stream(id)) {
+               if (++count === 5) order('close');
+             }
+             say('unreachable=' + count);",
+        ),
+    );
+    let run = probe(&root, &["--scenario", "transfer", "--seconds", "30"], &[]);
+    assert!(
+        run.reports
+            .iter()
+            .any(|(k, v)| k == "stream_ended" && v.starts_with("closed after")),
+        "{:?}\n{}",
+        run.reports,
         run.stderr
     );
     let _ = std::fs::remove_dir_all(root);

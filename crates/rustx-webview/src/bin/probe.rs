@@ -31,6 +31,87 @@ use rustx_dom::state::{Slot, State, cell};
 use rustx_dom::{AttributeValue, Element, Handler};
 use rustx_webview::host::{Config, Hooks, run};
 
+/// Natives that start streams of bytes to the page, for `tests/transfer.rs`.
+mod streams {
+    use rustx_webview::stream::{Sender, TrySend, open, open_with};
+    use rustx_webview::{NativeError, Value, register_native};
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    /// The sender `stream_fill` keeps, so the stream stays open.
+    static HELD: Mutex<Option<Sender>> = Mutex::new(None);
+
+    /// A chunk: its number in the first four bytes, then a pattern.
+    fn chunk(number: u32, size: usize) -> Vec<u8> {
+        let mut bytes = vec![(number % 251) as u8; size];
+        bytes[..4].copy_from_slice(&number.to_le_bytes());
+        bytes
+    }
+
+    pub fn register() {
+        // `stream_start(chunks, size, per_second)`: a thread sends that many
+        // chunks at that pace, and says how it ended (REPORT stream_ended).
+        register_native("stream_start", |args| {
+            let [
+                Value::Number(chunks),
+                Value::Number(size),
+                Value::Number(rate),
+            ] = args
+            else {
+                return Err(NativeError::new(
+                    "stream_start takes chunks, size, per_second",
+                ));
+            };
+            let (chunks, size, rate) = (*chunks as u32, *size as usize, *rate);
+            let (id, sender) = open();
+            std::thread::spawn(move || {
+                let started = Instant::now();
+                let mut sent = 0;
+                for number in 0..chunks {
+                    if sender.send(chunk(number, size)).is_err() {
+                        super::report("stream_ended", &format!("closed after {sent}"));
+                        return;
+                    }
+                    sent += 1;
+                    let due = started + Duration::from_secs_f64(f64::from(number + 1) / rate);
+                    std::thread::sleep(due.saturating_duration_since(Instant::now()));
+                }
+                super::report("stream_ended", &format!("sent {sent}"));
+            });
+            Ok(id.value())
+        });
+        // `stream_fill(capacity)`: chunks until the queue says it is full; `[id, accepted]`.
+        register_native("stream_fill", |args| {
+            let [Value::Number(capacity)] = args else {
+                return Err(NativeError::new("stream_fill takes a capacity"));
+            };
+            let (id, sender) = open_with(*capacity as usize);
+            let mut accepted = 0;
+            while sender.try_send(chunk(accepted, 1 << 20)).is_ok() {
+                accepted += 1;
+            }
+            *HELD.lock().unwrap_or_else(|p| p.into_inner()) = Some(sender);
+            Ok(Value::List(vec![
+                id.value(),
+                Value::Number(f64::from(accepted)),
+            ]))
+        });
+        // One more chunk into the stream `stream_fill` kept: whether it fit.
+        register_native("stream_more", |_| {
+            let held = HELD.lock().unwrap_or_else(|p| p.into_inner());
+            let fit = held.as_ref().is_some_and(|sender| {
+                !matches!(sender.try_send(chunk(99, 1 << 20)), Err(TrySend::Full(_)))
+            });
+            Ok(Value::Bool(fit))
+        });
+        // Let the kept stream end.
+        register_native("stream_finish", |_| {
+            *HELD.lock().unwrap_or_else(|p| p.into_inner()) = None;
+            Ok(Value::Null)
+        });
+    }
+}
+
 /// The peak resident memory, in KiB, of this process and of the web
 /// process it started (Linux: `/proc`; elsewhere nothing is measured).
 mod peak_rss {
@@ -669,6 +750,51 @@ fn main() {
             [Value::Number(n)] => Ok(Value::String("a".repeat(*n as usize))),
             _ => Err(NativeError::new("text_of takes a number")),
         });
+        register_native("echo_bytes", |args| match args {
+            [Value::Bytes(bytes)] => Ok(Value::Bytes(bytes.clone())),
+            _ => Err(NativeError::new("echo_bytes takes bytes")),
+        });
+        // Sums of the bytes held anywhere in the arguments, and a value
+        // with bytes in a list and a record.
+        register_native("describe", |args| {
+            fn walk(value: &Value, into: &mut Vec<Value>) {
+                match value {
+                    Value::Bytes(b) => into.push(Value::Number(b.len() as f64)),
+                    Value::List(items) => items.iter().for_each(|each| walk(each, into)),
+                    Value::Record(fields) => fields.iter().for_each(|(_, each)| walk(each, into)),
+                    _ => {}
+                }
+            }
+            let mut lengths = Vec::new();
+            args.iter().for_each(|each| walk(each, &mut lengths));
+            Ok(Value::Record(vec![
+                ("lengths".to_string(), Value::List(lengths)),
+                ("bytes".to_string(), Value::Bytes(vec![1, 2, 3, 250])),
+                ("text".to_string(), Value::String("é\u{1F980}".to_string())),
+            ]))
+        });
+        rustx_webview::register_async_native("echo_bytes_async", |args| {
+            let again = args.first().cloned().unwrap_or(Value::Null);
+            async move {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                Ok(again)
+            }
+        });
+        rustx_webview::register_async_native("echo_text_async", |args| {
+            let again = args.first().cloned().unwrap_or(Value::Null);
+            async move { Ok(again) }
+        });
+        register_native("order", |args| match args {
+            [Value::String(word)] => match rustx_os::window::Order::from_word(word) {
+                Some(order) => {
+                    rustx_webview::window::command(order);
+                    Ok(Value::Null)
+                }
+                None => Err(NativeError::new("no such order")),
+            },
+            _ => Err(NativeError::new("order takes a word")),
+        });
+        streams::register();
         register_native("peak_rss_reset", |_| Ok(Value::Bool(peak_rss::reset())));
         register_native("peak_rss", |_| {
             Ok(Value::List(

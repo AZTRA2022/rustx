@@ -150,9 +150,11 @@ pub fn call_native(name: &str, args: &serde_json::Value) -> serde_json::Value {
         })
         .unwrap_or_default();
     match crate::renderer::call(name, &values) {
-        Ok(v) => {
-            serde_json::json!({ "ok": crate::protocol::value_to_json(&v, 0).unwrap_or(serde_json::Value::Null) })
-        }
+        Ok(v) => match crate::protocol::value_to_json(&v, 0) {
+            Ok(json) => serde_json::json!({ "ok": json }),
+            // Bytes have no JSON: only the webview engine carries them.
+            Err(why) => serde_json::json!({ "err": why.to_string() }),
+        },
         Err(why) => serde_json::json!({ "err": why }),
     }
 }

@@ -59,3 +59,29 @@ characters arrived as nothing):
 
 (16 MB as a list of numbers is 16 million values of 32 bytes in the host and as many
 in the page: not attempted on a 7 GB machine.)
+
+After (bytes as bytes, same run, same machine): `echo_bytes` is a synchronous native
+that returns its argument, `echo_bytes_async` an asynchronous one.
+
+| bytes | 1 KB | 1 MB | 16 MB |
+|---|---|---|---|
+| synchronous native, round trip | under 1 ms | 14 ms | 378 ms |
+| asynchronous native, round trip | 22 ms (first fetch) | 33 ms | 314 ms |
+| JSON base64, for comparison | 1 ms | 75 ms | 1645 ms |
+| host memory added, sync / async / JSON | 0.1 / 2.7 / 0.2 MiB | 12.9 / 4.4 / 14.7 MiB | 95.7 / 71.3 / 142.7 MiB |
+| web process memory added, sync / async / JSON | 0.4 / 17.6 / 0.7 MiB | 26.8 / 4.9 / 121.9 MiB | 119.0 / 3.1 / 354.8 MiB |
+
+At 16 MB: 4.4 times faster than base64 JSON for a synchronous native, 5.2 times for an
+asynchronous one. The host spends about 3 ms decoding and nothing encoding the reply
+(`RUSTX_TRACE=1` prints it); the rest is WebKitGTK's transfer and, for a synchronous
+native, the page turning a text of 16 million characters back into bytes. The 1 KB
+asynchronous figure is the first `fetch` of the page, not a steady cost. In memory, neither
+path is under 3 times the payload on the host (the request body is read into a growing
+buffer by wry, then the reply is copied once more into WebKitGTK's own).
+
+Streams (`a_stream_of_six_hundred_megabyte_chunks...`): 600 chunks of 1 MB at 60 a second
+arrive in order in 10.0 s; the host's memory grows by 16.4 MiB and the web process's by
+58.1 MiB over the 600 MB that went through.
+
+Aztra's own transfers (file manager listing, image previews) were not timed: Aztra is
+not in this repository.

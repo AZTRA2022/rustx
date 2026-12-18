@@ -121,6 +121,8 @@ pub(crate) fn shut_down() {
     if DONE.swap(true, Ordering::AcqRel) {
         return;
     }
+    // Every stream ends: a thread that sends to the page is told it is gone.
+    crate::stream::close_all();
     crate::render::unmount_all();
     crate::runtime::stop();
 }

@@ -4,12 +4,15 @@
 
 ### Changed
 
+- **WebKitGTK 2.40 or later on Linux** for the webview engine (the `.deb` depends on `libwebkit2gtk-4.1-0 (>= 2.40)`): a request body now reaches a native, so large arguments no longer have to fit in the address.
 - **A click or a key is never held by the frame pacing**: two paints after a person's input skip the 16.6 ms gap animations keep. `counter-rustx`, click to screen: median 5.3 to 1.9 ms, worst 18.4 to 2.2 ms. On the GPU, frames are presented with `Mailbox` where the surface offers it.
 - **Timers within a frame budget**: due timers stop after 8 ms per frame, the rest wait for the next one.
 - **Style on Stylo's thread pool** above two cores (`RUSTX_STYLE_THREADS=0` to turn it off): a theme switch over 9,000 elements styles 1.6 times faster on 4 cores.
 
 ### Added
 
+- **Binary IPC in the webview engine**: `Value::Bytes`; a page passes an `ArrayBuffer` or a typed array to a native and gets an `ArrayBuffer` back, with no JSON, base64 or percent-encoding. Asynchronous natives are a `fetch` the host answers when the future ends. A 16 MB round trip: 1.6 s as JSON base64, 0.31 s as bytes (release, Linux).
+- **`rustx::stream`**: Rust pushes chunks to the page, which reads them with `for await (const chunk of rustx.stream(id))`; a bounded queue holds the producer back when the page is behind, and closing the window ends the stream.
 - `RUSTX_LATENCY_LOG=1`: from each input to the screen, in milliseconds, and where they went.
 - Event handlers and timers that run longer than the long-task limit (10 s, `RUSTX_LONG_TASK_MS`) are stopped and reported; the page carries on.
 
