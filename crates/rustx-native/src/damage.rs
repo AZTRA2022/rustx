@@ -96,13 +96,17 @@ fn has_filter(command: &RenderCommand) -> bool {
 /// is. Rasterizing a small part then costs what is in it, not the whole
 /// page's paths and glyphs.
 fn cull(scene: &Scene, area: Rect) -> Scene {
-    let mut out = Scene {
+    Scene {
         tolerance: scene.tolerance,
-        commands: Vec::new(),
-    };
+        commands: cull_commands(&scene.commands, area),
+    }
+}
+
+fn cull_commands(commands: &[RenderCommand], area: Rect) -> Vec<RenderCommand> {
+    let mut out = Vec::new();
     // Depth inside a layer being left out; 0 when none is.
     let mut skipping = 0usize;
-    for command in &scene.commands {
+    for command in commands {
         let is_push = matches!(
             command,
             RenderCommand::PushLayer(_)
@@ -131,7 +135,7 @@ fn cull(scene: &Scene, area: Rect) -> Scene {
             }
             continue;
         }
-        out.commands.push(command.clone());
+        out.push(command.clone());
     }
     out
 }
@@ -309,6 +313,23 @@ fn paired_area(
     pairs: &[(usize, usize)],
     window: Rect,
 ) -> Option<Rect> {
+    let mut rects = Vec::new();
+    if !paired_rects(a, b, start, end, pairs, &mut rects) {
+        return Some(window);
+    }
+    rects.into_iter().reduce(|x, y| x.union(y))
+}
+
+/// The rectangles [`paired_area`] unites, into `out`; `false` when the
+/// lists' layers do not pair up (then the whole window changed).
+fn paired_rects(
+    a: &[RenderCommand],
+    b: &[RenderCommand],
+    start: usize,
+    end: usize,
+    pairs: &[(usize, usize)],
+    out: &mut Vec<Rect>,
+) -> bool {
     let mut to_b: Vec<Option<usize>> = (0..a.len()).map(|i| (i < start).then_some(i)).collect();
     let mut to_a: Vec<Option<usize>> = (0..b.len()).map(|j| (j < start).then_some(j)).collect();
     for &(i, j) in pairs {
@@ -322,12 +343,7 @@ fn paired_area(
         to_a[j] = Some(i);
     }
     let (la, lb) = (layers(a), layers(b));
-    let mut area: Option<Rect> = None;
-    let mut add = |r: Option<Rect>| {
-        if let Some(r) = r {
-            area = Some(area.map_or(r, |x| x.union(r)));
-        }
-    };
+    let mut add = |r: Option<Rect>| out.extend(r);
     for (list, closes, other, other_closes) in [(a, &la, &to_b, &lb), (b, &lb, &to_a, &la)] {
         for (i, c) in list.iter().enumerate() {
             let is_push = matches!(
@@ -343,14 +359,14 @@ fn paired_area(
                 continue;
             }
             let Some(pop) = closes[i] else {
-                return Some(window);
+                return false;
             };
             match (other[i], other[pop]) {
                 (Some(p), Some(q)) => {
                     // Paired both ends: the layer must close at the pair of
                     // its pop in the other list too.
                     if other_closes[p] != Some(q) {
-                        return Some(window);
+                        return false;
                     }
                 }
                 _ => {
@@ -382,10 +398,10 @@ fn paired_area(
             .filter(|c| matches!(c, RenderCommand::PopLayer))
             .count();
         if pushes != pops {
-            return Some(window);
+            return false;
         }
     }
-    area
+    true
 }
 
 /// The frame log: what made a change large.
@@ -427,14 +443,322 @@ fn log_large(
     }
 }
 
+fn is_push(command: &RenderCommand) -> bool {
+    matches!(
+        command,
+        RenderCommand::PushLayer(_)
+            | RenderCommand::PushClipLayer(_)
+            | RenderCommand::PushMaskLayer(_)
+    )
+}
+
+/// A layer that only clips: no opacity, blend, filter or mask.
+fn plain_clip(command: &RenderCommand) -> bool {
+    match command {
+        RenderCommand::PushClipLayer(_) => true,
+        RenderCommand::PushLayer(l) => {
+            l.alpha == 1.0
+                && l.blend == peniko::BlendMode::default()
+                && l.filter.is_none()
+                && l.backdrop_filter.is_none()
+        }
+        _ => false,
+    }
+}
+
+fn transform_of(command: &RenderCommand) -> Option<Affine> {
+    Some(match command {
+        RenderCommand::PushLayer(c) => c.transform,
+        RenderCommand::PushClipLayer(c) => c.transform,
+        RenderCommand::PushMaskLayer(c) => c.transform,
+        RenderCommand::PopLayer => return None,
+        RenderCommand::Fill(c) => c.transform,
+        RenderCommand::Stroke(c) => c.transform,
+        RenderCommand::GlyphRun(c) => c.transform,
+        RenderCommand::BoxShadow(c) => c.transform,
+    })
+}
+
+/// `command` drawn `by` pixels further.
+fn moved(command: &RenderCommand, by: kurbo::Vec2) -> RenderCommand {
+    let mut c = command.clone();
+    match &mut c {
+        RenderCommand::PushLayer(c) => c.transform = c.transform.then_translate(by),
+        RenderCommand::PushClipLayer(c) => c.transform = c.transform.then_translate(by),
+        RenderCommand::PushMaskLayer(c) => c.transform = c.transform.then_translate(by),
+        RenderCommand::PopLayer => {}
+        RenderCommand::Fill(c) => c.transform = c.transform.then_translate(by),
+        RenderCommand::Stroke(c) => c.transform = c.transform.then_translate(by),
+        RenderCommand::GlyphRun(c) => c.transform = c.transform.then_translate(by),
+        RenderCommand::BoxShadow(c) => c.transform = c.transform.then_translate(by),
+    }
+    c
+}
+
+fn whole_pixels(v: f64) -> Option<i32> {
+    ((v - v.round()).abs() < 1e-3).then_some(v.round() as i32)
+}
+
+/// The window's rectangle a plain clip layer cuts to, when it is one
+/// rectangle on whole pixels (a rounded or rotated clip is not).
+fn clip_rect(command: &RenderCommand) -> Option<Rect> {
+    if !plain_clip(command) {
+        return None;
+    }
+    let (clip, transform) = match command {
+        RenderCommand::PushLayer(c) => (&c.clip, c.transform),
+        RenderCommand::PushClipLayer(c) => (&c.clip, c.transform),
+        _ => return None,
+    };
+    let [_, b, c, _, _, _] = transform.as_coeffs();
+    if b != 0.0 || c != 0.0 {
+        return None;
+    }
+    let local = clip.bounding_box();
+    if (clip.area().abs() - local.area()).abs() > 0.01 {
+        return None;
+    }
+    let r = transform.transform_rect_bbox(local);
+    let (x0, y0) = (whole_pixels(r.x0)?, whole_pixels(r.y0)?);
+    let (x1, y1) = (whole_pixels(r.x1)?, whole_pixels(r.y1)?);
+    (x1 > x0 && y1 > y0).then(|| Rect::new(x0 as f64, y0 as f64, x1 as f64, y1 as f64))
+}
+
+/// A frame that is the last one with a scroller's contents moved: what
+/// [`Painter`] copies instead of painting, and what it still paints.
+#[derive(Debug)]
+pub(crate) struct Scroll {
+    /// The scroller's box on the window, whose pixels move by `(dx, dy)`.
+    pub clip: Rect,
+    pub dx: i32,
+    pub dy: i32,
+    /// Painted after the copy: the strip scrolled into view, and what
+    /// moved otherwise (a sticky header, what is drawn over the box).
+    pub repaint: Vec<Rect>,
+    /// Where the scroller's clip layer is pushed, in both lists: what is
+    /// drawn before it is the backdrop the copy assumes uniform.
+    pub push: usize,
+}
+
+/// Whether `new` is `old` with one scroller's contents moved by whole
+/// pixels. The copy is exact for the commands that moved: the same
+/// commands moved by whole pixels rasterize to the same pixels moved.
+/// Everything else in the box (what did not move with the scroll, what is
+/// drawn over it) is painted again; the backdrop behind the box is checked
+/// by [`Painter`] (it must be one colour, or the copy would move it too).
+pub(crate) fn scrolled(old: &Scene, new: &Scene, width: f64, height: f64) -> Option<Scroll> {
+    let (a, b) = (&old.commands, &new.commands);
+    let start = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    if start == a.len() && start == b.len() {
+        return None;
+    }
+    // The layers open where the lists part: the innermost is the scroller.
+    let mut open = Vec::new();
+    for (i, c) in a[..start].iter().enumerate() {
+        if is_push(c) {
+            open.push(i);
+        } else if matches!(c, RenderCommand::PopLayer) {
+            open.pop();
+        }
+    }
+    if !open.iter().all(|&i| plain_clip(&a[i])) {
+        return None;
+    }
+    let push = *open.last()?;
+    let clip = clip_rect(&a[push])?;
+    let (pop_a, pop_b) = (layers(a)[push]?, layers(b)[push]?);
+    let (inside_a, inside_b) = (&a[push + 1..pop_a], &b[push + 1..pop_b]);
+    if inside_a
+        .iter()
+        .chain(inside_b)
+        .any(|c| matches!(c, RenderCommand::PushLayer(l) if l.backdrop_filter.is_some()))
+    {
+        return None;
+    }
+    // How far the contents moved: the move most commands are the old ones
+    // moved by. Commands are compared at a few offsets, since rows scrolled
+    // out of the box are not drawn and the lists slide (a scrollbar's thumb
+    // moves too, less).
+    let mut votes: Vec<((i32, i32), usize)> = Vec::new();
+    for k in -6isize..=6 {
+        // A few dozen commands past the first that differs are enough.
+        let from = inside_a
+            .iter()
+            .zip(inside_b)
+            .take_while(|(x, y)| x == y)
+            .count();
+        for (i, x) in inside_a.iter().enumerate().skip(from).take(32) {
+            let Some(y) = inside_b.get(i.wrapping_add_signed(k)) else {
+                continue;
+            };
+            let (Some(tx), Some(ty)) = (transform_of(x), transform_of(y)) else {
+                continue;
+            };
+            let (tx, ty) = (tx.as_coeffs(), ty.as_coeffs());
+            if x == y || tx[..4] != ty[..4] || kind(x) != kind(y) {
+                continue;
+            }
+            let (Some(dx), Some(dy)) = (whole_pixels(ty[4] - tx[4]), whole_pixels(ty[5] - tx[5]))
+            else {
+                continue;
+            };
+            // Only a command that is the other one moved votes (rows that
+            // look alike would vote for moves by whole rows otherwise).
+            if (dx == 0 && dy == 0) || moved(x, kurbo::Vec2::new(dx as f64, dy as f64)) != *y {
+                continue;
+            }
+            match votes.iter_mut().find(|(d, _)| *d == (dx, dy)) {
+                Some((_, n)) => *n += 1,
+                None => votes.push(((dx, dy), 1)),
+            }
+        }
+    }
+    let ((dx, dy), _) = votes.into_iter().max_by_key(|(_, n)| *n)?;
+    let by = kurbo::Vec2::new(dx as f64, dy as f64);
+    let shifted: Vec<RenderCommand> = inside_a.iter().map(|c| moved(c, by)).collect();
+    let pairs = pair(&shifted, inside_b, MAX_EDITS)?;
+    let window = Rect::new(0.0, 0.0, width, height);
+    let mut repaint = Vec::new();
+    // Inside the box: the old contents moved against the new ones.
+    let mut inside = Vec::new();
+    if !paired_rects(&shifted, inside_b, 0, 0, &pairs, &mut inside) {
+        return None;
+    }
+    repaint.extend(inside.into_iter().map(|r| r.intersect(clip)));
+    // The strips the copy has no source for.
+    if dy > 0 {
+        repaint.push(Rect::new(clip.x0, clip.y0, clip.x1, clip.y0 + dy as f64));
+    } else if dy < 0 {
+        repaint.push(Rect::new(clip.x0, clip.y1 + dy as f64, clip.x1, clip.y1));
+    }
+    if dx > 0 {
+        repaint.push(Rect::new(clip.x0, clip.y0, clip.x0 + dx as f64, clip.y1));
+    } else if dx < 0 {
+        repaint.push(Rect::new(clip.x1 + dx as f64, clip.y0, clip.x1, clip.y1));
+    }
+    // After the box: drawn over it (copied along, must be put back) or
+    // changed (a scrollbar's thumb).
+    let (after_a, after_b) = (&a[pop_a + 1..], &b[pop_b + 1..]);
+    for c in after_a.iter().chain(after_b) {
+        let reach = if has_filter(c) { FILTER_REACH } else { 0.0 };
+        if let Some(r) = bounds(c).map(|r| r.inflate(reach, reach))
+            && !r.intersect(clip).is_zero_area()
+        {
+            repaint.push(r.intersect(clip));
+            repaint.push((r + by).intersect(clip));
+        }
+    }
+    let pairs = pair(after_a, after_b, MAX_EDITS)?;
+    let mut paired_a = vec![false; after_a.len()];
+    let mut paired_b = vec![false; after_b.len()];
+    for &(i, j) in &pairs {
+        (paired_a[i], paired_b[j]) = (true, true);
+    }
+    for (c, paired) in after_a
+        .iter()
+        .zip(paired_a)
+        .chain(after_b.iter().zip(paired_b))
+    {
+        if paired {
+            continue;
+        }
+        if is_push(c) || matches!(c, RenderCommand::PopLayer) || has_filter(c) {
+            return None;
+        }
+        repaint.extend(bounds(c));
+    }
+    // Whole pixels, outward, on the window; nothing empty.
+    let mut repaint: Vec<Rect> = repaint
+        .into_iter()
+        .map(|r| Rect::new(r.x0.floor(), r.y0.floor(), r.x1.ceil(), r.y1.ceil()).intersect(window))
+        .filter(|r| !r.is_zero_area())
+        .collect();
+    coalesce(&mut repaint, 8);
+    // Worth it only while most of the box is copied.
+    let painted: f64 = repaint.iter().map(|r| r.area()).sum();
+    (painted < clip.area() * FULL_SHARE).then_some(Scroll {
+        clip,
+        dx,
+        dy,
+        repaint,
+        push,
+    })
+}
+
+/// Merge `rects` until at most `max` remain, and while two overlap or touch
+/// with nothing between them: each time the pair whose union adds the
+/// least area nobody asked for.
+fn coalesce(rects: &mut Vec<Rect>, max: usize) {
+    if rects.len() > 64 {
+        // Too many to pair up: one rectangle.
+        let all = rects.iter().copied().reduce(|x, y| x.union(y));
+        rects.clear();
+        rects.extend(all);
+        return;
+    }
+    loop {
+        let mut best: Option<(f64, usize, usize)> = None;
+        for i in 0..rects.len() {
+            for j in i + 1..rects.len() {
+                let (a, b) = (rects[i], rects[j]);
+                let waste = a.union(b).area() - a.area() - b.area() + a.intersect(b).area();
+                if best.is_none_or(|(w, _, _)| waste < w) {
+                    best = Some((waste, i, j));
+                }
+            }
+        }
+        match best {
+            Some((waste, i, j)) if waste <= 0.0 || rects.len() > max => {
+                let b = rects.swap_remove(j);
+                rects[i] = rects[i].union(b);
+            }
+            _ => return,
+        }
+    }
+}
+
+/// Move the pixels of `clip` (whole pixels, inside a `width`-wide buffer of
+/// 4-byte pixels) by `(dx, dy)`; what has no source inside the box stays.
+fn shift(buffer: &mut [u8], width: usize, clip: Rect, dx: i32, dy: i32) {
+    let (x0, y0, x1, y1) = (
+        clip.x0 as i32,
+        clip.y0 as i32,
+        clip.x1 as i32,
+        clip.y1 as i32,
+    );
+    let (from_x, to_x) = (x0.max(x0 + dx), x1.min(x1 + dx));
+    let (from_y, to_y) = (y0.max(y0 + dy), y1.min(y1 + dy));
+    if from_x >= to_x || from_y >= to_y {
+        return;
+    }
+    let row = (to_x - from_x) as usize * 4;
+    let mut copy = |y: i32| {
+        let src = ((y - dy) as usize * width + (from_x - dx) as usize) * 4;
+        let dst = (y as usize * width + from_x as usize) * 4;
+        buffer.copy_within(src..src + row, dst);
+    };
+    // Rows move down: start from the bottom, so no source is overwritten first.
+    if dy > 0 {
+        (from_y..to_y).rev().for_each(&mut copy);
+    } else {
+        (from_y..to_y).for_each(&mut copy);
+    }
+}
+
 /// The pixels of a frame, painted where they changed.
 pub(crate) struct Painter {
     renderer: VelloCpuImageRenderer,
     previous: Option<Scene>,
     /// The region painted for the last frame, for buffers two frames old.
     last: Option<Rect>,
-    /// The region's pixels, RGBA.
+    /// The region's pixels, RGBA (a scroll's parts, one after the other).
     pub region: Vec<u8>,
+    /// The last backdrop checked behind a scroller: its box, the commands
+    /// drawn there, and whether they paint it one colour.
+    backdrop: Option<(Rect, Vec<RenderCommand>, bool)>,
+    /// Scrolls move pixels instead of painting them (`RUSTX_SCROLL_COPY=0`
+    /// turns it off).
+    pub copy_scrolls: bool,
 }
 
 /// What [`Painter::paint`] did.
@@ -446,6 +770,22 @@ pub(crate) enum Painted {
     /// The whole window, into the buffer given; with what changed, when
     /// it was too much for a part (for the frame log).
     Whole(Option<Rect>),
+    /// A scroller's box moved in the buffer given, then these parts
+    /// painted: `region` holds their pixels, one part after the other.
+    Scrolled { clip: Rect, parts: Vec<Rect> },
+}
+
+impl Painted {
+    /// The share of a `width` × `height` window that changed on screen.
+    pub fn share(&self, width: u32, height: u32) -> f64 {
+        let window = width as f64 * height as f64;
+        match self {
+            Painted::Nothing => 0.0,
+            Painted::Whole(_) => 1.0,
+            Painted::Part(r) => r.area() / window,
+            Painted::Scrolled { clip, .. } => clip.area() / window,
+        }
+    }
 }
 
 impl Painter {
@@ -458,7 +798,70 @@ impl Painter {
             previous: None,
             last: None,
             region: Vec::new(),
+            backdrop: None,
+            copy_scrolls: std::env::var("RUSTX_SCROLL_COPY").map_or(true, |v| v != "0"),
         }
+    }
+
+    /// The painted parts and their pixels, RGBA, row by row.
+    pub fn parts<'a>(&'a self, painted: &'a Painted) -> Vec<(Rect, &'a [u8])> {
+        let rects: &[Rect] = match painted {
+            Painted::Part(r) => std::slice::from_ref(r),
+            Painted::Scrolled { parts, .. } => parts,
+            _ => &[],
+        };
+        let mut at = 0;
+        rects
+            .iter()
+            .map(|r| {
+                let len = (r.width() * r.height()) as usize * 4;
+                at += len;
+                (*r, &self.region[at - len..at])
+            })
+            .collect()
+    }
+
+    /// Paint `scene` inside `r` and add its pixels to `region`.
+    fn raster(&mut self, scene: &Scene, r: Rect) {
+        let (rw, rh) = (r.width() as u32, r.height() as u32);
+        let at = self.region.len();
+        self.region.resize(at + (rw * rh * 4) as usize, 0);
+        self.renderer.resize(rw, rh);
+        let shift = Affine::translate((-r.x0, -r.y0));
+        let inside = cull(scene, r);
+        self.renderer
+            .render(|p| inside.replay(p, shift), &mut self.region[at..]);
+        self.renderer.reset();
+    }
+
+    /// Whether what `scene` draws before the scroller's layer paints its box
+    /// one colour: then moving the box's pixels moves only its contents.
+    fn plain_backdrop(&mut self, scene: &Scene, scroll: &Scroll) -> bool {
+        let mut behind = cull_commands(&scene.commands[..scroll.push], scroll.clip);
+        if let Some((clip, commands, plain)) = &self.backdrop
+            && *clip == scroll.clip
+            && *commands == behind
+        {
+            return *plain;
+        }
+        let key = behind.clone();
+        // Close the layers the scroller is in.
+        let open = behind.iter().filter(|c| is_push(c)).count()
+            - behind
+                .iter()
+                .filter(|c| matches!(c, RenderCommand::PopLayer))
+                .count();
+        behind.extend(std::iter::repeat_n(RenderCommand::PopLayer, open));
+        let behind = Scene {
+            tolerance: scene.tolerance,
+            commands: behind,
+        };
+        let saved = std::mem::take(&mut self.region);
+        self.raster(&behind, scroll.clip);
+        let pixels = std::mem::replace(&mut self.region, saved);
+        let plain = pixels.as_chunks::<4>().0.windows(2).all(|w| w[0] == w[1]);
+        self.backdrop = Some((scroll.clip, key, plain));
+        plain
     }
 
     /// The window was resized or its buffer lost: the next frame is whole.
@@ -480,6 +883,26 @@ impl Painter {
     ) -> Painted {
         let (w, h) = (width as f64, height as f64);
         let window = Rect::new(0.0, 0.0, w, h);
+        // A scroll onto last frame's buffer: move its pixels, paint the rest.
+        let scroll = match (&self.previous, age) {
+            (Some(previous), 1) if self.copy_scrolls => scrolled(previous, &scene, w, h),
+            _ => None,
+        };
+        if let Some(scroll) = scroll
+            && self.plain_backdrop(&scene, &scroll)
+        {
+            shift(whole, width as usize, scroll.clip, scroll.dx, scroll.dy);
+            self.region.clear();
+            for &r in &scroll.repaint {
+                self.raster(&scene, r);
+            }
+            self.last = Some(scroll.repaint.iter().fold(scroll.clip, |a, r| a.union(*r)));
+            self.previous = Some(scene);
+            return Painted::Scrolled {
+                clip: scroll.clip,
+                parts: scroll.repaint,
+            };
+        }
         let changed = match &self.previous {
             Some(previous) => changed(previous, &scene, w, h),
             None => Some(window),
@@ -499,15 +922,8 @@ impl Painter {
         let part = area.filter(|r| r.area() < window.area() * FULL_SHARE);
         match part {
             Some(r) => {
-                let (rw, rh) = (r.width() as u32, r.height() as u32);
-                self.renderer.resize(rw, rh);
                 self.region.clear();
-                self.region.resize((rw * rh * 4) as usize, 0);
-                let shift = Affine::translate((-r.x0, -r.y0));
-                let inside = cull(&scene, r);
-                self.renderer
-                    .render(|p| inside.replay(p, shift), &mut self.region);
-                self.renderer.reset();
+                self.raster(&scene, r);
                 self.previous = Some(scene);
                 Painted::Part(r)
             }
@@ -540,6 +956,22 @@ pub(crate) fn record(width: u32, height: u32, draw: impl FnOnce(&mut Scene)) -> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn shift_moves_a_box_s_pixels_and_leaves_the_rest() {
+        // A 4x4 buffer of one-byte-tagged pixels; the box is x 1..3, y 0..4.
+        let mut buffer: Vec<u8> = (0..16u8).flat_map(|i| [i, 0, 0, 0]).collect();
+        super::shift(&mut buffer, 4, kurbo::Rect::new(1.0, 0.0, 3.0, 4.0), 0, -1);
+        let tags: Vec<u8> = buffer.chunks(4).map(|p| p[0]).collect();
+        // Rows 1..4 of the box moved up one; its last row is left as it was.
+        assert_eq!(
+            tags,
+            [0, 5, 6, 3, 4, 9, 10, 7, 8, 13, 14, 11, 12, 13, 14, 15]
+        );
+        super::shift(&mut buffer, 4, kurbo::Rect::new(1.0, 0.0, 3.0, 4.0), 1, 0);
+        let tags: Vec<u8> = buffer.chunks(4).map(|p| p[0]).collect();
+        assert_eq!(tags[..4], [0, 5, 5, 3]);
+    }
+
     use super::*;
 
     fn square(x: f64, color: peniko::Color) -> Scene {
