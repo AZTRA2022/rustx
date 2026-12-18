@@ -78,6 +78,7 @@ and let it write state.
 | a string | `Value::String` |
 | an array | `Value::List` |
 | a plain object | `Value::Record`, as `(name, value)` pairs |
+| an `ArrayBuffer`, a typed array, a `DataView` | `Value::Bytes(Vec<u8>)`, in the webview engine ([bytes](#bytes-and-streams)) |
 
 The same table runs backwards for the value you return. A function, a `Date`,
 a promise or a DOM node is refused with `unsupported argument`, before your
@@ -93,6 +94,86 @@ closure runs. Nesting stops at 32 levels, which is also what stops a cycle.
 
 `#[derive(ToValue)]` and `record([…])` build values to return. A number is an `f64`
 on the way across, so a `u64` above 2^53 loses precision.
+
+## Bytes and streams
+
+In the webview engine, bytes cross as bytes: no JSON, no base64, no
+percent-encoding. A native that takes an `ArrayBuffer`, a typed array or a
+`DataView` gets `Value::Bytes`; a native that returns `Value::Bytes` (or a list
+or record holding some) gives the page an `ArrayBuffer`.
+
+```rust
+register_native("checksum", |arguments| {
+    let Some(Value::Bytes(data)) = arguments.first() else {
+        return Err(NativeError::new("checksum takes bytes"));
+    };
+    Ok(Value::Number(data.iter().map(|b| *b as u64).sum::<u64>() as f64))
+});
+register_async_native("read_file", |arguments| {
+    let path = arguments.first().and_then(Value::as_str).map(str::to_string);
+    async move {
+        let path = path.ok_or_else(|| NativeError::new("read_file takes a path"))?;
+        Ok(Value::Bytes(std::fs::read(path).map_err(|e| NativeError::new(e.to_string()))?))
+    }
+})
+```
+
+```ts
+const sum = checksum(new Uint8Array([1, 2, 3]))        // synchronous
+const buffer: ArrayBuffer = await read_file("/tmp/a.png") // asynchronous
+```
+
+Over a request the bytes are copied once into the request body and once out of
+it into the `Vec` your native receives. A list or record with bytes inside
+travels as a frame (a length, a small JSON header, then the buffers as they
+are), and the page gets each buffer as an `ArrayBuffer`. `rustx.stream` needs
+no frame at all. The native engine has no bytes across the bridge: a native
+that returns them is an error there.
+
+Measured (release, WebKitGTK 2.52 on Linux, a 16 MB round trip through a native
+that returns what it gets): 1.6 s as base64 text in JSON, 0.38 s as bytes to a
+synchronous native, 0.31 s to an asynchronous one. Details and memory in
+`bench/README.md`. An asynchronous native is a `fetch` the host answers when
+its future ends; the window does not wait for it.
+
+A synchronous request cannot ask the browser for an `ArrayBuffer`, so the page
+reads a synchronous reply as text whose characters are bytes and converts it:
+for large results an asynchronous native is faster and lighter on memory.
+
+### Streams
+
+To send the page a series of chunks (video frames, a file read in pieces)
+without writing them into a script, open a stream and hand its id to the page.
+The page reads it by pulling: each step is a request the host answers when a
+chunk is ready, so the window's loop never waits.
+
+```rust
+use rustx::stream;
+
+register_native("watch", |_| {
+    let (id, sender) = stream::open();
+    std::thread::spawn(move || {
+        while let Some(frame) = next_frame() {
+            // Waits while the page is behind (4 chunks queued by default);
+            // an error means the page stopped reading or the window closed.
+            if sender.send(frame).is_err() { break }
+        }
+        // Dropping the sender ends the stream.
+    });
+    Ok(id.value())
+})
+```
+
+```ts
+for await (const chunk of rustx.stream(await watch())) {
+  draw(new Uint8Array(chunk))   // chunk is an ArrayBuffer
+}  // leaving the loop early cancels the stream: send() then fails
+```
+
+`stream::open_with(n)` sets the queue to `n` chunks, and `Sender::try_send`
+hands a chunk back instead of waiting. Only the application's own pages may
+read a stream. 600 chunks of 1 MB at 60 a second arrive in 10 s, with the
+host's memory growing by 16 MiB.
 
 ## Errors
 

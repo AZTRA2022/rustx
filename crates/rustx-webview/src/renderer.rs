@@ -119,8 +119,18 @@ where
 /// Start the asynchronous native `name` for call `id`: the answer is sent to
 /// the page as a script once the future is done.
 pub(crate) fn call_async(id: u64, name: &str, args: &[Value]) {
+    call_async_then(name, args, move |outcome| settle(id, outcome));
+}
+
+/// Start the asynchronous native `name` and hand its outcome to `done`, from
+/// the async runtime (or at once if it could not start).
+pub(crate) fn call_async_then(
+    name: &str,
+    args: &[Value],
+    done: impl FnOnce(Result<Value, String>) + Send + 'static,
+) {
     if let Some(why) = refused(name) {
-        return settle(id, Err(why));
+        return done(Err(why));
     }
     let started = ASYNC_NATIVES
         .with(|natives| natives.borrow().get(name).cloned())
@@ -136,7 +146,7 @@ pub(crate) fn call_async(id: u64, name: &str, args: &[Value]) {
     });
     let work = match started {
         Ok(work) => work,
-        Err(message) => return settle(id, Err(message)),
+        Err(message) => return done(Err(message)),
     };
     let runtime = crate::runtime::handle();
     runtime.clone().spawn(async move {
@@ -146,7 +156,7 @@ pub(crate) fn call_async(id: u64, name: &str, args: &[Value]) {
             Ok(outcome) => outcome.map_err(|error| error.message),
             Err(_) => Err("the native panicked".to_string()),
         };
-        settle(id, outcome);
+        done(outcome);
     });
 }
 

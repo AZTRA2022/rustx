@@ -137,3 +137,105 @@ fn a_command_the_page_could_not_run_is_reported() {
         }
     );
 }
+
+mod frames {
+    use rustx_dom::Value;
+    use rustx_webview::protocol::{
+        WireError, decode_frame, decode_frame_owned, encode_frame, holds_bytes, value_to_json,
+    };
+
+    fn bytes(n: usize, seed: u8) -> Vec<u8> {
+        (0..n)
+            .map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed))
+            .collect()
+    }
+
+    #[test]
+    fn bytes_inside_lists_and_records_round_trip_through_a_frame_without_base64() {
+        let big = bytes(70_000, 3);
+        let value = Value::List(vec![
+            Value::Bytes(vec![]),
+            Value::Record(vec![
+                ("data".to_string(), Value::Bytes(big.clone())),
+                ("n".to_string(), Value::Number(2.5)),
+                ("name".to_string(), Value::String("é\u{1F980}".to_string())),
+            ]),
+            Value::Bytes(vec![0, 255, 128]),
+            Value::Null,
+        ]);
+        assert!(holds_bytes(&value));
+        let frame = encode_frame(&value).expect("encodes");
+        // The bytes are in the frame as they are: no base64 (a third larger),
+        // no list of numbers.
+        assert!(frame.windows(big.len()).any(|w| w == big.as_slice()));
+        assert!(frame.len() < big.len() + 3 + 400, "{} bytes", frame.len());
+        assert_eq!(decode_frame(&frame).expect("decodes"), value);
+        // The frame that is given up decodes to the same, without copying its first buffer.
+        assert_eq!(decode_frame_owned(frame).expect("decodes"), value);
+    }
+
+    #[test]
+    fn the_owned_decoding_agrees_on_one_buffer_and_on_none() {
+        for value in [
+            Value::List(vec![Value::Bytes(bytes(1000, 9))]),
+            Value::List(vec![Value::Number(1.0)]),
+            Value::List(vec![Value::Bytes(vec![]), Value::Bytes(vec![7])]),
+        ] {
+            let frame = encode_frame(&value).expect("encodes");
+            assert_eq!(decode_frame_owned(frame).expect("decodes"), value);
+        }
+    }
+
+    #[test]
+    fn a_value_with_no_bytes_does_not_need_a_frame() {
+        assert!(!holds_bytes(&Value::List(vec![
+            Value::Number(1.0),
+            Value::Null
+        ])));
+    }
+
+    #[test]
+    fn bytes_cannot_be_written_as_json_text() {
+        assert_eq!(
+            value_to_json(&Value::Bytes(vec![1]), 0).expect_err("not JSON"),
+            WireError::BytesAsText
+        );
+    }
+
+    #[test]
+    fn a_damaged_frame_is_refused_by_name_and_never_panics() {
+        let frame = encode_frame(&Value::List(vec![Value::Bytes(bytes(10, 1))])).expect("encodes");
+        for cut in 0..frame.len() {
+            assert!(decode_frame(&frame[..cut]).is_err(), "cut at {cut}");
+        }
+        let mut longer = frame.clone();
+        longer.push(0);
+        assert!(decode_frame(&longer).is_err(), "trailing bytes");
+        assert!(decode_frame_owned(longer).is_err(), "trailing bytes, owned");
+        assert!(decode_frame_owned(frame[..frame.len() - 1].to_vec()).is_err());
+        // One buffer named twice cannot be handed out twice.
+        let header = br#"{"v":[{"__rustx_bytes":0},{"__rustx_bytes":0}],"n":[1]}"#;
+        let mut twice = (header.len() as u32).to_le_bytes().to_vec();
+        twice.extend_from_slice(header);
+        twice.push(9);
+        assert!(decode_frame(&twice).is_err());
+        let mut huge = frame.clone();
+        huge[..4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(
+            decode_frame(&huge).is_err(),
+            "a header longer than the frame"
+        );
+        // A placeholder that names a buffer the frame does not have.
+        let header = br#"{"v":{"__rustx_bytes":5},"n":[1]}"#;
+        let mut lying = (header.len() as u32).to_le_bytes().to_vec();
+        lying.extend_from_slice(header);
+        lying.push(9);
+        assert!(decode_frame(&lying).is_err());
+    }
+
+    #[test]
+    fn a_record_that_looks_like_a_placeholder_is_refused_on_the_way_out() {
+        let value = Value::Record(vec![("__rustx_bytes".to_string(), Value::Number(0.0))]);
+        assert!(encode_frame(&Value::List(vec![value, Value::Bytes(vec![1])])).is_err());
+    }
+}

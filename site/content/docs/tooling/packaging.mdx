@@ -218,7 +218,7 @@ a framework that cannot package. So rustx writes the format, which it
 can because the format is three files in an `ar` archive:
 `debian-binary`, `control.tar.gz` and `data.tar.gz`.
 
-It depends on `libwebkit2gtk-4.1-0` and `libgtk-3-0`, so that the package
+It depends on `libwebkit2gtk-4.1-0 (>= 2.40)` and `libgtk-3-0`, so that the package
 cannot install and then fail to start, which is what a `.deb` with no
 `Depends` does. It reports its own installed size, which is what a
 software centre shows before the download begins.
@@ -441,7 +441,7 @@ run yet. On Linux the
 `libwebkit2gtk-4.1` package has to be installed, which the `.deb` declares.
 
 <Callout type="warn" title="The .deb and the native engine">
-`rustx package` writes `Depends: libc6, libgcc-s1, libstdc++6, libgtk-3-0, libwebkit2gtk-4.1-0`
+`rustx package` writes `Depends: libc6, libgcc-s1, libstdc++6, libgtk-3-0, libwebkit2gtk-4.1-0 (>= 2.40)`
 into every `.deb` (`WEBVIEW_NEEDS` in `crates/rustx-cli/src/deb.rs`), including
 one built with the native engine only, which needs neither GTK nor WebKitGTK.
 Installing it pulls them in anyway. It works; it is heavier than it should be.

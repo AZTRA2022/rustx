@@ -16,6 +16,7 @@ rustx-dom = { path = "../rustx-dom", version = "0.6.1" }
 # `open_url` hands an external link to the user's browser, and refuses any
 # scheme but http, https and mailto.
 rustx-os = { path = "../rustx-os", version = "0.6.1" }
+serde = "1"
 serde_json = "1"
 # The webview and window libraries Tauri is built on. Read in the pinned
 # version, not from memory: wry 0.57 and tao 0.37.
@@ -24,6 +25,12 @@ tao = { version = "0.37", optional = true }
 # The reactor a `Future` waits on, as in the CEF engine: `rt-multi-thread`
 # because the async threads are never the one that draws.
 tokio = { version = "1.47", default-features = false, features = ["rt-multi-thread", "time", "net", "sync", "macros"] }
+
+# A request body reaches a custom protocol on Linux only with `linux-body`
+# (wry 0.57, WebKitGTK >= 2.40). Without it a page's large native arguments
+# arrive empty. The feature adds nothing on the other systems.
+[target.'cfg(target_os = "linux")'.dependencies]
+wry = { version = "0.57", optional = true, features = ["linux-body"] }
 
 [features]
 default = ["webview"]

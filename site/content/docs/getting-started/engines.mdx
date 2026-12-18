@@ -221,6 +221,14 @@ Each of these is read from the code (`crates/rustx-native`), not guessed.
   softbuffer, which support Windows and macOS, and the CI job `native` runs
   on `ubuntu-latest`. Nobody has run it on Windows or macOS yet.
 
+## System requirements of the webview
+
+On Linux the webview needs WebKitGTK **2.40 or later** (`libwebkit2gtk-4.1-0`,
+declared by the `.deb`): from that version a custom protocol receives the
+request body, which is how bytes reach a native without being written into the
+address. Debian 13 and Ubuntu 24.04 ship it; CI checks Ubuntu 22.04 too.
+WebView2 and WKWebView have no such floor.
+
 ## When to choose the webview
 
 - the page needs a library that uses `WebSocket`, `XMLHttpRequest` or a

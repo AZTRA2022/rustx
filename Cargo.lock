@@ -4837,6 +4837,7 @@ version = "0.6.1"
 dependencies = [
  "rustx-dom",
  "rustx-os",
+ "serde",
  "serde_json",
  "tao",
  "tokio",

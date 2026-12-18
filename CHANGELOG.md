@@ -4,6 +4,7 @@
 
 ### Changed
 
+- **WebKitGTK 2.40 or later on Linux** for the webview engine (the `.deb` depends on `libwebkit2gtk-4.1-0 (>= 2.40)`): a request body now reaches a native, so large arguments no longer have to fit in the address.
 - **Scrolling by copy on the processor**: a pure scroll over a backdrop of one colour moves the last frame's pixels and paints only the strip that appears (900×700 list, 40 px: 2.21 to 0.63 ms). `RUSTX_SCROLL_COPY=0` turns it off.
 - **An animation no longer lays out or constructs the page**: a spinner over 1,500 cards resolves in 0.45 ms a frame instead of 4.07 ms.
 - **A theme switch no longer lays the page out**: a style change that only touches colours, border radii or shadows is repainted, not relaid out. Layout over 9,000 elements: 6.6 ms to 7 us.
@@ -13,6 +14,8 @@
 
 ### Added
 
+- **Binary IPC in the webview engine**: `Value::Bytes`; a page passes an `ArrayBuffer` or a typed array to a native and gets an `ArrayBuffer` back, with no JSON, base64 or percent-encoding. Asynchronous natives are a `fetch` the host answers when the future ends. A 16 MB round trip: 1.6 s as JSON base64, 0.31 s as bytes (release, Linux).
+- **`rustx::stream`**: Rust pushes chunks to the page, which reads them with `for await (const chunk of rustx.stream(id))`; a bounded queue holds the producer back when the page is behind, and closing the window ends the stream.
 - `RUSTX_LATENCY_LOG=1`: from each input to the screen, in milliseconds, and where they went.
 - Event handlers and timers that run longer than the long-task limit (10 s, `RUSTX_LONG_TASK_MS`) are stopped and reported; the page carries on.
 

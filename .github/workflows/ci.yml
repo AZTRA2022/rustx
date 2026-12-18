@@ -107,6 +107,26 @@ jobs:
   # input sequences included), then every example application with a
   # headless.txt, driven with no window (RUSTX_HEADLESS). A click that
   # throws, a promise rejected, console.error or a panic fails the job.
+  # The floor the `.deb` declares for WebKitGTK (2.40: wry's `linux-body`
+  # needs it so that a request body reaches the host). What the oldest
+  # and the newest Debian-family releases we support ship, printed and checked.
+  webkit-floor:
+    name: WebKitGTK floor (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:22.04", "ubuntu:24.04", "debian:13"]
+    steps:
+      - name: The version the distribution installs
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0
+          version=$(dpkg-query -W -f='${Version}' libwebkit2gtk-4.1-0)
+          echo "libwebkit2gtk-4.1-0 $version"
+          dpkg --compare-versions "$version" ge 2.40
+
   native:
     name: native engine, headless (ubuntu-latest)
     runs-on: ubuntu-latest
@@ -208,7 +228,9 @@ jobs:
 
       - name: The webview host, its tests (Linux, under Xvfb)
         if: runner.os == 'Linux'
-        run: xvfb-run -a cargo test -p rustx-webview
+        run: |
+          echo "WebKitGTK $(pkg-config --modversion webkit2gtk-4.1)"
+          xvfb-run -a cargo test -p rustx-webview
 
       # Retried once: a macOS runner sometimes cannot fork the next test binary
       # ("Resource temporarily unavailable") after the device tests.
