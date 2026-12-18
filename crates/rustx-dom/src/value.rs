@@ -1,6 +1,6 @@
 //! What crosses between Rust and JavaScript.
 //!
-//! Deliberately small: null, a boolean, a number, a string. Nothing
+//! Deliberately small: null, a boolean, a number, a string, bytes. Nothing
 //! borrowed, nothing with a lifetime, nothing holding a `Drop` — a value
 //! that crosses the boundary leaves Rust's ownership behind, so the only
 //! things allowed across are the ones that can be copied in full.
@@ -23,6 +23,9 @@ pub enum Value {
     Bool(bool),
     Number(f64),
     String(String),
+    /// Raw bytes. In a webview they cross as bytes, never as text: a page
+    /// gets an `ArrayBuffer`, and hands a typed array back as this.
+    Bytes(Vec<u8>),
     List(Vec<Value>),
     /// Fields in the order they were written. A key is whatever the
     /// library asked for — `dataKey`, but also `data-key` or
@@ -41,6 +44,14 @@ impl Value {
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Self::String(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// The bytes, if it is bytes.
+    pub fn as_bytes(&self) -> Option<&[u8]> {
+        match self {
+            Self::Bytes(bytes) => Some(bytes),
             _ => None,
         }
     }
@@ -125,6 +136,7 @@ impl Value {
                 }
             }
             Self::String(text) => text.clone(),
+            Self::Bytes(bytes) => String::from_utf8_lossy(bytes).into_owned(),
             Self::List(items) => items
                 .iter()
                 .map(Self::text)
@@ -157,8 +169,21 @@ impl Value {
             Self::Bool(whether) => *whether,
             Self::Number(number) => *number != 0.0 && !number.is_nan(),
             Self::String(text) => !text.is_empty(),
+            Self::Bytes(bytes) => !bytes.is_empty(),
             Self::List(_) | Self::Record(_) => true,
         }
+    }
+}
+
+impl From<Vec<u8>> for Value {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self::Bytes(bytes)
+    }
+}
+
+impl From<&[u8]> for Value {
+    fn from(bytes: &[u8]) -> Self {
+        Self::Bytes(bytes.to_vec())
     }
 }
 

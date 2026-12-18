@@ -221,3 +221,16 @@ fn an_empty_style_is_an_empty_object() {
     // Not null: React takes an object, and an empty one is "no style".
     assert_eq!(style_object("   "), rustx_dom::value::record([]));
 }
+
+#[test]
+fn bytes_are_a_value_with_an_accessor_and_a_conversion() {
+    let value = Value::from(vec![1u8, 2, 3]);
+    assert_eq!(value, Value::Bytes(vec![1, 2, 3]));
+    assert_eq!(value.as_bytes(), Some(&[1u8, 2, 3][..]));
+    assert_eq!(Value::Number(1.0).as_bytes(), None);
+    assert_eq!(Value::from(&[7u8, 8][..]).as_bytes(), Some(&[7u8, 8][..]));
+    assert!(value.truth());
+    assert!(!Value::Bytes(vec![]).truth());
+    assert_eq!(Value::Bytes(b"hi".to_vec()).text(), "hi");
+    assert_eq!(value.number(), None);
+}

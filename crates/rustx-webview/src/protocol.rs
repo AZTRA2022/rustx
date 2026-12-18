@@ -29,6 +29,8 @@ pub enum WireError {
     NotANumber,
     /// Nested deeper than `MAX_DEPTH`.
     TooDeep,
+    /// Bytes where the message is JSON text: they travel in a frame.
+    BytesAsText,
 }
 
 impl std::fmt::Display for WireError {
@@ -38,6 +40,7 @@ impl std::fmt::Display for WireError {
             Self::UnknownTag(tag) => write!(f, "unknown message tag `{tag}`"),
             Self::NotANumber => f.write_str("NaN and infinity cannot cross to the page"),
             Self::TooDeep => write!(f, "nested deeper than {MAX_DEPTH} levels"),
+            Self::BytesAsText => f.write_str("bytes cannot be written as JSON text"),
         }
     }
 }
@@ -152,6 +155,11 @@ fn arguments_of(object: &Map<String, Json>) -> Result<Vec<Value>, WireError> {
 }
 
 pub fn json_to_value(json: &Json, depth: usize) -> Result<Value, WireError> {
+    from_json(json, depth, None)
+}
+
+/// `json` as a value; with `buffers`, a placeholder is the buffer it names.
+fn from_json(json: &Json, depth: usize, buffers: Option<&[&[u8]]>) -> Result<Value, WireError> {
     if depth > MAX_DEPTH {
         return Err(WireError::TooDeep);
     }
@@ -163,19 +171,42 @@ pub fn json_to_value(json: &Json, depth: usize) -> Result<Value, WireError> {
         Json::Array(items) => Value::List(
             items
                 .iter()
-                .map(|each| json_to_value(each, depth + 1))
+                .map(|each| from_json(each, depth + 1, buffers))
                 .collect::<Result<_, _>>()?,
         ),
-        Json::Object(fields) => Value::Record(
-            fields
-                .iter()
-                .map(|(name, each)| Ok((name.clone(), json_to_value(each, depth + 1)?)))
-                .collect::<Result<_, WireError>>()?,
-        ),
+        Json::Object(fields) => {
+            if let (Some(buffers), 1, Some(index)) =
+                (buffers, fields.len(), fields.get(PLACEHOLDER))
+            {
+                let buffer = index
+                    .as_u64()
+                    .and_then(|i| buffers.get(usize::try_from(i).ok()?))
+                    .ok_or_else(|| {
+                        WireError::Malformed("frame: a placeholder names no buffer".to_string())
+                    })?;
+                return Ok(Value::Bytes(buffer.to_vec()));
+            }
+            Value::Record(
+                fields
+                    .iter()
+                    .map(|(name, each)| Ok((name.clone(), from_json(each, depth + 1, buffers)?)))
+                    .collect::<Result<_, WireError>>()?,
+            )
+        }
     })
 }
 
 pub fn value_to_json(value: &Value, depth: usize) -> Result<Json, WireError> {
+    to_json(value, depth, &mut None)
+}
+
+/// `value` as JSON; bytes are either refused (`sides` is `None`) or put in
+/// `sides` and written as `{"__rustx_bytes": index}`.
+fn to_json<'a>(
+    value: &'a Value,
+    depth: usize,
+    sides: &mut Option<Vec<&'a [u8]>>,
+) -> Result<Json, WireError> {
     if depth > MAX_DEPTH {
         return Err(WireError::TooDeep);
     }
@@ -185,19 +216,111 @@ pub fn value_to_json(value: &Value, depth: usize) -> Result<Json, WireError> {
         Value::Number(number) if number.is_finite() => json!(number),
         Value::Number(_) => return Err(WireError::NotANumber),
         Value::String(text) => Json::String(text.clone()),
+        Value::Bytes(bytes) => match sides {
+            Some(sides) => {
+                sides.push(bytes);
+                json!({ PLACEHOLDER: sides.len() - 1 })
+            }
+            None => return Err(WireError::BytesAsText),
+        },
         Value::List(items) => Json::Array(
             items
                 .iter()
-                .map(|each| value_to_json(each, depth + 1))
+                .map(|each| to_json(each, depth + 1, sides))
                 .collect::<Result<_, _>>()?,
         ),
-        Value::Record(fields) => Json::Object(
-            fields
-                .iter()
-                .map(|(name, each)| Ok((name.clone(), value_to_json(each, depth + 1)?)))
-                .collect::<Result<_, WireError>>()?,
-        ),
+        Value::Record(fields) => {
+            // A record that reads as a placeholder would come back as bytes.
+            if sides.is_some() && fields.len() == 1 && fields[0].0 == PLACEHOLDER {
+                return Err(WireError::Malformed(format!(
+                    "a record with the one field `{PLACEHOLDER}` cannot be framed"
+                )));
+            }
+            Json::Object(
+                fields
+                    .iter()
+                    .map(|(name, each)| Ok((name.clone(), to_json(each, depth + 1, sides)?)))
+                    .collect::<Result<_, WireError>>()?,
+            )
+        }
     })
+}
+
+/// What a frame says in place of a buffer.
+const PLACEHOLDER: &str = "__rustx_bytes";
+
+/// The content type of a request or reply that is a frame.
+pub const FRAME_TYPE: &str = "application/x-rustx-frame";
+
+/// Whether `value` holds bytes anywhere: then it travels as a frame, not as
+/// JSON text.
+pub fn holds_bytes(value: &Value) -> bool {
+    match value {
+        Value::Bytes(_) => true,
+        Value::List(items) => items.iter().any(holds_bytes),
+        Value::Record(fields) => fields.iter().any(|(_, each)| holds_bytes(each)),
+        _ => false,
+    }
+}
+
+/// A value with bytes in it, as one buffer: a little-endian `u32` with the
+/// length of a JSON header, the header (`{"v": the value with each bytes
+/// replaced by {"__rustx_bytes": i}, "n": [length of each buffer]}`), then
+/// the buffers as they are, one after the other. The bytes are copied once,
+/// into the frame; nothing is encoded.
+pub fn encode_frame(value: &Value) -> Result<Vec<u8>, WireError> {
+    let mut sides = Some(Vec::new());
+    let json = to_json(value, 0, &mut sides)?;
+    let sides = sides.unwrap_or_default();
+    let header =
+        json!({ "v": json, "n": sides.iter().map(|b| b.len()).collect::<Vec<_>>() }).to_string();
+    let header_len = u32::try_from(header.len())
+        .map_err(|_| WireError::Malformed("the header is longer than 4 GiB".to_string()))?;
+    let mut frame =
+        Vec::with_capacity(4 + header.len() + sides.iter().map(|b| b.len()).sum::<usize>());
+    frame.extend_from_slice(&header_len.to_le_bytes());
+    frame.extend_from_slice(header.as_bytes());
+    for buffer in sides {
+        frame.extend_from_slice(buffer);
+    }
+    Ok(frame)
+}
+
+/// The value of a frame written by [`encode_frame`] or by the page.
+pub fn decode_frame(frame: &[u8]) -> Result<Value, WireError> {
+    let bad = |why: &str| WireError::Malformed(format!("frame: {why}"));
+    let (prefix, rest) = frame
+        .split_first_chunk::<4>()
+        .ok_or_else(|| bad("no length"))?;
+    let header_len = u32::from_le_bytes(*prefix) as usize;
+    if header_len > rest.len() {
+        return Err(bad("the header is longer than the frame"));
+    }
+    let (header, mut data) = rest.split_at(header_len);
+    let header: Json = serde_json::from_slice(header).map_err(|e| bad(&e.to_string()))?;
+    let lengths = header
+        .get("n")
+        .and_then(Json::as_array)
+        .ok_or_else(|| bad("`n` is not a list"))?;
+    let mut buffers = Vec::with_capacity(lengths.len());
+    for length in lengths {
+        let length = length
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|n| *n <= data.len())
+            .ok_or_else(|| bad("a buffer is longer than what is left"))?;
+        let (buffer, after) = data.split_at(length);
+        buffers.push(buffer);
+        data = after;
+    }
+    if !data.is_empty() {
+        return Err(bad("bytes after the last buffer"));
+    }
+    from_json(
+        header.get("v").ok_or_else(|| bad("`v` is missing"))?,
+        0,
+        Some(&buffers),
+    )
 }
 
 /// The answer to a call, by the id the page gave it.
