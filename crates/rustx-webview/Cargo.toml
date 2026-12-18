@@ -25,6 +25,12 @@ tao = { version = "0.37", optional = true }
 # because the async threads are never the one that draws.
 tokio = { version = "1.47", default-features = false, features = ["rt-multi-thread", "time", "net", "sync", "macros"] }
 
+# A request body reaches a custom protocol on Linux only with `linux-body`
+# (wry 0.57, WebKitGTK >= 2.40). Without it a page's large native arguments
+# arrive empty. The feature adds nothing on the other systems.
+[target.'cfg(target_os = "linux")'.dependencies]
+wry = { version = "0.57", optional = true, features = ["linux-body"] }
+
 [features]
 default = ["webview"]
 # The webview engine (wry + tao: WebKitGTK, WebView2, WKWebView). Without it

@@ -68,7 +68,12 @@ pub struct Package {
 /// WebKitGTK, the engine of the system webview. A package that declares
 /// none of it installs and then dies on the first `dlopen`, which looks to
 /// a user like the application is broken rather than incomplete.
-pub const WEBVIEW_NEEDS: &str = "libc6, libgcc-s1, libstdc++6, libgtk-3-0, libwebkit2gtk-4.1-0";
+///
+/// 2.40 is the floor: a request body reaches a custom protocol from that
+/// version on (`URISchemeRequest.get_http_body`), which `linux-body` in
+/// wry uses and the binary transfers of the webview engine rely on.
+pub const WEBVIEW_NEEDS: &str =
+    "libc6, libgcc-s1, libstdc++6, libgtk-3-0, libwebkit2gtk-4.1-0 (>= 2.40)";
 
 /// What the native engine needs (it draws the window itself): the C
 /// library, fonts through fontconfig, the keyboard map, ALSA for sound

@@ -31,6 +31,67 @@ use rustx_dom::state::{Slot, State, cell};
 use rustx_dom::{AttributeValue, Element, Handler};
 use rustx_webview::host::{Config, Hooks, run};
 
+/// The peak resident memory, in KiB, of this process and of the web
+/// process it started (Linux: `/proc`; elsewhere nothing is measured).
+mod peak_rss {
+    #[cfg(target_os = "linux")]
+    fn children() -> Vec<u32> {
+        let me = std::process::id();
+        let Ok(entries) = std::fs::read_dir("/proc") else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok())
+            .filter(|pid| {
+                std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                    .ok()
+                    .and_then(|stat| {
+                        // The fourth field, after the command in parentheses.
+                        let after = stat.rsplit_once(')')?.1.to_string();
+                        after.split_whitespace().nth(1)?.parse::<u32>().ok()
+                    })
+                    == Some(me)
+            })
+            .collect()
+    }
+
+    /// Start counting the peak again from what is resident now.
+    pub fn reset() -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            let mut all = children();
+            all.push(std::process::id());
+            all.iter()
+                .all(|pid| std::fs::write(format!("/proc/{pid}/clear_refs"), "5").is_ok())
+        }
+        #[cfg(not(target_os = "linux"))]
+        false
+    }
+
+    /// `[this process, the largest child]`, peak KiB.
+    pub fn read() -> Vec<f64> {
+        #[cfg(target_os = "linux")]
+        {
+            let hwm = |pid: u32| -> f64 {
+                std::fs::read_to_string(format!("/proc/{pid}/status"))
+                    .ok()
+                    .and_then(|status| {
+                        status
+                            .lines()
+                            .find_map(|line| line.strip_prefix("VmHWM:"))
+                            .and_then(|rest| rest.split_whitespace().next()?.parse().ok())
+                    })
+                    .unwrap_or(0.0)
+            };
+            let web = children().into_iter().map(hwm).fold(0.0, f64::max);
+            vec![hwm(std::process::id()), web]
+        }
+        #[cfg(not(target_os = "linux"))]
+        Vec::new()
+    }
+}
+
 fn report(key: &str, value: &str) {
     println!("REPORT {key}={}", value.replace(['\n', '\r'], " "));
 }
@@ -591,6 +652,28 @@ fn main() {
                 panic!("on purpose");
             }
             Ok(Value::Null)
+        });
+        config.scripts = vec![rustx_webview::natives_script()];
+    } else if scenario.as_deref() == Some("transfer") {
+        // What a page and the host move between them, for `tests/transfer.rs`.
+        use rustx_webview::{NativeError, Value, register_native};
+        register_native("echo_text", |args| match args {
+            [Value::String(text)] => Ok(Value::String(text.clone())),
+            _ => Err(NativeError::new("echo_text takes a string")),
+        });
+        register_native("echo_list", |args| match args {
+            [Value::List(items)] => Ok(Value::List(items.clone())),
+            _ => Err(NativeError::new("echo_list takes a list")),
+        });
+        register_native("text_of", |args| match args {
+            [Value::Number(n)] => Ok(Value::String("a".repeat(*n as usize))),
+            _ => Err(NativeError::new("text_of takes a number")),
+        });
+        register_native("peak_rss_reset", |_| Ok(Value::Bool(peak_rss::reset())));
+        register_native("peak_rss", |_| {
+            Ok(Value::List(
+                peak_rss::read().into_iter().map(Value::Number).collect(),
+            ))
         });
         config.scripts = vec![rustx_webview::natives_script()];
     } else if scenario.as_deref() == Some("twowindows") {
