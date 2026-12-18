@@ -35,8 +35,32 @@ use rustx_webview::host::{Config, Hooks, run};
 mod streams {
     use rustx_webview::stream::{Sender, TrySend, open, open_with};
     use rustx_webview::{NativeError, Value, register_native};
-    use std::sync::Mutex;
+    use std::sync::{Condvar, Mutex};
     use std::time::{Duration, Instant};
+
+    /// Whether the thread of `stream_start` has said how its stream ended.
+    static SAID: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+    unsafe extern "C" {
+        fn atexit(callback: extern "C" fn()) -> i32;
+    }
+
+    /// A closed window ends the process in a few milliseconds, and the sending
+    /// thread learns of it only at its next `send`, up to a pace's interval
+    /// later: left alone, the process is gone before the thread has said so
+    /// and the report is lost. The process waits, at its exit, for that one
+    /// line (and no longer than a few seconds).
+    extern "C" fn wait_for_the_sender() {
+        let (said, changed) = &SAID;
+        let held = said.lock().unwrap_or_else(|p| p.into_inner());
+        let _ = changed.wait_timeout_while(held, Duration::from_secs(5), |said| !*said);
+    }
+
+    fn said(how: &str) {
+        super::report("stream_ended", how);
+        *SAID.0.lock().unwrap_or_else(|p| p.into_inner()) = true;
+        SAID.1.notify_all();
+    }
 
     /// The sender `stream_fill` keeps, so the stream stays open.
     static HELD: Mutex<Option<Sender>> = Mutex::new(None);
@@ -64,19 +88,21 @@ mod streams {
             };
             let (chunks, size, rate) = (*chunks as u32, *size as usize, *rate);
             let (id, sender) = open();
+            // SAFETY: `atexit` takes a plain function that touches only statics.
+            unsafe { atexit(wait_for_the_sender) };
             std::thread::spawn(move || {
                 let started = Instant::now();
                 let mut sent = 0;
                 for number in 0..chunks {
                     if sender.send(chunk(number, size)).is_err() {
-                        super::report("stream_ended", &format!("closed after {sent}"));
+                        said(&format!("closed after {sent}"));
                         return;
                     }
                     sent += 1;
                     let due = started + Duration::from_secs_f64(f64::from(number + 1) / rate);
                     std::thread::sleep(due.saturating_duration_since(Instant::now()));
                 }
-                super::report("stream_ended", &format!("sent {sent}"));
+                said(&format!("sent {sent}"));
             });
             Ok(id.value())
         });
@@ -113,7 +139,8 @@ mod streams {
 }
 
 /// The peak resident memory, in KiB, of this process and of the web
-/// process it started (Linux: `/proc`; elsewhere nothing is measured).
+/// process it started (Linux: `/proc`; elsewhere nothing is measured: `reset` says
+/// `false` and `read` is empty, and the page says `n/a`, never a number).
 mod peak_rss {
     #[cfg(target_os = "linux")]
     fn children() -> Vec<u32> {

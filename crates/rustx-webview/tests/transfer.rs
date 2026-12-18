@@ -13,6 +13,10 @@ use common::{folder, probe};
 /// bytes before they had a type of their own, and the memory the host and
 /// the web process peaked at while a transfer ran.
 const HELPERS: &str = "
+  // KiB the processes added, or `n/a` where the probe cannot measure them (it
+  // measures on Linux only: `peak_rss_reset` says whether it could).
+  let measured = false;
+  const mib = (after, before) => (measured && after !== undefined ? ((after - before) / 1024).toFixed(1) : 'n/a');
   const say = (text) => window.ipc.postMessage(text);
   const pattern = (n) => { const a = new Uint8Array(n); for (let i = 0; i < n; i++) a[i] = (i * 31 + 7) & 255; return a; };
   const same = (a, b) => { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
@@ -25,7 +29,7 @@ const HELPERS: &str = "
   // the memory is what the processes added above what they held before.
   const measure = (name, n, go, runs = 1) => {
     const bytes = pattern(n);
-    peak_rss_reset();
+    measured = peak_rss_reset();
     const [host0, web0] = peak_rss();
     let best = Infinity, back;
     for (let i = 0; i < runs; i++) {
@@ -34,7 +38,7 @@ const HELPERS: &str = "
       best = Math.min(best, performance.now() - t0);
     }
     const [host, web] = peak_rss();
-    say('transfer ' + name + ' ' + label(n) + ' ms=' + best.toFixed(1) + ' ok=' + same(bytes, back) + ' host_mib=' + ((host - host0) / 1024).toFixed(1) + ' web_mib=' + ((web - web0) / 1024).toFixed(1));
+    say('transfer ' + name + ' ' + label(n) + ' ms=' + best.toFixed(1) + ' ok=' + same(bytes, back) + ' host_mib=' + mib(host, host0) + ' web_mib=' + mib(web, web0));
   };
 ";
 
@@ -180,7 +184,7 @@ fn a_stream_of_six_hundred_megabyte_chunks_arrives_in_order_within_bounded_memor
         "transfer-stream",
         &page(
             "const id = stream_start(600, 1 << 20, 60);
-             peak_rss_reset();
+             measured = peak_rss_reset();
              const [host0, web0] = peak_rss();
              const t0 = performance.now();
              let count = 0, inOrder = true, sizes = true;
@@ -192,7 +196,7 @@ fn a_stream_of_six_hundred_megabyte_chunks_arrives_in_order_within_bounded_memor
              }
              const seconds = (performance.now() - t0) / 1000;
              const [host, web] = peak_rss();
-             say('stream count=' + count + ' in_order=' + inOrder + ' whole=' + sizes + ' seconds=' + seconds.toFixed(1) + ' host_mib=' + ((host - host0) / 1024).toFixed(1) + ' web_mib=' + ((web - web0) / 1024).toFixed(1));
+             say('stream count=' + count + ' in_order=' + inOrder + ' whole=' + sizes + ' seconds=' + seconds.toFixed(1) + ' host_mib=' + mib(host, host0) + ' web_mib=' + mib(web, web0));
              say('done');",
         ),
     );
@@ -207,19 +211,36 @@ fn a_stream_of_six_hundred_megabyte_chunks_arrives_in_order_within_bounded_memor
         line.contains("count=600 in_order=true whole=true"),
         "{line}"
     );
-    let number = |key: &str| -> f64 {
+    let value = |key: &str| -> &str {
         line.split(&format!("{key}="))
             .nth(1)
             .and_then(|rest| rest.split(' ').next())
-            .and_then(|text| text.parse().ok())
-            .unwrap_or(f64::NAN)
+            .unwrap_or_else(|| panic!("no {key} in: {line}"))
     };
-    assert!(number("seconds") < 20.0, "{line}");
-    // 600 MB went through: what stayed is a few chunks, not hundreds.
-    assert!(
-        number("host_mib") < 100.0 && number("web_mib") < 150.0,
-        "{line}"
-    );
+    let seconds: f64 = value("seconds")
+        .parse()
+        .unwrap_or_else(|_| panic!("{line}"));
+    assert!(seconds < 20.0, "{line}");
+    // 600 MB went through: what stayed is a few chunks, not hundreds. Memory
+    // is measured where the probe can read it (Linux: `/proc` for the host
+    // and the web process, whose memory is the engine's own). WebView2 and
+    // WKWebView keep their web content in processes that are not this
+    // one's children, and Windows and macOS have no peak that can be reset
+    // between two transfers, so there the probe says `n/a` and the test says
+    // that it is what it must say: a number there would be a wrong one.
+    if cfg!(target_os = "linux") {
+        let mib = |key: &str| -> f64 {
+            value(key)
+                .parse()
+                .unwrap_or_else(|_| panic!("{key} was not measured on Linux: {line}"))
+        };
+        assert!(mib("host_mib") < 100.0 && mib("web_mib") < 150.0, "{line}");
+    } else {
+        assert!(
+            value("host_mib") == "n/a" && value("web_mib") == "n/a",
+            "memory is measured on Linux only: {line}"
+        );
+    }
     assert!(
         run.reports
             .iter()
@@ -287,8 +308,11 @@ fn closing_the_window_in_the_middle_of_a_stream_ends_it_for_the_sender() {
         run.reports
             .iter()
             .any(|(k, v)| k == "stream_ended" && v.starts_with("closed after")),
-        "{:?}\n{}",
+        "reports {:?}, messages {:?}, done {}, success {}\n{}",
         run.reports,
+        run.messages,
+        run.done,
+        run.success,
         run.stderr
     );
     let _ = std::fs::remove_dir_all(root);
