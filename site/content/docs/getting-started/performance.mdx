@@ -73,6 +73,26 @@ Three more things keep a frame on time:
   switch over 9,000 elements styles in 6.9 ms instead of 11 on 4 cores, for
   0.2 MB of memory.
 
+## Scrolling and animation
+
+Measured on the same machine, release build, `crates/rustx-native/tests/compositing.rs`
+(`--ignored --nocapture`) and `tests/style_bench.rs`:
+
+| | before | now |
+|---|---|---|
+| Scroll a 900×700 list by 40 px, painting | 2.21 ms | 0.63 ms (the buffer is shifted, only the strip is painted) |
+| A spinner turning over 1,500 cards: Blitz's resolve step per frame | 4.07 ms | 0.45 ms |
+| Switching a theme (colours, borders) over 9,000 elements: layout | 6.6 ms | 7 µs |
+
+Scrolling by copy needs a backdrop of one colour and moves of whole device
+pixels; otherwise the window paints as before. `RUSTX_SCROLL_COPY=0` turns it
+off. A colour-only restyle is repainted, not laid out again.
+
+Not done, because it did not pay on this machine: caching scrolled or
+animated subtrees as layers (textures). Recording the scene is 1 to 2 ms a
+frame, of a 16.6 ms budget; the GPU path has no hardware adapter here to
+measure on (see `docs/roadmap/0.7/compositor-layers/`).
+
 ## Measuring again
 
 ```sh

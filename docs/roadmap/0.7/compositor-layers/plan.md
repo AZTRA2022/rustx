@@ -1,6 +1,6 @@
 ---
 objective: "Scrolling a box or the page, and animating transform or opacity, moves already painted pixels instead of painting them again, on the processor and on the GPU."
-status: pending
+status: in-progress
 ---
 
 # Plan: Compositor layers (rustx 0.7, 2 of 5)
