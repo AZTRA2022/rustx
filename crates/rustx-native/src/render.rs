@@ -167,11 +167,17 @@ impl WindowRenderer for LeanRenderer {
             .painter
             .paint(scene, self.width, self.height, age, bytes);
         if frame_log() {
-            let share = match &painted {
-                Painted::Nothing => 0.0,
-                Painted::Whole(_) => 100.0,
-                Painted::Part(r) => r.area() * 100.0 / (self.width as f64 * self.height as f64),
-            };
+            let share = painted.share(self.width, self.height) * 100.0;
+            if let Painted::Scrolled { clip, parts } = &painted {
+                eprintln!(
+                    "rustx-native frame: scrolled {:.0}x{:.0} at ({:.0}, {:.0}) by copy, {} part(s) painted",
+                    clip.width(),
+                    clip.height(),
+                    clip.x0,
+                    clip.y0,
+                    parts.len()
+                );
+            }
             if let Painted::Part(r) = &painted {
                 eprintln!(
                     "rustx-native frame: part {:.0}x{:.0} at ({:.0}, {:.0})",
@@ -221,21 +227,33 @@ impl WindowRenderer for LeanRenderer {
                 }
                 let _ = buffer.present();
             }
-            Painted::Part(r) => {
-                let (x0, y0, rw) = (r.x0 as usize, r.y0 as usize, r.width() as usize);
-                for (row, line) in self.painter.region.chunks_exact(rw * 4).enumerate() {
-                    let at = (y0 + row) * width + x0;
-                    for (px, rgba) in pixels[at..at + rw].iter_mut().zip(line.as_chunks::<4>().0) {
-                        *px = (rgba[0] as u32) << 16 | (rgba[1] as u32) << 8 | rgba[2] as u32;
-                    }
+            Painted::Part(_) | Painted::Scrolled { .. } => {
+                let mut damage = Vec::new();
+                if let Painted::Scrolled { clip, .. } = &painted {
+                    damage.push(*clip);
                 }
-                let damage = softbuffer::Rect {
-                    x: r.x0 as u32,
-                    y: r.y0 as u32,
-                    width: NonZero::new(rw as u32).unwrap_or(NonZero::<u32>::MIN),
-                    height: NonZero::new(r.height() as u32).unwrap_or(NonZero::<u32>::MIN),
-                };
-                let _ = buffer.present_with_damage(&[damage]);
+                for (r, region) in self.painter.parts(&painted) {
+                    let (x0, y0, rw) = (r.x0 as usize, r.y0 as usize, r.width() as usize);
+                    for (row, line) in region.chunks_exact(rw * 4).enumerate() {
+                        let at = (y0 + row) * width + x0;
+                        for (px, rgba) in
+                            pixels[at..at + rw].iter_mut().zip(line.as_chunks::<4>().0)
+                        {
+                            *px = (rgba[0] as u32) << 16 | (rgba[1] as u32) << 8 | rgba[2] as u32;
+                        }
+                    }
+                    damage.push(r);
+                }
+                let damage: Vec<softbuffer::Rect> = damage
+                    .iter()
+                    .map(|r| softbuffer::Rect {
+                        x: r.x0 as u32,
+                        y: r.y0 as u32,
+                        width: NonZero::new(r.width() as u32).unwrap_or(NonZero::<u32>::MIN),
+                        height: NonZero::new(r.height() as u32).unwrap_or(NonZero::<u32>::MIN),
+                    })
+                    .collect();
+                let _ = buffer.present_with_damage(&damage);
             }
         }
         crate::latency::presented(raster_done, changed);

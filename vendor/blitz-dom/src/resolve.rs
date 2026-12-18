@@ -292,6 +292,21 @@ impl BaseDocument {
                 return;
             }
 
+            // rustx patch: skip subtrees with no damage, as damage propagation
+            // does (an animation over a page of 9,000 nodes walked them all,
+            // 0.7 ms a frame). Damage is unioned up the tree, so a node with
+            // none has no descendant to construct; anonymous boxes are never
+            // skipped (damage marking bypasses them).
+            {
+                let node = &doc.nodes[node_id];
+                if !node.is_anonymous()
+                    && node.damage().is_some_and(|d| d.is_empty())
+                    && !node.has_damaged_descendants()
+                {
+                    return;
+                }
+            }
+
             let mut damage = doc.nodes[node_id].damage().unwrap_or(ALL_DAMAGE);
             let _flags = doc.nodes[node_id].flags;
 
@@ -485,6 +500,7 @@ impl BaseDocument {
 
         // println!("\n\nRESOLVE LAYOUT\n===========\n");
 
+        let was_rounded = self.layout_rounded;
         let mut state = LayoutPassState::new(self);
         #[cfg(feature = "writing-mode")]
         let available_space = {
@@ -496,10 +512,17 @@ impl BaseDocument {
             }
         };
         taffy::compute_root_layout(&mut state, root_element_id, available_space);
+        // rustx patch: rounding walks every node (2.5 ms over 9,000); when no
+        // layout changed, last pass's rounding stands (an animation of
+        // `transform` or a colour changes none).
+        if state.layouts_set == 0 && was_rounded {
+            return;
+        }
         #[cfg(feature = "writing-mode")]
         state.physicalise_and_round_layout(root_element_id);
         #[cfg(not(feature = "writing-mode"))]
         taffy::round_layout(&mut state, root_element_id);
+        self.layout_rounded = true;
 
         // println!("\n\n");
         // taffy::print_tree(self, root_node_id)

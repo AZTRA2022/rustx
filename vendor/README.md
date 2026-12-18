@@ -40,7 +40,7 @@ source with the same `[patch.crates-io]`. To be proposed upstream (DioxusLabs/ta
 
 ## blitz-dom 0.3.0-beta.7
 
-Two changes.
+Four changes.
 
 In `src/node/node.rs` (`Node::hit`): an element whose transform
 is not invertible (`scale(0)`, `scaleX(0)`, which motion and CSS animations
@@ -60,6 +60,29 @@ Blitz never did, so the element kept that value for good. Radix opens an
 accordion that starts open by writing `animation-name: none`, which left
 it 0 px high with its content clipped. Test:
 `crates/rustx-native/tests/animation.rs`. To be proposed upstream.
+
+In `src/resolve.rs` (`resolve_layout`, with a counter `layouts_set` in
+`src/layout/mod.rs` and a field `layout_rounded` in `src/document.rs`):
+rounding is skipped when the pass changed no unrounded layout. It walked
+every node each frame, 2.5 ms over 9,000, for a `transform` animation
+that lays nothing out.
+
+In `src/resolve.rs` (`resolve_layout_children`): subtrees with no damage
+are skipped, with the rule `propagate_damage_flags` already uses
+(anonymous boxes are never skipped). It walked every node each frame,
+0.7 ms over 9,000. Measure: `a_spinner_over_a_heavy_page_costs` in
+`crates/rustx-native/tests/compositing.rs`. To be proposed upstream.
+
+In `src/layout/damage.rs` (`only_paint_differs`, `narrow_paint_only`, new
+damage bit `LAYOUT_AFFECTING`, applied in `propagate_damage_flags` and
+`refresh_anonymous_block_styles`): a style change whose only differences are
+border colours, border radii, box shadows, `color` and `text-emphasis-color`
+is `REPAINT`, not `RELAYOUT`. Stylo 0.25's generated
+`restyle_damage_rebuild_box` lists those as box rebuilds, so a theme switch
+laid the whole page out (6.6 ms over 9,000 nodes, now 7 us). Text colour is
+read from the node's style at paint time (the Parley brush holds the node
+id), so nothing is rebuilt. Test: `crates/rustx-native/tests/restyle.rs`
+(pixels equal a fresh document's). To be proposed upstream.
 
 ## blitz-paint 0.3.0-beta.7
 
