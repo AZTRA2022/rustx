@@ -1,6 +1,6 @@
 ---
 objective: "In webview mode, bytes cross between the page and Rust as bytes, in both directions, with one copy and no JSON, base64 or percent-encoding, on Linux, Windows and macOS."
-status: pending
+status: partial
 ---
 
 # Plan: Binary IPC for webview mode (rustx 0.7, 5 of 5)
