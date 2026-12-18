@@ -42,8 +42,33 @@ pub(crate) const CONSTRUCT_FC: RestyleDamage =
 pub(crate) const CONSTRUCT_DESCENDENT: RestyleDamage =
     RestyleDamage::from_bits_retain(0b_0000_0000_1000_0000);
 
+/// rustx patch: set (with `RELAYOUT`) when a style change may move or resize
+/// something. Stylo's `restyle_damage_rebuild_box` counts border colours,
+/// border radii and box shadows as box rebuilds, so a colour-only change
+/// arrives as `RELAYOUT`; the hook below adds this bit to every change that
+/// is not provably colour/radius/shadow only, and `narrow_paint_only`
+/// turns a `RELAYOUT` without it into `REPAINT`.
+pub(crate) const LAYOUT_AFFECTING: RestyleDamage =
+    RestyleDamage::from_bits_retain(0b_0000_0001_0000_0000);
+
 pub(crate) const ALL_DAMAGE: RestyleDamage =
-    RestyleDamage::from_bits_retain(0b_0000_0000_1110_1111);
+    RestyleDamage::from_bits_retain(0b_0000_0001_1110_1111);
+
+/// `RELAYOUT` that no layout-affecting property caused (see `LAYOUT_AFFECTING`)
+/// is only a repaint: layout caches stay, boxes stay, painting reads colours
+/// from the node's style (text brushes hold the node id, not the colour).
+pub(crate) fn narrow_paint_only(damage: RestyleDamage) -> RestyleDamage {
+    const STRUCTURAL: RestyleDamage = LAYOUT_AFFECTING
+        .union(CONSTRUCT_BOX)
+        .union(CONSTRUCT_FC)
+        .union(CONSTRUCT_DESCENDENT)
+        .union(REORDER_CHILDREN);
+    if damage.contains(RestyleDamage::RELAYOUT) && !damage.intersects(STRUCTURAL) {
+        (damage - RestyleDamage::RELAYOUT) | RestyleDamage::REPAINT
+    } else {
+        damage
+    }
+}
 
 impl BaseDocument {
     /// Union `RestyleDamage` up the tree and clear the layout caches of every
@@ -56,10 +81,11 @@ impl BaseDocument {
     /// without revisiting their DOM children. Damage inside an anonymous box
     /// also invalidates its cache by walking `layout_parent` upward.
     pub(crate) fn propagate_damage_flags(&mut self, node_id: NodeId) -> RestyleDamage {
-        let own_damage = if let Some(data) = self.nodes[node_id]
+        let own_damage = if let Some(mut data) = self.nodes[node_id]
             .try_stylo_element_data_mut()
             .and_then(|s| s.get_mut())
         {
+            data.damage = narrow_paint_only(data.damage);
             data.damage
         } else {
             return RestyleDamage::empty();
@@ -241,7 +267,7 @@ impl BaseDocument {
                     data.styles.primary = Some(style.clone());
                     data.set_restyled();
                 }
-                (data.damage | diff.damage, changed)
+                (narrow_paint_only(data.damage | diff.damage), changed)
             };
 
             // Refresh nested owned boxes unless reconstruction will replace them.
@@ -474,8 +500,83 @@ pub(crate) fn compute_layout_damage(old: &ComputedValues, new: &ComputedValues) 
         // This element needs to be laid out again, but does not have any damage to
         // its box. In the future, we will distinguish between types of damage to the
         // fragment as well.
-        RestyleDamage::RELAYOUT
+        if only_paint_differs(old, new) {
+            RestyleDamage::RELAYOUT
+        } else {
+            RestyleDamage::RELAYOUT | LAYOUT_AFFECTING
+        }
     }
+}
+
+/// True when the only differences between the styles are properties that
+/// Stylo's `restyle_damage_rebuild_box` lists but that never move or resize
+/// anything: border colours, border radii and corner shapes, box shadows,
+/// `color` and `text-emphasis-color`. Every other style struct must be equal
+/// as a whole (conservative: an unrelated paint-only property changing at
+/// the same time just keeps the relayout).
+fn only_paint_differs(old: &ComputedValues, new: &ComputedValues) -> bool {
+    macro_rules! same {
+        ($get:ident) => {
+            std::ptr::eq(old.$get(), new.$get()) || old.$get() == new.$get()
+        };
+    }
+
+    let border = {
+        let (o, n) = (old.get_border(), new.get_border());
+        std::ptr::eq(o, n) || {
+            let mut n = n.clone();
+            n.border_top_color = o.border_top_color.clone();
+            n.border_right_color = o.border_right_color.clone();
+            n.border_bottom_color = o.border_bottom_color.clone();
+            n.border_left_color = o.border_left_color.clone();
+            n.border_top_left_radius = o.border_top_left_radius.clone();
+            n.border_top_right_radius = o.border_top_right_radius.clone();
+            n.border_bottom_right_radius = o.border_bottom_right_radius.clone();
+            n.border_bottom_left_radius = o.border_bottom_left_radius.clone();
+            n.corner_top_left_shape = o.corner_top_left_shape.clone();
+            n.corner_top_right_shape = o.corner_top_right_shape.clone();
+            n.corner_bottom_right_shape = o.corner_bottom_right_shape.clone();
+            n.corner_bottom_left_shape = o.corner_bottom_left_shape.clone();
+            n == *o
+        }
+    };
+    let effects = {
+        let (o, n) = (old.get_effects(), new.get_effects());
+        std::ptr::eq(o, n) || {
+            let mut n = n.clone();
+            n.box_shadow = o.box_shadow.clone();
+            n == *o
+        }
+    };
+    let inherited_text = {
+        let (o, n) = (old.get_inherited_text(), new.get_inherited_text());
+        std::ptr::eq(o, n) || {
+            let mut n = n.clone();
+            n.color = o.color.clone();
+            n.text_emphasis_color = o.text_emphasis_color.clone();
+            n == *o
+        }
+    };
+
+    border
+        && effects
+        && inherited_text
+        && same!(get_box)
+        && same!(get_column)
+        && same!(get_counters)
+        && same!(get_font)
+        && same!(get_inherited_box)
+        && same!(get_inherited_svg)
+        && same!(get_inherited_table)
+        && same!(get_inherited_ui)
+        && same!(get_list)
+        && same!(get_margin)
+        && same!(get_padding)
+        && same!(get_position)
+        && same!(get_svg)
+        && same!(get_table)
+        && same!(get_text)
+        && same!(get_ui)
 }
 
 /// Stable-sort a flex/grid container's freshly constructed `layout_children`
@@ -522,7 +623,7 @@ impl BaseDocument {
                     let mut font_ctx = font_ctx.lock().unwrap();
                     input.editor.refresh_layout(&mut font_ctx, layout_ctx);
                 }
-                node.insert_damage(ONLY_RELAYOUT);
+                node.insert_damage(ONLY_RELAYOUT | LAYOUT_AFFECTING);
             }
         }
 

@@ -4,6 +4,7 @@
 
 ### Changed
 
+- **A theme switch no longer lays the page out**: a style change that only touches colours, border radii or shadows is repainted, not relaid out. Layout over 9,000 elements: 6.6 ms to 7 us.
 - **A click or a key is never held by the frame pacing**: two paints after a person's input skip the 16.6 ms gap animations keep. `counter-rustx`, click to screen: median 5.3 to 1.9 ms, worst 18.4 to 2.2 ms. On the GPU, frames are presented with `Mailbox` where the surface offers it.
 - **Timers within a frame budget**: due timers stop after 8 ms per frame, the rest wait for the next one.
 - **Style on Stylo's thread pool** above two cores (`RUSTX_STYLE_THREADS=0` to turn it off): a theme switch over 9,000 elements styles 1.6 times faster on 4 cores.
