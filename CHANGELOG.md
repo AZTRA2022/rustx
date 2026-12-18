@@ -4,6 +4,9 @@
 
 ### Changed
 
+- **Scrolling by copy on the processor**: a pure scroll over a backdrop of one colour moves the last frame's pixels and paints only the strip that appears (900×700 list, 40 px: 2.21 to 0.63 ms). `RUSTX_SCROLL_COPY=0` turns it off.
+- **An animation no longer lays out or constructs the page**: a spinner over 1,500 cards resolves in 0.45 ms a frame instead of 4.07 ms.
+- **A theme switch no longer lays the page out**: a style change that only touches colours, border radii or shadows is repainted, not relaid out. Layout over 9,000 elements: 6.6 ms to 7 us.
 - **A click or a key is never held by the frame pacing**: two paints after a person's input skip the 16.6 ms gap animations keep. `counter-rustx`, click to screen: median 5.3 to 1.9 ms, worst 18.4 to 2.2 ms. On the GPU, frames are presented with `Mailbox` where the surface offers it.
 - **Timers within a frame budget**: due timers stop after 8 ms per frame, the rest wait for the next one.
 - **Style on Stylo's thread pool** above two cores (`RUSTX_STYLE_THREADS=0` to turn it off): a theme switch over 9,000 elements styles 1.6 times faster on 4 cores.

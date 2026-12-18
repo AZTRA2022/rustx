@@ -1,5 +1,5 @@
 ---
-status: pending
+status: in-progress
 ---
 
 # Instruction: Numbers, docs and gates
@@ -45,3 +45,21 @@ status: pending
 | --- | --- |
 | 1 | the docs show before/after scroll fps on CPU and GPU, matching `bench/README.md` |
 | 2 | every gate passes locally and in CI |
+
+## Result
+
+Partly done. Docs: `performance.mdx` (scroll, animation and theme-switch
+numbers), `CHANGELOG.md`, `vendor/README.md` (the blitz-dom patches; no
+blitz-paint change was made because phase 3 was not built). Gates, locally:
+`cargo fmt --all --check`, `clippy` on every non-app crate (also
+`-p rustx-native --features gpu`) with `-D warnings`, `cargo test` on every
+non-app crate (all pass except `rustx-webview`'s
+`a_video_from_a_file_url_decodes_plays_without_a_gesture_and_seeks`: this
+machine's GStreamer has no H.264/VP9 decoder, `NotSupportedError`; unrelated
+to this branch), and `scripts/headless.sh` for all 13 apps (the apps that
+declare npm libraries were run with `node_modules` linked from the main
+checkout). Not done: the 5,000-row screen in `bench/counter-gpui` and
+`bench/counter-rustx` and the GPUI comparison (building GPUI on 7 GB shared
+with three other builds, and no hardware GPU for the GPU column); CI on the
+three systems (nothing is pushed). The scroll numbers come from
+`tests/compositing.rs`.

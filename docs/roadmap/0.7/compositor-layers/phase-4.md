@@ -1,5 +1,5 @@
 ---
-status: pending
+status: not-built
 ---
 
 # Instruction: Layers as GPU textures
@@ -38,3 +38,24 @@ status: pending
 | Task | Acceptance criteria |
 | --- | --- |
 | 1 | pixel tests of phase 1 pass on lavapipe within a tolerance of 1/255; GPU time per scroll frame on a list of 5,000 rows under 2 ms on a hardware GPU |
+
+## Result
+
+Not built: no measurement on this machine can show a gain. wgpu sees only
+Mesa lavapipe (a software adapter; `RUSTX_RENDERER=gpu WGPU_BACKEND=vulkan`);
+the window falls back to the processor's painter on software adapters by
+design, because that is faster. A scroll frame of a 5,000-row list at
+900x700 (`gpu_scroll_frame_of_a_long_list_costs`, `--features gpu`, release):
+
+| | ms |
+| --- | --- |
+| record the scene | 1.9 |
+| Vello on wgpu (lavapipe), whole scene, with read-back | 18.6 (an empty scene: 6.7) |
+| Vello CPU, the same scene | 3.3 |
+| the processor's painter by scroll copy (400 rows) | 0.63 |
+
+Textures would cut the 11.9 ms above the empty scene on lavapipe, but nobody
+runs that path. The criterion (under 2 ms a scroll frame on a hardware
+GPU) cannot be measured here, and a texture-layer path written without
+being able to run it on hardware would be untested code in the renderer. The
+bench is kept so it can be run on a machine with a GPU.

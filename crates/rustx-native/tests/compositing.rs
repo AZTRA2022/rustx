@@ -254,3 +254,52 @@ fn a_spinner_over_a_heavy_page_costs() {
     }
     eprintln!("spinner over 1500 cards, 1280x800: resolve {resolve:.2} ms, record {record:.2} ms");
 }
+
+/// What one scroll frame of a 5,000-row list costs where layers as textures
+/// would save work: Vello on wgpu draws the whole scene every frame. Run on
+/// lavapipe (this machine has no hardware GPU): `RUSTX_RENDERER=gpu
+/// WGPU_BACKEND=vulkan cargo test --release --features gpu --test compositing
+/// -- --ignored --nocapture gpu`. The read-back to the processor is part of
+/// the time, which the window does not pay.
+#[cfg(feature = "gpu")]
+#[test]
+#[ignore]
+fn gpu_scroll_frame_of_a_long_list_costs() {
+    use anyrender::ImageRenderer as _;
+    let css = "#box { position: absolute; left: 0; top: 0; width: 900px; height: 700px; overflow: auto; background: #fafafa } \
+               .row { height: 24px; padding: 4px 12px; border-bottom: 1px solid #ddd }";
+    let mut d = doc(css, &format!("<div id=box>{}</div>", rows(5000)));
+    d.inner_mut().set_viewport(blitz_traits::shell::Viewport {
+        window_size: (900, 700),
+        ..Default::default()
+    });
+    d.inner_mut()
+        .resolve_frame(blitz_traits::time::Timestamp::ZERO);
+    let mut gpu = anyrender_vello::VelloImageRenderer::new(900, 700);
+    let mut cpu = anyrender_vello_cpu::VelloCpuImageRenderer::new(900, 700);
+    let mut pixels = vec![0u8; 900 * 700 * 4];
+    let (mut record, mut on_gpu, mut on_cpu, mut empty) = (f64::MAX, f64::MAX, f64::MAX, f64::MAX);
+    for f in 0..12 {
+        // The fixed cost of a frame: an empty scene, read-back included.
+        let t = std::time::Instant::now();
+        gpu.render(|_| {}, &mut pixels);
+        empty = empty.min(t.elapsed().as_secs_f64() * 1000.0);
+        scroll(&mut d, "#box", 40.0);
+        let t = std::time::Instant::now();
+        let mut scene = anyrender::Scene::new();
+        blitz_paint::paint_scene(&mut scene, &mut d.inner_mut(), 1.0, 900, 700, 0, 0);
+        let r = t.elapsed().as_secs_f64() * 1000.0;
+        let t = std::time::Instant::now();
+        gpu.render(|p| scene.replay(p, kurbo::Affine::IDENTITY), &mut pixels);
+        let g = t.elapsed().as_secs_f64() * 1000.0;
+        let t = std::time::Instant::now();
+        cpu.render(|p| scene.replay(p, kurbo::Affine::IDENTITY), &mut pixels);
+        let c = t.elapsed().as_secs_f64() * 1000.0;
+        if f > 1 {
+            (record, on_gpu, on_cpu) = (record.min(r), on_gpu.min(g), on_cpu.min(c));
+        }
+    }
+    eprintln!(
+        "5000-row list, 900x700, scroll 40 px: record {record:.2} ms, vello on wgpu (with read-back) {on_gpu:.1} ms (an empty scene: {empty:.1} ms), vello cpu {on_cpu:.1} ms"
+    );
+}

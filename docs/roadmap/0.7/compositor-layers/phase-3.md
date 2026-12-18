@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: not-built
 ---
 
 # Instruction: Layers in the scene
@@ -65,3 +65,22 @@ Stylo's generated `restyle_damage_rebuild_box` counts border colours and
 radii as box rebuilds, so a colour-only change is `RELAYOUT`. Narrowing it
 in Blitz (`compute_layout_damage`) must keep text colours, which Parley's
 inline layouts hold, repainted.
+
+## Result
+
+Not built: layers do not pay on this machine. Release numbers
+(`tests/compositing.rs`, Haswell i5, 7 GB):
+
+| Frame | Resolve | Record scene | Paint |
+| --- | --- | --- | --- |
+| spinner over 1,500 cards, 1280x800 | 0.45 ms | 0.99 ms | 0.25 ms |
+| scroll 40 px, 900x700 list (400 rows) | n/a | 1 to 2 ms (1.91 ms with 5,000 rows) | 0.63 ms by copy |
+
+A layer would save the recording of the layer's content, at most 1 to 2
+ms of a 16.6 ms frame, after the resolve cost was removed by the two
+blitz-dom patches and the colour-only restyle fix (theme switch layout 6.6
+ms to 7 us, `tests/restyle.rs`). Against that it needs a restructure of
+`blitz-paint`'s render (scroll offsets, stacking contexts, clips, per-layer
+caches and a 64 MB memory cap) with a high regression risk for every page.
+Revisit if recording grows (very large visible scenes) or if a hardware GPU
+makes phase 4 measurable.
