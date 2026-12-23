@@ -1,19 +1,10 @@
 # Changelog
 
-## Unreleased
-
-### Added
-
-- **`rustx-view`'s `a11y` feature**: what a screen reader reads (AT-SPI, UI Automation, NSAccessibility). Each element on screen with its role, name, value and place, and a reader's click and focus; the tree is built only while a reader listens.
-
-### Changed
-
-- **`<rx-editor>`: a key in 10,000 paragraphs, 5.96 to 1.1–1.4 ms.** The editor says which blocks a change reached, and only those are compared and shaped again; peak memory of that document 210 to 82 MB.
-
 ## 0.7.0
 
 ### Changed
 
+- **`<rx-editor>`: a key in 10,000 paragraphs, 5.96 to 1.1–1.4 ms.** The editor says which blocks a change reached, and only those are compared and shaped again; peak memory of that document 210 to 82 MB.
 - **The system screens' values are named `rx_<screen>_<name>`** (`rx_install_step`, `rx_settings_found`, ...): they share the application's store by name, and a page's own `step` or `found` no longer collides with them.
 - `Config` loses `scheme`, `allow`, `data_dir` and `devtools`, which the native engine never read.
 - **`rustx-webview` is renamed `rustx-runtime`**: the crate the engines share no longer holds a web view. `rustx::` is unchanged; a direct dependency renames it (see upgrading).
@@ -26,6 +17,7 @@
 
 ### Added
 
+- **`rustx-view`'s `a11y` feature**: what a screen reader reads (AT-SPI, UI Automation, NSAccessibility). Each element on screen with its role, name, value and place, and a reader's click and focus; the tree is built only while a reader listens.
 - **`rustx::frame`**: an RGBA image published by name and shown by `<img src="rustx-frame://name">`, swapped in place without encoding (a 1280×720 camera at 30 frames a second, 7.5 ms a frame on the processor).
 - **The camera on macOS** (AVFoundation, with the permission request), beside Linux (V4L2) and Windows (Media Foundation).
 - **A value declared at the top of two pages with two types is a build error** naming both pages, instead of a type error in generated code.
