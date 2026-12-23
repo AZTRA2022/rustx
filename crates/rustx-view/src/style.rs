@@ -806,7 +806,6 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
             text.font_weight = 400.0;
             text.align = Align::Center;
             text.cursor = Cursor::Default;
-            text.nowrap = true;
             c.inline = false;
             c.layout.display = Display::Flex;
             c.layout.justify_content = JustifyContent::CENTER;
@@ -858,6 +857,12 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
     let vars = text.vars.clone();
     let mut border_width: [Option<f32>; 4] = [None; 4];
     let mut list_style_none = false;
+    // A button's centering is the user agent's: an author `display` that
+    // names its own layout starts from the defaults, as browsers do.
+    let ua_centered = matches!(tag, "button" | "select");
+    let author_aligned = declarations.iter().flat_map(|d| d.split(';')).any(|d| {
+        d.split_once(':').is_some_and(|(n, _)| matches!(n.trim(), "align-items" | "justify-content" | "place-items" | "place-content"))
+    });
     // Font size first: an `em` beside it, in the same rule, is of it.
     let size_first = declarations.iter().flat_map(|d| d.split(';')).filter(|d| d.split_once(':').is_some_and(|(n, _)| matches!(n.trim(), "font-size" | "font")));
     let rest = declarations.iter().flat_map(|d| d.split(';')).filter(|d| !d.split_once(':').is_some_and(|(n, _)| matches!(n.trim(), "font-size" | "font")));
@@ -912,11 +917,19 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
                 "display" => match value {
                     "none" => c.hidden = true,
                     "flex" | "inline-flex" => {
+                        if ua_centered && !author_aligned {
+                            l.justify_content = <Style>::default().justify_content;
+                            l.align_items = <Style>::default().align_items;
+                        }
                         l.display = Display::Flex;
                         c.inline = false;
                         c.hidden = false;
                     }
                     "grid" | "inline-grid" => {
+                        if ua_centered && !author_aligned {
+                            l.justify_content = <Style>::default().justify_content;
+                            l.align_items = <Style>::default().align_items;
+                        }
                         l.display = Display::Grid;
                         c.inline = false;
                         c.hidden = false;
@@ -1422,6 +1435,16 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
     }
     if list_style_none {
         c.list_marker = false;
+    }
+    // A button lines its content up by `text-align`, as browsers do: the
+    // user agent centers it, `text-align: left` moves it left.
+    let author_display = declarations.iter().flat_map(|d| d.split(';')).any(|d| d.split_once(':').is_some_and(|(n, _)| n.trim() == "display"));
+    if ua_centered && !author_display && !author_aligned {
+        c.layout.justify_content = match text.align {
+            Align::Center => JustifyContent::CENTER,
+            Align::End => JustifyContent::FLEX_END,
+            Align::Start => JustifyContent::FLEX_START,
+        };
     }
     // A border whose color was never said takes the element's own color.
     for b in &mut c.border_colors {

@@ -100,6 +100,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "agenda"
+version = "0.6.1"
+dependencies = [
+ "rustx-app",
+]
+
+[[package]]
 name = "agent-manager"
 version = "0.6.1"
 dependencies = [
@@ -4389,6 +4396,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "860463dbb4c1d8d2df5b9938771d671ec6f30a8acea945add969ad74987b2ff0"
 dependencies = [
  "serde_core",
+]
+
+[[package]]
+name = "remote-files"
+version = "0.6.1"
+dependencies = [
+ "rustx-app",
 ]
 
 [[package]]

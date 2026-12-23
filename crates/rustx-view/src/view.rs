@@ -730,7 +730,17 @@ impl View {
                             layout.set_alignment(to_parley(*align), AlignmentOptions::default());
                             layout.break_all_lines(if *nowrap { None } else { Some(w + 0.5) });
                         }
-                        Content::Text(i, content_box)
+                        // A flex box that is its own text (a select, a button) centers it as an item.
+                        let mut at = content_box;
+                        if !anonymous
+                            && s.layout.display == taffy::Display::Flex
+                            && s.layout.align_items == taffy::AlignItems::CENTER
+                            && let Some((_, layout)) = self.texts[i].as_ref()
+                        {
+                            let dy = ((at.height() - layout.height() as f64) / 2.0).max(0.0);
+                            at = Rect::new(at.x0, at.y0 + dy, at.x1, at.y1);
+                        }
+                        Content::Text(i, at)
                     }
                     Leaf::Field { multiline, runs } => {
                         if *multiline {
@@ -767,6 +777,13 @@ impl View {
                 self.ellipsize(i, at.width() as f32);
             }
             let Some(s) = self.styles[node].as_ref() else { continue };
+            // `overflow: hidden` on a box that is its own text clips that text too.
+            let clip = if !anonymous && s.clip && matches!(content, Content::Text(..)) {
+                let own = Rect::new(x + l.border.left as f64, y + l.border.top as f64, rect.x1 - l.border.right as f64, rect.y1 - l.border.bottom as f64);
+                Some(clip.map_or(own, |c| c.intersect(own)))
+            } else {
+                clip
+            };
             self.placed.push(Placed { node, rect, clip, alpha, content, anonymous, marker, xf, clip_xf, order });
             // What the children see: this box's clip and its scroll.
             let mut child_clip = clip;

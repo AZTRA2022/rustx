@@ -184,6 +184,8 @@ struct Engine {
     last_typed: Instant,
     /// Elements focused once for their `autofocus`.
     autofocused: std::collections::HashSet<Id>,
+    /// Where the focus was before an `autofocus` took it.
+    focus_return: Vec<Id>,
 }
 
 impl Engine {
@@ -217,7 +219,10 @@ impl Engine {
         }
         // Slots freed this frame may hold new elements already: nothing of
         // the old ones may stick to them.
-        for id in std::mem::take(&mut self.tree.freed) {
+        let mut lost_focus = false;
+        let freed = std::mem::take(&mut self.tree.freed);
+        self.focus_return.retain(|f| !freed.contains(f));
+        for id in freed {
             self.view.scroll.remove(&id);
             self.view.scroll_max.remove(&id);
             self.history.remove(&id);
@@ -225,6 +230,7 @@ impl Engine {
             if self.view.state.focus == Some(id) {
                 self.view.state.focus = None;
                 self.view.edit = None;
+                lost_focus = true;
             }
             if self.view.menu.as_ref().is_some_and(|m| m.select == id) {
                 self.view.menu = None;
@@ -235,9 +241,14 @@ impl Engine {
                 self.pressed_on = None;
             }
         }
-        // `autofocus`: the first such element to appear takes the keyboard.
-        if self.view.state.focus.is_none()
-            && self.dirty.layout
+        if lost_focus
+            && let Some(back) = self.focus_return.pop()
+        {
+            self.focus(Some(back));
+        }
+        // `autofocus`: an element that appears with it takes the keyboard, as
+        // React's `autoFocus` does on mount; the focus goes back when it goes.
+        if self.dirty.layout
             && let Some(a) = self
                 .tree
                 .descendants(self.tree.root)
@@ -245,6 +256,9 @@ impl Engine {
                 .find(|&n| !self.tree.get(n).is_text() && self.tree.get(n).attr("autofocus").is_some() && !self.autofocused.contains(&n) && view::focusable(&self.tree, n))
         {
             self.autofocused.insert(a);
+            if let Some(f) = self.view.state.focus {
+                self.focus_return.push(f);
+            }
             self.focus(Some(a));
         }
         // The focused or edited node may be gone.
@@ -885,11 +899,8 @@ impl Engine {
                     self.scroll(under, Vec2::new(0.0, page));
                 }
             }
-            Key::Named(NamedKey::Escape) => {
-                if self.view.state.focus.is_some() {
-                    self.focus(None);
-                }
-            }
+            // Escape keeps the focus, as in browsers: the page decides what it closes.
+            Key::Named(NamedKey::Escape) => {}
             Key::Named(n @ (NamedKey::PageDown | NamedKey::PageUp | NamedKey::ArrowDown | NamedKey::ArrowUp | NamedKey::Home | NamedKey::End)) => {
                 let page = self.view.viewport.1 as f64 * 0.8;
                 let dy = match n {
@@ -1306,6 +1317,7 @@ fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
         history: HashMap::new(),
         last_typed: Instant::now(),
         autofocused: std::collections::HashSet::new(),
+        focus_return: Vec::new(),
     };
     engine.view.root_dir = engine.config.root.clone();
     engine.load_sheets();

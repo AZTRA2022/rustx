@@ -85,6 +85,14 @@ n'est pas triviale. Statut : **corrigé** ou **ouvert** (avec la raison).
 | B-049 | lib | `autofocus` était ignoré. | lecture | Le premier élément `autofocus` qui apparaît prend le focus, une fois. | corrigé |
 | B-050 | lib | Dans `input type=number`, Haut et Bas ne changeaient pas la valeur. | lecture | Pas de `step`, bornes `min` et `max`. | corrigé |
 | B-051 | lib | Une liste `select` restait ouverte quand la fenêtre perdait le focus. | lecture | Fermée au changement de focus de la fenêtre. | corrigé |
+| B-052 | style | Un `button` en `display: flex` gardait le centrage de l'agent utilisateur : ses enfants étaient centrés au lieu d'être étirés. | app | Le centrage de l'agent utilisateur suit `text-align` et cède à un `display` de l'auteur. | corrigé |
+| B-053 | style | `button` forçait `white-space: nowrap` à tout son contenu : un titre de carte ne passait jamais à la ligne. | app | Retiré, comme dans les navigateurs. | corrigé |
+| B-054 | view | Le texte d'une feuille en `overflow: hidden` débordait de sa boîte (événements courts superposés). | app | Le clip de la feuille couvre son propre texte. | corrigé |
+| B-055 | view | Le texte d'un `select` était collé en haut de sa boîte. | app | Une boîte flex centrée centre aussi son propre texte. | corrigé |
+| B-056 | lib | `autofocus` ne prenait pas le focus si un autre élément l'avait (un dialogue ouvert par un bouton). | app | Focus au montage comme `autoFocus` de React, et retour au précédent quand l'élément disparaît. | corrigé |
+| B-057 | lib | Échap retirait le focus : les touches suivantes n'atteignaient plus la page. | app | Échap garde le focus ; la page décide quoi fermer. | corrigé |
+| B-058 | compiler | Un JSX placé après une instruction `let` dans un bloc (`if … { let x = …; <div/> }`) n'est pas reconnu comme JSX. | app | Ouvert : contourné dans l'app ; à corriger dans `rustx-compiler`. | ouvert |
+| B-059 | compiler | Un gestionnaire `onClick` dans un JSX produit par une closure à corps en bloc (`.map(\|h\| { let …; <div onClick/> })`) est pris pour une écriture pendant le rendu. | app | Ouvert : contourné par un composant ; à corriger dans `rustx-compiler`. | ouvert |
 
 ## Mises à jour
 
