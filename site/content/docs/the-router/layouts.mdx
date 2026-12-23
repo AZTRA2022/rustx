@@ -56,6 +56,20 @@ fn Layout(children: Element) -> Element {
 The screen being left, however, is freed, and the threads it held
 stop.
 
+<Mermaid chart={`
+flowchart LR
+  subgraph Before["/repos/tokio/tokio"]
+    A1["app/layout"] --> B1["repos/layout<br/>entries = 1"] --> C1["[owner]/[name]/page"]
+  end
+  subgraph After["/repos/tokio/tokio/issues"]
+    A2["app/layout"] --> B2["repos/layout<br/>entries = 1, kept"] --> C2["…/issues/page<br/>new"]
+  end
+  Before -->|"navigate"| After
+`} caption="What still wraps the new screen is kept as it was; only the screen below it is rebuilt." />
+
+The same idea as a React layout that stays mounted across routes: see
+[Next.js layouts](https://nextjs.org/docs/app/getting-started/layouts-and-pages).
+
 ## A layout and its parameters
 
 A layout can ask for the segments of **its own folder**:

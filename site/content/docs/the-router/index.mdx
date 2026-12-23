@@ -31,6 +31,22 @@ app/repos/error.rsx               →  what is shown if the page fails
 | [The query string](/docs/the-router/the-query-string) | `query`, `has_query`, `with_query` |
 | [The not-found screen](/docs/the-router/the-not-found-screen) | `not_found`, and where it starts |
 
+What happens between a path and the screen, in the order the pages above
+describe it:
+
+<Mermaid chart={`
+flowchart TD
+  P["router::navigate(#quot;/repos/rust-lang/rust?tab=issues#quot;)"] --> Q["the query string is set aside:<br/>router::query(#quot;tab#quot;) = issues"]
+  Q --> M{"match the path<br/>static, then named, then catch-all"}
+  M -->|"no route"| NF["Config::not_found screen"]
+  M -->|"app/repos/[owner]/[name]"| L["layouts, outermost first:<br/>app/layout.rsx, app/repos/layout.rsx"]
+  L --> E{"the page panics?"}
+  E -->|"yes"| ER["nearest error.rsx: Error(why)"]
+  E -->|"no"| D{"drew nothing yet?"}
+  D -->|"yes"| LO["nearest loading.rsx"]
+  D -->|"no"| PG["Page(owner, name)"]
+`} caption="One navigation, from the path to what is drawn." />
+
 ## On one page
 
 ```rust

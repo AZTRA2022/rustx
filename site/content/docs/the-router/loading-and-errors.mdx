@@ -80,3 +80,15 @@ fn Page() -> Element {
 ```
 
 `error.rsx` is for what was not foreseen; an HTTP 404 response is drawn.
+
+<Mermaid chart={`
+stateDiagram-v2
+  [*] --> Loading: the route opens,<br/>the page has drawn nothing
+  Loading --> Page: the response arrives
+  Page --> Page: Err(why) is a value:<br/>the page draws Failure(why)
+  Loading --> Error: the page panics
+  Page --> Error: the page panics
+  Error: error.rsx, Error(why)
+  Loading: loading.rsx
+  Page: page.rsx
+`} caption="Expected failures stay in the page; only a panic hands the screen to error.rsx." />

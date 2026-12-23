@@ -62,6 +62,14 @@ rustx::router::with_query("sort", None);
 The path does not move, and the other keys stay. This avoids writing
 `format!("{path}?{a}&{b}")` by hand, which always forgets an encoding.
 
+| on `/repos?sort=stars` | `with_query(…)` returns |
+|---|---|
+| `with_query("q", Some("tokio rt"))` | `/repos?sort=stars&q=tokio%20rt` (the value is encoded) |
+| `with_query("sort", Some("name"))` | `/repos?sort=name` |
+| `with_query("sort", None)` | `/repos` |
+
+The web's equivalent is [`URLSearchParams`](https://developer.mozilla.org/en-US/docs/Web/API/URLSearchParams).
+
 ## The state of a screen in the URL
 
 A search term, a tab, a sort order: they belong in the URL, so that going

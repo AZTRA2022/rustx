@@ -47,6 +47,22 @@ fn Bar() -> Element {
 `can_go_back()` and `can_go_forward()` answer **without having to move** to find out: a button knows
 to draw itself greyed out on the first render.
 
+<Mermaid chart={`
+sequenceDiagram
+  participant H as history
+  Note over H: [ / ]  at 0
+  H->>H: navigate("/a")
+  Note over H: [ /, /a ]  at 1
+  H->>H: navigate("/b")
+  Note over H: [ /, /a, /b ]  at 2
+  H->>H: back()
+  Note over H: [ /, /a, /b ]  at 1: /b is kept ahead
+  H->>H: navigate("/c")
+  Note over H: [ /, /a, /c ]  at 2: /b is erased
+  H->>H: replace("/d")
+  Note over H: [ /, /a, /d ]  at 2: no new entry
+`} caption="history() returns the list and the finger: (visited, at)." />
+
 ## `navigate` or `replace`
 
 | | |

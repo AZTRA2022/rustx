@@ -26,6 +26,39 @@ its folder does not have, is a compile error that names the file.
 For `loading.rsx` and `error.rsx`, the **nearest** one above a page wins. A layout
 nests: outermost first, so the layout of `app/` wraps the one of `app/repos/`.
 
+One folder with all four, as they are written:
+
+```rust title="app/repos/layout.rsx"
+fn Layout(children: Element) -> Element {
+    return <section>
+        <h2>Repositories</h2>
+        {children}
+    </section>;
+}
+```
+
+```rust title="app/repos/page.rsx"
+fn Page() -> Element {
+    let names = tokio::fs::read_to_string("repos.txt").await.unwrap_or_default();
+    return <ul>{names.lines().map(|name| <li>{name.to_string()}</li>).collect::<Vec<_>>()}</ul>;
+}
+```
+
+```rust title="app/repos/loading.rsx"
+fn Loading() -> Element {
+    return <p>Loading repositories…</p>;
+}
+```
+
+```rust title="app/repos/error.rsx"
+fn Error(why: String) -> Element {
+    return <p role="alert">Could not list them: {why}</p>;
+}
+```
+
+At `/repos` the window shows the heading at once, *Loading repositories…*
+under it for the first frame, then the list.
+
 ## Folders
 
 | folder | in the URL | takes |
@@ -41,6 +74,15 @@ arrives **as it was written**, percent-escapes included; only the query string
 is decoded. See [parameters](/docs/the-router/parameters) and
 [routes from folders](/docs/the-router/routes-from-folders).
 
+```text
+app/
+  (shop)/cart/page.rsx           /cart                 Page()
+  device/[id]/page.rsx           /device/42            Page(id = "42")
+  files/[...path]/page.rsx       /files/a/b.txt        Page(path = "a/b.txt")
+  help/[[...path]]/page.rsx      /help                 Page(path = "")
+  search/[term]/page.rsx         /search/caf%C3%A9     Page(term = "caf%C3%A9")
+```
+
 ## Outside the folders
 
 | | |
@@ -48,6 +90,26 @@ is decoded. See [parameters](/docs/the-router/parameters) and
 | `Config::start(path)` | the route the window opens on. `/` by default |
 | `Config::not_found(Component)` | the screen for a path nobody declared. There is no `not-found.rsx`. See [the not-found screen](/docs/the-router/the-not-found-screen) |
 | `Config::host(id)` | the element the screens are mounted in. `app` by default |
+
+```rust title="src/main.rs"
+use rustx::{App, Config, Element};
+
+#[allow(non_snake_case)]
+fn NotFound() -> Element {
+    rustx::screens::not_found()
+}
+
+#[rustx::main]
+fn main() -> Result<(), rustx::Error> {
+    App::new(
+        Config::new("Repos")
+            .start("/repos")         // open on the list, not on /
+            .not_found(NotFound)     // a fn() -> Element, written in Rust
+            .host("app"),            // the default, said out loud
+    )?
+    .run()
+}
+```
 
 ## Next.js conventions rustx does not have
 
@@ -69,8 +131,27 @@ The right column says "none" or "not supported" only where the router has no cod
 for the name. Nothing warns you if you create such a folder: it becomes a path
 segment.
 
+```text
+app/@modal/page.rsx        →  /@modal         (a segment, not a slot)
+app/_drafts/page.rsx       →  /_drafts        (a route, not a private folder)
+app/(.)photo/page.rsx      →  /(.)photo       (a segment, not an interception)
+```
+
 ## From `main.rs`
 
 `#[rustx::main]` reads the folder once, when the crate is compiled, and writes
 the route table. A new file is picked up by the next build, which `rustx dev` does
 when you save. See [the commands](/docs/tooling/the-commands).
+
+<Mermaid chart={`
+sequenceDiagram
+  participant Y as you
+  participant D as rustx dev
+  participant C as cargo + #[rustx::main]
+  participant W as the window
+  Y->>D: save app/about/page.rsx (a new file)
+  D->>C: rebuild
+  C->>C: read app/, write the route table<br/>(now with /about)
+  C-->>D: new executable
+  D->>W: restart: /about answers
+`} caption="The route table is made at compile time: a new folder is a new build." />

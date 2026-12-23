@@ -48,6 +48,14 @@ app/tasks/[...rest]/page.rsx  →  /tasks/a/b/c     (catch-all)
 `/tasks/running` always goes to the static file: there is no declaration
 order to watch, because there is no declaration.
 
+<Mermaid chart={`
+flowchart LR
+  U["/tasks/…"] --> S{"second segment<br/>is running?"}
+  S -->|"yes, and nothing after"| ST["tasks/running/page.rsx"]
+  S -->|"no, one segment"| NA["tasks/[id]/page.rsx<br/>id = 42, running-late…"]
+  S -->|"two or more segments"| CA["tasks/[...rest]/page.rsx<br/>rest = a/b/c"]
+`} caption="Static beats named beats catch-all, whatever the order the folders were made in." />
+
 And what **looks like** the static segment without being one —
 `/tasks/running-late` — goes to the parameter, as it should.
 
@@ -63,6 +71,19 @@ And what **looks like** the static segment without being one —
 These four names are the only ones the framework reads; another `.rsx` in
 `app/` is an ordinary component file, and a page calls it
 through `crate::`.
+
+How the four of one folder fit together when its route is shown:
+
+<Mermaid chart={`
+flowchart TB
+  subgraph L["Layout(children) of app/repos/layout.rsx"]
+    subgraph E["error.rsx: replaces what is inside if the page panics"]
+      subgraph LO["loading.rsx: shown while the page draws nothing"]
+        P["Page() of app/repos/page.rsx"]
+      end
+    end
+  end
+`} caption="The layout frames; error and loading stand in for the page, never for the layout." />
 
 ## The component's name
 

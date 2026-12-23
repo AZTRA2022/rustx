@@ -80,6 +80,18 @@ A second window, however, opens on the route it is given —
 `What::new("tool").at("/tool")` — and not on `start`. See
 [several windows](/docs/the-window/several-windows).
 
+<Mermaid chart={`
+flowchart LR
+  A["first window"] -->|"RUSTX_START set?"| B{" "}
+  B -->|"yes"| R1["that route<br/>(for looking at one screen)"]
+  B -->|"no"| R2["Config::start, or /"]
+  W2["window::open(What::new(…).at(#quot;/tool#quot;))"] --> R3["/tool, whatever start says"]
+`} caption="Where each window opens." />
+
+```sh
+RUSTX_START=/settings/audio cargo run   # open on one screen, without changing main.rs
+```
+
 <Callout type="warn" title="This page could not be found.">
 This is the default screen of `not_found`. When it appears without having been wanted: check the path passed to `navigate`, the name of the folder in
 `app/`, and the `.start(…)` of `Config`.
