@@ -206,7 +206,7 @@ fn a_new_project_names_one_dependency_and_one_only() {
 /// requirement does not accept 0.2.0, so every project made by
 /// `rustx new` silently got the framework of the version before —
 /// including its refusals, fixed months earlier. The requirement is
-/// read from this crate's own version now, and this law is what keeps
+/// this crate's own version, whole (`0.6.1`, not `0.6`), now, and this law is what keeps
 /// the two from drifting again.
 #[test]
 fn a_new_project_asks_for_the_version_this_command_line_belongs_to() {
@@ -217,13 +217,10 @@ fn a_new_project_asks_for_the_version_this_command_line_belongs_to() {
         .or_else(|_| fs::read_to_string(into.join("Cargo.toml")))
         .expect("the manifest it wrote");
 
+    // The whole version, so a project never selects a patch older than
+    // the command line that wrote it.
     let mine = env!("CARGO_PKG_VERSION");
-    let mut parts = mine.split('.');
-    let wanted = match (parts.next(), parts.next()) {
-        (Some("0"), Some(minor)) => format!("0.{minor}"),
-        (Some(major), _) => major.to_string(),
-        _ => mine.to_string(),
-    };
+    let wanted = mine;
 
     assert!(
         manifest.contains(&format!("version = \"{wanted}\"")),

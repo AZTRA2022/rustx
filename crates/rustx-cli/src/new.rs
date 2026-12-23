@@ -209,7 +209,7 @@ fn manifest(name: &str) -> String {
     )
 }
 
-/// What a new project asks for: this command line's own minor.
+/// What a new project asks for: this command line's own version, whole.
 ///
 /// Read from the version of this crate rather than written out, because
 /// a written-out one goes stale in silence. `version = "0.1"` outlived
@@ -217,14 +217,13 @@ fn manifest(name: &str) -> String {
 /// accept 0.2.0 — so `rustx new` kept making projects pinned to the
 /// framework of the version before, and what they got was a refusal
 /// that had been fixed months earlier.
-fn wanted_version() -> String {
-    let full = env!("CARGO_PKG_VERSION");
-    let mut parts = full.split('.');
-    match (parts.next(), parts.next()) {
-        (Some("0"), Some(minor)) => format!("0.{minor}"),
-        (Some(major), _) => major.to_string(),
-        _ => full.to_string(),
-    }
+///
+/// The whole version (`0.6.1`), not the minor (`0.6`): cargo reads both
+/// as `^`, so later patches still come, but `0.6` also accepts `0.6.0`,
+/// which lacks what this command line's templates were written against.
+/// The CLI and the framework share one version (`[workspace.package]`).
+fn wanted_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
 }
 
 /// A project ready for the documentation's first line: `npm install
