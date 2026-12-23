@@ -1,0 +1,91 @@
+---
+title: "Rich text: <rx-editor>"
+description: "A rich text editor drawn by rustx itself, with no JavaScript: its document, its keys, its toolbar and its HTML. View engine only."
+---
+
+`<rx-editor>` is a rich text editor written in Rust: the document and its
+commands are `rustx-ui`, the drawing is the [view engine](/docs/getting-started/engines).
+There is no JavaScript and no npm package behind it. The native engine does
+not know the tag: for a window drawn by Blitz, use a library editor such as
+TipTap (see [JavaScript libraries](/docs/javascript-libraries)).
+
+```toml title="Cargo.toml"
+rustx = { package = "rustx-app", version = "{{rustx_version}}", default-features = false, features = ["view"] }
+```
+
+## A page with an editor
+
+`value` is the document as HTML. Each change sends `input` with the new HTML
+in `event.value`, as a `<textarea>` does:
+
+```rust title="app/page.rsx"
+let mut text = String::from("<h1>Notes</h1><p>Start <strong>here</strong>.</p>");
+
+fn Page() -> Element {
+    return <main>
+        <div className="toolbar">
+            <button data-rx-command="bold">{"Bold"}</button>
+            <button data-rx-command="italic">{"Italic"}</button>
+            <button data-rx-command="h2">{"Title"}</button>
+            <button data-rx-command="bullet">{"List"}</button>
+            <button data-rx-command="link" data-rx-href="https://example.com">{"Link"}</button>
+            <button data-rx-command="undo">{"Undo"}</button>
+        </div>
+        <rx-editor style={{ display: "block", minHeight: "200px", padding: "12px" }} value={text.clone()} onInput={move |event| { text = event.value; }}></rx-editor>
+    </main>;
+}
+```
+
+The editor keeps its own document: the page's `value` replaces it only when
+the page changes `value` to something the editor did not send.
+
+## What a document holds
+
+| | |
+|---|---|
+| blocks | paragraph (`<p>`), headings 1 to 3 (`<h1>`–`<h3>`), bulleted and numbered list items (`<ul>`, `<ol>`), quote (`<blockquote>`), code block (`<pre>`) |
+| marks | bold, italic, underline, inline code, link |
+
+`<h4>` to `<h6>` are read as heading 3, `<b>` and `<i>` as bold and italic; other tags are read as their text. What comes out is
+the same small HTML, list items grouped in their `<ul>` or `<ol>`.
+
+## Keys
+
+| key | does |
+|---|---|
+| typing, an input method's text | inserted at the caret (an input method's text shows at the caret while it composes) |
+| Enter | a new block; in a list, a new item; on an empty item, back to a paragraph |
+| Backspace, Delete | a character, or joins two blocks at their edge |
+| arrows, Home, End (with Shift: selects) | move the caret; Ctrl+Home and Ctrl+End go to the document's ends |
+| Ctrl+B, Ctrl+I, Ctrl+U, Ctrl+E | bold, italic, underline, code, on the selection or for what is typed next |
+| Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y | undo and redo, typing undone a run at a time |
+| Ctrl+A, Ctrl+C, Ctrl+X, Ctrl+V | select all, copy, cut, paste (plain text; lines become blocks) |
+
+On macOS, Cmd stands for Ctrl.
+
+## A toolbar
+
+A button with `data-rx-command` acts on an editor without taking the focus
+from it: on the one its `data-rx-for` names (an `id`), or else on the editor
+focused last.
+
+| `data-rx-command` | does |
+|---|---|
+| `bold`, `italic`, `underline`, `code` | toggles the mark |
+| `paragraph`, `h1`, `h2`, `h3`, `bullet`, `ordered`, `quote`, `codeblock` | sets the selected blocks' kind |
+| `link` | links the selection to `data-rx-href`; an empty or missing `data-rx-href` removes the link |
+| `undo`, `redo` | |
+
+## How fast
+
+A key, from the key to the painted image, in a document of 200 paragraphs:
+1.2 ms median. In 10,000 paragraphs: 1.1 to 1.4 ms, because only the blocks
+a change reached are shaped again; the document opens in 0.8 s and scrolls
+in under 2 ms a notch (release build, see
+[performance](/docs/getting-started/performance)).
+
+## Not there yet
+
+- Images, tables, task lists and mentions.
+- Pasting rich text: a paste is plain text.
+- The native engine: `<rx-editor>` is drawn only by `view`.
