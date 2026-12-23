@@ -652,8 +652,8 @@ impl Editor {
         self.record(Step::Other);
         let (a, b) = self.selection.ordered();
         let all = (a.block..=b.block).all(|i| self.blocks[i].kind == kind);
-        for i in a.block..=b.block {
-            self.blocks[i].kind = if all { BlockKind::Paragraph } else { kind };
+        for block in &mut self.blocks[a.block..=b.block] {
+            block.kind = if all { BlockKind::Paragraph } else { kind };
         }
     }
 

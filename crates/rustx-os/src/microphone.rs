@@ -92,6 +92,7 @@ pub fn to_mono(interleaved: &[f32], channels: usize) -> Vec<f32> {
 }
 
 #[derive(Default)]
+#[cfg_attr(not(feature = "microphone"), allow(dead_code))]
 struct Heard {
     /// Everything not taken yet, at most `KEPT_SECONDS`.
     kept: VecDeque<f32>,
@@ -103,6 +104,7 @@ struct Heard {
     ended: Option<String>,
 }
 
+#[cfg_attr(not(feature = "microphone"), allow(dead_code))]
 impl Heard {
     fn new(sample_rate: u32) -> Self {
         let rate = sample_rate as usize;

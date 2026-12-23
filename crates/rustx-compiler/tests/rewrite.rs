@@ -1028,7 +1028,7 @@ fn in_an_async_block(body: &str) -> String {
 }
 
 fn pushes_into_the_state(rust: &str) -> bool {
-    has(&rust, "rows.update") && !has(&rust, "rows.get().push")
+    has(rust, "rows.update") && !has(rust, "rows.get().push")
 }
 
 #[test]

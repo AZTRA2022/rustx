@@ -527,7 +527,7 @@ mod tests {
             .read_to_end(&mut inflated)
             .unwrap();
         let mut expected = Vec::new();
-        for line in rgba.chunks_exact(800) {
+        for line in rgba.as_chunks::<800>().0 {
             expected.push(0);
             expected.extend_from_slice(line);
         }

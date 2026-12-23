@@ -109,6 +109,15 @@ objc2 = "0.6"
 # through winit.
 block2 = "0.6"
 
+# They talk D-Bus through zbus, which only these features bring.
+[[test]]
+name = "tray"
+required-features = ["tray"]
+
+[[test]]
+name = "shortcut_portal"
+required-features = ["shortcut-portal"]
+
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # Pour presser une touche comme un clavier le ferait, dans le test des raccourcis.
 x11rb = { version = "0.13", features = ["xtest"] }

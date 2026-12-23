@@ -276,7 +276,7 @@ pub fn recent(root: &Path, uploads: &[(String, String)], limit: usize) -> Vec<En
             ..Entry::default()
         });
     });
-    all.sort_by(|a, b| b.modified.cmp(&a.modified));
+    all.sort_by_key(|a| std::cmp::Reverse(a.modified));
     all.truncate(limit);
     all
 }
@@ -320,7 +320,7 @@ pub fn usage(root: &Path) -> Vec<Usage> {
             }),
         }
     });
-    out.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+    out.sort_by_key(|a| std::cmp::Reverse(a.bytes));
     out
 }
 
@@ -1195,6 +1195,7 @@ mod tests {
 
     /// Deux serveurs sur 127.0.0.1 : l'un invite, l'autre répond par la
     /// fonction donnée au lieu d'une notification.
+    #[allow(clippy::type_complexity)]
     fn pair_of_nodes(
         base: u16,
         answer: Option<bool>,

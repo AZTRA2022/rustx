@@ -1071,7 +1071,7 @@ fn Storage() -> Element {
 
 fn Legend(u: Usage, total: u64) -> Element {
     let dot = format!("background:{}", color_of(&u.kind));
-    let share = if total == 0 { 0 } else { u.bytes * 100 / total };
+    let share = (u.bytes * 100).checked_div(total).unwrap_or(0);
     return <div className="flex h-[44px] items-center gap-3 border-t border-rule first:border-t-0">
         <span className="h-[10px] w-[10px] rounded-full" style={dot}></span>
         <span className="flex-1 text-[14px] text-text">{u.kind.clone()}</span>

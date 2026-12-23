@@ -594,7 +594,9 @@ mod tests {
             // The mean luminance, and nothing else of the picture.
             let rgba = camera.latest().unwrap().rgba().unwrap();
             let sum: u64 = rgba
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|p| {
                     (u64::from(p[0]) * 299 + u64::from(p[1]) * 587 + u64::from(p[2]) * 114) / 1000
                 })

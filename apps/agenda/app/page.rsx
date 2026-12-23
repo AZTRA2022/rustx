@@ -539,7 +539,7 @@ fn Cell(day: i64, index: usize) -> Element {
     let inside = month == shown_month;
     let list = of_day(&events, day, query.trim());
     let first_row = index < 7;
-    let left = if index % 7 == 0 { "" } else { "border-l" };
+    let left = if index.is_multiple_of(7) { "" } else { "border-l" };
     let top = if first_row { "" } else { "border-t" };
     let number_look = if day == now_day {
         "bg-violet text-white"

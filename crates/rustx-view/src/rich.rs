@@ -325,6 +325,7 @@ impl Rich {
     }
 
     /// Paint the blocks that meet `visible` (in the window).
+    #[allow(clippy::too_many_arguments)]
     pub fn paint(
         &self,
         scene: &mut impl PaintScene,

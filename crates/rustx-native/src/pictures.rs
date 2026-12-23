@@ -104,7 +104,6 @@ pub(crate) fn present(doc: &mut NativeDoc) -> Presented {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use blitz_dom::Document as _;
     use serde_json::json;
 
     const W: u32 = 200;

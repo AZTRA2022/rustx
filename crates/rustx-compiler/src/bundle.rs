@@ -803,10 +803,10 @@ fn bundle_is_current(app: &Path, bundle: &Path) -> bool {
                     newest(&entry.path(), into);
                 }
             }
-        } else if BUNDLED.iter().any(|kind| name.ends_with(kind)) {
-            if let Ok(when) = about.modified() {
-                *into = Some(into.map_or(when, |seen| seen.max(when)));
-            }
+        } else if BUNDLED.iter().any(|kind| name.ends_with(kind))
+            && let Ok(when) = about.modified()
+        {
+            *into = Some(into.map_or(when, |seen| seen.max(when)));
         }
     }
     // Any folder: shadcn and TipTap write `hooks/` and `styles/` beside
@@ -820,11 +820,10 @@ fn bundle_is_current(app: &Path, bundle: &Path) -> bool {
     // read in its metafile: a patched or updated library makes the bundle stale.
     if let Ok(meta) = std::fs::read_to_string(bundle.with_file_name("meta.json")) {
         for input in metafile_inputs(&meta) {
-            if input.starts_with("node_modules/") {
-                if let Ok(when) = std::fs::metadata(app.join(&input)).and_then(|a| a.modified()) {
-                    latest =
-                        Some(latest.map_or(when, |seen: std::time::SystemTime| seen.max(when)));
-                }
+            if input.starts_with("node_modules/")
+                && let Ok(when) = std::fs::metadata(app.join(&input)).and_then(|a| a.modified())
+            {
+                latest = Some(latest.map_or(when, |seen: std::time::SystemTime| seen.max(when)));
             }
         }
     }

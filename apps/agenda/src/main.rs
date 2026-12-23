@@ -845,6 +845,7 @@ mod tests {
     use super::*;
 
     /// The agenda the tests read.
+    #[allow(clippy::type_complexity)]
     fn sample(today: i64) -> Vec<Event> {
         let week = week_start(today);
         let rows: [(i64, &str, &str, &str, &str, u32, u32, &str, &str); 18] = [

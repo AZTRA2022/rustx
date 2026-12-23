@@ -163,6 +163,7 @@ pub struct View {
     /// Scroll boxes as linked lists: each with the one it is in.
     chains: Vec<(Id, usize)>,
     /// Each distinct marker (its label and style) shaped once, by key.
+    #[allow(clippy::type_complexity)]
     marker_keys: HashMap<(String, Id, [u8; 4], u32, u32, bool), usize>,
     fixed: Vec<NodeId>,
     pub background: Color,
@@ -200,11 +201,15 @@ pub fn decode_image(bytes: &[u8]) -> Option<peniko::ImageData> {
         let rgba: Vec<u8> = match info.color_type {
             png::ColorType::Rgba => buf,
             png::ColorType::Rgb => buf
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .flat_map(|p| [p[0], p[1], p[2], 255])
                 .collect(),
             png::ColorType::GrayscaleAlpha => buf
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .flat_map(|p| [p[0], p[0], p[0], p[1]])
                 .collect(),
             png::ColorType::Grayscale => buf.iter().flat_map(|&g| [g, g, g, 255]).collect(),
@@ -748,15 +753,15 @@ impl View {
                                             .1
                                     }
                                 };
-                                let s = Size {
+
+                                Size {
                                     width: 150.0,
                                     height: if *multiline {
                                         l.height().max(line * 2.0)
                                     } else {
                                         line.ceil()
                                     },
-                                };
-                                s
+                                }
                             }
                             Leaf::Svg => Size {
                                 width: 16.0,
@@ -2804,7 +2809,7 @@ fn draw_svg(
                     .filter_map(|p| p.parse().ok())
                     .collect();
                 let mut p = BezPath::new();
-                for (i, pt) in v.chunks_exact(2).enumerate() {
+                for (i, pt) in v.as_chunks::<2>().0.iter().enumerate() {
                     if i == 0 {
                         p.move_to((pt[0], pt[1]));
                     } else {

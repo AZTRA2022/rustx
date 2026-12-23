@@ -222,6 +222,7 @@ struct Engine {
     blink_from: Instant,
     window_focused: bool,
     /// Each field's earlier values and caret, for undo, and what undo took back.
+    #[allow(clippy::type_complexity)]
     history: HashMap<Id, (Vec<(String, usize)>, Vec<(String, usize)>)>,
     last_typed: Instant,
     /// Elements focused once for their `autofocus`.
@@ -534,14 +535,14 @@ impl Engine {
         let Ok(mut buffer) = surface.buffer_mut() else {
             return;
         };
-        for (px, rgba) in buffer.iter_mut().zip(self.pixels.chunks_exact(4)) {
+        for (px, rgba) in buffer.iter_mut().zip(self.pixels.as_chunks::<4>().0) {
             *px = (rgba[0] as u32) << 16 | (rgba[1] as u32) << 8 | rgba[2] as u32;
         }
         let _ = buffer.present();
         // `RUSTX_VIEW_SHOT=frame.ppm`: what was painted, as an image file.
         if let Some(path) = std::env::var_os("RUSTX_VIEW_SHOT") {
             let mut ppm = format!("P6 {w} {h} 255\n").into_bytes();
-            for p in self.pixels.chunks_exact(4) {
+            for p in self.pixels.as_chunks::<4>().0 {
                 ppm.extend_from_slice(&p[..3]);
             }
             let _ = std::fs::write(path, ppm);

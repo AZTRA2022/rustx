@@ -170,7 +170,7 @@ impl Index {
                 }),
             }
         }
-        out.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+        out.sort_by_key(|a| std::cmp::Reverse(a.bytes));
         out
     }
 }
@@ -322,7 +322,7 @@ mod tests {
             ["Photos/Été/Plage.JPG", "Photos/plage-2.png"]
         );
         assert_eq!(found[0].size, 4);
-        assert_eq!(ix.search("été", 10)[0].dir, true);
+        assert!(ix.search("été", 10)[0].dir);
         assert_eq!(ix.recent("", 10).len(), 3);
         assert_eq!(ix.recent("Photos", 10).len(), 2);
         let images = ix.usage().into_iter().find(|u| u.kind == "Images").unwrap();
