@@ -34,7 +34,9 @@ use crate::window::{Dressing, Spread};
 pub const AVAILABLE: bool = true;
 
 #[allow(unused_imports)]
-pub use real::{close, drag, drag_out, dress, frame_of, on_top, pointer, spread, spread_of};
+pub use real::{
+    blur_behind, close, drag, drag_out, dress, frame_of, on_top, pointer, spread, spread_of,
+};
 
 // ─────────────── What is computed without a window ───────────────
 
@@ -53,6 +55,40 @@ pub(crate) const FULL_SCREEN_PRIMARY: usize = 1 << 7;
 /// macOS shipped so far.
 pub(crate) const NORMAL_LEVEL: isize = 0;
 pub(crate) const FLOATING_LEVEL: isize = 3;
+
+/// `NSVisualEffectMaterialHUDWindow`: a dark, translucent glass — the
+/// closest `AppKit` material to Windows' Acrylic.
+pub(crate) const HUD_MATERIAL: isize = 13;
+/// `NSVisualEffectBlendingModeBehindWindow`: blur what is behind the
+/// window (the desktop), not what is behind the view in the window.
+pub(crate) const BEHIND_WINDOW: isize = 0;
+/// `NSVisualEffectStateActive`: stay frosted when the window is not key.
+pub(crate) const ALWAYS_ACTIVE: isize = 1;
+/// `NSViewWidthSizable | NSViewHeightSizable`: follow the window's size.
+pub(crate) const FOLLOWS_SIZE: usize = 2 | 16;
+/// `NSWindowBelow`.
+pub(crate) const BELOW: isize = -1;
+
+/// Where the frosted view goes, given what the handle's view holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Frost {
+    /// The view is a container (tao's content view, whose child is the
+    /// `WKWebView`): the frost goes inside it, under every child.
+    InsideUnderChildren,
+    /// The view draws itself (winit's, which softbuffer paints): the
+    /// frost goes in its parent, just under it.
+    UnderInParent,
+    /// A view with neither parent nor children: nowhere to put it.
+    Nowhere,
+}
+
+pub(crate) fn frost_for(children: usize, has_parent: bool) -> Frost {
+    match (children, has_parent) {
+        (1.., _) => Frost::InsideUnderChildren,
+        (0, true) => Frost::UnderInParent,
+        (0, false) => Frost::Nowhere,
+    }
+}
 
 /// The style mask for this dressing, from the one the window has.
 ///
@@ -125,6 +161,7 @@ mod real {
         MainOnly, Point, Rect, dispatch_after_f, dispatch_time, main_queue, on_main_thread,
     };
     use super::{
+        ALWAYS_ACTIVE, BEHIND_WINDOW, BELOW, FOLLOWS_SIZE, Frost, HUD_MATERIAL, frost_for,
         FLOATING_LEVEL, FULL_SCREEN, FULL_SCREEN_PRIMARY, NORMAL_LEVEL, dragged_to, spread_from,
         style_for,
     };
@@ -454,6 +491,60 @@ mod real {
         Ok(())
     }
 
+    /// Frost what is behind the window: an `NSVisualEffectView`
+    /// (behind-window blending, HUD material) put under what the page
+    /// draws, sized with the window. The window must be see-through
+    /// (`setOpaque:NO`, clear background — what winit's and tao's
+    /// `transparent` do) for the frost to show. Twice is once: a view
+    /// already frosted is left alone. Never run on a Mac.
+    pub fn blur_behind(pane: Pane) -> Result<bool, OsError> {
+        let _window = window(pane)?;
+        let view = pane.0 as *mut AnyObject;
+        // SAFETY: documented `NSView`/`NSArray` reads and
+        // `NSVisualEffectView` setters, on the main thread (checked by
+        // `window` above), on a view the engine says is alive.
+        unsafe {
+            let class = objc2::class!(NSVisualEffectView);
+            let children: *mut AnyObject = msg_send![view, subviews];
+            let count: usize = msg_send![children, count];
+            let parent: *mut AnyObject = msg_send![view, superview];
+            let (host, relative_to): (*mut AnyObject, *mut AnyObject) =
+                match frost_for(count, !parent.is_null()) {
+                    Frost::InsideUnderChildren => (view, std::ptr::null_mut()),
+                    Frost::UnderInParent => (parent, view),
+                    Frost::Nowhere => return Ok(false),
+                };
+            let siblings: *mut AnyObject = msg_send![host, subviews];
+            let n: usize = msg_send![siblings, count];
+            for i in 0..n {
+                let each: *mut AnyObject = msg_send![siblings, objectAtIndex: i];
+                let frosted: bool = msg_send![each, isKindOfClass: class];
+                if frosted {
+                    return Ok(true);
+                }
+            }
+            let bounds: Rect = msg_send![host, bounds];
+            let allocated: *mut AnyObject = msg_send![class, alloc];
+            let frost: *mut AnyObject = msg_send![allocated, initWithFrame: bounds];
+            if frost.is_null() {
+                return Ok(false);
+            }
+            let _: () = msg_send![frost, setBlendingMode: BEHIND_WINDOW];
+            let _: () = msg_send![frost, setMaterial: HUD_MATERIAL];
+            let _: () = msg_send![frost, setState: ALWAYS_ACTIVE];
+            let _: () = msg_send![frost, setAutoresizingMask: FOLLOWS_SIZE];
+            let _: () = msg_send![
+                host,
+                addSubview: frost,
+                positioned: BELOW,
+                relativeTo: relative_to
+            ];
+            // The parent holds it now: `alloc`'s reference is given back.
+            let _: () = msg_send![frost, release];
+        }
+        Ok(true)
+    }
+
     /// Where the pointer is, in Quartz's global coordinates: origin at
     /// the top left of the main display, y downwards — the same
     /// convention as Windows' screen coordinates, which is why Quartz
@@ -499,6 +590,9 @@ mod real {
         unreachable!("{ELSEWHERE}")
     }
     pub fn pointer() -> Result<(i32, i32), OsError> {
+        unreachable!("{ELSEWHERE}")
+    }
+    pub fn blur_behind(_pane: Pane) -> Result<bool, OsError> {
         unreachable!("{ELSEWHERE}")
     }
 }
@@ -552,6 +646,15 @@ mod tests {
             dragged_to((100.0, 500.0), (150.0, 40.0), (150.0, 40.0)),
             (100.0, 500.0)
         );
+    }
+
+    #[test]
+    fn the_frost_goes_under_the_children_of_a_container_and_under_a_view_that_draws() {
+        assert_eq!(frost_for(1, true), Frost::InsideUnderChildren);
+        assert_eq!(frost_for(3, false), Frost::InsideUnderChildren);
+        assert_eq!(frost_for(0, true), Frost::UnderInParent);
+        assert_eq!(frost_for(0, false), Frost::Nowhere);
+        assert_eq!(FOLLOWS_SIZE, 18);
     }
 
     #[test]

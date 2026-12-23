@@ -138,9 +138,6 @@ fn remember_now(title: &str, window: &dyn Window) {
     let _ = rustx_os::data::write_text(title, STATE_FILE, &saved.to_string());
 }
 
-/// Put the new window where it was asked to be, never larger than its
-/// screen: a size that does not fit is shrunk and the window centred, as a
-/// person would do. Then show it.
 /// The window as `rustx_os` names it.
 fn pane_of(window: &dyn Window) -> Option<rustx_os::window::Pane> {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -154,6 +151,29 @@ fn pane_of(window: &dyn Window) -> Option<rustx_os::window::Pane> {
     Some(rustx_os::window::Pane(pane))
 }
 
+/// Frost what is behind the window. X11 and Windows through `rustx_os`
+/// (KWin's property, Acrylic); Wayland (`ext-background-effect-v1`,
+/// `org_kde_kwin_blur`) and macOS (`NSVisualEffectView`) through winit,
+/// whose window already knows its surface and its content view.
+fn blur(window: &dyn Window) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let through_winit = matches!(
+        window.window_handle().map(|h| h.as_raw()),
+        Ok(RawWindowHandle::Wayland(_) | RawWindowHandle::AppKit(_))
+    );
+    match through_winit {
+        true => window.set_blur(true),
+        false => {
+            if let Some(pane) = pane_of(window) {
+                let _ = rustx_os::window::blur_behind(pane);
+            }
+        }
+    }
+}
+
+/// Put the new window where it was asked to be, never larger than its
+/// screen: a size that does not fit is shrunk and the window centred, as a
+/// person would do. Then show it.
 fn place(window: &dyn Window, p: &Placement) {
     let k = window.scale_factor();
     let screen = window
@@ -260,10 +280,8 @@ impl ApplicationHandler for Shell {
         if let Some(p) = self.placement.take() {
             for view in self.app.windows.values() {
                 place(view.window.as_ref(), &p);
-                if p.plan.blur
-                    && let Some(pane) = pane_of(view.window.as_ref())
-                {
-                    let _ = rustx_os::window::blur_behind(pane);
+                if p.plan.blur {
+                    blur(view.window.as_ref());
                 }
             }
         }
@@ -412,7 +430,7 @@ impl ApplicationHandler for Shell {
 /// One malloc arena and memory handed back early: the window's whole life
 /// is on one thread, and a few MB is the budget.
 fn lean_malloc() {
-    #[cfg(target_env = "gnu")]
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
     unsafe {
         libc::mallopt(libc::M_ARENA_MAX, 1);
         libc::mallopt(libc::M_TRIM_THRESHOLD, 128 * 1024);
@@ -422,7 +440,7 @@ fn lean_malloc() {
 
 /// Give back what start-up freed (parsing, the first style and layout).
 fn trim() {
-    #[cfg(target_env = "gnu")]
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
     unsafe {
         libc::malloc_trim(0);
     }
@@ -522,6 +540,9 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
     let remember = plan.remember;
     let zoom = plan.zoom;
     crate::damage::SEE_THROUGH.store(plan.transparent, std::sync::atomic::Ordering::Relaxed);
+    // The alpha byte reaches the compositor on macOS and Wayland too
+    // (vendor/softbuffer: X11 and Windows already carry it).
+    softbuffer::present_alpha(plan.transparent);
     let placement = Some(Placement {
         plan,
         size: (w, h),

@@ -352,6 +352,12 @@ mod gpu {
             if wanted == Some(false) {
                 return None;
             }
+            // A see-through window is painted on the processor: its alpha
+            // reaches the compositor through softbuffer, where the GPU
+            // surface's alpha mode is not chosen here.
+            if crate::damage::SEE_THROUGH.load(std::sync::atomic::Ordering::Relaxed) {
+                return None;
+            }
             if wanted.is_none() && !hardware_adapter() {
                 if super::frame_log() {
                     eprintln!("rustx-native: no hardware GPU; painting on the processor");

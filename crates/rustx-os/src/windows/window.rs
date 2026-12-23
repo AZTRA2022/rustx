@@ -481,6 +481,110 @@ pub fn close(pane: Pane) -> Result<(), OsError> {
     Ok(())
 }
 
+/// `DWMWA_SYSTEMBACKDROP_TYPE` (38) and `DWMSBT_TRANSIENTWINDOW` (3):
+/// Acrylic, the frosted backdrop of Windows 11 22H2 and later. Written
+/// as numbers and checked by a test, so that an older SDK binding does
+/// not decide what the window asks for.
+const SYSTEMBACKDROP_TYPE: i32 = 38;
+const BACKDROP_ACRYLIC: i32 = 3;
+
+/// `ACCENT_POLICY` and `WINDOWCOMPOSITIONATTRIBDATA`, the undocumented
+/// pair `SetWindowCompositionAttribute` takes: what Windows 10 offers
+/// instead of a backdrop type. Its layout is the one every program that
+/// uses it (the taskbar's own blur among them) has relied on since 2015.
+#[repr(C)]
+struct AccentPolicy {
+    state: u32,
+    flags: u32,
+    gradient: u32,
+    animation: u32,
+}
+
+#[repr(C)]
+struct CompositionData {
+    attribute: u32,
+    data: *mut std::ffi::c_void,
+    size: usize,
+}
+
+/// `WCA_ACCENT_POLICY` and `ACCENT_ENABLE_BLURBEHIND`.
+const ACCENT_POLICY: u32 = 19;
+const ACCENT_BLUR_BEHIND: u32 = 3;
+
+/// Frost what is behind the window. The client area is first given to
+/// the compositor (`DwmExtendFrameIntoClientArea` with margins of -1, so
+/// the backdrop is drawn under the whole page), then:
+///
+/// 1. Windows 11 22H2+: `DwmSetWindowAttribute(DWMWA_SYSTEMBACKDROP_TYPE,
+///    DWMSBT_TRANSIENTWINDOW)`, Acrylic;
+/// 2. older (the attribute is refused): `SetWindowCompositionAttribute`
+///    with `ACCENT_ENABLE_BLURBEHIND`, found by name in `user32.dll`
+///    because it is not in any SDK header.
+///
+/// `Ok(false)` when neither is there (Windows 7 and 8, or a session
+/// without composition). The window must be see-through (winit's and
+/// tao's `transparent`) for the frost to show.
+pub fn blur_behind(pane: Pane) -> Result<bool, OsError> {
+    use windows::Win32::Graphics::Dwm::{
+        DWMWINDOWATTRIBUTE, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
+    };
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    use windows::Win32::UI::Controls::MARGINS;
+    use windows::core::{s, w};
+
+    let window = handle(pane)?;
+    let everywhere = MARGINS {
+        cxLeftWidth: -1,
+        cxRightWidth: -1,
+        cyTopHeight: -1,
+        cyBottomHeight: -1,
+    };
+    // SAFETY: a live window and a `MARGINS` of this stack.
+    if unsafe { DwmExtendFrameIntoClientArea(window, &everywhere) }.is_err() {
+        // No composition: nothing can be frosted.
+        return Ok(false);
+    }
+    let acrylic = BACKDROP_ACRYLIC;
+    // SAFETY: a live window, and a pointer to an `i32` of this stack
+    // with its size, as the attribute documents.
+    let asked = unsafe {
+        DwmSetWindowAttribute(
+            window,
+            DWMWINDOWATTRIBUTE(SYSTEMBACKDROP_TYPE),
+            (&raw const acrylic).cast(),
+            size_of::<i32>() as u32,
+        )
+    };
+    if asked.is_ok() {
+        return Ok(true);
+    }
+    type SetComposition =
+        unsafe extern "system" fn(HWND, *mut CompositionData) -> windows::core::BOOL;
+    // SAFETY: user32 is loaded in every process with a window; the name
+    // is a NUL-terminated literal.
+    let Some(found) = (unsafe { GetModuleHandleW(w!("user32.dll")) })
+        .ok()
+        .and_then(|user32| unsafe { GetProcAddress(user32, s!("SetWindowCompositionAttribute")) })
+    else {
+        return Ok(false);
+    };
+    // SAFETY: the function has had this signature since Windows 7; it
+    // is only called with the two structures above, of this stack.
+    let set: SetComposition = unsafe { std::mem::transmute(found) };
+    let mut accent = AccentPolicy {
+        state: ACCENT_BLUR_BEHIND,
+        flags: 0,
+        gradient: 0,
+        animation: 0,
+    };
+    let mut data = CompositionData {
+        attribute: ACCENT_POLICY,
+        data: (&raw mut accent).cast(),
+        size: size_of::<AccentPolicy>(),
+    };
+    Ok(unsafe { set(window, &mut data) }.as_bool())
+}
+
 /// Là où la souris est, en coordonnées d'écran. Utile à une barre de
 /// titre à soi qui veut savoir sur quel moniteur elle se trouve.
 pub fn pointer() -> Result<(i32, i32), OsError> {
@@ -489,4 +593,20 @@ pub fn pointer() -> Result<(i32, i32), OsError> {
     // SAFETY: écrit dans un `POINT` de cette pile.
     unsafe { GetCursorPos(&mut point) }.map_err(|_| complaint("reading the pointer"))?;
     Ok((point.x, point.y))
+}
+
+#[cfg(test)]
+mod blur {
+    use super::*;
+
+    #[test]
+    fn the_numbers_are_the_ones_the_sdk_and_user32_use() {
+        assert_eq!(SYSTEMBACKDROP_TYPE, 38);
+        assert_eq!(BACKDROP_ACRYLIC, 3);
+        assert_eq!(ACCENT_POLICY, 19);
+        // Four 32-bit fields, as user32 reads them.
+        assert_eq!(size_of::<AccentPolicy>(), 16);
+        // A 32-bit attribute padded to a pointer, a pointer, a size.
+        assert_eq!(size_of::<CompositionData>(), 3 * size_of::<usize>());
+    }
 }

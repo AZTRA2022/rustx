@@ -4026,9 +4026,9 @@ dependencies = [
  "rustx-blitz-paint",
  "rustx-blitz-shell",
  "rustx-os",
+ "rustx-softbuffer",
  "rustx-webview",
  "serde_json",
- "softbuffer",
  "stylo",
  "stylo_static_prefs",
  "stylo_traits",
@@ -4046,6 +4046,36 @@ dependencies = [
  "windows",
  "x11rb 0.13.2",
  "zbus",
+]
+
+[[package]]
+name = "rustx-softbuffer"
+version = "0.4.8"
+dependencies = [
+ "as-raw-xcb-connection",
+ "bytemuck",
+ "drm",
+ "fastrand",
+ "js-sys",
+ "memmap2",
+ "ndk",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation 0.3.2",
+ "objc2-quartz-core 0.3.2",
+ "raw-window-handle",
+ "redox_syscall 0.5.18",
+ "rustix 1.1.6",
+ "tiny-xlib",
+ "tracing",
+ "wasm-bindgen",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-sys",
+ "web-sys",
+ "windows-sys 0.61.2",
+ "x11rb 0.13.2",
 ]
 
 [[package]]

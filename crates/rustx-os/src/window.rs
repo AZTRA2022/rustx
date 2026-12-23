@@ -114,17 +114,24 @@ pub fn dress(pane: Pane, dressing: Dressing) -> Result<(), OsError> {
     crate::platform::window::dress(pane, dressing)
 }
 
-/// Flouter ce qui est derrière la fenêtre, quand le compositeur sait le
-/// faire : `Ok(true)` s'il le fera, `Ok(false)` s'il ne sait pas (Xfwm,
-/// Mutter, Wayland ; Windows et macOS ne sont pas encore branchés ici,
-/// voir Acrylic/Mica par `DwmSetWindowAttribute` et `NSVisualEffectView`).
+/// Flouter ce qui est derrière la fenêtre, quand le système sait le
+/// faire : `Ok(true)` s'il le fera, `Ok(false)` s'il ne sait pas.
+///
+/// - Linux X11 : KWin (`_KDE_NET_WM_BLUR_BEHIND_REGION`) ; ailleurs un
+///   compositeur (picom/compton) réglé pour la propriété que ce crate pose ;
+/// - Windows : Acrylic (`DWMWA_SYSTEMBACKDROP_TYPE`, Windows 11 22H2+),
+///   sinon `SetWindowCompositionAttribute` (Windows 10) ;
+/// - macOS : un `NSVisualEffectView` sous ce que la page dessine ;
+/// - Wayland : pas de poignée X11 ici ; le moteur natif passe par winit
+///   (`ext-background-effect-v1`, `org_kde_kwin_blur`).
+///
 /// La fenêtre doit être transparente pour que le flou se voie.
 pub fn blur_behind(pane: Pane) -> Result<bool, OsError> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     {
         crate::platform::window::blur_behind(pane)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = pane;
         Ok(false)

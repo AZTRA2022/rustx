@@ -44,22 +44,85 @@ flowchart LR
 
 A compositor must be running: on X11 that is Xfwm with compositing on, KWin, Mutter, picom… Without one, the see-through parts are black. With XFCE, turn it on in *Window Manager Tweaks → Compositor*.
 
-<Callout type="warn" title="Platforms">
-Transparency works on X11 today. The renderer presents through softbuffer 0.4, whose Wayland and macOS paths have no alpha, and Windows needs a layered window: those three draw the see-through parts opaque for now.
+<Callout type="info" title="Platforms">
+X11 carries the alpha through a 32-bit visual, Windows through the DWM (winit's transparent window, and GDI keeps the alpha byte when it copies a 32-bit buffer). On macOS and Wayland, `rustx-softbuffer` (softbuffer 0.4.8 with one switch, `present_alpha`, in `vendor/softbuffer`) presents premultiplied ARGB instead of opaque XRGB; it comes with `rustx-native`, no `[patch]` needed. A see-through window is always painted on the processor, even with the `gpu` feature.
 </Callout>
 
 ## `blur_behind()`
 
-The frosted glass of macOS and Windows 11: what is behind the window is blurred by the compositor. It implies `transparent()`. `rustx::os::window::blur_behind(pane)` returns `Ok(true)` when the compositor will blur and `Ok(false)` when none here knows how.
+The frosted glass of macOS and Windows 11: what is behind the window is blurred by the compositor. It implies `transparent()`. `rustx::os::window::blur_behind(pane)` returns `Ok(true)` when the system said it will blur and `Ok(false)` when nothing here knows how.
 
-| Platform | What blurs | State |
-|---|---|---|
-| Linux, KWin | `_KDE_NET_WM_BLUR_BEHIND_REGION` ([KWin blur effect](https://invent.kde.org/plasma/kwin/-/tree/master/src/plugins/blur)) | done |
-| Linux, Xfwm / Mutter / Wayland | nothing: no protocol for it ([ext-background-effect](https://wayland.app/protocols/ext-background-effect-v1) is in progress) | transparent only |
-| Windows 11 | Acrylic / Mica through [`DwmSetWindowAttribute`](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwm_systembackdrop_type) | not yet |
-| macOS | [`NSVisualEffectView`](https://developer.apple.com/documentation/appkit/nsvisualeffectview) | not yet |
+| Platform | Transparency | What blurs | State |
+|---|---|---|---|
+| Linux X11, KWin | 32-bit visual | `_KDE_NET_WM_BLUR_BEHIND_REGION` ([KWin blur effect](https://invent.kde.org/plasma/kwin/-/tree/master/src/plugins/blur)) | done, tested |
+| Linux X11, XFCE / other window managers | 32-bit visual, with a compositor | picom or compton, matching the `_RUSTX_BLUR_BEHIND` property rustx sets (below) | done, tested on XFCE; `blur_behind` returns `Ok(false)` |
+| Linux X11, Mutter | 32-bit visual | nothing | transparent only |
+| Linux Wayland | `Argb8888` buffers | [`ext-background-effect-v1`](https://wayland.app/protocols/ext-background-effect-v1), else KDE's `org_kde_kwin_blur`, both through winit | builds; not tested on a machine |
+| Windows 11 22H2+ | DWM, per-pixel alpha | Acrylic: [`DWMWA_SYSTEMBACKDROP_TYPE`](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwm_systembackdrop_type) = `DWMSBT_TRANSIENTWINDOW`, frame extended under the page | type-checked; not tested on a machine |
+| Windows 10 | DWM, per-pixel alpha | `SetWindowCompositionAttribute` with `ACCENT_ENABLE_BLURBEHIND` (undocumented, found by name) | type-checked; not tested on a machine |
+| macOS | `setOpaque:NO`, clear background, premultiplied CGImage | [`NSVisualEffectView`](https://developer.apple.com/documentation/appkit/nsvisualeffectview), behind-window blending | type-checked; not tested on a machine |
 
 Where nothing blurs, a darker tint keeps the text readable. Inside the page, `backdrop-filter: blur(12px)` blurs the page's own content behind a box on every platform ([MDN](https://developer.mozilla.org/en-US/docs/Web/CSS/backdrop-filter)).
+
+### End to end, per platform
+
+The same program everywhere — what changes is what the desktop needs:
+
+```rust
+use rustx::{App, Config};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    App::new(
+        Config::new("Notes")
+            .size(760, 600)
+            .frameless()
+            .blur_behind(),
+    )?
+    .run()
+}
+```
+
+```css
+/* assets/index.html: nothing under the panel, so the blur shows */
+html, body { background: transparent; margin: 0; }
+```
+
+**Linux, KDE Plasma (X11).** Nothing to set up: KWin's blur effect is on by default (*System Settings → Desktop Effects → Blur*). `cargo run --release` and the desktop is frosted behind the panel.
+
+**Linux, XFCE and other X11 window managers.** Xfwm's compositor does not blur. Replace it with compton (or picom ≥ 10 with `blur-method = "dual_kawase"`), told to blur only windows that carry rustx's `_RUSTX_BLUR_BEHIND` property:
+
+```sh
+xfconf-query -c xfwm4 -p /general/use_compositing -s false
+compton --config ~/.config/compton.conf -b
+```
+
+```ini
+# ~/.config/compton.conf
+backend = "glx";
+blur-background = true;
+blur-background-fixed = true;
+blur-kern = "11x11gaussian";
+blur-background-exclude = [ "!_RUSTX_BLUR_BEHIND@:32c = 1" ];
+shadow-exclude = [ "_RUSTX_BLUR_BEHIND@:32c = 1" ];
+```
+
+To start it with the session, `~/.config/autostart/compton.desktop`:
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=compton
+Exec=compton --config /home/you/.config/compton.conf
+X-GNOME-Autostart-enabled=true
+```
+
+`blur_behind` still returns `Ok(false)` there: `Ok(true)` only means KWin will blur.
+
+**Linux, Wayland.** KDE Plasma 6 and compositors with `ext-background-effect-v1` blur through winit (`Window::set_blur`); others leave the window transparent. Not tested on a machine.
+
+**Windows 11 / 10.** Nothing to set up. Windows 11 22H2 and later get Acrylic; Windows 10 gets the blur-behind accent; Windows 7/8 get a transparent window and `Ok(false)`. With *Settings → Personalization → Colors → Transparency effects* off, the system draws the backdrop opaque. Not tested on a machine.
+
+**macOS.** Nothing to set up. The frost is winit's `NSVisualEffectView` under the page, active even when the window is not key (`rustx::os::window::blur_behind` adds the same view to any `NSView` handle). With *Reduce transparency* on in *Accessibility → Display*, macOS draws it opaque. Not tested on a machine.
 
 ## `zoom(f32)`
 
@@ -69,10 +132,11 @@ The page is drawn `zoom` times its CSS pixels, as a browser's zoom does: layout,
 Config::new("Fichiers").size(1440, 900).zoom(0.8)
 ```
 
-The value is kept between 0.25 and 4. `Ctrl` + `=` / `-` / `0` still change it while the application runs. The webview engine does not read it yet.
+The value is kept between 0.25 and 4. `Ctrl` + `=` / `-` / `0` still change it while the application runs.
 
 ## References
 
+- winit, [`Window::set_blur`](https://docs.rs/winit/latest/winit/window/trait.Window.html#tymethod.set_blur)
 - winit, [`WindowAttributes::with_transparent`](https://docs.rs/winit/latest/winit/window/struct.WindowAttributes.html#method.with_transparent)
 - X.Org, [Composite extension](https://www.x.org/releases/current/doc/compositeproto/compositeproto.txt) — what makes a 32-bit window blend
 - Porter & Duff, *Compositing Digital Images* (1984) — why the alpha is premultiplied
