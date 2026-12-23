@@ -20,6 +20,8 @@ audio = ["js", "rustx-native?/audio"]
 media = ["native", "rustx-native/media"]
 parallel-paint = ["native-core", "rustx-native/parallel-paint"]
 gpu = ["native-core", "rustx-native/gpu"]
+tray = ["rustx-os/tray"]
+shortcut-portal = ["rustx-os/shortcut-portal"]
 webview = ["rustx-webview/webview"]
 ```
 
@@ -31,6 +33,13 @@ webview = ["rustx-webview/webview"]
 | `native` | off | `native-core` with `js`, `webgl` and `audio`: everything a page of npm components can ask for |
 | `media` | off | `<video>` and `<audio>`, played by GStreamer (which must be installed). Turns `native` on |
 | `gpu` | off | Vello on wgpu where there is a GPU, the processor's painter otherwise |
+| `tray` | off | the system tray icon on Linux, a D-Bus StatusNotifierItem through `zbus` (67 crates). Windows and macOS have it either way. Without it, `tray::Icon::new` returns an error that names the feature |
+| `shortcut-portal` | off | global shortcuts under Wayland, through the desktop portal (`zbus`). X11 needs nothing more; under Wayland without it, `Shortcut::listen` returns an error that names the feature |
+
+Leaving `tray` and `shortcut-portal` out, measured on `apps/counter` (release,
+empty target directory, no compiler cache, 4-core Intel Haswell): 299 crates
+instead of 338, a cold build of 9 min 42 s instead of 10 min 01 s, a 35.5 MB
+program instead of 36.1.
 | `webview` | off | the system web view through wry and tao: WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux. Without it, no web view library is linked |
 | `parallel-paint` | off | turns `native-core` on, and lets Vello paint on every core but one. For large windows at full frame rate; each worker thread costs a few hundred KB |
 
