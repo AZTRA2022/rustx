@@ -1,0 +1,249 @@
+---
+title: "System screens"
+description: "Install, update, uninstall, licence, permissions, about and settings: when each one shows, how to open it, how to look at it, and how to replace it with your own."
+---
+
+Every application gets seven screens that talk about the application rather
+than inside it. They are RSX pages like yours, drawn with the framework's
+theme, and each can be replaced by a file in your project.
+
+| screen | shown | file to replace it |
+|---|---|---|
+| install | the packaged binary is run outside its install folder | `system/install.rsx` |
+| update | a different version is installed than the one run | `system/update.rsx` |
+| uninstall | `my-app --uninstall` (or Apps & features on Windows) | `system/uninstall.rsx` |
+| license | when you open it, and as the install wizard's licence step | `system/license.rsx` |
+| permissions | when you open it | `system/permissions.rsx` |
+| about | when you open it | `system/about.rsx` |
+| settings | when you open it (start with the session, updates) | `system/settings.rsx` |
+
+<Mermaid chart={`
+flowchart TD
+  S([The program starts]) --> P{"Stamped by<br/>rustx package?"}
+  P -- no: cargo run, rustx dev --> N[Your app]
+  P -- yes --> U{"--uninstall?"}
+  U -- yes --> UN["/__system/uninstall"]
+  U -- no --> Q{"Config::portable()<br/>or debug build?"}
+  Q -- yes --> N
+  Q -- no --> H{"Run from its<br/>install folder?"}
+  H -- yes --> N
+  H -- no --> V{"Another version<br/>installed?"}
+  V -- yes --> UP["/__system/update"]
+  V -- no --> IN["/__system/install"]
+  N -. "rustx::setup::open('about')" .-> O["/__system/about, settings,<br/>permissions, license"]
+  O -. "rustx::setup::close()" .-> N
+`} caption="Which screen a start shows (rustx::setup::detect), and the four the application opens itself." />
+
+## Looking at them
+
+Any screen can be shown first, without installing anything:
+
+```sh
+RUSTX_START=/__system/settings cargo run
+RUSTX_START=/__system/about RUSTX_THEME=dark cargo run
+```
+
+`RUSTX_THEME` takes `light` or `dark`. A debug build never shows install,
+update or uninstall by itself; `RUSTX_FORCE_INSTALL=1` makes it behave like a
+package, to try them. A headless run takes a picture of one
+([headless](/docs/tooling/headless)):
+
+```sh
+RUSTX_START=/__system/install RUSTX_HEADLESS="shot $PWD/install.png" cargo run --release
+```
+
+Two defaults, from the example on this page (a frameless window, so they draw
+their own three marks), headless on Linux:
+
+| | |
+|---|---|
+| ![Settings, with the Updates row](/images/docs/system-settings.png) | ![Permissions, from Config::permissions](/images/docs/system-permissions.png) |
+
+## Opening one from your application
+
+`about`, `settings`, `permissions` and `license` are opened by your code, and
+closed back to where the application was:
+
+```rust
+// app/page.rsx
+fn Page() -> Element {
+    return <nav style={{ display: "flex", gap: "8px" }}>
+        <button onClick={|_| rustx::setup::open("about")}>About</button>
+        <button onClick={|_| rustx::setup::open("settings")}>Settings</button>
+        <button onClick={|_| rustx::setup::open("permissions")}>Permissions</button>
+        <button onClick={|_| rustx::setup::open("license")}>Licence</button>
+    </nav>;
+}
+```
+
+`rustx::setup::open(name)` navigates to `/__system/<name>`;
+`rustx::setup::close()` goes back (or to `/` when there is nowhere to go
+back to). They are not wrapped by `app/layout.rsx` and fill the window. In a
+frameless window the defaults draw their own bar to drag and the three marks.
+
+What each default reads:
+
+| screen | from |
+|---|---|
+| about | `Config::new` (name), `Cargo.toml` (`version`, `description`, first of `authors`), the licence |
+| license | `LICENSE`, `LICENSE.txt` or `LICENSE.md` beside `Cargo.toml`, carried inside the binary by `rustx package` |
+| permissions | `Config::permissions(&["camera", "microphone"])`; each row has a *System settings* button |
+| settings | *Start with the session* ([autostart](/docs/the-system/start-with-the-session)); *Updates* when `Config::updates` is set ([auto-update](/docs/tooling/auto-update)) |
+
+```rust
+// src/main.rs
+use rustx::{App, Config};
+
+#[rustx::main]
+fn main() -> Result<(), rustx::Error> {
+    App::new(
+        Config::new("My App")
+            .updates("owner/my-app")                    // the Updates row in Settings
+            .permissions(&["camera", "microphone"]),    // the Permissions list
+    )?
+    .run()
+}
+```
+
+## Replacing one
+
+Write the file under `system/`, beside `app/`. Its `Page` replaces the
+default; the others stay the framework's.
+
+```text
+my-app/
+  app/page.rsx
+  system/about.rsx      ← yours
+  src/main.rs
+  Cargo.toml
+```
+
+```rust
+// system/about.rsx: replaces the framework's About screen.
+fn Page() -> Element {
+    let about = rustx::window::about();
+    let info = rustx::setup::info();
+    return <div style={{ position: "fixed", top: "0", left: "0", right: "0", bottom: "0", padding: "40px", background: "var(--rx-bg)", color: "var(--rx-fg)" }}>
+        <h1>{about.name.clone()}</h1>
+        <p>{format!("Version {} by {}", info.version, info.publisher)}</p>
+        <p>{about.description.clone()}</p>
+        {match info.installed_version.clone() {
+            Some(version) => <p>{format!("Installed: {version}, in {}", info.destination)}</p>,
+            None => <p>Not installed: running from where it was unpacked.</p>,
+        }}
+        <button onClick={|_| rustx::setup::close()}>Close</button>
+    </div>;
+}
+```
+
+```sh
+RUSTX_START=/__system/about cargo run
+```
+
+The window shows your page: the publisher is the first entry of `authors`,
+as written. *Close* returns to the application.
+
+![The About screen replaced by system/about.rsx](/images/docs/system-about-custom.png)
+
+ A file under `system/` with any
+other name than the seven is refused at compile time, with the list.
+
+The framework's own pages are the best starting point: copy one from
+`crates/rustx-macros/system/` in the repository and change it. They use the
+theme variables `--rx-bg`, `--rx-fg`, `--rx-muted`, `--rx-border` and
+`--rx-danger`, which follow the system's light or dark preference.
+
+### What a screen can call
+
+| | |
+|---|---|
+| `rustx::setup::info()` | `Info { mode, name, version, publisher, destination, installed_version, license }` |
+| `rustx::setup::mode()` | `Mode::Normal`, `Install`, `Update` or `Uninstall` |
+| `rustx::setup::install(\|percent\| …)` | copy into place and register. Blocks: in a `task` |
+| `rustx::setup::uninstall()` | unregister and remove the installed copy |
+| `rustx::setup::launch()` | start the installed copy (then `quit()`) |
+| `rustx::setup::quit()` | close the window |
+| `rustx::setup::permissions()` | what `Config::permissions` declared |
+| `rustx::setup::permission_state(name)` | `Allowed`, `Blocked` (Windows' consent store), or `Asked on first use` |
+| `rustx::setup::open_permission_settings(name)` | the system's own settings page for it |
+| `rustx::setup::updates_known()`, `check_for_update()`, `install_update(…)`, `restart()` | see [auto-update](/docs/tooling/auto-update) |
+
+## An install wizard of your own
+
+The install screen is the one a user sees first. The default goes
+*Licence* (when there is one), *Install* with a progress bar, then *Start*. A
+replacement with one step:
+
+```rust
+// system/install.rsx
+let mut percent: u32 = 0;
+let mut done: bool = false;
+let mut failed: String = String::new();
+
+fn Page() -> Element {
+    let info = rustx::setup::info();
+    return <div style={{ position: "fixed", top: "0", left: "0", right: "0", bottom: "0", padding: "40px", background: "var(--rx-bg)", color: "var(--rx-fg)" }}>
+        <h1>{format!("Install {}", info.name)}</h1>
+        <p>{format!("Into {}", info.destination)}</p>
+        <progress max="100" value={percent.to_string()}></progress>
+        <p>{failed.clone()}</p>
+        <button onClick={move |_| {
+            if done {
+                if rustx::setup::launch().is_ok() { rustx::setup::quit(); }
+            } else {
+                task(async move {
+                    match rustx::setup::install(|p| percent = p as u32) {
+                        Ok(()) => done = true,
+                        Err(why) => failed = why,
+                    }
+                });
+            }
+        }}>{if done { "Start" } else { "Install" }}</button>
+    </div>;
+}
+```
+
+<Mermaid chart={`
+sequenceDiagram
+  actor U as User
+  participant P as my-app (unpacked .zip)
+  participant D as Install folder
+  participant S as System (Start menu, .desktop, Apps & features)
+  U->>P: double-click
+  P->>P: detect(): stamped, not installed, so Install
+  P-->>U: /__system/install
+  U->>P: Install
+  P->>D: copy itself (progress 0 to 100)
+  P->>S: register a shortcut and an uninstall entry
+  U->>P: Start
+  P->>D: launch() the installed copy
+  P->>P: quit()
+`} caption="The install wizard, default or yours: the same calls." />
+
+### From a script
+
+No window at all, exit code 0 or 1:
+
+```sh
+./my-app --install --silent      # install (or replace the installed version)
+my-app --uninstall --silent      # remove it
+my-app --uninstall               # the uninstall page
+```
+
+Where it goes, and what is registered:
+
+| | installs to | registered as |
+|---|---|---|
+| Windows | `%LOCALAPPDATA%\Programs\My App` | a Start-menu shortcut and an entry in Apps & features |
+| macOS | `~/Applications/My App.app` | the bundle |
+| Linux | `$XDG_DATA_HOME/my-app/` (`~/.local/share/my-app/`) | a `.desktop` entry and a link in `~/.local/bin` |
+
+No administrator rights anywhere. The user's own data
+([`rustx::data`](/docs/the-system/app-data)) is not touched by an uninstall.
+
+An application that should never install itself (a tool run from a USB key, a
+program a company deploys) says `Config::portable()`.
+
+See also [packaging](/docs/tooling/packaging) for what `rustx package` stamps
+into the binary, and [auto-update](/docs/tooling/auto-update) for the
+*Updates* row.

@@ -11,6 +11,8 @@
     "headless",
     "debugging",
     "packaging",
+    "system-screens",
+    "auto-update",
     "upgrading",
     "troubleshooting",
     "contributing"

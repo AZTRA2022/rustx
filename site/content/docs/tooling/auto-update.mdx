@@ -1,0 +1,330 @@
+---
+title: "Auto-update, step by step"
+description: "From Config::updates to a published GitHub release, and the installed copy updating itself: the code, the commands, and what you see at each step."
+---
+
+The whole mechanism is a GitHub release page. There is no update server and no
+key to host: the application asks GitHub for the latest release of its
+repository, downloads the archive for its system, checks it, puts it in place
+and restarts when you say so. This page walks the full cycle, from version
+`0.1.0` to `0.2.0`, with the code and the commands. The reference for each
+piece is in [packaging](/docs/tooling/packaging#updating-from-a-release-page).
+
+<Mermaid chart={`
+flowchart LR
+  A["Config::updates('owner/my-app')"] --> B["rustx package<br/>0.1.0"]
+  B --> C["install 0.1.0<br/>(the user runs it once)"]
+  C --> D["bump to 0.2.0<br/>rustx package"]
+  D --> E["gh release create v0.2.0<br/>.zip + .zip.sha256"]
+  E --> F["0.1.0: Settings → Check<br/>→ Install → Restart"]
+  F --> G["0.2.0 runs<br/>*.rustx-old deleted"]
+`} caption="The cycle this page follows." />
+
+## 1. Say where the releases are
+
+```toml
+# Cargo.toml
+[package]
+name = "my-app"
+version = "0.1.0"                 # compared with the release tag
+description = "What it does, in a line"
+authors = ["Ada <ada@example.com>"]
+
+[dependencies]
+rustx = { package = "rustx-app", version = "0.6" }
+```
+
+```rust
+// src/main.rs
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use rustx::{App, Config};
+
+#[rustx::main]
+fn main() -> Result<(), rustx::Error> {
+    App::new(
+        Config::new("My App")
+            .size(900, 640)
+            .updates("owner/my-app"),   // the GitHub repository, as the address bar writes it
+    )?
+    .run()
+}
+```
+
+That is all the configuration. With it:
+
+- the default **Settings** screen (`rustx::setup::open("settings")`) shows an
+  *Updates* row with a button that goes *Check*, *Install*, *Restart*;
+- at each start, the `*.rustx-old` files a previous update left are deleted.
+
+Nothing checks on a timer and nothing restarts by itself: the user, or your
+code, asks.
+
+## 2. Give the user a way in
+
+The shortest: a button that opens the framework's Settings screen.
+
+```rust
+// app/page.rsx
+fn Page() -> Element {
+    return <section>
+        <h1>{format!("My App {}", rustx::window::about().version)}</h1>
+        <button onClick={|_| rustx::setup::open("settings")}>Settings</button>
+    </section>;
+}
+```
+
+![The default Settings screen, with the Updates row](/images/docs/system-settings.png)
+
+Or your own button, with the same three calls the Settings screen makes. They
+block and reach the network, so they run in a `task`:
+
+```rust
+// app/page.rsx
+let mut news: String = String::new();
+let mut found: bool = false;
+let mut ready: bool = false;
+let mut busy: bool = false;
+
+fn Page() -> Element {
+    let label = if ready { "Restart" } else if found { "Install" } else { "Check for updates" };
+    return <section>
+        <p>{news.clone()}</p>
+        <button disabled={busy} onClick={move |_| {
+            if ready {
+                // Save unsaved work first: restart() starts the new copy, quit() ends this one.
+                match rustx::setup::restart() {
+                    Ok(()) => rustx::setup::quit(),
+                    Err(why) => news = why,
+                }
+            } else if found {
+                busy = true;
+                task(async move {
+                    match rustx::setup::install_update(|percent| news = format!("Downloading… {percent}%")) {
+                        Ok(()) => { ready = true; news = "Installed. Restart to use it.".to_string(); }
+                        Err(why) => news = why,
+                    }
+                    busy = false;
+                });
+            } else {
+                busy = true;
+                news = "Checking…".to_string();
+                task(async move {
+                    match rustx::setup::check_for_update() {
+                        Ok(Some(version)) => { found = true; news = format!("Version {version} is available."); }
+                        Ok(None) => news = "You have the latest version.".to_string(),
+                        Err(why) => news = why,
+                    }
+                    busy = false;
+                });
+            }
+        }}>{label}</button>
+    </section>;
+}
+```
+
+<Mermaid chart={`
+stateDiagram-v2
+  [*] --> Idle: "Check for updates"
+  Idle --> Checking: click
+  Checking --> Idle: Ok(None), "You have the latest version."
+  Checking --> Idle: Err(why), the sentence is shown
+  Checking --> Found: Ok(Some(version))
+  Found --> Downloading: click "Install"
+  Downloading --> Found: Err(why), nothing installed
+  Downloading --> Ready: Ok(()), "Installed. Restart to use it."
+  Ready --> [*]: click "Restart", restart() then quit()
+`} caption="The button's states. Every error leaves the installed version as it was." />
+
+| call | blocks | returns |
+|---|---|---|
+| `rustx::setup::updates_known()` | no | `true` when `Config::updates` was set |
+| `rustx::setup::check_for_update()` | yes | `Ok(Some(version))` when a newer release exists, `Ok(None)` when not |
+| `rustx::setup::install_update(\|percent\| …)` | yes | `Ok(())` once the new files are in place; `percent` goes 0 to 100 |
+| `rustx::setup::restart()` | no | starts the new program; call `rustx::setup::quit()` after it |
+
+The lower layer, `rustx::update`, takes the repository as an argument and
+gives the `Release` (tag, notes, asset name):
+
+```rust
+match rustx::update::from_github("owner/my-app")? {
+    rustx::update::Outcome::UpToDate => {}
+    rustx::update::Outcome::Installed(release) => println!("{} is in place", release.version),
+}
+```
+
+## 3. Package and install 0.1.0
+
+```sh
+rustx package
+```
+
+```text
+dist/my-app-0.1.0-linux/        the program, install.sh, uninstall.sh
+dist/my-app-0.1.0-linux.zip     what goes on the release page
+dist/my-app-0.1.0-linux.zip.sha256
+dist/my-app-0.1.0-linux.deb
+```
+
+(`windows` or `macos` in place of `linux` on those systems.) The `.sha256`
+holds the archive's SHA-256 in `sha256sum`'s format; the updater checks the
+download against it.
+
+Install it the way a user would: run the program from the unpacked folder and
+click *Install*, or, from a script:
+
+```sh
+dist/my-app-0.1.0-linux/my-app --install --silent
+```
+
+| | installs to |
+|---|---|
+| Windows | `%LOCALAPPDATA%\Programs\My App` |
+| macOS | `~/Applications/My App.app` |
+| Linux | `$XDG_DATA_HOME/my-app/` (`~/.local/share/my-app/`) |
+
+Only an installed copy updates itself in a normal run: the files it replaces
+are the ones beside the running program.
+
+## 4. Make 0.2.0 and publish it
+
+Change the version, change something visible, and package again:
+
+```toml
+version = "0.2.0"
+```
+
+```sh
+rustx package
+```
+
+Then publish the archive **and** its `.sha256` on a release whose tag is the
+version (`v0.2.0` or `0.2.0`), with the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh auth login                       # once
+gh release create v0.2.0 \
+  dist/my-app-0.2.0-linux.zip dist/my-app-0.2.0-linux.zip.sha256 \
+  --title v0.2.0 --notes "Version 0.2.0."
+```
+
+`rustx package --publish` runs the same `gh` command for you (and
+`gh release upload --clobber` when the tag already has a release, to add the
+archive of another system built on another machine). The repository is `gh`'s
+choice: `GH_REPO=owner/my-app`, else the git remote of the folder.
+
+A release publishes one archive per system. Each machine picks the `.zip`
+whose name has its system in it (`linux`, `windows`, `macos`), or the only
+`.zip` there is when the release has one. A **pre-release** or a draft is not
+"latest" for GitHub, so it is never offered: publish a pre-release to try an
+archive before users see it.
+
+## 5. Update
+
+Start the installed 0.1.0, open Settings, and click:
+
+| click | the row says |
+|---|---|
+| *Check* | `Checking…`, then `Version 0.2.0 is available.` |
+| *Install* | `Downloading… 25%` … `100%`, then `Updated. Restart to use it.` |
+| *Restart* | the window closes and 0.2.0 opens |
+| *Check*, in 0.2.0 | `You have the latest version.` |
+
+<Mermaid chart={`
+sequenceDiagram
+  actor U as User
+  participant A as My App 0.1.0
+  participant G as api.github.com
+  participant C as cache/updates
+  participant D as install folder
+  U->>A: Settings, Check
+  A->>G: GET /repos/owner/my-app/releases/latest
+  G-->>A: tag v0.2.0, assets, GitHub's sha256 digest
+  A-->>U: Version 0.2.0 is available.
+  U->>A: Install
+  A->>G: download my-app-0.2.0-linux.zip
+  G-->>C: archive (size, then SHA-256 checked)
+  C->>D: unpack into .rustx-update (zip CRC checked, modes kept)
+  D->>D: my-app renamed my-app.rustx-old, the new one moved in
+  A-->>U: Updated. Restart to use it.
+  U->>A: Restart
+  A->>D: start my-app (0.2.0), then quit
+  Note over D: 0.2.0 starts: clean() deletes my-app.rustx-old
+`} caption="What happens on the user's machine." />
+
+The digest the download is checked against is, in this order: GitHub's own
+SHA-256 of the asset (the `digest` field of the release API), a line of the
+release notes that names the archive and gives 64 hex digits, then the
+`<archive>.sha256` asset. A mismatch deletes the download and installs
+nothing.
+
+## Trying it without GitHub
+
+`RUSTX_UPDATE_API` replaces `https://api.github.com`. Anything that answers
+`GET /repos/<owner>/<name>/releases/latest` with GitHub's JSON will do: a
+test over loopback, a GitHub Enterprise host.
+
+```json
+{
+  "tag_name": "v0.2.0",
+  "body": "Version 0.2.0.",
+  "assets": [
+    {
+      "name": "my-app-0.2.0-linux.zip",
+      "size": 11748896,
+      "browser_download_url": "http://127.0.0.1:8765/my-app-0.2.0-linux.zip"
+    },
+    {
+      "name": "my-app-0.2.0-linux.zip.sha256",
+      "size": 89,
+      "browser_download_url": "http://127.0.0.1:8765/my-app-0.2.0-linux.zip.sha256"
+    }
+  ]
+}
+```
+
+Serve that file as `repos/owner/my-app/releases/latest` beside the two assets
+(for instance with `python3 -m http.server 8765` in a folder laid out that
+way), then:
+
+```sh
+RUSTX_UPDATE_API=http://127.0.0.1:8765 ~/.local/share/my-app/my-app
+```
+
+`size` must be the archive's real size: a shorter download is refused.
+
+## When it fails
+
+Each failure is a sentence in the row, and the installed version is left as it
+was. These were each produced against a real or a stand-in server:
+
+| the row says | meaning |
+|---|---|
+| `… curl: (7) Failed to connect …` | no network, or the API address is wrong |
+| `… curl: (22) … error: 404` | no release yet, or the repository name in `Config::updates` is wrong (or private) |
+| `the release page answered with something that is not a release` | a proxy or captive portal answered with HTML |
+| `the download stopped early: N bytes of M` | the connection was cut |
+| `… curl: (28) Operation too slow …` | the server stopped sending for 60 s |
+| `the download does not match the digest the release published (expected …, got …). Nothing was installed` | the archive is damaged, or not the one the digest was made from |
+| `… in that archive is damaged (its CRC does not match)` | the zip itself is corrupt |
+| `this application did not say where its releases are` | `Config::updates` was not set |
+
+Linux and macOS download with `curl`, which they ship (`wget` if there is no
+`curl`); Windows with WinHTTP, so its messages differ from the `curl` ones above.
+
+## What is not handled yet
+
+- **The architecture** is not part of the choice in a released 0.6: an arm64
+  Linux machine would take an x86_64 archive named `-linux`.
+- **The installed version on record** (`rustx-install.txt` in the install
+  folder) still names the first version after a remote update, so
+  `rustx::setup::info().installed_version` is stale.
+- **No signature.** The digest proves the bytes are the ones the release
+  published, not who published them: the GitHub account is the trust.
+- **Windows and macOS** have not been run end to end; Linux has, against a
+  public test repository
+  ([AZTRA2022/rustx-update-test](https://github.com/AZTRA2022/rustx-update-test)).
+
+References: [GitHub REST API: latest release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release),
+[release assets and their `digest`](https://docs.github.com/en/rest/releases/assets),
+[`gh release create`](https://cli.github.com/manual/gh_release_create).

@@ -62,9 +62,9 @@ logo is missing, `rustx package` says so once and the system icon is used.
 | | |
 |---|---|
 | `LICENSE`, `LICENSE.txt` or `LICENSE.md` beside `Cargo.toml` | the licence step of the installer. It is read at package time and carried inside the binary, so the single `.exe` shows it |
-| `system/*.rsx` | your own install, update, uninstall, licence, permissions, about and settings screens. Without the file the framework's default is used. See [The app is its own installer](#the-app-is-its-own-installer) |
+| `system/*.rsx` | your own install, update, uninstall, licence, permissions, about and settings screens. Without the file the framework's default is used. See [system screens](/docs/tooling/system-screens) |
 | `Config::permissions(&["camera"])` | what the permissions screen lists (and the macOS usage descriptions) |
-| `Config::updates("owner/name")` | the GitHub repository where you publish releases: the settings screen then checks for updates, and downloads and installs them. See [Updating from a release page](#updating-from-a-release-page) |
+| `Config::updates("owner/name")` | the GitHub repository where you publish releases: the settings screen then checks for updates, and downloads and installs them. Walkthrough: [auto-update, step by step](/docs/tooling/auto-update) |
 | `Config::portable()` | the application never installs itself and runs from where it is |
 
 ### 5. Build and package
@@ -101,7 +101,12 @@ when it did not.
 
 ### 7. Publish
 
-Attach the `.zip` to a GitHub release of the repository you gave `Config::updates`. Use the
+```sh
+gh release create v1.4.0 dist/my-app-1.4.0-linux.zip dist/my-app-1.4.0-linux.zip.sha256 \
+  --title v1.4.0 --notes "Version 1.4.0."
+```
+
+Attach the `.zip` and its `.sha256` to a GitHub release of the repository you gave `Config::updates`. Use the
 same tag as the version in `Cargo.toml` (`v1.4.0` or `1.4.0`), so that the copy of the
 version before this one finds it. See [Updating from a release page](#updating-from-a-release-page).
 
@@ -280,8 +285,9 @@ update wizard. `--install --silent` and `--uninstall --silent` skip every
 screen, for scripts and CI. It never happens in a debug build, under
 `cargo run` or `rustx dev`; `Config::portable()` opts an application out.
 
-The screens are RSX pages in a `system/` folder beside `app/`, under locked
-names, each optional:
+How to open, preview and replace them, with examples:
+[system screens](/docs/tooling/system-screens). The screens are RSX pages in a
+`system/` folder beside `app/`, under locked names, each optional:
 
 ```text
 system/install.rsx     the install wizard
@@ -352,7 +358,8 @@ Apple's service: it needs an account, and CI has none.
 
 ## Updating from a release page
 
-Set `Config::updates("owner/name")` and the default `system/settings.rsx`
+The whole cycle, with the code and the commands, is in
+[auto-update, step by step](/docs/tooling/auto-update). In short: set `Config::updates("owner/name")` and the default `system/settings.rsx`
 shows *Updates*: check, download with the digest verified, install, restart.
 `RUSTX_UPDATE_API` points the check at another server speaking GitHub's JSON
 (CI serves one over loopback and clicks *Check*; a wrong digest is refused).
