@@ -22,12 +22,12 @@ parallel-paint = ["native-core", "rustx-native/parallel-paint"]
 gpu = ["native-core", "rustx-native/gpu"]
 tray = ["rustx-os/tray"]
 shortcut-portal = ["rustx-os/shortcut-portal"]
-webview = ["rustx-webview/webview"]
+view = ["dep:rustx-view"]
 ```
 
 | feature | default | what it compiles in |
 |---|---|---|
-| `native-core` | **on** | the native engine, `rustx-native`: Blitz for HTML and CSS, Vello on the CPU for pixels, winit for the window. No JavaScript engine: enough for pages written in `.rsx`. `App::run` installs it, and it draws the window unless `RUSTX_ENGINE=webview` |
+| `native-core` | **on** | the native engine, `rustx-native`: Blitz for HTML and CSS, Vello on the CPU for pixels, winit for the window. No JavaScript engine: enough for pages written in `.rsx`. `App::run` installs it, and it draws the window |
 | `js` | off | QuickJS-NG and the JavaScript DOM, for the npm components a `package.json` declares. An application that has a bundle and not this feature is refused at compile time: "this application has npm components (package.json) and was built without a JavaScript engine: add `features = ["js"]` to `rustx` in Cargo.toml" |
 | `webgl`, `audio` | off | WebGL 1 and 2, the Web Audio API. Each turns `js` on |
 | `native` | off | `native-core` with `js`, `webgl` and `audio`: everything a page of npm components can ask for |
@@ -40,12 +40,14 @@ Leaving `tray` and `shortcut-portal` out, measured on `apps/counter` (release,
 empty target directory, no compiler cache, 4-core Intel Haswell): 299 crates
 instead of 338, a cold build of 9 min 42 s instead of 10 min 01 s, a 35.5 MB
 program instead of 36.1.
-| `webview` | off | the system web view through wry and tao: WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux. Without it, no web view library is linked |
-| `parallel-paint` | off | turns `native-core` on, and lets Vello paint on every core but one. For large windows at full frame rate; each worker thread costs a few hundred KB |
 
-With `native` and `webview` both on, the native engine draws, and
-`RUSTX_ENGINE=webview` switches to the web view for one run. With neither,
-the window cannot open: the error says that no engine was set. See
+| feature | default | what it compiles in |
+|---|---|---|
+| `parallel-paint` | off | turns `native-core` on, and lets Vello paint on every core but one. For large windows at full frame rate; each worker thread costs a few hundred KB |
+| `view` | off | rustx's own experimental engine (`rustx-view`: its element tree, Taffy, Parley, Vello on the CPU), without Blitz or Stylo. A prototype: inline styles, clicks, no text fields. Used with `default-features = false` |
+
+There is no `webview` feature since 0.7: the system web view engine was
+removed (see [upgrading](/docs/tooling/upgrading)). See
 [engines](/docs/getting-started/engines).
 
 ```toml
@@ -55,14 +57,11 @@ rustx = { package = "rustx-app", version = "0.6" }
 # the native engine and npm components (what `rustx new` writes)
 rustx = { package = "rustx-app", version = "0.6", features = ["js"] }
 
-# webview only
-rustx = { package = "rustx-app", version = "0.5", default-features = false, features = ["webview"] }
+# painting on several cores
+rustx = { package = "rustx-app", version = "0.6", features = ["parallel-paint"] }
 
-# both
-rustx = { package = "rustx-app", version = "0.5", features = ["webview"] }
-
-# native, painting on several cores
-rustx = { package = "rustx-app", version = "0.5", features = ["parallel-paint"] }
+# the experimental engine alone
+rustx = { package = "rustx-app", version = "0.6", default-features = false, features = ["view"] }
 ```
 
 ## `rustx-native`
@@ -99,22 +98,14 @@ Those are fixed in `rustx-native`'s manifest: there is no switch for them.
 
 ## `rustx-webview`
 
-```toml
-[features]
-default = ["webview"]
-webview = ["dep:wry", "dep:tao"]
-```
-
-| feature | default | what it compiles in |
-|---|---|---|
-| `webview` | **on** in the crate, **off** as `rustx-app` uses it | wry and tao: the web view host. Without it the crate is the runtime alone (render, diff, router, state, tasks), for an engine installed with `engine::set_runner`, which is what `rustx-native` does |
-
-`rustx-app` depends on `rustx-webview` with `default-features = false`, and its
-own `webview` feature turns this one back on.
+No feature left. The crate is the runtime the engines share (render, diff,
+router, state, tasks); its name is historical, from when it also held the
+system web view host (wry, tao), removed in 0.7.
 
 ## The other crates
 
-`rustx-os`, `rustx-dom`, `rustx-compiler`, `rustx-macro`, `rustx-cli` and
+`rustx-os` has `tray` and `shortcut-portal`, which `rustx-app` forwards
+(above), and `camera` and `microphone` (see [devices](/docs/the-system/devices)). `rustx-dom`, `rustx-compiler`, `rustx-macro`, `rustx-cli` and
 `rustx-lsp` have no features. `rustx-os` picks its platform with
 `#[cfg(target_os = …)]`, not with a feature: see [platforms](/docs/the-system/platforms).
 

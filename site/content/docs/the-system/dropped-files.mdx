@@ -6,10 +6,10 @@ description: "Drag and drop, with the real path of the files — what a `DataTra
 A page sees a drop: `ondrop`, a `DataTransfer`, and `File` objects that it can
 read. What it does not see, and what the browser deliberately hides from it, is **where** those files are. A program that catalogues, converts, watches or re-saves needs the path: to reopen the file tomorrow, to write next to it, to pass it to a Rust library.
 
-<Callout title="Both engines">
-The webview and the native engine both deliver a drop: the page gets its
-`drop` event with `File` objects it can read, and `rustx::dropped` gets the
-paths, whether or not the page took the drop.
+<Callout title="Both sides get it">
+The engine delivers a drop twice: the page gets its `drop` event with
+`File` objects it can read, and `rustx::dropped` gets the paths, whether or
+not the page took the drop.
 </Callout>
 
 ```rust
@@ -65,9 +65,9 @@ return <div
 >Drop files here</div>;
 ```
 
-## What the engine takes over from the web view
+## What the engine does not do
 
-Without this, dropping a file on a window makes the browser **navigate** to that file: the application disappears, replaced by the contents of the PDF just dropped. The engine intercepts the drop so this does not happen, and this is the kind of thing a framework must handle once and for all.
+In a browser, dropping a file on a window makes it **navigate** to that file: the application disappears, replaced by the contents of the PDF just dropped. The engine intercepts the drop so this does not happen, and this is the kind of thing a framework must handle once and for all.
 
 ## Hover, and the screen that responds
 

@@ -56,8 +56,8 @@ report.
 
 - Close every window of the application, and any `rustx dev` that is still
   running. They hold the executable, and the build says which file is held.
-- The engine is compiled into your program (the native engine) or is the
-  system's web view: either way there is nothing to fetch at run time.
+- The engine is compiled into your program: there is nothing to fetch at run
+  time.
 - Rust 1.88 or later is required.
 
 ## To 0.7.0
@@ -73,6 +73,38 @@ rustx = { package = "rustx-app", version = "0.7", features = ["js"] }
 Forgetting it is a compile error that names the feature, not an empty page.
 A project that used WebGL or Web Audio writes `features = ["native"]`, which
 brings all three back.
+
+### The webview engine is removed
+
+rustx draws every window itself: the native engine (Blitz and Vello) is the
+only engine, beside the experimental `view`. The system web view host (wry and
+tao: WebView2, WKWebView, WebKitGTK) and its feature are gone. To migrate:
+
+1. Remove `"webview"` from the `features` of `rustx`, and
+   `default-features = false` if it was there only to leave the native engine
+   out:
+
+   ```toml
+   # before
+   rustx = { package = "rustx-app", version = "0.6", default-features = false, features = ["webview"] }
+   # after
+   rustx = { package = "rustx-app", version = "0.7" }
+   ```
+
+2. Unset `RUSTX_ENGINE`, `RUSTX_TRACE`, `RUSTX_SHOW_NOW` and `RUSTX_BOOTSTRAP`
+   in scripts and CI: nothing reads them.
+3. Add `assets/icon.png` (256×256): it is the window's icon. The `.ico` still
+   stamps the Windows `.exe`.
+4. On Linux, build with `libfontconfig1-dev libxkbcommon-dev` instead of the
+   WebKitGTK packages. The `.deb` that `rustx package` writes no longer
+   depends on GTK or WebKitGTK.
+5. What only the web view did has no replacement yet: printing the page
+   (`window::print()`), `localStorage`, `WebSocket`, `Worker`, page `fetch`
+   to a server, `window::with` and the tao handle. Keep data with
+   [`rustx::data`](/docs/the-system/app-data) and talk to the network from
+   Rust ([network calls](/docs/async/network-calls)).
+6. On Windows, the web view's profile folder
+   `%LOCALAPPDATA%\<title>\webview\` is no longer used and can be deleted.
 
 ## To 0.6.1
 

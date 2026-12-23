@@ -1,6 +1,6 @@
 ---
 title: "Testing"
-description: "Three kinds of test: the Rust logic with cargo, the whole application headless in the native engine, and a real webview window driven by a scenario."
+description: "Three kinds of test: the Rust logic with cargo, the whole application headless, and a real window driven by a scenario."
 ---
 
 Three kinds of test cover an application:
@@ -9,14 +9,14 @@ Three kinds of test cover an application:
 |---|---|---|---|
 | `cargo test` | none | the Rust that has no window | below |
 | a **headless run** | native | the whole application, clicked and checked by a script, with no window and no display | [headless testing](/docs/tooling/headless) |
-| a **scenario** | webview, in practice | a page in a real window, reporting from its own JavaScript | below |
+| a **scenario** | native, with the `js` feature | a page in a real window, reporting from its own JavaScript | below |
 
 Start with the first two. A headless run needs nothing added to the
 application, runs in CI without a display, and fails on any JavaScript error,
-rejected promise, `console.error` or panic. Scenarios came first and are still
-how the webview is tested: their script runs inside the page, and the native
-engine runs page scripts only once a library component is mounted, so a
-scenario is a webview tool.
+rejected promise, `console.error` or panic. Scenarios came first, when the
+system web view drew the window (removed in 0.7): their script runs inside the
+page, and the engine runs page scripts only with the `js` feature and once a
+library component is mounted. Prefer a headless run for anything new.
 
 ## Logic: `cargo test`
 
@@ -146,8 +146,8 @@ fn wait_for(path: &std::path::Path, line: &str, patience: Duration) -> bool {
 ```
 
 The repository's `apps/counter/tests/common/mod.rs` is the full version. It also
-reads the application's output and kills the whole process tree with `taskkill
-/T /F`, since the engine starts helper processes. A name in `CARGO_BIN_EXE_` keeps
+reads the application's output and kills the process tree with `taskkill
+/T /F` on Windows. A name in `CARGO_BIN_EXE_` keeps
 the dashes of the crate name.
 
 ## Rules the repository's harness learned
@@ -161,7 +161,7 @@ the dashes of the crate name.
 
 ## In CI
 
-`.github/workflows/ci.yml` runs the gates on Windows, compiles on macOS and Linux, runs the webview tests on Linux under Xvfb, and runs the native engine's tests and every application's `headless.txt` on `ubuntu-latest` (the job `native`). Only the Windows job has been run by the author; the others were written from the documentation of each system.
+`.github/workflows/ci.yml` runs the gates on Windows, compiles on macOS and Linux, and runs the native engine's tests and every application's `headless.txt` on `ubuntu-latest` (the job `native`). Only the Windows job has been run by the author; the others were written from the documentation of each system.
 
 For the other checks, the repository runs these:
 

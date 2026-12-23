@@ -19,9 +19,9 @@ rustx-native headless: files go to /tmp/rustx-headless-48213
 rustx-native headless: ok
 ```
 
-It needs the `native` feature, which is the default. A build with only the
-`webview` feature ignores the script and opens a window; the system guards
-below still apply to it.
+It runs in the native engine, the default. A build with the experimental
+`view` engine reads the same variable and prints `rustx-view headless: …`
+instead; the system guards below apply to both.
 
 The source is `crates/rustx-native/src/headless.rs`; the repository's own
 summary is `docs/testing-headless.md`.
@@ -226,9 +226,8 @@ repository, a click with restyle, layout and paint measured 3.9 ms median and
 
 ## What it does not cover
 
-- **The webview.** A headless run is the native engine; a page that only works
-  in the webview (WebGL, remote content) is tested with
-  [scenarios](/docs/tooling/testing) instead.
+- **WebGL.** It is painted by the GPU path, which a headless run does not
+  use: a canvas drawn with WebGL is tested in a real window.
 - **The system's own windows.** Dialogs are cancelled and notifications are
   not shown, so their contents are not tested.
 - **Pixel-exact comparisons.** `shot` writes a picture; comparing it with a

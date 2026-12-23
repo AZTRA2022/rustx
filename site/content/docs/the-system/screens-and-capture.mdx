@@ -120,8 +120,8 @@ already holding `rustx::os::window` itself.
 
 ### Why not `getDisplayMedia`
 
-The page can ask the web view for the screen, and that is the right answer
-for a video call. It is the wrong answer for a screenshot: it opens a
+A browser page asks `getDisplayMedia` for the screen, and that is the right
+answer for a video call. It is the wrong answer for a screenshot: it opens a
 permission dialog every time, it hands back a video stream rather than
 an image, and it cannot aim at a rectangle. An application that
 annotates, that attaches a screenshot to a bug report, or that drops one

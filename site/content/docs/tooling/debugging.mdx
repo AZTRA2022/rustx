@@ -15,8 +15,7 @@ are the lines to know:
 
 | | |
 |---|---|
-| `page error: … (file:line)` | webview: the page's JavaScript wrote to its console, or threw. Warnings and plain logs have the same form, `page warning:` and `page log:` |
-| `rustx-native: JavaScript: …`, `rustx-native: console.error: …`, `rustx-native: a promise job failed: …`, `rustx-native: a page script failed: …` | native engine: the same, from QuickJS-NG. `js warn: …` is a warning; `js log: …` appears with `RUSTX_JS_LOG=1` |
+| `rustx-native: JavaScript: …`, `rustx-native: console.error: …`, `rustx-native: a promise job failed: …`, `rustx-native: a page script failed: …` | the page's JavaScript (QuickJS-NG) wrote to its console, threw, or a promise failed. `js warn: …` is a warning; `js log: …` appears with `RUSTX_JS_LOG=1` |
 | `rustx: an event handler panicked; the engine carried on` | a handler of yours panicked. Rust's own panic message is printed just before |
 | `rustx: a frame callback panicked; the frame loop carried on` | a panic during drawing, with no `error.rsx` above the page to catch it |
 | `rustx: a background task panicked; the application carried on` | a `task` or an `async` block panicked |
@@ -49,24 +48,9 @@ When you need to read the generated Rust, it is written in the project's own
 target/rustx-pages/
 ```
 
-## Tracing
+## No developer tools
 
-The webview engine prints when the page is ready, why the window was shown,
-and each order a second window obeys:
-
-```sh
-RUSTX_TRACE=1 cargo run
-```
-
-On PowerShell:
-
-```powershell
-$env:RUSTX_TRACE = "1"; cargo run
-```
-
-## The native engine
-
-The native engine has no developer tools. What it has instead:
+The engine has no developer tools. What it has instead:
 
 | | |
 |---|---|
@@ -88,12 +72,10 @@ breakpoint freezes the window, as a long handler does. See
 [headless testing](/docs/tooling/headless) to turn a bug into a script that
 fails.
 
-## Which process to attach to (webview)
+## Which process to attach to
 
-With the webview engine, your pages, handlers, state and tasks run in **your
-process**, the one the user started. The web view runs the page's JavaScript
-and draws in processes of its own (WebView2's, WebKit's), which a Rust
-debugger does not need. Threads are named: `rustx-async` for the async
+Your pages, handlers, state, tasks, the page's JavaScript and the drawing all
+run in **your process**, the one the user started. Threads are named: `rustx-async` for the async
 workers, `rustx-watchdog` for the watchdog.
 
 A second window is the same executable started again: another process to
@@ -107,11 +89,11 @@ application beside the missing value. See [testing](/docs/tooling/testing).
 
 ## What is not there
 
-- **DevTools are on in a debug build of the webview only.** Right-click, Inspect; a release build has none, and the native engine has none at all.
+- **No DevTools.** There is no inspector: see [No developer tools](#no-developer-tools) for what replaces it.
 - **No `.rsx` breakpoints.** Rust debuggers see the generated file, in which a
   block of markup of several lines is one line of Rust.
 - **No source maps for the bundle.** It is built with esbuild's `--minify` and
-  no source map, so a `page error:` names a position in minified code, not in
+  no source map, so a JavaScript error names a position in minified code, not in
   your TypeScript.
 
 See [what's left](/docs/whats-left) for the open items, and report what

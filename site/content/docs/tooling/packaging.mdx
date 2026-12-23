@@ -15,8 +15,8 @@ a Linux one on Linux, a macOS one on a Mac.
 
 | | you need |
 |---|---|
-| Windows | Rust with the MSVC toolchain (Visual Studio Build Tools). With the webview engine, running it needs the WebView2 Runtime, which Windows 11 and current Windows 10 already have |
-| Linux | native engine (default): `libfontconfig1-dev libxkbcommon-dev`. Webview engine: `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxdo-dev`. And `desktop-file-utils` if you want the `.deb` checked |
+| Windows | Rust with the MSVC toolchain (Visual Studio Build Tools) |
+| Linux | `libfontconfig1-dev libxkbcommon-dev`, and `desktop-file-utils` if you want the `.deb` checked |
 | macOS | the Xcode command line tools (`xcode-select --install`) |
 
 Node is only needed if the project has a `package.json`.
@@ -136,12 +136,9 @@ for `--release` says so instead of doing nothing.
 
 ## Why the folder is the application
 
-With the native engine (the default), the engine is **inside** the binary:
-Blitz, Stylo, Vello and QuickJS-NG are linked in, and nothing else is needed
-on the user's machine beyond a font and a display. With the webview engine,
-the `.exe` draws its window with the web view the system already has
-(WebView2, WKWebView or WebKitGTK), so it carries no engine and is a few
-megabytes. Either way, nothing is downloaded at run time. What it reads from beside itself is the
+The engine is **inside** the binary: Blitz, Stylo and Vello are linked in,
+and nothing else is needed on the user's machine beyond a font and a
+display. Nothing is downloaded at run time. What it reads from beside itself is the
 application's own `assets/`, which is why the folder, and not the `.exe`
 alone, is what ships.
 
@@ -218,8 +215,9 @@ a framework that cannot package. So rustx writes the format, which it
 can because the format is three files in an `ar` archive:
 `debian-binary`, `control.tar.gz` and `data.tar.gz`.
 
-It depends on `libwebkit2gtk-4.1-0` and `libgtk-3-0`, so that the package
-cannot install and then fail to start, which is what a `.deb` with no
+It declares what the program links (`libfontconfig1`, `libxkbcommon0`,
+`libasound2`, and X11 or Wayland's client library; GStreamer's with the
+`media` feature), so that the package cannot install and then fail to start, which is what a `.deb` with no
 `Depends` does. It reports its own installed size, which is what a
 software centre shows before the download begins.
 
@@ -441,50 +439,18 @@ References: [GitHub REST API, releases](https://docs.github.com/en/rest/releases
 
 ## What the application writes on the user's machine
 
-Two folders, and they are not the same thing.
+Two places, neither of them yours.
 
 ```text
 %LOCALAPPDATA%\rustx\<title, lowercased, dashes between words>\assets\
 ```
 
 is where the `assets/` carried inside the binary are unpacked, when no
-`assets/` folder sits beside the executable. With the webview engine on
-Windows,
+`assets/` folder sits beside the executable, and the cache of compiled
+scripts, `~/.cache/rustx/js`. Do not store your own files in either.
 
-```text
-%LOCALAPPDATA%\<title, with _ for anything but letters, digits, - and _>\webview\
-```
-
-is the web view's profile: its caches, cookies and `localStorage`. Do not
-store your own files in either.
-
-Your own files go in [`rustx::data`](/docs/the-system/app-data), which is
-a different folder on purpose: one the webview may clear and one it may
-not.
-
-## A machine without the web view
-
-This section is about the webview engine only: a native build has no runtime
-to install.
-
-A Windows machine without the Microsoft Edge WebView2 Runtime is asked, in
-a native box (there is no page yet): download Microsoft's Evergreen
-bootstrapper, run it, and start again. Refusing leaves the error naming the
-runtime. It is offered once: the copy it starts afterwards carries `RUSTX_BOOTSTRAPPED`
-and never offers again, so a failed install ends with the error and not in a loop. A test
-downloads and runs a stand-in installer over loopback, and a CI step on a Windows runner points
-`WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` at an empty folder and runs the packaged application
-with `RUSTX_BOOTSTRAP=auto`, which downloads Microsoft's real bootstrapper. That step has not
-run yet. On Linux the
-`libwebkit2gtk-4.1` package has to be installed, which the `.deb` declares.
-
-<Callout type="warn" title="The .deb and the native engine">
-`rustx package` writes `Depends: libc6, libgcc-s1, libstdc++6, libgtk-3-0, libwebkit2gtk-4.1-0`
-into every `.deb` (`WEBVIEW_NEEDS` in `crates/rustx-cli/src/deb.rs`), including
-one built with the native engine only, which needs neither GTK nor WebKitGTK.
-Installing it pulls them in anyway. It works; it is heavier than it should be.
-</Callout>
-
+Your own files go in [`rustx::data`](/docs/the-system/app-data), a folder
+named after the application that nothing else clears.
 
 ## What is still not written
 

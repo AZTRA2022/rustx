@@ -32,8 +32,6 @@ gives `<Editor>`; a function exported by its name gives that name.
 
 **The compiler speaks of an `onClick`, an `effect` or a `task`** — a state was written during the render. The write goes in one of the three.
 
-**The window never opens on Windows (webview engine)** — the WebView2 runtime is missing or the previous run still holds the profile. The engine retries a held profile for ten seconds, then says so; Windows 11 and recent Windows 10 ship the runtime.
-
 **The window opens, all the `className`s are there, and there is no style at all** — the style sheet declares variables and no theme tokens: `--background` is not `bg-background`. The `@theme inline` block is missing; the block is in [Tailwind](/docs/javascript-libraries/tailwind). This is the failure that nothing signals.
 
 **The editor underlines an error that the compiler does not report** — the installed `rustx-lsp` is older than the repository. **rustx: Restart the language server** in the palette, then `cargo install --path crates/rustx-lsp --force` — in that order, because the running server holds its own file.
@@ -41,19 +39,16 @@ gives `<Editor>`; a function exported by its name gives that name.
 **"a window can only be opened from a page" at startup** — `window::open` called from
 `main`. What an application wants to open at startup is opened from the opening page, or from `on_context_created`.
 
-**A file dropped on the window replaces the application with its contents** — this must no longer happen: the webview engine takes the drop back from the web view. If it does, it is a bug: see [contributing](/docs/tooling/contributing).
+**A file dropped on the window replaces the application with its contents** — this must not happen: the engine keeps the drop. If it does, it is a bug: see [contributing](/docs/tooling/contributing).
 
 
-## The native engine
+## The engine
 
-The native engine is the default. These are the messages and the surprises
-that are its own. Background: [engines](/docs/getting-started/engines).
+These are the messages and the surprises that are the engine's own. Background: [engines](/docs/getting-started/engines).
 
-**"this program was built without the webview engine (rustx-webview feature `webview`) and no other engine was set"** —
-`RUSTX_ENGINE=webview` was set on a program built without the `webview`
-feature, or the program was built with neither feature. Unset the variable, or
-add the feature: `features = ["webview"]` on the `rustx` dependency. See
-[Cargo features](/docs/tooling/features).
+**`features = ["webview"]` is refused by cargo, or `RUSTX_ENGINE=webview` does nothing** —
+the webview engine was removed in 0.7. Drop the feature and the variable; see
+[upgrading](/docs/tooling/upgrading).
 
 **"rustx-native: this program was built without JavaScript (feature `js`): React nodes stay empty"** —
 `rustx-native` was compiled with `default-features = false`. Put `js` back.
@@ -73,7 +68,7 @@ or `body` and end the list with `sans-serif`. See [fonts](/docs/getting-started/
 **`rustx-native: cannot read font <path>`** — a file in `RUSTX_FONTS` does
 not exist or cannot be read. The others are still used.
 
-**Tailwind classes have no effect, and the same page is styled under the webview** —
+**Tailwind classes have no effect** —
 the compiled Tailwind stylesheet reaches a native window through a script,
 and scripts run only once a page has mounted a library component. Known, and
 open; see [styling](/docs/getting-started/styling).
@@ -82,7 +77,7 @@ open; see [styling](/docs/getting-started/styling).
 scripts run when the JavaScript engine starts, at the first library component.
 
 **"fetch: … no network in the native window; use a Rust command"** — page
-JavaScript has no network in the native engine. Call the server from Rust: a
+JavaScript has no network. Call the server from Rust: a
 [native](/docs/javascript-libraries/rust-bridge) or a
 [task](/docs/async/network-calls). `fetch` of the application's own files
 and of `data:` URLs works.
@@ -91,21 +86,21 @@ and of `data:` URLs works.
 a `POST` or any other method.
 
 **"localStorage is not defined"** (or `WebSocket`, `XMLHttpRequest`, `Worker`) —
-the native engine's JavaScript has none of them. Keep data with
-[`rustx::data`](/docs/the-system/app-data), or use the webview for that page.
+the engine's JavaScript has none of them. Keep data with
+[`rustx::data`](/docs/the-system/app-data), and talk to the network from Rust.
 
-**A WebGL scene stays empty** — `getContext("webgl")` answers `null` in the
-native engine. Use the webview.
+**A WebGL scene stays empty** — `getContext("webgl")` answers `null` in a
+build without the `webgl` feature; see [Cargo features](/docs/tooling/features).
 
 **Text drawn on a canvas does not appear** — `fillText` and `strokeText` do
-not draw in the native engine yet. Draw the text in HTML over the canvas.
+not draw in the engine yet. Draw the text in HTML over the canvas.
 
-**The window has no icon** — the native window reads `assets/icon.png`, not
+**The window has no icon** — the window reads `assets/icon.png`, not
 the `.ico`. Put a PNG there.
 
 **`Config::min_size`, `.position`, `.centered`, `.always_on_top` or `.background` are ignored** —
-the native engine does not apply them when the window opens. Call the same
-setters of `rustx::window` from the first page, or use the webview.
+the engine does not apply them when the window opens yet. Call the same
+setters of `rustx::window` from the first page.
 
 **"`X` is not a step (click, type, …)"**, **"nothing matches `…`"**,
 **"`…` is not visible (0 x 0)"** — a headless script's step is misspelt, its

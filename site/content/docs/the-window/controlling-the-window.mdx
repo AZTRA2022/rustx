@@ -27,13 +27,12 @@ is shown after a second and a bit.
 (see [app data](/docs/the-system/app-data)) when the user stops moving it and when it
 closes. A saved place that is no longer on a screen is ignored.
 
-<Callout type="warn" title="In the native engine">
-Everything in this block is applied by the webview's host. The native engine,
-the default, opens the window with the title, the size and the frame only:
+<Callout type="warn" title="Not applied at opening yet">
+The engine opens the window with the title, the size and the frame only:
 `min_size`, `max_size`, `resizable`, `centered`, `position`, `background`,
 `remember_window` and `always_on_top` are not applied at opening, and the
 window is not held hidden until the first frame. Call the functions below from
-the first page instead, or use the [webview](/docs/getting-started/engines).
+the first page instead (an `effect((), …)` in `app/layout.rsx` runs once).
 </Callout>
 
 ## After it opens
@@ -93,12 +92,6 @@ Config::new("App")
 A native outside the list is refused with a message; the engine's own `rustx_…`
 natives (the router) are never closed.
 
-## Everything else
-
-`window::with(|w| …)` runs a closure on the window's tao handle, on the loop's
-thread, from whichever thread asked. Whatever tao can do with a window is one
-call away, and `rustx::window::tao` is the crate itself.
-
 ## Hearing about it
 
 ```rust
@@ -116,6 +109,6 @@ window::confirm_close(|| !unsaved());
 `confirm_close` is asked when the user closes the window (the ×, Alt+F4).
 `window::shut()` and the process ending are not asked.
 
-In the native engine, `CloseRequested` and `confirm_close` work; `Resized`,
-`Moved` and `Focused` are not sent yet. `window::with` hands a tao window, so it
-exists only with the webview engine.
+`CloseRequested` and `confirm_close` work; `Resized`, `Moved` and `Focused`
+are not sent yet. There is no handle to the window object itself: what the
+page can do to its window is the list on this page.

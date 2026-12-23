@@ -68,9 +68,9 @@ has nowhere to send `Cmd+C`, and a text field in the page cannot be
 copied out of.
 
 On Windows and Linux it does nothing and returns `Ok`. There is no
-application-level menu on either: a menu bar belongs to a *window*, the
-window here is the web view's, and its message loop is not ours to add a
-case to. Draw that bar in the page.
+application-level menu on either: a menu bar belongs to a *window*, and
+rustx's windows draw everything inside their frame. Draw that bar in the
+page.
 
 ## Platforms
 

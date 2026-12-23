@@ -17,8 +17,7 @@ let folder = rustx::data::directory()?;                // for a crate that wants
 ```
 
 This is `app.getPath("userData")` in Electron and the path API in Tauri.
-It is **not** `localStorage` (which the native engine does not have), and it is
-not the web view's profile folder, which the web view may clear.
+It replaces `localStorage`, which the engine does not have.
 
 Three folders, because the systems distinguish three things:
 
@@ -49,7 +48,7 @@ exists.
 
 ## What the framework already writes
 
-Two folders, neither of them yours to write in:
+Two folders, neither of them yours to write in. The first:
 
 ```text
 %LOCALAPPDATA%\rustx\<title in lowercase, words joined by dashes>\assets\
@@ -60,27 +59,13 @@ holds the files of `assets/` the binary carries, unpacked at start when no
 bytes differ. `Config::new("My app")` gives `my-app`. If `LOCALAPPDATA` is not
 set (macOS, Linux), the system's temporary folder is used instead.
 
-With the **webview** engine on Windows,
+The second: the engine has no browser profile (its JavaScript has no
+`localStorage` and no cookies), and keeps one cache, the compiled form of
+large scripts, in `$XDG_CACHE_HOME/rustx/js` (or `~/.cache/rustx/js`), which
+can be deleted at any time.
 
-```text
-%LOCALAPPDATA%\<title, with _ for anything but letters, digits, - and _>\webview\
-```
-
-holds the web view's profile: its cookies, caches and `localStorage`. It exists
-so that two applications never share a profile. On macOS and Linux the
-profile is where wry puts it. Leave it to the engine: do not write your own
-files there, and do not read the profile.
-
-Two consequences of the title:
-
-- changing `Config::new("…")` starts a fresh profile, since the name is a new one;
-- `localStorage` and cookies in the page live in that profile. They are
-  the browser's, and nothing in Rust reads them. Prefer a file you own.
-
-The **native** engine has no profile: its JavaScript has no `localStorage` and
-no cookies at all. It keeps one cache, the compiled form of large scripts, in
-`$XDG_CACHE_HOME/rustx/js` (or `~/.cache/rustx/js`), which can be deleted at
-any time.
+Changing `Config::new("…")` changes the name of the folder under `assets\`
+and of the `rustx::data` folder: choose the title before the first release.
 
 ## A settings file
 
