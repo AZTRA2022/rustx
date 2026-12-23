@@ -12,18 +12,18 @@ keywords = ["gui", "desktop", "react", "native", "rsx"]
 categories = ["gui", "web-programming"]
 
 [dependencies]
-rustx-dom = { path = "../rustx-dom", version = "0.6.1" }
+rustx-dom.workspace = true
 # The runtime every engine shares. The facade names it `rustx_engine`, so an
 # application and the code the compiler writes need no change.
-rustx-webview = { path = "../rustx-webview", version = "0.6.1", default-features = false }
-rustx-macros = { package = "rustx-macro", path = "../rustx-macros", version = "0.6.1" }
+rustx-webview.workspace = true
+rustx-macros.workspace = true
 # Ce que le web ne sait pas faire : le presse-papiers, les dialogues, les
 # appareils. Un répertoire par système, à l'intérieur.
-rustx-os = { path = "../rustx-os", version = "0.6.1" }
+rustx-os.workspace = true
 # The window drawn by rustx itself (Blitz + Vello).
-rustx-native = { path = "../rustx-native", version = "0.6.1", optional = true, default-features = false }
+rustx-native = { workspace = true, optional = true }
 # rustx's own engine (no Blitz, no Stylo): a prototype, `features = ["view"]`.
-rustx-view = { path = "../rustx-view", version = "0.6.1", optional = true }
+rustx-view = { workspace = true, optional = true }
 # Reexporte, pas utilise : une page ecrit `rustx::time::sleep` et ne
 # nomme jamais tokio dans son `Cargo.toml`. C'est le meme runtime que
 # celui de `rustx-engine`, par la meme version du workspace.
@@ -78,7 +78,7 @@ shortcut-portal = ["rustx-os/shortcut-portal"]
 # Pour lire les exemples du README et les compiler. Un exemple faux dans
 # la documentation est un bug, et le seul moyen de le savoir est de
 # passer le compilateur dessus.
-rustx-compiler = { path = "../rustx-compiler", version = "0.6.1" }
+rustx-compiler.workspace = true
 # Et pour lire ce qu'il en sort. Le transpileur peut emettre du Rust
 # qui ne tient pas -- une accolade de trop, un `else` sans place -- et
 # `rustc` ne peut pas le dire ici, parce que les exemples nomment des

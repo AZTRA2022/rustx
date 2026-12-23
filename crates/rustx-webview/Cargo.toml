@@ -12,10 +12,10 @@ keywords = ["gui", "desktop", "runtime", "rustx"]
 categories = ["gui"]
 
 [dependencies]
-rustx-dom = { path = "../rustx-dom", version = "0.6.1" }
+rustx-dom.workspace = true
 # `open_url` hands an external link to the user's browser, and refuses any
 # scheme but http, https and mailto.
-rustx-os = { path = "../rustx-os", version = "0.6.1" }
+rustx-os.workspace = true
 serde_json = "1"
 # The reactor a `Future` waits on, as in the CEF engine: `rt-multi-thread`
 # because the async threads are never the one that draws.

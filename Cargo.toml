@@ -17,6 +17,20 @@ repository = "https://github.com/AZTRA2022/rustx"
 readme = "README.md"
 authors = ["aztra"]
 
+# The framework's own crates, named once: path and version together, so a
+# release changes `version` above and these lines (scripts/set-version.sh
+# does both). `cargo publish` writes the version into each package.
+# rustx-webview and rustx-native without their defaults: every crate that
+# names them chooses the engine features itself.
+[workspace.dependencies]
+rustx-compiler = { path = "crates/rustx-compiler", version = "0.6.1" }
+rustx-dom = { path = "crates/rustx-dom", version = "0.6.1" }
+rustx-os = { path = "crates/rustx-os", version = "0.6.1" }
+rustx-webview = { path = "crates/rustx-webview", version = "0.6.1", default-features = false }
+rustx-native = { path = "crates/rustx-native", version = "0.6.1", default-features = false }
+rustx-view = { path = "crates/rustx-view", version = "0.6.1" }
+rustx-macros = { package = "rustx-macro", path = "crates/rustx-macros", version = "0.6.1" }
+
 # Debug info is most of what a debug build writes and links. Line tables keep
 # backtraces and breakpoints by line, and make `target` and linking much smaller.
 [profile.dev]

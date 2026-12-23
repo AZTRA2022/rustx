@@ -9,8 +9,8 @@ description = "rustx's own native engine: its element tree, Taffy for layout, Pa
 publish = false
 
 [dependencies]
-rustx-webview = { path = "../rustx-webview", version = "0.6.1", default-features = false }
-rustx-os = { path = "../rustx-os", version = "0.6.1" }
+rustx-webview.workspace = true
+rustx-os.workspace = true
 serde_json = "1"
 bytemuck = "1"
 # Without `float_layout`: the same features as Blitz, so a build with both
