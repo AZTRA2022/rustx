@@ -553,6 +553,27 @@ mod tests {
     }
 
     #[test]
+    fn a_textarea_shows_the_value_set_before_its_editor_exists() {
+        let html = blitz_html::HtmlDocument::from_html(
+            "<html><body><div id=app></div></body></html>",
+            Default::default(),
+        );
+        let mut doc = NativeDoc::new(html);
+        doc.apply(&[
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "textarea"]),
+            json!(["sp", 2, "value", "first line\nsecond", 0]),
+            json!(["ap", 1, 2]),
+        ]);
+        doc.html.inner_mut().resolve_frame(blitz_traits::time::Timestamp::from_duration(std::time::Duration::ZERO));
+        let field = doc.ids[&2];
+        assert_eq!(
+            crate::apply::field_value(&doc.html.inner(), field).as_deref(),
+            Some("first line\nsecond")
+        );
+    }
+
+    #[test]
     fn removing_a_node_forgets_it_and_its_listeners() {
         let html = blitz_html::HtmlDocument::from_html(
             "<html><body><div id=app></div></body></html>",

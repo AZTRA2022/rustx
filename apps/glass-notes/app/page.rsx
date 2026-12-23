@@ -12,7 +12,7 @@ let mut bold = false;
 let mut italic = false;
 let mut underline = false;
 let mut align = "left".to_string();
-let mut note = rustx::data::read_text("note.txt").ok().flatten().unwrap_or_else(|| SAMPLE.to_string());
+let mut note = rustx::data::read_text("note.txt").ok().flatten().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| SAMPLE.to_string());
 
 const SAMPLE: &str = "A project manager is a professional who organizes, plans, and executes projects while working within restraints like budgets and schedules. Project managers lead entire teams, define project goals, communicate with stakeholders, and see a project through to its closure.
 
@@ -74,7 +74,7 @@ fn Header() -> Element {
 }
 
 fn Body() -> Element {
-    let text = format!("width:100%;min-height:340px;margin-top:14px;resize:none;border:0;background:transparent;font-size:13px;line-height:1.6;color:#e6e6e6;outline:none;text-align:{};font-weight:{};font-style:{};text-decoration:{};", align, if bold { "600" } else { "400" }, if italic { "italic" } else { "normal" }, if underline { "underline" } else { "none" });
+    let text = format!("width:100%;min-height:340px;margin-top:14px;resize:none;border:0;font-family:inherit;background:transparent;font-size:13px;line-height:1.6;color:#e6e6e6;outline:none;text-align:{};font-weight:{};font-style:{};text-decoration:{};", align, if bold { "600" } else { "400" }, if italic { "italic" } else { "normal" }, if underline { "underline" } else { "none" });
     return <div style={{ margin: "34px 18px 18px", flex: "1", minHeight: "0", overflowY: "auto", borderRadius: "18px", background: "rgba(20,20,22,0.55)", border: "1px solid rgba(255,255,255,0.08)", padding: "44px 26px 24px" }}>
         <div style={{ fontSize: "10px", letterSpacing: "0.08em", textTransform: "uppercase", color: "#a8a8a8" }}>Title</div>
         <input style={{ width: "100%", marginTop: "6px", paddingBottom: "12px", border: "0", borderBottom: "1px solid rgba(255,255,255,0.14)", background: "transparent", color: "#ffffff", fontSize: "15px", fontWeight: "500", outline: "none" }} value={title.clone()} onInput={move |event| { title = event.value; }} />
