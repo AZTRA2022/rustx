@@ -1,6 +1,6 @@
 # Publishing
 
-Eight crates go to crates.io, and they depend on each other, so they go
+Eleven crates go to crates.io, and they depend on each other, so they go
 in an order. Each one's manifest asks for its siblings by an exact
 version — `rustx-dom = { path = "crates/rustx-dom", version = "X.Y.Z" }`
 in `[workspace.dependencies]` — so a crate cannot be published before the siblings it names are there.
@@ -11,17 +11,21 @@ in `[workspace.dependencies]` — so a crate cannot be published before the sibl
 
 ## The order
 
+    0. the forks in vendor/   see vendor/README.md (softbuffer, the
+                              blitz crates, anyrender_vello, ...)
     1. rustx-dom         nothing internal
     2. rustx-compiler    nothing internal
     3. rustx-os          nothing internal
-    4. rustx-macro       rustx-compiler
-    5. rustx-runtime     rustx-dom, rustx-os
-    6. rustx-native      rustx-runtime, rustx-os
-    7. rustx-app         rustx-dom, rustx-runtime, rustx-native, rustx-macro, rustx-os, rustx-compiler
-    8. rustx-cli         rustx-compiler, rustx-dom
-    9. rustx-lsp         rustx-compiler
+    4. rustx-ui          nothing internal
+    5. rustx-macro       rustx-compiler
+    6. rustx-runtime     rustx-dom, rustx-os
+    7. rustx-native      rustx-runtime, rustx-os
+    8. rustx-view        rustx-runtime, rustx-os, rustx-ui
+    9. rustx-app         rustx-dom, rustx-runtime, rustx-native, rustx-view, rustx-macro, rustx-os, rustx-compiler
+    10. rustx-cli        rustx-compiler, rustx-dom, rustx-os
+    11. rustx-lsp        rustx-compiler
 
-The first three can go in any order among themselves, and in parallel.
+The first four can go in any order among themselves, and in parallel.
 After each publish, crates.io takes a moment to index; `cargo publish`
 of the next one fails until it has, and the fix is to wait and run it
 again, not to change anything.

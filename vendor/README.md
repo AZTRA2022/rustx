@@ -16,8 +16,14 @@ published under their own names, with upstream's library names and versions:
 | anyrender_vello 0.17.0 | `rustx-anyrender-vello` | yes (below) |
 
 Each keeps upstream's licence files. Publish them in that order (a crate after
-what it depends on): taffy, stylo_taffy, blitz-dom, blitz-html, blitz-paint,
+what it depends on): taffy, stylo_taffy, softbuffer, blitz-dom, blitz-html, blitz-paint,
 blitz-shell, vello_cpu, anyrender_vello_cpu, wgpu_context, anyrender_vello.
+
+A fork changed after it was published goes out under the next version
+(crates.io never takes a version twice): blitz-dom, blitz-html, blitz-paint
+and blitz-shell are `0.3.0-beta.8` (blitz-html for its exact pin on
+blitz-dom), anyrender_vello `0.17.1`. Upstream's numbers in the table and
+the headings below are the ones the forks started from.
 
 ## taffy 0.16.1
 

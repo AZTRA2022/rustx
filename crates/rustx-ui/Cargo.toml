@@ -6,6 +6,6 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 description = "rustx's native components: a rich text editor's document and commands, with no JavaScript and no dependency."
-publish = false
+readme.workspace = true
 
 [dependencies]

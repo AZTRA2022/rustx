@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.96.0"
 name = "rustx-blitz-shell"
-version = "0.3.0-beta.7"
+version = "0.3.0-beta.8"
 build = false
 autolib = false
 autobins = false
@@ -82,13 +82,13 @@ version = "0.1.13"
 [dependencies.blitz-dom]
 package = "rustx-blitz-dom"
 path = "../blitz-dom"
-version = "=0.3.0-beta.7"
+version = "=0.3.0-beta.8"
 default-features = false
 
 [dependencies.blitz-paint]
 package = "rustx-blitz-paint"
 path = "../blitz-paint"
-version = "=0.3.0-beta.7"
+version = "=0.3.0-beta.8"
 default-features = false
 
 [dependencies.blitz-traits]

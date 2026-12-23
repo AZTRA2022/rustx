@@ -192,7 +192,7 @@ $Gates = @(
     Run  = {
       $crates = @(
         'rustx-dom', 'rustx-compiler', 'rustx-os', 'rustx-macros',
-        'rustx-runtime', 'rustx', 'rustx-cli', 'rustx-lsp'
+        'rustx-runtime', 'rustx-ui', 'rustx-view', 'rustx', 'rustx-cli', 'rustx-lsp'
       )
       $missing = @()
       foreach ($crate in $crates) {

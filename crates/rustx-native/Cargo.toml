@@ -16,19 +16,19 @@ getrandom = "0.4"
 rustx-os.workspace = true
 # No ICU data, AccessKit tree, file input or custom widgets: each costs memory
 # a counter-sized window does not need (budget: a few MB). `a11y` brings AccessKit back.
-blitz-dom = { package = "rustx-blitz-dom", path = "../../vendor/blitz-dom", version = "=0.3.0-beta.7", default-features = false, features = ["svg", "woff", "system-fonts", "scrollbars", "autofocus"] }
+blitz-dom = { package = "rustx-blitz-dom", path = "../../vendor/blitz-dom", version = "=0.3.0-beta.8", default-features = false, features = ["svg", "woff", "system-fonts", "scrollbars", "autofocus"] }
 style_config = { version = "0.25.0", package = "stylo_static_prefs" }
 style = { version = "0.25.0", package = "stylo" }
 style_traits = { version = "0.25.0", package = "stylo_traits" }
 bytemuck = "1"
-blitz-html = { package = "rustx-blitz-html", path = "../../vendor/blitz-html", version = "=0.3.0-beta.7" }
-blitz-shell = { package = "rustx-blitz-shell", path = "../../vendor/blitz-shell", version = "=0.3.0-beta.7", default-features = false }
-blitz-paint = { package = "rustx-blitz-paint", path = "../../vendor/blitz-paint", version = "=0.3.0-beta.7", default-features = false, features = ["svg", "scrollbars"] }
+blitz-html = { package = "rustx-blitz-html", path = "../../vendor/blitz-html", version = "=0.3.0-beta.8" }
+blitz-shell = { package = "rustx-blitz-shell", path = "../../vendor/blitz-shell", version = "=0.3.0-beta.8", default-features = false }
+blitz-paint = { package = "rustx-blitz-paint", path = "../../vendor/blitz-paint", version = "=0.3.0-beta.8", default-features = false, features = ["svg", "scrollbars"] }
 blitz-traits = "=0.3.0-beta.7"
 anyrender = "0.16"
 # The GPU painter (`gpu`): Vello on wgpu, tried first, the processor's if it
 # cannot start (no GPU, a virtual machine, `RUSTX_RENDERER=cpu`).
-anyrender_vello = { package = "rustx-anyrender-vello", path = "../../vendor/anyrender_vello", version = "=0.17.0", optional = true }
+anyrender_vello = { package = "rustx-anyrender-vello", path = "../../vendor/anyrender_vello", version = "=0.17.1", optional = true }
 pollster = { version = "1", optional = true }
 anyrender_vello_cpu = { package = "rustx-anyrender-vello-cpu", path = "../../vendor/anyrender_vello_cpu", version = "=0.20.0" }
 # softbuffer 0.4.8 with `present_alpha` (vendor/softbuffer/README.rustx.md),

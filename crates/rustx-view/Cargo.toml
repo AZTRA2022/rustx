@@ -6,7 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 description = "rustx's own native engine: its element tree, Taffy for layout, Parley for text, Vello on the CPU. No Blitz, no Stylo, no JavaScript."
-publish = false
+readme.workspace = true
 
 [dependencies]
 rustx-runtime.workspace = true
@@ -26,7 +26,7 @@ peniko = "0.6"
 softbuffer = "0.4"
 winit = "=0.31.0-beta.5"
 # `gpu`: Vello on wgpu paints the window where there is a GPU.
-anyrender_vello = { package = "rustx-anyrender-vello", path = "../../vendor/anyrender_vello", version = "=0.17.0", optional = true }
+anyrender_vello = { package = "rustx-anyrender-vello", path = "../../vendor/anyrender_vello", version = "=0.17.1", optional = true }
 pollster = { version = "1", optional = true }
 # Already in the tree through vello_cpu: images cost no new crate.
 png = "0.18"
