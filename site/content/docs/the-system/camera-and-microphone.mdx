@@ -6,22 +6,26 @@ description: "Show the webcam in a page, measure the microphone, and take a phot
 [Devices](/docs/the-system/devices) says what is plugged in. This page
 **reads** it: the camera's pictures in an `<img>`, the microphone's level
 and samples, from Rust, in the native engine (no webview, no
-`getUserMedia`).
+`getUserMedia`). The pictures reach the window as pixels
+(`rustx::frame`): no image file is made for them, and a 1280×720 camera
+is shown at its full 30 frames a second.
 
 <figure className="my-6">
-  <img src="/images/docs/camera-demo.png" alt="The camera-demo example: colour bars in a 640 by 480 preview, a level meter under it, and a blue Take a photo button" />
+  <img src="/images/docs/camera-demo.png" alt="The camera-demo example: 1280 by 720 colour bars in a 640 by 360 preview, a level meter under it, a blue Take a photo button and the rates, camera and shown" />
   <figcaption className="text-muted-foreground text-sm">`apps/camera-demo` showing the synthetic camera (`TEST_PATTERN`): no real camera is ever filmed for this documentation.</figcaption>
 </figure>
 
 <Mermaid chart={`
 flowchart LR
-  C["camera<br/>V4L2 · Media Foundation"] -->|"YUYV / MJPEG / RGB32"| T["capture thread<br/>(rustx-camera)"]
-  T -->|"latest Frame only"| K["Camera::frame()"]
-  K -->|"image_url(): JPEG as is,<br/>or PNG from RGBA"| P["task in the page"]
+  C["camera<br/>V4L2 · Media Foundation · AVFoundation"] -->|"YUYV / MJPEG / RGB32 / BGRA"| T["capture thread<br/>(rustx-camera)"]
+  T -->|"latest Frame only (RGBA)"| K["Camera::frame()"]
+  K --> P["task in the page"]
+  P -->|"rustx::frame::publish(name, &frame)<br/>the pixels, shared, not copied"| R["latest picture per name"]
+  R -->|"next frame: new image,<br/>same size = no restyle, no relayout"| UI["&lt;img src=rustx-frame://name&gt;<br/>painted where it changed"]
   M["microphone<br/>cpal: ALSA · WASAPI · CoreAudio"] -->|"f32, mixed to mono"| B["bounded buffer<br/>(10 s)"]
   B -->|"level() · take()"| P
-  P -->|"alive.post(...)"| UI["&lt;img src&gt; and the meter<br/>(interface thread)"]
-`} caption="One thread per device; the page's task turns each frame into an img source and posts it to the interface thread." />
+  P -->|"alive.post(...), 10 a second"| MT["the meter<br/>(interface thread)"]
+`} caption="One thread per device. The page's task publishes each frame's pixels under a name; the window shows the latest of them in the img that names it, and paints only its box again. Only the meter goes through the page's state." />
 
 ## The whole example
 
@@ -38,8 +42,8 @@ rustx-os = { path = "../../crates/rustx-os", features = ["camera", "microphone"]
 
 | feature | brings | needed for |
 |---|---|---|
-| *(none)* | nothing | opening a camera, its frames, `image_url()`, PNG |
-| `camera` | `zune-jpeg` (already in the tree) | `Frame::rgba()` on a camera that sends MJPEG |
+| *(none)* | nothing | opening a camera, its frames, `rustx::frame::publish` of an RGBA frame, `image_url()`, PNG |
+| `camera` | `zune-jpeg` (already in the tree) | `Frame::rgba()`, and so `rustx::frame::publish`, on a camera that sends MJPEG |
 | `microphone` | `cpal` (links `libasound` on Linux) | `microphone::open`, `microphones()` |
 
 ### `src/main.rs`: the Config
@@ -53,7 +57,7 @@ use rustx::{App, Config};
 fn main() -> Result<(), rustx::Error> {
     let app = App::new(
         Config::new("Camera")
-            .size(720, 640)
+            .size(720, 560)
             // What `rustx package` turns into the macOS usage strings.
             .permissions(&["camera", "microphone"]),
     )?;
@@ -68,6 +72,9 @@ use std::time::Duration;
 use rustx::os::camera::{self, Camera, Request};
 use rustx::os::microphone::{self, Microphone};
 
+/// The name the preview's pixels are published under.
+pub const PREVIEW: &str = "preview";
+
 pub struct Live {
     pub camera: Camera,
     pub microphone: Option<Microphone>,
@@ -75,8 +82,8 @@ pub struct Live {
 
 impl Live {
     pub fn start() -> Live {
-        let request = Request::new(640, 480).fps(30);
-        // No camera (or macOS, not written yet): the synthetic one.
+        let request = Request::new(1280, 720).fps(30);
+        // No camera: the synthetic one.
         let camera = camera::open_default(request)
             .or_else(|_| camera::open(camera::TEST_PATTERN, request))
             .expect("the test pattern always opens");
@@ -84,10 +91,12 @@ impl Live {
         Live { camera, microphone }
     }
 
-    /// The next frame, as an <img src>.
-    pub fn next(&self) -> Option<String> {
-        let frame = self.camera.frame(Duration::from_millis(500)).ok()?;
-        frame.image_url_fit(640).ok()   // shrunk if the camera sent more
+    /// Wait for the next frame and hand its pixels to the window.
+    pub fn show_next(&self) -> bool {
+        let Ok(frame) = self.camera.frame(Duration::from_millis(500)) else {
+            return false;
+        };
+        rustx::frame::publish(PREVIEW, &frame).is_ok()
     }
 
     /// 0 to 1, on a dB scale where -60 dBFS is 0.
@@ -102,17 +111,31 @@ impl Live {
 ### `app/page.rsx`: the page
 
 ```rust
-let mut picture = String::new();
 let mut level = 0.0f32;
+let mut rates = String::new();
 let mut saved = String::new();
 
 fn Preview() -> Element {
     task(move |alive| {
         let live = crate::live::Live::start();
+        let (mut metered, mut since) = (std::time::Instant::now(), std::time::Instant::now());
+        let mut counted = 0;
         while alive.get() {
-            let meter = live.level();
-            if let Some(url) = live.next() {
-                if alive.post(move || { picture = url; level = meter; }).is_err() {
+            live.show_next();
+            // The meter ten times a second: a picture needs no render of
+            // the page, a meter does.
+            if metered.elapsed().as_millis() >= 100 {
+                metered = std::time::Instant::now();
+                let meter = live.level();
+                if alive.post(move || level = meter).is_err() {
+                    break;
+                }
+            }
+            if since.elapsed().as_secs() >= 1 {
+                let now = rustx::frame::shown(crate::live::PREVIEW);
+                let text = format!("shown {:.0} fps", (now - counted) as f32 / since.elapsed().as_secs_f32());
+                (counted, since) = (now, std::time::Instant::now());
+                if alive.post(move || rates = text).is_err() {
                     break;
                 }
             }
@@ -121,8 +144,10 @@ fn Preview() -> Element {
 
     let bar = format!("width:{:.0}%;height:100%;background:#22c55e;", level * 100.0);
     return <div>
-        <img width="640" height="480" src={picture.clone()} />
+        <img src={rustx::frame::url(crate::live::PREVIEW)}
+             style={{ width: "640px", height: "360px", objectFit: "cover" }} />
         <div style={{ height: "10px", background: "#26292e" }}><div style={bar}></div></div>
+        <span>{rates.clone()}</span>
     </div>;
 }
 
@@ -140,6 +165,10 @@ fn Page() -> Element {
 }
 ```
 
+The `<img>`'s `src` never changes: the page renders once, and every new
+picture is the window's business, not the page's. A frame the window had
+no time to paint is replaced by the next one, never queued.
+
 The photo is the frame on screen, written with
 [`rustx::data`](/docs/the-system/app-data): `Frame::file()` hands back
 the camera's own JPEG when it sent one (no re-encoding) or a PNG.
@@ -150,9 +179,33 @@ rustx::data::write(&format!("photo-{stamp}.{extension}"), &bytes)?;
 ```
 
 Leaving the page ends the `task`, which drops `Live`: the camera and the
-microphone are closed without a line of cleanup. The real example also
-posts a frame only once the previous one has reached the page, so a slow
-frame drops a picture rather than queueing it.
+microphone are closed without a line of cleanup.
+
+## `rustx::frame`
+
+Pixels for the window, from any thread, without an image file in
+between:
+
+```rust
+pub fn publish(name: &str, frame: &rustx::os::camera::Frame) -> Result<u64, OsError>;
+pub fn publish_rgba(name: &str, width: u32, height: u32, rgba: Arc<Vec<u8>>) -> Result<u64, OsError>;
+pub fn url(name: &str) -> String;     // "rustx-frame://name", for <img src>
+pub fn shown(name: &str) -> u64;      // publications the window took: a rate over a second
+pub fn clear(name: &str);             // forget the picture (an img keeps the last one)
+```
+
+- **Only the latest** picture of a name is kept; each publication has a
+  generation (1, 2, 3…), and the window takes a generation once.
+- An RGBA frame is **shared**, not copied (`Arc`); an MJPEG frame is
+  decoded first (the `camera` feature).
+- At its next frame the window gives each `<img src="rustx-frame://name">`
+  the newest picture as its image. **Same size: no restyle, no relayout**;
+  the paint compares the frame with the last one and repaints the image's
+  box alone. A new size lays the element out again, as an `<img>` that
+  finished loading does.
+- `publish` wakes the window: no `alive.post`, no render of the page.
+- For a single picture (a photo to save, an image to send),
+  `Frame::image_url()` still makes a `data:` URL for any `<img>`.
 
 ## `rustx::os::camera`
 
@@ -178,7 +231,7 @@ impl Frame {
     fn jpeg(&self) -> Option<&[u8]>;
     fn png(&self) -> Result<Vec<u8>, OsError>;
     fn file(&self) -> Result<(Vec<u8>, &'static str), OsError>;
-    fn image_url(&self) -> Result<String, OsError>;   // data: URL for <img src>
+    fn image_url(&self) -> Result<String, OsError>;   // data: URL, for a one-off picture
     fn image_url_fit(&self, max_width: u32) -> Result<String, OsError>; // shrunk first
 }
 ```
@@ -223,7 +276,7 @@ is (i16, i32, f32…) arrives as `f32` in `-1.0..=1.0`, mixed to mono.
 |---|---|---|---|
 | **Linux** | V4L2 `ioctl`s and `mmap`, no crate | cpal → ALSA (PulseAudio/PipeWire through their ALSA plugin) | read/write on `/dev/videoN`: group `video` |
 | **Windows** | Media Foundation source reader, RGB32 | cpal → WASAPI | Settings › Privacy › Camera / Microphone, per application |
-| **macOS** | not written yet: `open` refuses, `TEST_PATTERN` works | cpal → CoreAudio | asked on first use; `Info.plist` must explain why |
+| **macOS** | AVFoundation: `AVCaptureSession`, video output in BGRA | cpal → CoreAudio | asked on first use (`open` waits for the answer); `Info.plist` must explain why |
 
 <Callout type="warn" title="macOS ends an application that does not say why">
 An application that touches the camera or the microphone without
@@ -236,36 +289,44 @@ explains each permission before the system asks.
 </Callout>
 
 The Windows camera is compiled (`cargo check --target
-x86_64-pc-windows-gnu`) and has not run on a real camera yet. The Linux
+x86_64-pc-windows-gnu`) and has not run on a real camera yet; the macOS
+one likewise (`cargo check --target x86_64-apple-darwin`): neither linked
+against AVFoundation nor run on a Mac. The Linux
 capture code is tested against the kernel's own structure sizes and
 `ioctl` numbers; the conversions (YUYV, RGB, BGRX, MJPEG tables, PNG,
 base64) and the RMS arithmetic are unit-tested on every machine.
 
 ## How fast
 
-In the native engine, an `<img>` whose `src` changes every frame is
-decoded and painted like any image: a PNG data URL (from YUYV or the test
-pattern, stored without compression) or the camera's own JPEG.
-Measured on a 4-core Linux laptop, release build:
+Measured on a 4-core Linux laptop, release build, `apps/camera-demo`
+(window 720×560, preview 640×360):
 
 | what | measured |
 |---|---|
 | opening (V4L2, 1280×720 YUYV, a phone through v4l2loopback) | 0.3–5 ms; first frame 7–18 ms after |
-| frames arriving from it (30 fps sent) | 24.5–27 fps |
+| frames arriving from it (30 fps sent) | 29.6–30 fps |
 | age of a frame when `frame()` returns it | 19–31 ms |
 | stop and reopen | first frame of the new capture 7–48 ms after `open` |
+| **shown in a window** (X11, Xephyr), that phone at 1280×720, `rustx::frame` | **29.6–30 pictures a second** (31 paints a second); paint 20 ms median, style and layout 0.03 ms |
+| the same, before: `image_url_fit(640)` (PNG, base64, `data:` URL, decode) | 8–10 pictures a second |
+| headless `play 5000`, that phone, `rustx::frame` | 29.9 painted a second, 14.2 ms a frame (paint 14.0, style and layout 0.2) |
+| headless `play 5000`, test pattern 1280×720, `rustx::frame` | 30.0 painted a second, 13.9 ms a frame (paint 13.8, style and layout 0.05) |
+| headless `play 5000`, test pattern 640×480, `image_url()` | 11.4 painted a second, 89 ms a frame (84 ms decode, style and layout) |
 | `image_url()` 640×480 RGBA | 6–11 ms |
-| `image_url_fit(640)` of a 1280×720 frame | 3.8 ms (40 ms unshrunk) |
-| `apps/camera-demo`, test pattern 640×480, headless `bench 120` | median frame 72 ms (68 ms style, layout and image decode, 4.6 ms paint): **about 12–15 pictures a second shown**, camera at 30 |
 | microphone (cpal → ALSA → PipeWire, 48 kHz stereo) | opened in 147 ms, first samples 57 ms later |
 
-The camera side keeps up with 30 fps; what limits the preview is the
-round trip through an image file — PNG, base64, URL, decode — that every
-`<img>` takes, about 60 ms a 640×480 frame. Prefer 640×480 (or
-`image_url_fit`) for a preview, and a camera that sends MJPEG, whose
-frames are a tenth of the size.
+A `data:` URL costs an encode on the task's side and a decode, a restyle
+and a relayout on the window's, every frame: about 60–90 ms at 640×480,
+which caps a preview near 10 pictures a second whatever the camera does.
+With `rustx::frame` a picture is the camera's own pixels; what is left is
+the paint of the preview's box (the 1280×720 picture scaled into
+640×360, about 14 ms), well inside the 33 ms a 30 fps camera gives.
 
-{/* shortcut: frames go through an img data URL; a direct RGBA image handle in the native engine would skip the encode and decode. */}
+`headless` reproduces these numbers without a window:
+`RUSTX_CAMERA=test RUSTX_MICROPHONE=none RUSTX_HEADLESS="wait 1000; play 5000" cargo run --release -p camera-demo`
+(`play` paints each frame that changed, as the window does, and prints
+the rate and the cost; `RUSTX_FRAME_LOG=1` prints a line per paint in a
+real window).
 
 ## Using a phone as the camera
 
