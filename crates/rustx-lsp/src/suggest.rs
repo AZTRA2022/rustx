@@ -20,6 +20,8 @@ pub enum Kind {
     Attribute,
     Event,
     Property,
+    /// A key of `style={{ … }}`.
+    Css,
 }
 
 impl Kind {
@@ -31,16 +33,19 @@ impl Kind {
     /// A tag name and a prop may share one — they never meet.
     pub fn number(self) -> u32 {
         match self {
-            // The numbers from the specification's `CompletionItemKind`.
-            // Field, Class, Property, Event, Field.
-            Self::Tag => 5,
-            Self::Component => 7,
-            Self::Attribute => 10,
+            // The numbers from the specification's `CompletionItemKind`,
+            // picked as VS Code's own HTML support picks them, so a tag
+            // looks like a tag does in an `.html`: a tag is a Property,
+            // an attribute a Value. A component is a function in rsx —
+            // `fn Row() -> Element` — and was drawn as a class, which is
+            // the struct icon. A prop is a field of that function's
+            // parameters; CSS keys are properties, as in a `.css`.
+            Self::Tag => 10,
+            Self::Component => 3,
+            Self::Attribute => 12,
             Self::Event => 23,
-            // A prop is a field of this component, and not a property
-            // every tag has: that is the whole reason it is offered
-            // first.
             Self::Property => 5,
+            Self::Css => 10,
         }
     }
 
@@ -58,7 +63,7 @@ impl Kind {
     pub fn rank(self) -> u8 {
         match self {
             Self::Property => 0,
-            Self::Tag | Self::Component | Self::Attribute | Self::Event => 1,
+            Self::Tag | Self::Component | Self::Attribute | Self::Event | Self::Css => 1,
         }
     }
 }
@@ -289,7 +294,7 @@ pub fn style_keys(typed: &str) -> Vec<Item> {
     PROPERTIES
         .iter()
         .filter(|name| matches(name, typed))
-        .map(|name| Item::new(name, Kind::Property, "CSS").inserting(&format!("{name}: ")))
+        .map(|name| Item::new(name, Kind::Css, "CSS").inserting(&format!("{name}: ")))
         .collect()
 }
 

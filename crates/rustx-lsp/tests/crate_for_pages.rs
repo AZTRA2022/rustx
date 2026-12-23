@@ -183,3 +183,16 @@ fn the_entry_files_imports_and_modules_are_in_the_pages_scope() {
     assert!(page.ends_with(crate_for_pages::SCOPE), "got {page}");
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn the_entry_files_functions_are_items_of_the_reading_crate_line_for_line() {
+    let root = a_directory_of_its_own("entry");
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    let main = "//! The app.\n#![allow(unused)]\nmod net;\nuse rustx::App;\n\nfn size_label(n: u64) -> String {\n    n.to_string()\n}\n\n#[rustx::main]\nfn main() {}\n";
+    std::fs::write(root.join("src/main.rs"), main).unwrap();
+    let items = rustx_lsp::crate_for_pages::entry_items(&root).unwrap();
+    assert_eq!(items.lines().count(), main.lines().count(), "{items}");
+    assert_eq!(items.lines().nth(5), Some("fn size_label(n: u64) -> String {"));
+    assert!(!items.contains("mod net;") && !items.contains("#[rustx::main]") && !items.contains("#![") && !items.contains("//!"), "{items}");
+    let _ = std::fs::remove_dir_all(&root);
+}

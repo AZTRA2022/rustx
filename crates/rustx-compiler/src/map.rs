@@ -40,6 +40,18 @@ pub struct PositionMap {
     /// The lines state promotion rebuilt, in order. A `let mut` that
     /// became a cell is a line nobody wrote.
     rewritten: Vec<usize>,
+    /// Runs of characters that are the same in both files, column for
+    /// column: the Rust between braces, and what promotion left of a line
+    /// it rebuilt.
+    segments: Vec<Segment>,
+}
+
+/// A run of `length` characters at a one-based line and column of each file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Segment {
+    pub rsx: (usize, usize),
+    pub generated: (usize, usize),
+    pub length: usize,
 }
 
 impl PositionMap {
@@ -48,7 +60,17 @@ impl PositionMap {
             points,
             regions: Vec::new(),
             rewritten: Vec::new(),
+            segments: Vec::new(),
         }
+    }
+
+    pub(crate) fn with_segments(mut self, segments: Vec<Segment>) -> Self {
+        self.segments = segments;
+        self
+    }
+
+    pub fn segments(&self) -> &[Segment] {
+        &self.segments
     }
 
     pub(crate) fn with_shape(mut self, regions: Vec<Region>, rewritten: Vec<usize>) -> Self {
@@ -67,6 +89,12 @@ impl PositionMap {
     /// `None` when it is nowhere: inside a region, or on a line the
     /// rewrite rebuilt. Lines are one-based, and so are columns.
     pub fn to_generated_position(&self, line: usize, column: usize) -> Option<(usize, usize)> {
+        // A run that holds the column, else one that ends on it: the
+        // cursor after the last letter of a word is still on that word.
+        let run = |s: &&Segment| s.rsx.0 == line && column >= s.rsx.1;
+        if let Some(s) = self.segments.iter().filter(run).find(|s| column < s.rsx.1 + s.length).or_else(|| self.segments.iter().filter(run).find(|s| column == s.rsx.1 + s.length)) {
+            return Some((s.generated.0, s.generated.1 + column - s.rsx.1));
+        }
         if self.opaque(line, column) {
             return None;
         }
@@ -75,6 +103,10 @@ impl PositionMap {
 
     /// Where a position of the generated Rust is in the `.rsx`.
     pub fn to_rsx_position(&self, line: usize, column: usize) -> Option<(usize, usize)> {
+        let run = |s: &&Segment| s.generated.0 == line && column >= s.generated.1;
+        if let Some(s) = self.segments.iter().filter(run).find(|s| column < s.generated.1 + s.length).or_else(|| self.segments.iter().filter(run).find(|s| column == s.generated.1 + s.length)) {
+            return Some((s.rsx.0, s.rsx.1 + column - s.generated.1));
+        }
         let rsx_line = self.to_rsx(line)?;
         if self.opaque(rsx_line, column) {
             return None;
@@ -144,6 +176,9 @@ impl PositionMap {
         for line in &self.rewritten {
             text.push_str(&format!("rewrote {line}\n"));
         }
+        for s in &self.segments {
+            text.push_str(&format!("run {} {} {} {} {}\n", s.rsx.0, s.rsx.1, s.generated.0, s.generated.1, s.length));
+        }
         text
     }
 
@@ -159,6 +194,7 @@ impl PositionMap {
         };
         let mut regions = Vec::new();
         let mut rewritten = Vec::new();
+        let mut segments = Vec::new();
         for line in text.lines() {
             if let Some(found) = numbers(line, "region ")
                 && let [first_line, column, last_line] = found[..]
@@ -168,6 +204,11 @@ impl PositionMap {
                     column,
                     last_line,
                 });
+            }
+            if let Some(found) = numbers(line, "run ")
+                && let [l, c, gl, gc, length] = found[..]
+            {
+                segments.push(Segment { rsx: (l, c), generated: (gl, gc), length });
             }
             if let Some(found) = numbers(line, "rewrote ")
                 && let [at] = found[..]
@@ -190,6 +231,93 @@ impl PositionMap {
             points,
             regions,
             rewritten,
+            segments,
         }
     }
+}
+
+/// One-based line and column (in characters) of each byte offset asked,
+/// asked in increasing order.
+fn places(text: &str) -> impl Fn(usize) -> (usize, usize) + '_ {
+    let starts: Vec<usize> = std::iter::once(0).chain(text.match_indices('\n').map(|(at, _)| at + 1)).collect();
+    move |at: usize| {
+        let line = starts.partition_point(|&s| s <= at);
+        let start = starts[line - 1];
+        (line, text[start..at].chars().count() + 1)
+    }
+}
+
+/// Which characters of a rebuilt line are still the developer's: runs of
+/// (column written, column rebuilt, length), by the longest common
+/// subsequence of the two lines' characters.
+fn kept(written: &str, rebuilt: &str) -> Vec<(usize, usize, usize)> {
+    let (a, b): (Vec<char>, Vec<char>) = (written.chars().collect(), rebuilt.chars().collect());
+    if a.len() * b.len() > 4_000_000 {
+        return Vec::new();
+    }
+    let mut table = vec![vec![0u16; b.len() + 1]; a.len() + 1];
+    for i in (0..a.len()).rev() {
+        for j in (0..b.len()).rev() {
+            table[i][j] = if a[i] == b[j] { table[i + 1][j + 1] + 1 } else { table[i + 1][j].max(table[i][j + 1]) };
+        }
+    }
+    let mut runs: Vec<(usize, usize, usize)> = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        if a[i] == b[j] {
+            match runs.last_mut() {
+                Some(run) if run.0 + run.2 == i + 1 && run.1 + run.2 == j + 1 => run.2 += 1,
+                _ => runs.push((i + 1, j + 1, 1)),
+            }
+            i += 1;
+            j += 1;
+        } else if table[i + 1][j] >= table[i][j + 1] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    runs
+}
+
+/// The runs a language server can cross: each piece of braced Rust,
+/// copied from the rebuilt `source` into `rust`, and what promotion kept
+/// of the lines it rebuilt, both put back in the columns of `written`.
+pub(crate) fn segments(rust: &str, source: &str, written: &str, copied: &[(usize, usize, usize)], rewritten: &[usize]) -> Vec<Segment> {
+    let (in_rust, in_source) = (places(rust), places(source));
+    let written_lines: Vec<&str> = written.lines().collect();
+    let source_lines: Vec<&str> = source.lines().collect();
+    // Rebuilt column to written column, for a rebuilt line.
+    let mut alignments: std::collections::HashMap<usize, Vec<(usize, usize, usize)>> = std::collections::HashMap::new();
+    let mut to_written = |line: usize, column: usize, length: usize| -> Vec<(usize, usize, usize)> {
+        if !rewritten.contains(&line) {
+            return vec![(column, column, length)];
+        }
+        let runs = alignments.entry(line).or_insert_with(|| kept(written_lines.get(line - 1).unwrap_or(&""), source_lines.get(line - 1).unwrap_or(&"")));
+        // The parts of [column, column + length) that are runs kept:
+        // (rebuilt column, written column, length).
+        runs.iter()
+            .filter_map(|&(w, r, n)| {
+                let (start, end) = (column.max(r), (column + length).min(r + n));
+                (start < end).then(|| (start, w + start - r, end - start))
+            })
+            .collect()
+    };
+    let mut out = Vec::new();
+    for &(at, from, length) in copied {
+        // A piece may cross lines: one run per line.
+        let text = &source[from..from + length];
+        let mut offset = 0;
+        for part in text.split('\n') {
+            if !part.is_empty() {
+                let (rust_line, rust_column) = in_rust(at + offset);
+                let (line, column) = in_source(from + offset);
+                for (rebuilt, column_written, n) in to_written(line, column, part.chars().count()) {
+                    out.push(Segment { rsx: (line, column_written), generated: (rust_line, rust_column + rebuilt - column), length: n });
+                }
+            }
+            offset += part.len() + 1;
+        }
+    }
+    out
 }

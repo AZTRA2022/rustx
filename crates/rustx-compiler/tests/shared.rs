@@ -19,9 +19,9 @@ const PAGE: &str = "let mut points = 0;\n\n\
 #[test]
 fn a_let_mut_at_the_top_of_a_file_is_shared() {
     let rust = rewrite_one(PAGE);
-    assert!(rust.contains("store::shared(\"points\""), "got {rust}");
+    assert!(has(&rust, "store::shared(\"points\""), "got {rust}");
     assert!(
-        !rust.contains("let mut points = 0 ;") && !rust.contains("let mut points = 0;"),
+        !has(&rust, "let mut points = 0 ;") && !has(&rust, "let mut points = 0;"),
         "the declaration should have become a marker: {rust}"
     );
 }
@@ -52,11 +52,11 @@ fn a_local_of_the_same_name_wins_inside_its_component() {
          return <div><p>{points}</p><button onClick={move |_| points += 1}>add</button></div>;\n}\n";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("state::cell("),
+        has(&rust, "state::cell("),
         "the local should be a cell: {rust}"
     );
     assert!(
-        !rust.contains("store::shared(\"points\""),
+        !has(&rust, "store::shared(\"points\""),
         "nothing in this component touches the shared value: {rust}"
     );
 }
@@ -65,7 +65,7 @@ fn a_local_of_the_same_name_wins_inside_its_component() {
 fn a_shared_write_in_a_handler_becomes_an_update() {
     let rust = rewrite_one(PAGE);
     assert!(
-        rust.contains("points . update (| __v | * __v += 1)"),
+        has(&rust, "points . update (| __v | * __v += 1)"),
         "got {rust}"
     );
 }
@@ -73,7 +73,7 @@ fn a_shared_write_in_a_handler_becomes_an_update() {
 #[test]
 fn a_shared_read_in_the_page_becomes_a_get() {
     let rust = rewrite_one(PAGE);
-    assert!(rust.contains("points . get ()"), "got {rust}");
+    assert!(has(&rust, "points . get ()"), "got {rust}");
 }
 
 #[test]
@@ -102,11 +102,11 @@ fn a_shared_write_inside_a_task_reaches_the_value_by_its_name() {
          return <p id=\"panel\">{ticks}</p>;\n}\n";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("shared(\"ticks\", || 0).update"),
+        has(&rust, "shared(\"ticks\", || 0).update"),
         "got {rust}"
     );
     assert!(
-        !rust.contains("ticks += 1"),
+        !has(&rust, "ticks += 1"),
         "the write should have been rewritten: {rust}"
     );
 }
@@ -118,7 +118,7 @@ fn a_let_mut_written_in_the_text_of_a_page_is_text() {
     let source = "fn Page() -> Element {\n    \
          return <pre><span>let mut</span> n = 0;</pre>;\n}\n";
     let rust = rewrite_one(source);
-    assert!(!rust.contains("store::shared"), "got {rust}");
+    assert!(!has(&rust, "store::shared"), "got {rust}");
 }
 
 #[test]
@@ -130,9 +130,9 @@ fn a_let_mut_written_in_a_comment_is_a_comment() {
     let source = "/// One `let mut n = 0;`, as many counters as places.\n\
          fn Page() -> Element {\n    return <p>hi</p>;\n}\n";
     let rust = rewrite_one(source);
-    assert!(!rust.contains("store::shared"), "got {rust}");
+    assert!(!has(&rust, "store::shared"), "got {rust}");
     assert!(
-        rust.contains("One `let mut n = 0;`"),
+        has(&rust, "One `let mut n = 0;`"),
         "the comment was edited: {rust}"
     );
 }
@@ -142,9 +142,9 @@ fn a_let_mut_inside_a_string_literal_is_a_string() {
     let source = "fn Page() -> Element {\n    \
          let shown = \"let mut n = 0;\";\n    return <p>{shown}</p>;\n}\n";
     let rust = rewrite_one(source);
-    assert!(!rust.contains("store::shared"), "got {rust}");
+    assert!(!has(&rust, "store::shared"), "got {rust}");
     assert!(
-        rust.contains("let mut n = 0;"),
+        has(&rust, "let mut n = 0;"),
         "the string was edited: {rust}"
     );
 }
@@ -161,7 +161,7 @@ fn a_shared_value_a_component_only_touches_inside_a_task_still_reaches_it() {
          return <p>hi</p>;\n}\n";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("shared(\"starts\", || 0).update"),
+        has(&rust, "shared(\"starts\", || 0).update"),
         "got {rust}"
     );
 }
@@ -188,11 +188,11 @@ fn a_local_of_a_plain_function_of_the_page_is_not_shared_state() {
 
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("let mut morceaux = chemin.split('/')"),
+        has(&rust, "let mut morceaux = chemin.split('/')"),
         "the function's own local was taken away: {rust}"
     );
     assert!(
-        !rust.contains("shared(\"morceaux\""),
+        !has(&rust, "shared(\"morceaux\""),
         "a local of a plain function became a value of the page: {rust}"
     );
     assert!(
@@ -218,11 +218,11 @@ fn a_local_of_a_method_in_the_page_is_not_shared_state_either() {
 
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("let mut texte = String::new()"),
+        has(&rust, "let mut texte = String::new()"),
         "the method's own local was taken away: {rust}"
     );
     assert!(
-        !rust.contains("shared(\"texte\""),
+        !has(&rust, "shared(\"texte\""),
         "a local of a method became a value of the page: {rust}"
     );
 }
@@ -239,8 +239,8 @@ fn the_declared_type_of_a_page_value_reaches_the_store() {
          return <p>{visites.len()}</p>;\n}\n";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("|| -> Vec < String > { Vec :: new() }")
-            || rust.contains("|| -> Vec<String> { Vec::new() }"),
+        has(&rust, "|| -> Vec < String > { Vec :: new() }")
+            || has(&rust, "|| -> Vec<String> { Vec::new() }"),
         "the declared type should reach the closure: {rust}"
     );
 }
@@ -253,8 +253,8 @@ fn the_declared_type_of_a_component_value_reaches_its_cell() {
          <button onClick={move |_| choisis.push(1)}>add</button></div>;\n}\n";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("|| -> Vec < u32 > { Vec :: new() }")
-            || rust.contains("|| -> Vec<u32> { Vec::new() }"),
+        has(&rust, "|| -> Vec < u32 > { Vec :: new() }")
+            || has(&rust, "|| -> Vec<u32> { Vec::new() }"),
         "the declared type should reach the cell: {rust}"
     );
 }
@@ -279,7 +279,7 @@ fn a_page_value_only_a_future_writes_and_the_screen_captures_is_still_bound() {
          return <p>{format!(\"{secondes}\")}</p>;\n}\n";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("let secondes = rustx_dom::store::shared(\"secondes\""),
+        has(&rust, "let secondes = rustx_dom::store::shared(\"secondes\""),
         "the capture needs a handle to read: {rust}"
     );
 }
@@ -298,11 +298,11 @@ fn a_plain_function_beside_a_page_reaches_its_values() {
          return <p>{combien()}</p>;\n}\n";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("fn combien() -> usize {let journal = rustx_dom::store::shared(\"journal\""),
+        has(&rust, "fn combien() -> usize {let journal = rustx_dom::store::shared(\"journal\""),
         "the helper needs the value bound: {rust}"
     );
     assert!(
-        rust.contains("journal.get().len()"),
+        has(&rust, "journal.get().len()"),
         "and the read rewritten: {rust}"
     );
 }
@@ -330,19 +330,19 @@ fn a_plain_function_beside_a_page_writes_its_values() {
          return <button onClick={move |_| envoyer()}>{envoi}</button>;\n}\n";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("journal.update(|__v| { __v.push(brouillon.get().clone()); })"),
+        has(&rust, "journal.update(|__v| { __v.push(brouillon.get().clone()); })"),
         "a method write becomes an update, with the read inside it: {rust}"
     );
     assert!(
-        rust.contains("brouillon.set(String::new())"),
+        has(&rust, "brouillon.set(String::new())"),
         "an assignment becomes a set: {rust}"
     );
     assert!(
-        rust.contains("envoi.set(true)"),
+        has(&rust, "envoi.set(true)"),
         "and so does the one after it: {rust}"
     );
     assert!(
-        !rust.contains("envoi = true"),
+        !has(&rust, "envoi = true"),
         "the raw assignment survived: {rust}"
     );
 }
@@ -361,11 +361,11 @@ fn a_let_that_borrows_out_of_a_page_value_gets_the_clone_bound_first() {
          return <p>{ligne.cloned().unwrap_or_default()}</p>;\n}\n";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("= lignes.get();"),
+        has(&rust, "= lignes.get();"),
         "the clone should be bound before the let: {rust}"
     );
     assert!(
-        !rust.contains("lignes.get().first()"),
+        !has(&rust, "lignes.get().first()"),
         "the borrow of a temporary survived: {rust}"
     );
     assert_eq!(
@@ -384,8 +384,8 @@ fn a_read_that_is_the_value_itself_is_not_bound_to_anything() {
          let m = n;\n    \
          return <p>{m}</p>;\n}\n";
     let rust = rewrite_one(source);
-    assert!(rust.contains("let m = n.get();"), "got {rust}");
-    assert!(!rust.contains("__r"), "nothing should be hoisted: {rust}");
+    assert!(has(&rust, "let m = n.get();"), "got {rust}");
+    assert!(!has(&rust, "__r"), "nothing should be hoisted: {rust}");
 }
 
 /// The same rewrite must not reach a component's own render.
@@ -403,7 +403,7 @@ fn a_write_inside_a_kept_call_is_still_that_calls_own_rewrite() {
          return <p>{vus}</p>;\n}\n";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("effect_at"),
+        has(&rust, "effect_at"),
         "the call should still be rewritten whole: {rust}"
     );
     assert_eq!(
@@ -476,7 +476,7 @@ fn a_declaration_holding_a_string_with_a_newline_in_it_is_left_as_written() {
          return <p>{banner.clone()}</p>;\n}\n";
     let built = transpile(source).expect("transpiles");
     assert!(
-        built.rust.contains("\"first\nsecond\""),
+        has(&built.rust, "\"first\nsecond\""),
         "the string was reflowed:\n{}",
         built.rust
     );
@@ -693,7 +693,7 @@ fn a_semicolon_in_a_string_does_not_begin_a_statement() {
          }\n";
     let built = transpile(source).expect("transpiles");
     assert!(
-        !built.rust.contains("rows.update"),
+        !has(&built.rust, "rows.update"),
         "the `;` inside the separator was read as code:\n{}",
         built.rust
     );
@@ -758,7 +758,7 @@ fn a_page_value_read_in_a_match_inside_the_markup_is_not_a_write() {
          }\n";
     let built = transpile(source).expect("a page that only reads is not refused");
     assert!(
-        !built.rust.contains("rows.update"),
+        !has(&built.rust, "rows.update"),
         "a read in a match arm inside the markup was taken for a write:\n{}",
         built.rust
     );
@@ -835,7 +835,7 @@ fn a_page_value_read_in_an_else_if_chain_inside_the_markup_is_not_a_write() {
          }\n";
     let built = transpile(source).expect("a page that only reads is not refused");
     assert!(
-        !built.rust.contains("status.update"),
+        !has(&built.rust, "status.update"),
         "a read in an else-if chain was taken for a write:\n{}",
         built.rust
     );
@@ -880,7 +880,14 @@ fn a_read_in_the_last_child_of_a_tag_is_not_a_write() {
         .expect("a page that only reads is not a page that writes")
         .rust;
     assert!(
-        rust.contains("facts . get ()") || rust.contains("facts.get()"),
+        has(&rust, "facts . get ()") || has(&rust, "facts.get()"),
         "the read still goes through the store: {rust}"
     );
+}
+
+/// Whether `piece` is in `rust`, spacing aside: Rust between braces is
+/// copied as written, and what the compiler adds prints as tokens.
+fn has(rust: &str, piece: &str) -> bool {
+    let squash = |text: &str| text.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    squash(rust).contains(&squash(piece))
 }

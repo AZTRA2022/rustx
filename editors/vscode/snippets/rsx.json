@@ -9,7 +9,6 @@
     "A prefix that would write React into a .rsx would be worse than no",
     "snippet at all."
   ],
-
   "A component": {
     "prefix": "rfc",
     "description": "A component: a function that returns an Element.",
@@ -52,11 +51,12 @@
       "}"
     ]
   },
-
   "State, shared": {
     "prefix": "useState",
     "description": "State. At the top of a file it is shared; inside a component it is that instance's own.",
-    "body": ["let mut ${1:count} = ${2:0};$0"]
+    "body": [
+      "let mut ${1:count} = ${2:0};$0"
+    ]
   },
   "State, a struct": {
     "prefix": "useStateStruct",
@@ -68,28 +68,43 @@
   "An effect": {
     "prefix": "useEffect",
     "description": "Run work when a value changes. The first argument is the dependency.",
-    "body": ["effect(${1:count}, move || {", "\t$0", "});"]
+    "body": [
+      "effect(${1:count}, move || {",
+      "\t$0",
+      "});"
+    ]
   },
   "A value built once": {
     "prefix": "useMemo",
     "description": "keep: built once for the life of this component instance.",
-    "body": ["let ${1:held} = keep(${2:expensive()});$0"]
+    "body": [
+      "let ${1:held} = keep(${2:expensive()});$0"
+    ]
   },
   "A value built once (ref)": {
     "prefix": "useRef",
     "description": "keep, which is also what a ref is here.",
-    "body": ["let ${1:held} = keep(${2:Value::default()});$0"]
+    "body": [
+      "let ${1:held} = keep(${2:Value::default()});$0"
+    ]
   },
   "Work that waits": {
     "prefix": "task",
     "description": "An async block on the framework's runtime. Network and disk go here.",
-    "body": ["task(async move {", "\t$0", "});"]
+    "body": [
+      "task(async move {",
+      "\t$0",
+      "});"
+    ]
   },
-
   "A click handler": {
     "prefix": "onclick",
     "description": "onClick, with the event bound.",
-    "body": ["onClick={move |_| {", "\t$0", "}}"]
+    "body": [
+      "onClick={move |_| {",
+      "\t$0",
+      "}}"
+    ]
   },
   "An input handler": {
     "prefix": "oninput",
@@ -119,20 +134,26 @@
   "A fragment": {
     "prefix": "rfrag",
     "description": "Several children with no element around them.",
-    "body": ["<>", "\t$0", "</>"]
+    "body": [
+      "<>",
+      "\t$0",
+      "</>"
+    ]
   },
-
   "Navigate": {
     "prefix": "rnav",
     "description": "Go to another screen.",
-    "body": ["router::navigate(\"${1:/settings}\");$0"]
+    "body": [
+      "router::navigate(\"${1:/settings}\");$0"
+    ]
   },
   "A route parameter": {
     "prefix": "rparam",
     "description": "A [id] segment's value.",
-    "body": ["let ${1:id} = router::current().param(\"${1:id}\");$0"]
+    "body": [
+      "let ${1:id} = router::current().param(\"${1:id}\");$0"
+    ]
   },
-
   "Open a file": {
     "prefix": "rdialog",
     "description": "The system's open dialog.",
@@ -145,7 +166,9 @@
   "Read the clipboard": {
     "prefix": "rclipboard",
     "description": "The clipboard's text.",
-    "body": ["let ${1:text} = clipboard::text().unwrap_or_default();$0"]
+    "body": [
+      "let ${1:text} = clipboard::text().unwrap_or_default();$0"
+    ]
   },
   "A notification": {
     "prefix": "rnotify",
@@ -164,7 +187,9 @@
   "Write this application's own file": {
     "prefix": "rdatawrite",
     "description": "Written whole or not at all.",
-    "body": ["rustx::data::write_text(\"${1:settings.json}\", &${2:text})?;$0"]
+    "body": [
+      "rustx::data::write_text(\"${1:settings.json}\", &${2:text})?;$0"
+    ]
   },
   "Check for an update": {
     "prefix": "rupdate",
@@ -191,7 +216,6 @@
       "}"
     ]
   },
-
   "A native for JavaScript": {
     "prefix": "rnative",
     "description": "A Rust function a page's JavaScript can call.",
@@ -218,12 +242,16 @@
   "A comment": {
     "prefix": "rcomment",
     "description": "A comment inside markup, which is read and discarded.",
-    "body": ["{/* $0 */}"]
+    "body": [
+      "{/* $0 */}"
+    ]
   },
   "A page title": {
     "prefix": "rtitle",
     "description": "A <title> in a page names the window while the page is shown.",
-    "body": ["<title>${1:Page name}</title>"]
+    "body": [
+      "<title>${1:Page name}</title>"
+    ]
   },
   "A system page": {
     "prefix": "rsystem",
@@ -238,5 +266,47 @@
       "\t</div>;",
       "}"
     ]
+  },
+  "Import (use)": {
+    "prefix": "imp",
+    "body": [
+      "use ${1:crate}::${2:module}::${3:name};$0"
+    ],
+    "description": "ES7 `imp`, in rsx: a `use`. A page sees the application's `src/main.rs` already; a function of another file is named by its module."
+  },
+  "Import several (use {…})": {
+    "prefix": "imd",
+    "body": [
+      "use ${1:crate::module}::{${2:first}, ${3:second}};$0"
+    ],
+    "description": "ES7 `imd`, in rsx: several names of one module."
+  },
+  "Import from the application's Rust": {
+    "prefix": "ruse",
+    "body": [
+      "use crate::${1:module}::${2:function};$0"
+    ],
+    "description": "A function of src/${1:module}.rs, callable in the page and in its braces."
+  },
+  "Import from rustx": {
+    "prefix": "ruserx",
+    "body": [
+      "use rustx::{${1:dialog, clipboard, notify}};$0"
+    ],
+    "description": "What rustx offers a page: dialog, clipboard, notify, data, window…"
+  },
+  "Import everything of a module": {
+    "prefix": "impa",
+    "body": [
+      "use ${1:crate::module}::*;$0"
+    ],
+    "description": "ES7 `ima`-like: every public name of a module."
+  },
+  "A JavaScript component": {
+    "prefix": "rjs",
+    "body": [
+      "<js::${1:library}::${2:Component} ${3:prop}={${4:value}} />$0"
+    ],
+    "description": "A React component of an npm package, mounted in the page (recharts, a shadcn part…)."
   }
 }

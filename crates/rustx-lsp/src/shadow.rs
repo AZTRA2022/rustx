@@ -208,6 +208,10 @@ fn source_of(uri: &str, page_uri: &str, shadow: &Shadow) -> Option<String> {
         return Some(page_uri.to_string());
     }
     let relative = PathBuf::from(relative);
+    // The entry file's items, line for line: see `crate_for_pages::entry_items`.
+    if relative == std::path::Path::new(crate::crate_for_pages::ENTRY) {
+        return Some(uri_of(&shadow.manifest.join("src/main.rs")));
+    }
     if relative.starts_with("src") {
         return Some(uri_of(&shadow.manifest.join(relative)));
     }

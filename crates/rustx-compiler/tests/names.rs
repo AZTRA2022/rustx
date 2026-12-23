@@ -28,5 +28,5 @@ fn A() -> Element {\n    return <div onClick={move |_| { let picked = \"x\".to_s
     let built = rustx_compiler::transpile::transpile(page).expect("the page compiles");
     let text = format!("{built:?}");
     assert!(!text.contains("picked . set") && !text.contains("picked.set"), "a binding is no write: {text}");
-    assert!(text.contains("kind . set (picked)"), "the write is still a write: {text}");
+    assert!(text.contains("kind . set (picked)") || text.contains("kind.set(picked)"), "the write is still a write: {text}");
 }

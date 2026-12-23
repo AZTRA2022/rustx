@@ -94,6 +94,9 @@ pub fn transpile(source: &str) -> Result<Transpiled, CompileError> {
     let placed = |error: CompileError| as_written(error.resolve(source), written, &rewritten);
 
     let spans = find_jsx(source).map_err(placed)?;
+    let _pieces = crate::emit::pieces::begin();
+    // Where the braced Rust landed: (byte in `rust`, byte in `source`, length).
+    let mut copied: Vec<(usize, usize, usize)> = Vec::new();
 
     // What a capitalised tag needs to become a call: the components
     // this file declares, and their parameters in order.
@@ -128,6 +131,8 @@ pub fn transpile(source: &str) -> Result<Transpiled, CompileError> {
 
         let node = parse_jsx(source, span).map_err(placed)?;
         let code = emit(&node, &context).map_err(placed)?;
+        let (code, origins) = crate::emit::pieces::expand(&code);
+        copied.extend(origins.into_iter().map(|(at, from, length)| (rust.len() + at, from, length)));
         // A region is one Rust expression however many lines it took to
         // write, so the newlines it swallowed are put back after it. That
         // keeps every later line of the generated file on the number it
@@ -166,8 +171,9 @@ pub fn transpile(source: &str) -> Result<Transpiled, CompileError> {
     }
     rust.push_str(&source[cursor..]);
 
+    let segments = crate::map::segments(&rust, source, written, &copied, &rewritten);
     Ok(Transpiled {
         rust,
-        map: PositionMap::new(points).with_shape(regions, rewritten),
+        map: PositionMap::new(points).with_shape(regions, rewritten).with_segments(segments),
     })
 }

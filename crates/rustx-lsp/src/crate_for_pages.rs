@@ -272,8 +272,47 @@ fn library_for(manifest: &Path, pages: &Path, linked: bool) -> String {
             text.push_str("}\n#[allow(unused_imports)]\npub use application::*;\n");
         }
     }
+    if let Some(items) = entry_items(manifest) {
+        let _ = std::fs::write(pages.join(ENTRY), items);
+        text.push_str(&format!("include!(\"{ENTRY}\");\n"));
+    }
     text.push_str(&pages_as_modules(pages));
     text
+}
+
+/// Where the entry file's items are written for the reading crate.
+pub const ENTRY: &str = "entry.rs";
+
+/// The application's `src/main.rs` as items of the reading crate's root,
+/// which is where a page finds them through `use super::*`: its
+/// functions, private ones too — `size_label`, `ask_list` — and its
+/// types. Without them every call a page makes to its own Rust was
+/// `{unknown}`, and nothing in the markup had a hover or a definition.
+///
+/// Every line stays on its number, so a definition found here is the
+/// same line of `src/main.rs`. Blanked: `mod x;` (the modules are
+/// reached through `application`), `#[rustx::main]` (it would include
+/// the pages a second time), and what only a crate's first lines may
+/// say (`#![…]`, `//!`), which an `include!` cannot hold.
+pub fn entry_items(manifest: &Path) -> Option<String> {
+    let source = std::fs::read_to_string(manifest.join("src/main.rs")).ok()?;
+    let mut out = String::with_capacity(source.len());
+    for line in source.split_inclusive('\n') {
+        let (body, end) = match line.strip_suffix('\n') {
+            Some(body) => (body, "\n"),
+            None => (line, ""),
+        };
+        let trimmed = body.trim();
+        let declared = (trimmed.starts_with("mod ") || trimmed.starts_with("pub mod ")) && trimmed.ends_with(';');
+        if declared || trimmed == "#[rustx::main]" || trimmed.starts_with("#![") {
+            out.push_str(end);
+        } else if let Some(at) = body.find("//!").filter(|_| trimmed.starts_with("//!")) {
+            out.push_str(&format!("{}// {}{end}", &body[..at], &body[at + 3..]));
+        } else {
+            out.push_str(line);
+        }
+    }
+    Some(out)
 }
 
 /// Each page as a module of its own, by path — and not `include!`d.

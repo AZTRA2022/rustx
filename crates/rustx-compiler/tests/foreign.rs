@@ -56,7 +56,7 @@ fn a_prop_crosses_through_to_value() {
          return <js::recharts::LineChart data={points.clone()} />;\n}",
     );
     assert!(rust.contains("ToValue :: to_value"), "got {rust}");
-    assert!(rust.contains("points . clone ()"), "got {rust}");
+    assert!(rust.contains("points.clone()"), "got {rust}");
 }
 
 #[test]

@@ -299,7 +299,10 @@ impl Cursor<'_> {
 
         let mut code = String::new();
         let mut cursor = from;
+        // Where each part of `code` was written, for the language server.
+        let mut origins = Vec::new();
         for span in find_jsx_range(self.source, from, to)? {
+            origins.push((code.len(), cursor, span.start - cursor));
             code.push_str(&self.source[cursor..span.start]);
             // One level deeper: these braces are inside the tag being
             // read, so a region in them is inside it too.
@@ -327,7 +330,9 @@ impl Cursor<'_> {
             code.push_str(&emit(&node, &context)?);
             cursor = span.end;
         }
+        origins.push((code.len(), cursor, to - cursor));
         code.push_str(&self.source[cursor..to]);
+        crate::emit::pieces::read(&code, from, origins);
         Ok(code)
     }
 

@@ -393,9 +393,148 @@ fn attribute_step(attribute: &Attribute) -> Result<TokenStream, CompileError> {
 
 /// Re-tokenise the developer's own Rust, unchanged.
 fn rust(code: &str, offset: usize) -> Result<TokenStream, CompileError> {
-    code.parse::<TokenStream>().map_err(|error| {
+    let tokens = code.parse::<TokenStream>().map_err(|error| {
         CompileError::flagged(offset, format!("this Rust does not parse: {error}"))
-    })
+    })?;
+    Ok(pieces::stand_in(code, offset).unwrap_or(tokens))
+}
+
+/// The Rust written between braces, put back as it was written.
+///
+/// Emitting goes through tokens, and tokens print as `ask_list (& d , &
+/// path)`: no column of the page survives, so a language server had
+/// nothing to ask `rust-analyzer` about anywhere in the markup — which is
+/// where most of a page's Rust is. While `transpile` runs, each braced
+/// piece is emitted as a stand-in name instead, and the name is replaced
+/// by the text afterwards, with the place it came from. The tokens are
+/// the same ones; only their spacing is the developer's.
+pub(crate) mod pieces {
+    use std::cell::RefCell;
+
+    use proc_macro2::{Ident, Span, TokenStream, TokenTree};
+
+    /// Where the parts of a piece came from: (offset in the piece, offset
+    /// in the source, length), in bytes. A piece that holds a nested tag
+    /// has several parts, around what the tag emitted.
+    pub type Origins = Vec<(usize, usize, usize)>;
+
+    #[derive(Default)]
+    struct Book {
+        active: bool,
+        /// Pieces the parser read: their text, where it starts, its parts.
+        read: Vec<(String, usize, Origins)>,
+        /// Pieces emitted as a stand-in, by number.
+        given: Vec<(String, Origins)>,
+    }
+
+    thread_local! {
+        static BOOK: RefCell<Book> = RefCell::new(Book::default());
+    }
+
+    const NAME: &str = "__rsx_piece_";
+
+    /// Start keeping pieces; they are dropped when the guard is.
+    pub fn begin() -> Guard {
+        BOOK.with(|book| *book.borrow_mut() = Book { active: true, ..Book::default() });
+        Guard
+    }
+
+    pub struct Guard;
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            BOOK.with(|book| *book.borrow_mut() = Book::default());
+        }
+    }
+
+    /// The parser read `code` between braces opening at `from - 1`.
+    pub fn read(code: &str, from: usize, origins: Origins) {
+        BOOK.with(|book| {
+            let mut book = book.borrow_mut();
+            if book.active {
+                book.read.push((code.to_string(), from, origins));
+            }
+        });
+    }
+
+    /// A stand-in for `code`, when it is a piece the parser read at or
+    /// after `offset`.
+    pub fn stand_in(code: &str, offset: usize) -> Option<TokenStream> {
+        BOOK.with(|book| {
+            let mut book = book.borrow_mut();
+            if !book.active {
+                return None;
+            }
+            let found = book
+                .read
+                .iter()
+                .filter(|(text, from, _)| text == code && *from >= offset)
+                .min_by_key(|(_, from, _)| *from)?
+                .2
+                .clone();
+            let number = book.given.len();
+            book.given.push((code.to_string(), found));
+            Some(TokenStream::from(TokenTree::Ident(Ident::new(&format!("{NAME}{number}"), Span::call_site()))))
+        })
+    }
+
+    /// `text` with every stand-in replaced by its piece, and where each
+    /// copied part of the source landed: (offset in the result, offset in
+    /// the source, length).
+    pub fn expand(text: &str) -> (String, Origins) {
+        let given = BOOK.with(|book| std::mem::take(&mut book.borrow_mut().given));
+        let mut placed = Vec::new();
+        let out = expanded(text, &given, &mut placed, 0);
+        BOOK.with(|book| book.borrow_mut().given = given);
+        (out, placed)
+    }
+
+    fn expanded(text: &str, given: &[(String, Origins)], placed: &mut Origins, depth: usize) -> String {
+        let mut out = String::with_capacity(text.len());
+        let mut rest = text;
+        while let Some(at) = rest.find(NAME) {
+            out.push_str(&rest[..at]);
+            let digits = rest[at + NAME.len()..].bytes().take_while(u8::is_ascii_digit).count();
+            let number: Option<usize> = rest[at + NAME.len()..at + NAME.len() + digits].parse().ok();
+            match number.and_then(|n| given.get(n)).filter(|_| depth < 64) {
+                Some((code, origins)) => {
+                    let base = out.len();
+                    let inner = expanded(code, given, &mut Vec::new(), depth + 1);
+                    // What the parts of `code` became once its own
+                    // stand-ins grew: each part moves by what the
+                    // stand-ins before it added.
+                    let mut grown: Vec<(usize, isize)> = Vec::new();
+                    let (mut from, mut shift) = (0usize, 0isize);
+                    while let Some(found) = code[from..].find(NAME) {
+                        let start = from + found;
+                        let digits = code[start + NAME.len()..].bytes().take_while(u8::is_ascii_digit).count();
+                        let end = start + NAME.len() + digits;
+                        let n: Option<usize> = code[start + NAME.len()..end].parse().ok();
+                        let length = n.and_then(|n| given.get(n)).map_or(end - start, |(c, _)| expanded(c, given, &mut Vec::new(), depth + 2).len());
+                        shift += length as isize - (end - start) as isize;
+                        grown.push((end, shift));
+                        from = end;
+                    }
+                    for &(inside, source, length) in origins {
+                        let moved = grown.iter().rev().find(|(end, _)| *end <= inside).map_or(0, |(_, s)| *s);
+                        placed.push(((base as isize + inside as isize + moved) as usize, source, length));
+                    }
+                    // The nested pieces place themselves too.
+                    let mut nested = Vec::new();
+                    expanded(code, given, &mut nested, depth + 1);
+                    placed.extend(nested.into_iter().map(|(at, source, length)| (base + at, source, length)));
+                    out.push_str(&inner);
+                    rest = &rest[at + NAME.len() + digits..];
+                }
+                None => {
+                    out.push_str(&rest[at..at + NAME.len()]);
+                    rest = &rest[at + NAME.len()..];
+                }
+            }
+        }
+        out.push_str(rest);
+        out
+    }
 }
 
 fn unknown_tag(tag: &TagNode) -> CompileError {

@@ -35,16 +35,35 @@ fn a_line_nothing_touched_keeps_its_columns() {
 }
 
 #[test]
-fn a_position_inside_a_jsx_region_has_no_equivalent() {
-    // The region starts at the `<` on line 4 and runs to line 8. Before
-    // the `<`, the line is the developer's own Rust; from there on, five
-    // lines of `.rsx` are one expression, and a column means nothing.
+fn inside_a_jsx_region_only_the_braced_rust_has_an_equivalent() {
+    // The region starts at the `<` on line 4 and runs to line 8: five
+    // lines of `.rsx` are one expression. The markup has no column there;
+    // the Rust between braces is copied as written, so it does.
     let map = map_of(PAGE);
     assert_eq!(map.to_generated_position(4, 5), Some((4, 5)), "`return`");
     assert_eq!(map.to_generated_position(4, 13), None, "the tag's name");
-    assert_eq!(map.to_generated_position(7, 10), None, "a child");
     assert_eq!(map.to_generated_position(8, 5), None, "the closing tag");
     assert_eq!(map.to_generated_position(9, 1), Some((9, 1)), "after it");
+    let at = map.to_generated_position(7, 10).expect("a child");
+    assert_eq!(map.to_rsx_position(at.0, at.1), Some((7, 10)));
+}
+
+#[test]
+fn every_run_is_the_same_text_in_both_files() {
+    // What makes a hover land on the word under the cursor.
+    let out = transpile(PAGE).expect("transpilable");
+    let line = |text: &str, n: usize| text.lines().nth(n - 1).unwrap_or("").chars().collect::<Vec<char>>();
+    assert!(out.map.segments().len() >= 3, "{:?}", out.map.segments());
+    for s in out.map.segments() {
+        let (a, b) = (line(PAGE, s.rsx.0), line(&out.rust, s.generated.0));
+        let written: String = a[s.rsx.1 - 1..s.rsx.1 - 1 + s.length].iter().collect();
+        let generated: String = b[s.generated.1 - 1..s.generated.1 - 1 + s.length].iter().collect();
+        assert_eq!(written, generated, "{s:?}");
+    }
+    // `n += 1` in the handler, a line promotion rebuilt: the `n` and the
+    // `+= 1` are still the developer's.
+    let handler = PAGE.lines().nth(4).unwrap().find("n +=").unwrap() + 1;
+    assert!(out.map.to_generated_position(5, handler).is_some());
 }
 
 #[test]

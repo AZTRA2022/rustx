@@ -47,7 +47,7 @@ fn an_attribute_is_passed_as_the_parameter_it_names() {
         "fn Row(label: String, count: u8) -> Element {\n    return <li>{label}</li>;\n}\nfn Page() -> Element {\n    return <ul><Row count={2} label={\"a\".to_string()} /></ul>;\n}",
     );
     assert!(
-        rust.contains("Row (\"a\" . to_string () , 2)"),
+        rust.contains("Row (\"a\".to_string() , 2)"),
         "got {rust}"
     );
 }
@@ -170,7 +170,7 @@ fn a_call_in_braces_to_a_component_of_this_file_is_an_instance_of_its_own() {
          fn Page() -> Element {\n    return <ul>{Row(\"a\".to_string())}</ul>;\n}",
     );
     assert!(rust.contains("component_at"), "got {rust}");
-    assert!(rust.contains("Row (\"a\" . to_string ())"), "got {rust}");
+    assert!(rust.contains("Row(\"a\".to_string())"), "got {rust}");
 }
 
 #[test]

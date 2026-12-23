@@ -79,16 +79,16 @@ pub fn tag_items(list_result: &str, uri: &str) -> String {
     let inside = &list_result[open + 1..close];
     let tag = format!(",\"__rustxUri\":\"{}\"", escape(uri));
 
-    let mut rebuilt = String::with_capacity(inside.len() + tag.len() * 4);
-    let mut at = 0;
-    for (start, end) in objects_in(inside) {
-        let _ = start;
-        rebuilt.push_str(&inside[at..end - 1]);
-        rebuilt.push_str(&tag);
-        rebuilt.push('}');
-        at = end;
-    }
-    rebuilt.push_str(&inside[at..]);
+    // The names the compiler makes up (`__r34042`, `__s`, `__v`) are in
+    // scope in the generated file and nowhere a developer can see: they
+    // are not offered.
+    let kept: Vec<String> = objects_in(inside)
+        .into_iter()
+        .map(|(start, end)| &inside[start..end])
+        .filter(|item| !item.contains("\"label\":\"__"))
+        .map(|item| format!("{}{tag}}}", &item[..item.len() - 1]))
+        .collect();
+    let rebuilt = kept.join(",");
 
     format!(
         "{}{rebuilt}{}",

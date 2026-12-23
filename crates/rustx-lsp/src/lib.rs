@@ -697,7 +697,12 @@ fn assist(
     // rebuilt for this one question, with the expression at its own
     // line and column — and then the position needs no translation at
     // all.
-    let picked = picked::file(source, &shadow.rust, asked_line, asked_character);
+    // The Rust between braces is copied as written, and the map knows
+    // where each run of it went: that answer needs no rebuilt file.
+    let on_a_run = shadow.map.segments().iter().any(|s| {
+        s.rsx.0 == asked_line && asked_character >= s.rsx.1 && asked_character <= s.rsx.1 + s.length
+    });
+    let picked = if on_a_run { None } else { picked::file(source, &shadow.rust, asked_line, asked_character) };
     if let Some(made) = picked {
         let answered = ask_about(server, method, shadow, &made, asked_line, asked_character);
         return shadow::back(
@@ -756,16 +761,28 @@ fn assist(
         line - 1,
         character - 1
     );
-    let Some(answer) = server.ask(method, &asked) else {
+    let mut answer = server.ask(method, &asked);
+    // `null` from a server still loading: once more with patience, as
+    // `ask_about` does.
+    if answer.as_deref().and_then(cut_result).unwrap_or("null") == "null" {
+        answer = server.ask_again(method, &asked).or(answer);
+    }
+    let Some(answer) = answer else {
         return empty.to_string();
     };
 
     // What came back is about the shadow; the editor is holding the
     // page. The two files have the same lines — a region puts back the
     // newlines its expression swallowed — so naming the page is the
-    // whole translation.
+    // whole translation, except on a run of braced Rust, whose columns
+    // (and, in a region, line) are the map's to give back. Only for an
+    // answer that names no file: a definition's lines are another file's.
     let result = cut_result(&answer).unwrap_or(empty);
-    shadow::back(result, uri, shadow, source)
+    let back = shadow::back(result, uri, shadow, source);
+    if on_a_run && matches!(method, "textDocument/hover" | "textDocument/completion" | "textDocument/signatureHelp") {
+        return picked::remapped(&back, line - 1, |l, c| shadow.map.to_rsx_position(l, c));
+    }
+    back
 }
 
 /// Ask `server` about `made` — a file built for this question — and put

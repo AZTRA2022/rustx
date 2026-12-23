@@ -11,10 +11,10 @@ fn rewrite_one(source: &str) -> String {
 #[test]
 fn the_declaration_becomes_a_cell_identified_by_its_place_in_the_code() {
     let rust = rewrite_one(COUNTER);
-    assert!(rust.contains("rustx_dom::state::cell"), "got {rust}");
-    assert!(rust.contains("Slot"), "got {rust}");
+    assert!(has(&rust, "rustx_dom::state::cell"), "got {rust}");
+    assert!(has(&rust, "Slot"), "got {rust}");
     assert!(
-        !rust.contains("let mut n = 0"),
+        !has(&rust, "let mut n = 0"),
         "the plain local survived: {rust}"
     );
 }
@@ -22,9 +22,9 @@ fn the_declaration_becomes_a_cell_identified_by_its_place_in_the_code() {
 #[test]
 fn a_compound_mutation_in_a_handler_becomes_an_update() {
     let rust = rewrite_one(COUNTER);
-    assert!(rust.contains("update"), "got {rust}");
+    assert!(has(&rust, "update"), "got {rust}");
     assert!(
-        !rust.contains("n += 1"),
+        !has(&rust, "n += 1"),
         "the raw mutation survived: {rust}"
     );
 }
@@ -33,8 +33,8 @@ fn a_compound_mutation_in_a_handler_becomes_an_update() {
 fn a_handler_closure_owns_its_handles() {
     // The handler outlives the render that built it, so it cannot borrow.
     let rust = rewrite_one(COUNTER);
-    assert!(rust.contains("move |"), "got {rust}");
-    assert!(rust.contains("clone"), "got {rust}");
+    assert!(has(&rust, "move |"), "got {rust}");
+    assert!(has(&rust, "clone"), "got {rust}");
 }
 
 #[test]
@@ -44,30 +44,30 @@ fn a_read_in_the_jsx_becomes_a_read_of_the_cell() {
     // `into_element` takes its argument by value, so handing it the
     // handle would move it.
     let rust = rewrite_one(COUNTER);
-    assert!(rust.contains("n . get ()"), "got {rust}");
+    assert!(has(&rust, "n . get ()"), "got {rust}");
 }
 
 #[test]
 fn the_same_cell_can_be_read_twice_in_one_tree() {
     let source = "fn C() -> Element {\n    let mut n = 0;\n    return <div onClick={|| n += 1}>{n}{n}</div>;\n}";
     let rust = rewrite_one(source);
-    assert_eq!(rust.matches("n . get ()").count(), 2, "got {rust}");
+    assert_eq!(count(&rust, "n . get ()"), 2, "got {rust}");
 }
 
 #[test]
 fn a_plain_assignment_becomes_a_set() {
     let source = "fn C() -> Element {\n    let mut n = 0;\n    return <button onClick={|| n = 5}>{n}</button>;\n}";
     let rust = rewrite_one(source);
-    assert!(rust.contains("set"), "got {rust}");
+    assert!(has(&rust, "set"), "got {rust}");
 }
 
 #[test]
 fn a_method_mutation_goes_through_update_not_through_a_copy() {
     let source = "fn C() -> Element {\n    let mut items: Vec<u8> = Vec::new();\n    return <button onClick={|| { items.push(1); }}>{items.len()}</button>;\n}";
     let rust = rewrite_one(source);
-    assert!(rust.contains("update"), "got {rust}");
+    assert!(has(&rust, "update"), "got {rust}");
     assert!(
-        !rust.contains("get () . push"),
+        !has(&rust, "get () . push"),
         "the push went to a copy: {rust}"
     );
 }
@@ -76,8 +76,8 @@ fn a_method_mutation_goes_through_update_not_through_a_copy() {
 fn an_untouched_component_is_left_exactly_as_it_was() {
     let source = "fn C() -> Element {\n    let title = \"hi\";\n    return <h1>{title}</h1>;\n}\n";
     let rust = rewrite_one(source);
-    assert!(!rust.contains("state::cell"), "got {rust}");
-    assert!(rust.contains("let title = \"hi\""), "got {rust}");
+    assert!(!has(&rust, "state::cell"), "got {rust}");
+    assert!(has(&rust, "let title = \"hi\""), "got {rust}");
 }
 
 #[test]
@@ -100,15 +100,15 @@ fn a_name_that_appears_in_interface_text_is_not_rewritten() {
     let source = "fn C() -> Element {\n    let mut count = 0;\n    return <div onClick={|| count += 1}><span className=\"count\">{count} count</span></div>;\n}";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains(r#""count""#),
+        has(&rust, r#""count""#),
         "the class name was rewritten: {rust}"
     );
     assert!(
-        !rust.contains("count.get() count"),
+        !has(&rust, "count.get() count"),
         "the sentence was rewritten: {rust}"
     );
     assert!(
-        rust.contains("count . get ()"),
+        has(&rust, "count . get ()"),
         "the real read was missed: {rust}"
     );
 }
@@ -117,7 +117,7 @@ fn a_name_that_appears_in_interface_text_is_not_rewritten() {
 fn a_name_inside_a_string_literal_is_left_alone() {
     let source = "fn C() -> Element {\n    let mut n = 0;\n    return <p title=\"n is here\" onClick={|| n += 1}>{n}</p>;\n}";
     let rust = rewrite_one(source);
-    assert!(rust.contains(r#""n is here""#), "got {rust}");
+    assert!(has(&rust, r#""n is here""#), "got {rust}");
 }
 
 #[test]
@@ -126,8 +126,8 @@ fn reading_and_writing_in_one_statement_does_not_corrupt_the_source() {
     // example. Two edits used to overlap and produce unparseable Rust.
     let source = "fn C() -> Element {\n    let mut n = 0;\n    return <button onClick={|| n = n + 1}>{n}</button>;\n}";
     let rust = rewrite_one(source);
-    assert!(!rust.contains(")() +"), "edits overlapped: {rust}");
-    assert!(rust.contains("n . set (n . get () + 1)"), "got {rust}");
+    assert!(!has(&rust, ")() +"), "edits overlapped: {rust}");
+    assert!(has(&rust, "n . set (n . get () + 1)"), "got {rust}");
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn a_shadowed_local_is_refused_rather_than_mangled() {
 fn an_assignment_whose_value_is_a_match_keeps_its_arms() {
     let source = "fn C() -> Element {\n    let mut n = 0;\n    return <p onClick={|| n = match n { 0 => 1, _ => 0 }}>{n}</p>;\n}";
     let rust = rewrite_one(source);
-    assert!(!rust.contains("=> 0 } }}"), "the match leaked out: {rust}");
+    assert!(!has(&rust, "=> 0 } }}"), "the match leaked out: {rust}");
 }
 
 #[test]
@@ -152,10 +152,10 @@ fn a_mutation_inside_a_nested_closure_keeps_its_punctuation() {
     let source = "fn C() -> Element {\n    let mut n = 0;\n    return <p onClick={|| { [1].iter().for_each(|x| n += x); }}>{n}</p>;\n}";
     let rust = rewrite_one(source);
     assert!(
-        !rust.contains("; })"),
+        !has(&rust, "; })"),
         "the `)` and `;` were swapped: {rust}"
     );
-    assert!(rust.contains("* __v += x)"), "got {rust}");
+    assert!(has(&rust, "* __v += x)"), "got {rust}");
 }
 
 #[test]
@@ -166,7 +166,7 @@ fn a_field_assignment_is_recognised_or_refused_but_never_ignored() {
     let source = "fn C() -> Element {\n    let mut p = Point::new();\n    return <p onClick={|| p.x = 1}>{p.x}</p>;\n}";
     match transpile(source) {
         Ok(out) => assert!(
-            out.rust.contains("update"),
+            has(&out.rust, "update"),
             "silently ignored: {}",
             out.rust
         ),
@@ -187,13 +187,13 @@ fn a_method_mutation_that_is_the_whole_handler_still_goes_through_update() {
     // and does nothing, and a list that never reordered on screen.
     let source = "fn C() -> Element {\n    let mut items: Vec<u8> = Vec::new();\n    return <button onClick={move |_| items.push(1)}>{items.len()}</button>;\n}";
     let rust = rewrite_one(source);
-    assert!(rust.contains("update"), "got {rust}");
+    assert!(has(&rust, "update"), "got {rust}");
     assert!(
-        !rust.contains("get().push"),
+        !has(&rust, "get().push"),
         "the push went to a copy: {rust}"
     );
     assert!(
-        !rust.contains("get () . push"),
+        !has(&rust, "get () . push"),
         "the push went to a copy: {rust}"
     );
 }
@@ -202,9 +202,9 @@ fn a_method_mutation_that_is_the_whole_handler_still_goes_through_update() {
 fn a_method_mutation_alone_in_a_braced_handler_goes_through_update() {
     let source = "fn C() -> Element {\n    let mut items: Vec<u8> = Vec::new();\n    return <button onClick={move |_| { items.push(1) }}>{items.len()}</button>;\n}";
     let rust = rewrite_one(source);
-    assert!(rust.contains("update"), "got {rust}");
+    assert!(has(&rust, "update"), "got {rust}");
     assert!(
-        !rust.contains("get () . push"),
+        !has(&rust, "get () . push"),
         "the push went to a copy: {rust}"
     );
 }
@@ -221,7 +221,7 @@ fn a_let_mut_nothing_writes_to_warns_about_nothing() {
     let source = "fn Page() -> Element {\n    let mut x = 0;\n    return <p>{x}</p>;\n}\n";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("allow (unused_mut)") || rust.contains("allow(unused_mut)"),
+        has(&rust, "allow (unused_mut)") || has(&rust, "allow(unused_mut)"),
         "got {rust}"
     );
 }
@@ -235,7 +235,7 @@ fn a_write_in_an_async_block_promotes_the_local() {
         "fn C() -> Element {\n    let mut n = 0;\n    task(async move { n += 1; });\n    return <p>{n}</p>;\n}",
     );
     assert!(
-        rust.contains("rustx_dom::state::cell"),
+        has(&rust, "rustx_dom::state::cell"),
         "the local stayed a plain local: {rust}"
     );
 }
@@ -248,14 +248,14 @@ fn a_write_in_an_async_block_goes_through_the_remote() {
     let rust = rewrite_one(
         "fn C() -> Element {\n    let mut n = 0;\n    task(async move { n += 1; });\n    return <p>{n}</p>;\n}",
     );
-    assert!(rust.contains("n.remote_until(&__cancel)"), "got {rust}");
-    assert!(rust.contains("spawn_future"), "got {rust}");
+    assert!(has(&rust, "n.remote_until(&__cancel)"), "got {rust}");
+    assert!(has(&rust, "spawn_future"), "got {rust}");
     assert!(
-        rust.contains("n.update("),
+        has(&rust, "n.update("),
         "the write did not become an update: {rust}"
     );
     assert!(
-        !rust.contains("n += 1"),
+        !has(&rust, "n += 1"),
         "a bare write to state survived into the future: {rust}"
     );
 }
@@ -268,10 +268,10 @@ fn a_shared_value_written_in_an_async_block_is_bound_before_the_block() {
         "let mut rows = 0;\n\nfn C() -> Element {\n    task(async move { rows += 1; });\n    return <p>{rows}</p>;\n}",
     );
     assert!(
-        rust.contains("rustx_dom::store::shared(\"rows\", || 0).remote_until(&__cancel)"),
+        has(&rust, "rustx_dom::store::shared(\"rows\", || 0).remote_until(&__cancel)"),
         "got {rust}"
     );
-    assert!(rust.contains("rows.update("), "got {rust}");
+    assert!(has(&rust, "rows.update("), "got {rust}");
 }
 
 #[test]
@@ -312,7 +312,7 @@ fn a_write_with_no_semicolon_in_an_async_block_is_a_write_and_not_a_read() {
     let rust = rewrite_one(
         "let mut rows = Vec::<u32>::new();\n\nfn C() -> Element {\n    task(async move { rows.push(1) });\n    return <p>{rows.len()}</p>;\n}",
     );
-    assert!(rust.contains("rows.update("), "got {rust}");
+    assert!(has(&rust, "rows.update("), "got {rust}");
 }
 
 #[test]
@@ -326,14 +326,14 @@ fn a_write_in_an_async_block_leaves_what_it_used_borrowable_afterwards() {
         "let mut lignes = Vec::<String>::new();\n\nfn C() -> Element {\n    task(async move { let r = charger().await; lignes.push(r.clone()); journal(&r); });\n    return <p>{lignes.len()}</p>;\n}",
     );
     assert!(
-        rust.contains("let __a0 = r.clone();"),
+        has(&rust, "let __a0 = r.clone();"),
         "the argument was not bound before the closure: {rust}"
     );
     assert!(
-        rust.contains("__v.push(__a0)"),
+        has(&rust, "__v.push(__a0)"),
         "the closure did not take the binding: {rust}"
     );
-    assert!(rust.contains("journal(&r)"), "got {rust}");
+    assert!(has(&rust, "journal(&r)"), "got {rust}");
 }
 
 #[test]
@@ -343,9 +343,9 @@ fn an_async_task_binds_a_token_its_writes_are_refused_by() {
     let rust = rewrite_one(
         "let mut rows = Vec::<u32>::new();\n\nfn C() -> Element {\n    task(async move { rows.push(1); });\n    return <p>{rows.len()}</p>;\n}",
     );
-    assert!(rust.contains("Cancel::new()"), "got {rust}");
-    assert!(rust.contains(".remote_until(&"), "got {rust}");
-    assert!(rust.contains("spawn_future_until("), "got {rust}");
+    assert!(has(&rust, "Cancel::new()"), "got {rust}");
+    assert!(has(&rust, ".remote_until(&"), "got {rust}");
+    assert!(has(&rust, "spawn_future_until("), "got {rust}");
 }
 
 // --- Anything a crate's macro writes, inside a page -----------------
@@ -362,11 +362,11 @@ fn a_macro_with_a_brace_body_inside_an_async_block_is_left_alone() {
     let source = "let mut n = 0;\n\nfn C() -> Element {\n    task(async move {\n        rustx::tokio::select! {\n            _ = tick() => { n += 1; }\n            _ = stop() => {}\n        }\n    });\n    return <p>{n}</p>;\n}";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("select!"),
+        has(&rust, "select!"),
         "the macro call was mangled: {rust}"
     );
     assert!(
-        rust.contains("n.update("),
+        has(&rust, "n.update("),
         "the write inside an arm was missed: {rust}"
     );
     assert_eq!(
@@ -381,10 +381,10 @@ fn a_derive_and_an_attribute_in_a_page_survive() {
     let source = "#[derive(Debug, Clone, PartialEq)]\npub struct Point {\n    pub at: f64,\n}\n\n#[allow(dead_code)]\nfn aside() -> u8 { 1 }\n\nfn C() -> Element {\n    return <p>ok</p>;\n}";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("#[derive(Debug, Clone, PartialEq)]"),
+        has(&rust, "#[derive(Debug, Clone, PartialEq)]"),
         "got {rust}"
     );
-    assert!(rust.contains("#[allow(dead_code)]"), "got {rust}");
+    assert!(has(&rust, "#[allow(dead_code)]"), "got {rust}");
 }
 
 #[test]
@@ -393,8 +393,8 @@ fn a_macro_that_takes_braces_in_the_body_of_a_component_is_left_alone() {
     // whose body is a block — all before the `return`.
     let source = "fn C() -> Element {\n    let rows = vec![1, 2, 3];\n    let said = format!(\"{} rows\", rows.len());\n    let _held = matches!(rows.len(), 3);\n    return <p>{said}</p>;\n}";
     let rust = rewrite_one(source);
-    assert!(rust.contains("vec![1, 2, 3]"), "got {rust}");
-    assert!(rust.contains("format!(\"{} rows\""), "got {rust}");
+    assert!(has(&rust, "vec![1, 2, 3]"), "got {rust}");
+    assert!(has(&rust, "format!(\"{} rows\""), "got {rust}");
 }
 
 #[test]
@@ -403,8 +403,8 @@ fn an_applications_own_async_fn_is_awaited_from_a_page() {
     // Nothing about it is the framework's business — which is the claim.
     let source = "let mut charge = 0;\n\nfn C() -> Element {\n    task(async move {\n        let got = crate::charger().await;\n        charge += got;\n    });\n    return <p>{charge}</p>;\n}";
     let rust = rewrite_one(source);
-    assert!(rust.contains("crate::charger().await"), "got {rust}");
-    assert!(rust.contains("charge.update("), "got {rust}");
+    assert!(has(&rust, "crate::charger().await"), "got {rust}");
+    assert!(has(&rust, "charge.update("), "got {rust}");
 }
 
 #[test]
@@ -416,15 +416,15 @@ fn a_bare_async_block_in_a_component_is_a_task() {
     let source = "let mut n = 0;\n\nfn C() -> Element {\n    async move {\n        n += 1;\n    };\n    return <p>{n}</p>;\n}";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("spawn_future_until("),
+        has(&rust, "spawn_future_until("),
         "the block was not spawned: {rust}"
     );
     assert!(
-        rust.contains(".remote_until(&__cancel)"),
+        has(&rust, ".remote_until(&__cancel)"),
         "no handle was built for it: {rust}"
     );
     assert!(
-        rust.contains("n.update("),
+        has(&rust, "n.update("),
         "the write inside it was missed: {rust}"
     );
     assert_eq!(
@@ -442,10 +442,10 @@ fn an_async_block_that_is_a_value_is_left_alone() {
     let source = "fn C() -> Element {\n    let held = async { 1u8 };\n    let _ = held;\n    return <p>ok</p>;\n}";
     let rust = rewrite_one(source);
     assert!(
-        !rust.contains("spawn_future"),
+        !has(&rust, "spawn_future"),
         "a future the component holds was spawned behind its back: {rust}"
     );
-    assert!(rust.contains("let held = async { 1u8 };"), "got {rust}");
+    assert!(has(&rust, "let held = async { 1u8 };"), "got {rust}");
 }
 
 #[test]
@@ -453,7 +453,7 @@ fn an_async_block_passed_to_something_is_left_alone() {
     let source = "fn C() -> Element {\n    let _ = taken(async { 1u8 });\n    return <p>ok</p>;\n}";
     let rust = rewrite_one(source);
     assert!(
-        !rust.contains("spawn_future"),
+        !has(&rust, "spawn_future"),
         "an argument was spawned: {rust}"
     );
 }
@@ -463,7 +463,7 @@ fn task_around_an_async_block_still_means_the_same_thing() {
     // The explicit form keeps working, and spawns once -- not twice.
     let source = "let mut n = 0;\n\nfn C() -> Element {\n    task(async move {\n        n += 1;\n    });\n    return <p>{n}</p>;\n}";
     let rust = rewrite_one(source);
-    assert_eq!(rust.matches("spawn_future_until(").count(), 1, "got {rust}");
+    assert_eq!(count(&rust, "spawn_future_until("), 1, "got {rust}");
 }
 
 #[test]
@@ -473,7 +473,7 @@ fn a_bare_async_block_behind_a_comment_is_still_a_statement() {
     // block look like the middle of an expression.
     let source = "let mut n = 0;\n\nfn C() -> Element {\n    // What this does, and the url \"http://example\" in it.\n    async move {\n        n += 1;\n    };\n    return <p>{n}</p>;\n}";
     let rust = rewrite_one(source);
-    assert!(rust.contains("spawn_future_until("), "got {rust}");
+    assert!(has(&rust, "spawn_future_until("), "got {rust}");
 }
 
 #[test]
@@ -486,15 +486,15 @@ fn an_await_before_the_return_does_not_block_the_render() {
         "fn C() -> Element {\n    let greeting = fetch().await;\n    return <p>{greeting}</p>;\n}";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("rustx_engine::task::awaited("),
+        has(&rust, "rustx_engine::task::awaited("),
         "the await was left on the render thread: {rust}"
     );
-    assert!(rust.contains("let Some(greeting)"), "got {rust}");
+    assert!(has(&rust, "let Some(greeting)"), "got {rust}");
     assert!(
-        rust.contains("else { return Element::Empty; }"),
+        has(&rust, "else { return Element::Empty; }"),
         "got {rust}"
     );
-    assert!(rust.contains("fetch()"), "the expression was lost: {rust}");
+    assert!(has(&rust, "fetch()"), "the expression was lost: {rust}");
     // The future is built on the render thread and handed over to be
     // awaited elsewhere; the component itself stayed synchronous. With
     // nothing written after the `.await` the future is handed over as
@@ -504,11 +504,11 @@ fn an_await_before_the_return_does_not_block_the_render() {
     // edit. The block comes back as soon as there is a tail to run on
     // the answer, which the next test checks.
     assert!(
-        rust.contains("fetch() })"),
+        has(&rust, "fetch() })"),
         "the future was not handed over as it is: {rust}"
     );
     assert!(
-        !rust.contains("async move { __work.await }"),
+        !has(&rust, "async move { __work.await }"),
         "nothing follows the await, so the block is redundant: {rust}"
     );
     assert_eq!(
@@ -522,7 +522,7 @@ fn an_await_before_the_return_does_not_block_the_render() {
 fn an_awaited_value_that_is_mutable_stays_mutable() {
     let source = "fn C() -> Element {\n    let mut rows = load().await;\n    rows.push(1);\n    return <p>{rows.len()}</p>;\n}";
     let rust = rewrite_one(source);
-    assert!(rust.contains("let Some(mut rows)"), "got {rust}");
+    assert!(has(&rust, "let Some(mut rows)"), "got {rust}");
 }
 
 #[test]
@@ -531,7 +531,7 @@ fn an_awaited_value_keeps_the_type_it_was_written_with() {
         "fn C() -> Element {\n    let name: String = ask().await;\n    return <p>{name}</p>;\n}";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("let Some(name): Option<String>"),
+        has(&rust, "let Some(name): Option<String>"),
         "got {rust}"
     );
 }
@@ -543,18 +543,18 @@ fn an_awaited_expression_can_read_state() {
     let source = "let mut id = 0;\n\nfn C() -> Element {\n    let got = fetch(id).await;\n    return <p onClick={move |_| id += 1}>{got}</p>;\n}";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("fetch(id.get())"),
+        has(&rust, "fetch(id.get())"),
         "the read was missed: {rust}"
     );
-    assert!(rust.contains("rustx_engine::task::awaited("), "got {rust}");
+    assert!(has(&rust, "rustx_engine::task::awaited("), "got {rust}");
 }
 
 #[test]
 fn an_await_inside_an_async_block_is_left_alone() {
     let source = "let mut n = 0;\n\nfn C() -> Element {\n    async move {\n        tick().await;\n        n += 1;\n    };\n    return <p>{n}</p>;\n}";
     let rust = rewrite_one(source);
-    assert!(rust.contains("tick().await"), "got {rust}");
-    assert!(!rust.contains("task::awaited("), "got {rust}");
+    assert!(has(&rust, "tick().await"), "got {rust}");
+    assert!(!has(&rust, "task::awaited("), "got {rust}");
 }
 
 #[test]
@@ -579,10 +579,10 @@ fn work_after_the_await_goes_with_it() {
 }";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("async move { __work.await.unwrap_or_default() }"),
+        has(&rust, "async move { __work.await.unwrap_or_default() }"),
         "got {rust}"
     );
-    assert!(rust.contains("let Some(texte)"), "got {rust}");
+    assert!(has(&rust, "let Some(texte)"), "got {rust}");
     assert_eq!(
         rust.matches('\n').count(),
         source.matches('\n').count(),
@@ -631,7 +631,7 @@ fn C() -> Element {
     return <p>{n}</p>;
 }";
     let rust = rewrite_one(source);
-    assert!(rust.contains("spawn_future_until("), "got {rust}");
+    assert!(has(&rust, "spawn_future_until("), "got {rust}");
 }
 
 #[test]
@@ -675,11 +675,11 @@ fn Page() -> Element {
 }";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("reach_until(&__cancel)"),
+        has(&rust, "reach_until(&__cancel)"),
         "the block did not ask for a handle it can read: {rust}"
     );
     assert!(
-        rust.contains("clicks.get()"),
+        has(&rust, "clicks.get()"),
         "the read was not rewritten: {rust}"
     );
     assert_eq!(
@@ -704,11 +704,11 @@ fn Page() -> Element {
 }";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("remote_until(&__cancel)"),
+        has(&rust, "remote_until(&__cancel)"),
         "a writing block changed handle: {rust}"
     );
     assert!(
-        !rust.contains("reach_until"),
+        !has(&rust, "reach_until"),
         "a writing block asked to read: {rust}"
     );
 }
@@ -755,7 +755,7 @@ fn an_assignment_in_a_match_arm_stops_at_the_arm_and_not_at_the_next_one() {
         .expect("a match in a handler is ordinary Rust")
         .rust;
     assert!(
-        rust.contains("set"),
+        has(&rust, "set"),
         "neither arm was rewritten into a write: {rust}"
     );
     // The arms keep their arrows, so what is asserted is the thing that
@@ -777,7 +777,7 @@ fn an_assignment_in_an_argument_list_stops_at_the_comma() {
         }}>x</button>;\n}\n";
 
     let rust = transpile(source).expect("transpilable").rust;
-    assert!(rust.contains("set"), "the write was not rewritten: {rust}");
+    assert!(has(&rust, "set"), "the write was not rewritten: {rust}");
 }
 
 #[test]
@@ -801,11 +801,11 @@ fn a_name_in_a_comment_inside_an_async_block_is_left_alone() {
 
     let rust = transpile(source).expect("transpilable").rust;
     assert!(
-        rust.contains("Ce que `compteur` vaut"),
+        has(&rust, "Ce que `compteur` vaut"),
         "the comment was rewritten: {rust}"
     );
     assert!(
-        rust.contains("\"compteur\""),
+        has(&rust, "\"compteur\""),
         "the string literal was rewritten: {rust}"
     );
 }
@@ -825,11 +825,11 @@ fn a_method_of_that_name_on_something_else_is_not_a_read_of_the_state() {
 
     let rust = transpile(source).expect("transpilable").rust;
     assert!(
-        rust.contains("dit.set") || rust.contains("dit . set"),
+        has(&rust, "dit.set") || has(&rust, "dit . set"),
         "the write was not rewritten: {rust}"
     );
     assert!(
-        !rust.contains("dit.get()()") && !rust.contains("dit . get () ()"),
+        !has(&rust, "dit.get()()") && !has(&rust, "dit . get () ()"),
         "a method name was read as the state: {rust}"
     );
 }
@@ -846,7 +846,7 @@ fn a_name_after_a_range_is_still_a_read() {
 
     let rust = transpile(source).expect("transpilable").rust;
     assert!(
-        rust.contains("0 .. combien . get ()") || rust.contains("0..combien.get()"),
+        has(&rust, "0 .. combien . get ()") || has(&rust, "0..combien.get()"),
         "a read at the end of a range was dropped: {rust}"
     );
 }
@@ -878,16 +878,16 @@ fn a_local_of_the_async_block_belongs_to_the_future() {
         .expect("a local of the block is not state")
         .rust;
     assert!(
-        rust.contains("let mut dernier_vu = String::new()"),
+        has(&rust, "let mut dernier_vu = String::new()"),
         "the block's own local was promoted: {rust}"
     );
     assert!(
-        !rust.contains("shared(\"dernier_vu\"") && !rust.contains("dernier_vu.set"),
+        !has(&rust, "shared(\"dernier_vu\"") && !has(&rust, "dernier_vu.set"),
         "the block's own local became state: {rust}"
     );
     // And the page's value, which the block really does read, still is.
     assert!(
-        rust.contains("terme.get()"),
+        has(&rust, "terme.get()"),
         "the page's value stopped being read where it is: {rust}"
     );
 }
@@ -903,11 +903,11 @@ fn a_local_of_a_handler_belongs_to_the_handler() {
 
     let rust = transpile(source).expect("transpilable").rust;
     assert!(
-        rust.contains("let mut pas = 0"),
+        has(&rust, "let mut pas = 0"),
         "the handler's own local was promoted: {rust}"
     );
     assert!(
-        rust.contains("total.update") || rust.contains("total . update"),
+        has(&rust, "total.update") || has(&rust, "total . update"),
         "the component's own state stopped being written: {rust}"
     );
 }
@@ -926,7 +926,7 @@ fn an_inline_capture_of_a_format_string_reads_the_value() {
 
     let rust = transpile(source).expect("transpilable").rust;
     assert!(
-        rust.contains("clics = clics.get()"),
+        has(&rust, "clics = clics.get()"),
         "the capture was left reading the handle: {rust}"
     );
     assert!(
@@ -949,11 +949,11 @@ fn an_inline_capture_in_an_async_block_reads_the_page() {
 
     let rust = transpile(source).expect("transpilable").rust;
     assert!(
-        rust.contains("clics = clics.get()"),
+        has(&rust, "clics = clics.get()"),
         "the capture never reached the page value: {rust}"
     );
     assert!(
-        rust.contains("reach_until"),
+        has(&rust, "reach_until"),
         "the block was not given a handle that reads: {rust}"
     );
 }
@@ -970,11 +970,11 @@ fn a_capture_of_something_else_is_left_alone() {
 
     let rust = transpile(source).expect("transpilable").rust;
     assert!(
-        !rust.contains("nom = nom.get()"),
+        !has(&rust, "nom = nom.get()"),
         "a plain local was touched: {rust}"
     );
     assert!(
-        rust.contains("clics = clics.get()"),
+        has(&rust, "clics = clics.get()"),
         "the state was not read: {rust}"
     );
 }
@@ -989,7 +989,7 @@ fn an_escaped_brace_is_not_a_capture() {
     let rust = transpile(source).expect("transpilable").rust;
     // One capture, so one argument — the escaped pair is text.
     assert_eq!(
-        rust.matches("clics = clics.get()").count(),
+        count(&rust, "clics = clics.get()"),
         1,
         "an escaped brace was counted as a capture: {rust}"
     );
@@ -1006,7 +1006,7 @@ fn a_macro_that_is_not_a_format_is_left_alone() {
 
     let rust = transpile(source).expect("transpilable").rust;
     assert!(
-        !rust.contains("clics = clics.get()"),
+        !has(&rust, "clics = clics.get()"),
         "an argument was appended to a macro that takes none: {rust}"
     );
 }
@@ -1022,7 +1022,7 @@ fn a_method_that_gives_something_back_still_leaves_the_closure_at_nothing() {
          return <button onClick={move |_| battements.remove(0)}>x</button>;\n}\n";
     let rust = rewrite_one(source);
     assert!(
-        rust.contains("{ __v . remove (0) ; }") || rust.contains("{ __v.remove(0); }"),
+        has(&rust, "{ __v . remove (0) ; }") || has(&rust, "{ __v.remove(0); }"),
         "the closure's body should be a statement: {rust}"
     );
 }
@@ -1050,7 +1050,7 @@ fn in_an_async_block(body: &str) -> String {
 }
 
 fn pushes_into_the_state(rust: &str) -> bool {
-    rust.contains("rows.update") && !rust.contains("rows.get().push")
+    has(&rust, "rows.update") && !has(&rust, "rows.get().push")
 }
 
 #[test]
@@ -1102,7 +1102,7 @@ fn a_comment_before_a_read_leaves_it_a_read() {
         "        // how many are there\n        let how_many = rows.len();\n        seconds = how_many as u32;",
     ));
     assert!(
-        !rust.contains("rows.update"),
+        !has(&rust, "rows.update"),
         "a read became a write: {rust}"
     );
 }
@@ -1221,12 +1221,12 @@ fn a_handler_that_only_reads_a_page_value_still_owns_its_handle() {
     let source = "let mut names: Vec<String> = Vec::new();\n\nfn C() -> Element {\n    return <div>\n        <button onClick={move |_| { show(names.len()); }}>a</button>\n        <button onClick={move |_| { show(names.len() + 1); }}>b</button>\n    </div>;\n}\n\nfn show(_n: usize) {}\n";
     let rust = rewrite_one(source);
     assert_eq!(
-        rust.matches("let names = names . clone ()").count(),
+        count(&rust, "let names = names . clone ()"),
         2,
         "each handler needs its own handle: {rust}"
     );
     assert_eq!(
-        rust.matches("names . get () . len ()").count(),
+        count(&rust, "names . get () . len ()"),
         2,
         "both reads still go through the store: {rust}"
     );
@@ -1236,9 +1236,9 @@ fn a_handler_that_only_reads_a_page_value_still_owns_its_handle() {
 fn a_page_value_read_in_a_handler_and_on_the_screen_is_read_once_in_each() {
     let source = "let mut n: usize = 0;\n\nfn C() -> Element {\n    return <button onClick={move |_| { show(n); }}>{n}</button>;\n}\n\nfn show(_n: usize) {}\n";
     let rust = rewrite_one(source);
-    assert_eq!(rust.matches("n . get ()").count(), 2, "got {rust}");
+    assert_eq!(count(&rust, "n . get ()"), 2, "got {rust}");
     assert_eq!(
-        rust.matches("let n = n . clone ()").count(),
+        count(&rust, "let n = n . clone ()"),
         1,
         "got {rust}"
     );
@@ -1249,10 +1249,10 @@ fn a_task_started_by_a_handler_writes_through_remote_handles_and_is_held_by_the_
     let rust = rewrite_one(
         "fn Saver() -> Element {\n    let mut said = String::new();\n    return <button onClick={move |_| {\n        task(async move {\n            said = \"saved\".to_string();\n        });\n    }}>{said.clone()}</button>;\n}\n",
     );
-    assert!(rust.contains("__bag"), "{rust}");
-    assert!(rust.contains("spawn_future_until"), "{rust}");
-    assert!(rust.contains("remote_until"), "{rust}");
-    assert!(!rust.contains("task ("), "the call survived: {rust}");
+    assert!(has(&rust, "__bag"), "{rust}");
+    assert!(has(&rust, "spawn_future_until"), "{rust}");
+    assert!(has(&rust, "remote_until"), "{rust}");
+    assert!(!has(&rust, "task ("), "the call survived: {rust}");
 }
 
 #[test]
@@ -1260,8 +1260,8 @@ fn a_task_in_a_handler_that_reads_a_local_first_is_still_a_task() {
     let rust = rewrite_one(
         "let mut said: String = String::new();\nlet mut secret: String = String::new();\nfn Saver() -> Element {\n    return <button onClick={move |_| {\n        let kept = secret.clone();\n        task(async move {\n            said = kept;\n        });\n    }}>{said.clone()}</button>;\n}\n",
     );
-    assert!(!rust.contains("task ("), "the call survived: {rust}");
-    assert!(rust.contains("__bag"), "{rust}");
+    assert!(!has(&rust, "task ("), "the call survived: {rust}");
+    assert!(has(&rust, "__bag"), "{rust}");
 }
 
 #[test]
@@ -1303,7 +1303,7 @@ fn Page() -> Element {
 "#;
     let rust = rewrite_one(source).replace(" . ", ".").replace(" (", "(");
     assert!(
-        !rust.contains("busy.get() = true"),
+        !has(&rust, "busy.get() = true"),
         "a write became a read:\n{rust}"
     );
 }
@@ -1315,16 +1315,16 @@ const FIELDS: &str = "#[derive(Clone)]\nstruct Store { level: i32, name: String 
 fn reading_a_field_of_a_page_value_copies_the_field_and_not_the_whole_value() {
     let rust = rewrite_one(FIELDS);
     assert!(
-        rust.contains("with (| __s | __s . level . clone ())")
-            || rust.contains("with(|__s| __s.level.clone())"),
+        has(&rust, "with (| __s | __s . level . clone ())")
+            || has(&rust, "with(|__s| __s.level.clone())"),
         "{rust}"
     );
     assert!(
-        rust.contains("__s . name . clone ()") || rust.contains("__s.name.clone()"),
+        has(&rust, "__s . name . clone ()") || has(&rust, "__s.name.clone()"),
         "{rust}"
     );
     assert!(
-        !rust.contains("store . get () . level") && !rust.contains("store.get().level"),
+        !has(&rust, "store . get () . level") && !has(&rust, "store.get().level"),
         "the whole value was still copied: {rust}"
     );
 }
@@ -1334,9 +1334,9 @@ fn a_method_called_on_a_page_value_still_reads_the_whole_value() {
     let rust = rewrite_one(
         "#[derive(Clone)]\nstruct S { a: i32 }\nimpl S { fn double(&self) -> i32 { self.a * 2 } }\nlet mut s: S = S { a: 1 };\n\nfn Page() -> Element {\n    let d = s.double();\n    return <div>{d}</div>;\n}\n",
     );
-    assert!(rust.contains("get ()") || rust.contains("get()"), "{rust}");
+    assert!(has(&rust, "get ()") || has(&rust, "get()"), "{rust}");
     assert!(
-        !rust.contains("__s . double") && !rust.contains("__s.double"),
+        !has(&rust, "__s . double") && !has(&rust, "__s.double"),
         "a method is not a field: {rust}"
     );
 }
@@ -1366,10 +1366,10 @@ fn a_method_that_takes_mut_self_is_called_through_the_cell_not_on_a_copy() {
     let rust = rewrite_one(
         "#[derive(Clone)]\nstruct Store { level: i32 }\nlet mut store: Store = Store { level: 1 };\n\nfn Page() -> Element {\n    return <button onClick={move |_| { let said = store.bump_and_report(2); drop(said); }}>go</button>;\n}\n",
     );
-    assert!(rust.contains("update_with"), "{rust}");
+    assert!(has(&rust, "update_with"), "{rust}");
     assert!(
-        !rust.contains("store.get().bump_and_report")
-            && !rust.contains("store . get () . bump_and_report"),
+        !has(&rust, "store.get().bump_and_report")
+            && !has(&rust, "store . get () . bump_and_report"),
         "{rust}"
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -1382,12 +1382,12 @@ fn an_assignment_that_reads_the_value_it_writes_reads_a_snapshot_taken_before() 
         "#[derive(Clone)]\nstruct S { open: bool }\nlet mut s: S = S { open: false };\n\nfn Page() -> Element {\n    return <button onClick={move |_| s.open = !s.open}>go</button>;\n}\n",
     );
     assert!(
-        rust.contains("let __r = s . get ()") || rust.contains("let __r = s.get()"),
+        has(&rust, "let __r = s . get ()") || has(&rust, "let __r = s.get()"),
         "{rust}"
     );
     assert!(
-        !rust.contains("update (| __v | { __v . open = ! s . get ()")
-            && !rust.contains("update(|__v| { __v.open = !s.get()"),
+        !has(&rust, "update (| __v | { __v . open = ! s . get ()")
+            && !has(&rust, "update(|__v| { __v.open = !s.get()"),
         "the read is still inside the write borrow: {rust}"
     );
     let compound = rewrite_one(
@@ -1397,4 +1397,17 @@ fn an_assignment_that_reads_the_value_it_writes_reads_a_snapshot_taken_before() 
         compound.contains("let __a0 = ") && compound.contains("__a0"),
         "{compound}"
     );
+}
+
+/// Whether `piece` is in `rust`, spacing aside: Rust between braces is
+/// copied as written, and what the compiler adds prints as tokens.
+fn has(rust: &str, piece: &str) -> bool {
+    let squash = |text: &str| text.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    squash(rust).contains(&squash(piece))
+}
+
+/// How many times `piece` is in `rust`, spacing aside.
+fn count(rust: &str, piece: &str) -> usize {
+    let squash = |text: &str| text.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    squash(rust).matches(&squash(piece)).count()
 }
