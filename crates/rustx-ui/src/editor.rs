@@ -97,6 +97,36 @@ impl Block {
         self.len() == 0
     }
 
+    /// The block as HTML (`<p>…</p>`, `<li>…</li>`…), without the list
+    /// around it: `join_html` puts the lists.
+    pub fn to_html(&self) -> String {
+        let tag = match self.kind {
+            BlockKind::Paragraph => "p".to_string(),
+            BlockKind::Heading(n) => format!("h{}", n.clamp(1, 6)),
+            BlockKind::Bullet | BlockKind::Ordered => "li".to_string(),
+            BlockKind::Quote => "blockquote".to_string(),
+            BlockKind::Code => "pre".to_string(),
+        };
+        let mut out = format!("<{tag}>");
+        for s in &self.spans {
+            let mut close = String::new();
+            if let Some(href) = &s.marks.link {
+                out.push_str(&format!("<a href=\"{}\">", escape(href)));
+                close.insert_str(0, "</a>");
+            }
+            for (on, t) in [(s.marks.bold, "strong"), (s.marks.italic, "em"), (s.marks.underline, "u"), (s.marks.code, "code")] {
+                if on {
+                    out.push_str(&format!("<{t}>"));
+                    close.insert_str(0, &format!("</{t}>"));
+                }
+            }
+            out.push_str(&escape(&s.text));
+            out.push_str(&close);
+        }
+        out.push_str(&format!("</{tag}>"));
+        out
+    }
+
     /// Merge neighbours with the same marks; drop empty spans.
     fn normalize(&mut self) {
         let mut out: Vec<Span> = Vec::with_capacity(self.spans.len());
@@ -581,50 +611,8 @@ impl Editor {
     /// The document as HTML: `p`, `h1`–`h3`, `ul`/`ol` with `li`,
     /// `blockquote`, `pre`, and `strong`, `em`, `u`, `code`, `a`.
     pub fn to_html(&self) -> String {
-        let mut out = String::new();
-        let mut list: Option<BlockKind> = None;
-        for b in &self.blocks {
-            let in_list = matches!(b.kind, BlockKind::Bullet | BlockKind::Ordered).then_some(b.kind);
-            if list != in_list {
-                if let Some(l) = list {
-                    out.push_str(if l == BlockKind::Bullet { "</ul>" } else { "</ol>" });
-                }
-                if let Some(l) = in_list {
-                    out.push_str(if l == BlockKind::Bullet { "<ul>" } else { "<ol>" });
-                }
-                list = in_list;
-            }
-            let tag = match b.kind {
-                BlockKind::Paragraph => "p".to_string(),
-                BlockKind::Heading(n) => format!("h{}", n.clamp(1, 6)),
-                BlockKind::Bullet | BlockKind::Ordered => "li".to_string(),
-                BlockKind::Quote => "blockquote".to_string(),
-                BlockKind::Code => "pre".to_string(),
-            };
-            out.push_str(&format!("<{tag}>"));
-            for s in &b.spans {
-                let mut open = String::new();
-                let mut close = String::new();
-                if let Some(href) = &s.marks.link {
-                    open.push_str(&format!("<a href=\"{}\">", escape(href)));
-                    close.insert_str(0, "</a>");
-                }
-                for (on, t) in [(s.marks.bold, "strong"), (s.marks.italic, "em"), (s.marks.underline, "u"), (s.marks.code, "code")] {
-                    if on {
-                        open.push_str(&format!("<{t}>"));
-                        close.insert_str(0, &format!("</{t}>"));
-                    }
-                }
-                out.push_str(&open);
-                out.push_str(&escape(&s.text));
-                out.push_str(&close);
-            }
-            out.push_str(&format!("</{tag}>"));
-        }
-        if let Some(l) = list {
-            out.push_str(if l == BlockKind::Bullet { "</ul>" } else { "</ol>" });
-        }
-        out
+        let parts: Vec<String> = self.blocks.iter().map(Block::to_html).collect();
+        join_html(self.blocks.iter().map(|b| b.kind).zip(parts.iter().map(String::as_str)))
     }
 
     /// A document from the HTML `to_html` writes (and simple HTML like it:
@@ -697,6 +685,36 @@ impl Editor {
         flush(&mut current, &mut blocks);
         Editor::new(blocks)
     }
+}
+
+/// Blocks' HTML (from `Block::to_html`) in one document, list items in
+/// their `ul` or `ol`.
+pub fn join_html<'a>(blocks: impl Iterator<Item = (BlockKind, &'a str)>) -> String {
+    let mut out = String::new();
+    let mut list: Option<BlockKind> = None;
+    let tag = |l: BlockKind, open: bool| match (l == BlockKind::Bullet, open) {
+        (true, true) => "<ul>",
+        (true, false) => "</ul>",
+        (false, true) => "<ol>",
+        (false, false) => "</ol>",
+    };
+    for (kind, html) in blocks {
+        let in_list = matches!(kind, BlockKind::Bullet | BlockKind::Ordered).then_some(kind);
+        if list != in_list {
+            if let Some(l) = list {
+                out.push_str(tag(l, false));
+            }
+            if let Some(l) = in_list {
+                out.push_str(tag(l, true));
+            }
+            list = in_list;
+        }
+        out.push_str(html);
+    }
+    if let Some(l) = list {
+        out.push_str(tag(l, false));
+    }
+    out
 }
 
 fn escape(s: &str) -> String {

@@ -752,15 +752,16 @@ impl Engine {
         let (version, selection, preedit) = (r.editor.version, r.editor.selection, r.editor.preedit.clone());
         f(&mut r.editor);
         let changed = r.editor.version != version;
-        if changed {
-            r.html = r.editor.to_html();
-        }
-        let html = changed.then(|| r.html.clone());
         let moved = r.editor.selection != selection;
         let relaid = changed || r.editor.preedit != preedit;
         if relaid && self.view.rich_changed(node) {
             self.dirty.layout = true;
         }
+        // The HTML of the blocks laid out again, the rest as it was.
+        let html = changed.then(|| self.view.rich.get_mut(&node).map(|r| {
+            r.html = r.to_html();
+            r.html.clone()
+        })).flatten();
         if let Some(value) = html {
             self.send(node, "input", json!({ "value": value }));
         }

@@ -31,8 +31,10 @@ struct Laid {
     block: Block,
     preedit: Option<(usize, String)>,
     layout: parley::Layout<Ink>,
-    /// An ordered item's number, shaped.
-    number: Option<parley::Layout<Ink>>,
+    /// The block as HTML.
+    html: String,
+    /// An ordered item's number, and it shaped.
+    number: Option<(usize, parley::Layout<Ink>)>,
     /// Top of the block, and the text's left edge, in the editor's box.
     y: f64,
     x: f64,
@@ -47,6 +49,8 @@ pub struct Rich {
     pub seen: String,
     laid: Vec<Laid>,
     width: f32,
+    /// The editor's font size, family and color the blocks were shaped in.
+    base: Option<(u32, String, [u32; 4])>,
     pub height: f64,
 }
 
@@ -110,7 +114,7 @@ fn shape(fonts: &mut FontContext, layouts: &mut LayoutContext<Ink>, block: &Bloc
 
 impl Rich {
     pub fn new(html: &str) -> Rich {
-        Rich { editor: Editor::from_html(html), html: html.to_string(), seen: html.to_string(), laid: Vec::new(), width: 0.0, height: 0.0 }
+        Rich { editor: Editor::from_html(html), html: html.to_string(), seen: html.to_string(), laid: Vec::new(), width: 0.0, base: None, height: 0.0 }
     }
 
     pub fn width(&self) -> f32 {
@@ -132,38 +136,62 @@ impl Rich {
     /// shaped text. Returns the height.
     pub fn layout(&mut self, fonts: &mut FontContext, layouts: &mut LayoutContext<Ink>, base: &Inherited, width: f32) -> f64 {
         let size = base.font_size as f64;
+        let key = (base.font_size.to_bits(), base.font_family.clone(), base.color.components.map(f32::to_bits));
+        if (self.width - width).abs() >= 0.5 || self.base.as_ref() != Some(&key) {
+            self.laid.clear();
+            self.base = Some(key);
+        }
         let caret = self.editor.selection.focus;
-        let mut old: Vec<Option<Laid>> = std::mem::take(&mut self.laid).into_iter().map(Some).collect();
-        let same_width = (self.width - width).abs() < 0.5;
+        let preedit = |i: usize| self.editor.preedit.clone().filter(|_| caret.block == i).map(|p| (caret.offset, p));
+        let blocks = &self.editor.blocks;
+        // The blocks that did not change, from the start and from the end:
+        // only those between are shaped again.
+        let same = |l: &Laid, i: usize| l.block == blocks[i] && l.preedit == preedit(i);
+        let (old, new) = (self.laid.len(), blocks.len());
+        let mut a = 0;
+        while a < old.min(new) && same(&self.laid[a], a) {
+            a += 1;
+        }
+        let mut b = 0;
+        while b < old.min(new) - a && same(&self.laid[old - 1 - b], new - 1 - b) {
+            b += 1;
+        }
+        let fresh: Vec<Laid> = (a..new - b)
+            .map(|i| {
+                let block = &blocks[i];
+                let p = preedit(i);
+                let inset = Rich::inset(block.kind, size).0;
+                let text_width = (width as f64 - inset - if block.kind == BlockKind::Code { 10.0 } else { 0.0 }) as f32;
+                let layout = shape(fonts, layouts, block, p.as_ref(), base, text_width);
+                Laid { html: block.to_html(), block: block.clone(), preedit: p, layout, number: None, y: 0.0, x: inset, height: 0.0 }
+            })
+            .collect();
+        self.laid.splice(a..old - b, fresh);
+        // Each block's place, and the numbers of ordered lists.
         let mut y = 0.0;
         let mut count = 0;
-        for (i, block) in self.editor.blocks.iter().enumerate() {
-            count = if block.kind == BlockKind::Ordered { count + 1 } else { 0 };
-            let number = (block.kind == BlockKind::Ordered).then(|| {
+        for l in &mut self.laid {
+            count = if l.block.kind == BlockKind::Ordered { count + 1 } else { 0 };
+            if count == 0 {
+                l.number = None;
+            } else if l.number.as_ref().is_none_or(|n| n.0 != count) {
                 let label = Block::new(BlockKind::Paragraph, &format!("{count}."));
-                shape(fonts, layouts, &label, None, base, 1000.0)
-            });
-            let (inset, before, after) = Rich::inset(block.kind, size);
-            let preedit = self.editor.preedit.clone().filter(|_| caret.block == i).map(|p| (caret.offset, p));
-            let text_width = (width as f64 - inset - if block.kind == BlockKind::Code { 10.0 } else { 0.0 }) as f32;
-            // The same block at the same place, or found one block away (a
-            // block was added or removed above).
-            let reuse = [i, i.wrapping_sub(1), i + 1].into_iter().find_map(|j| {
-                let o = old.get(j)?.as_ref()?;
-                (same_width && o.block == *block && o.preedit == preedit).then_some(j)
-            });
-            let (kept, layout) = match reuse.and_then(|j| old[j].take()) {
-                Some(l) => (l.block, l.layout),
-                None => (block.clone(), shape(fonts, layouts, block, preedit.as_ref(), base, text_width)),
-            };
+                l.number = Some((count, shape(fonts, layouts, &label, None, base, 1000.0)));
+            }
+            let (_, before, after) = Rich::inset(l.block.kind, size);
             y += before;
-            let height = layout.height() as f64;
-            self.laid.push(Laid { block: kept, preedit, layout, number, y, x: inset, height });
-            y += height + after;
+            l.y = y;
+            l.height = l.layout.height() as f64;
+            y += l.height + after;
         }
         self.width = width;
         self.height = y.max(size * 1.4);
         self.height
+    }
+
+    /// The document as HTML, from each block's (kept with its layout).
+    pub fn to_html(&self) -> String {
+        rustx_ui::editor::join_html(self.laid.iter().map(|l| (l.block.kind, l.html.as_str())))
     }
 
     /// The document position at `(x, y)` in the editor's box.
@@ -239,7 +267,7 @@ impl Rich {
                 if l.block.kind == BlockKind::Bullet {
                     let dot = kurbo::Circle::new((l.x - 12.0, l.y + line - size * 0.32), size * 0.16);
                     scene.fill(Fill::NonZero, at, base.color, None, &dot, anyrender::AntiAliasing::Enabled);
-                } else if let Some(n) = &l.number {
+                } else if let Some((_, n)) = &l.number {
                     // The number, right-aligned before the text.
                     let w = n.width() as f64;
                     crate::view::draw_text_at(scene, n, at * Affine::translate((l.x - 6.0 - w, l.y)), view);
@@ -356,18 +384,66 @@ mod tests {
                 r.editor.toggle_mark(Mark::Bold);
             }
             r.editor.insert_text(if i % 7 == 6 { " " } else { "k" });
-            r.html = r.editor.to_html();
             if view.rich_changed(id) {
                 view.layout(&tree, (800.0, 600.0));
             }
+            let r = view.rich.get_mut(&id).unwrap();
+            r.html = r.to_html();
             frame(&view, &mut pixels, 1);
             times.push(t.elapsed().as_secs_f64() * 1000.0);
         }
+        assert_eq!(view.rich[&id].html, view.rich[&id].editor.to_html(), "the kept HTML is the document's");
         times.sort_by(f64::total_cmp);
         let median = times[times.len() / 2];
         println!("rich editor, 200 paragraphs: key to pixels median {median:.3} ms, worst {:.3} ms", times[times.len() - 1]);
         if !cfg!(debug_assertions) {
             assert!(median < 2.0, "{median:.3} ms a key");
         }
+    }
+
+    /// `cargo test --release -p rustx-view --lib -- --ignored --nocapture
+    /// ten_thousand_paragraphs`: open, then a wheel notch at a time.
+    #[test]
+    #[ignore]
+    fn ten_thousand_paragraphs_open_and_scroll() {
+        let html: String = (0..10_000).map(|i| format!("<p>Paragraph {i}: some <strong>bold</strong> words.</p>")).collect();
+        let t = Instant::now();
+        let (tree, mut view, id) = page(&html, "display:block;width:760px");
+        let opened = t.elapsed().as_secs_f64() * 1000.0;
+        let mut painter = crate::damage::Painter::new();
+        let mut pixels = vec![0u8; 800 * 600 * 4];
+        let mut frame = |view: &View, pixels: &mut Vec<u8>, age: u8| {
+            let scene = crate::damage::record(800, 600, |s| view.paint(&tree, s, Affine::IDENTITY));
+            let _ = painter.paint(scene, 800, 600, age, pixels);
+        };
+        frame(&view, &mut pixels, 0);
+        let mut times = Vec::new();
+        for _ in 0..200 {
+            let t = Instant::now();
+            view.scroll_by(&tree, tree.root, kurbo::Vec2::new(0.0, 48.0));
+            frame(&view, &mut pixels, 1);
+            times.push(t.elapsed().as_secs_f64() * 1000.0);
+        }
+        times.sort_by(f64::total_cmp);
+        view.rich.get_mut(&id).unwrap().editor.select(Pos::new(5000, 3), Pos::new(5000, 3));
+        let mut parts = [0.0f64; 3];
+        let mut key = 0.0;
+        for _ in 0..20 {
+            let t = Instant::now();
+            let r = view.rich.get_mut(&id).unwrap();
+            r.editor.insert_text("x");
+            parts[0] += t.elapsed().as_secs_f64() * 50.0;
+            let t1 = Instant::now();
+            view.rich_changed(id);
+            parts[2] += t1.elapsed().as_secs_f64() * 50.0;
+            let t2 = Instant::now();
+            let r = view.rich.get_mut(&id).unwrap();
+            r.html = r.to_html();
+            parts[1] += t2.elapsed().as_secs_f64() * 50.0;
+            key += t.elapsed().as_secs_f64() * 50.0;
+        }
+        println!("a key: edit {:.2}, HTML {:.2}, layout {:.2} ms on average", parts[0], parts[1], parts[2]);
+        let rss = std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find(|l| l.starts_with("VmHWM")).map(str::to_string)).unwrap_or_default();
+        println!("10000 paragraphs: open {opened:.1} ms; scroll notch median {:.3} ms, worst {:.3} ms; a key (edit, HTML, layout) {key:.2} ms; {rss}", times[100], times[199]);
     }
 }
