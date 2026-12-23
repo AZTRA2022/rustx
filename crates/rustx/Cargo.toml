@@ -34,13 +34,15 @@ rustx-native = { path = "../rustx-native", version = "0.6.1", optional = true, d
 tokio = { version = "1.47", features = ["full"] }
 
 [features]
-default = ["native"]
-# rustx draws the window itself (Blitz + Vello, QuickJS for React): the
-# default. Links no webview: faster to build, lighter to run.
+# The native engine alone: the default. Pages written in .rsx need nothing
+# more, and a build without QuickJS, WebGL and Web Audio is a smaller program
+# (the bench counter: 15.4 MB instead of 20.6) and fewer crates to compile.
+default = ["native-core"]
+# The native engine with everything a page of npm components can ask for:
+# QuickJS for React, WebGL 1 and 2, the Web Audio API.
 native = ["native-core", "js", "webgl", "audio"]
-# The native engine alone, for pages written in .rsx with no npm component:
-# no JavaScript engine, WebGL or Web Audio linked (the bench counter: 15.4 MB
-# instead of 20.6). A page that mounts a React component then shows it empty.
+# rustx draws the window itself (Blitz + Vello). Links no webview. An
+# application with npm components and no `js` is refused at compile time.
 native-core = ["dep:rustx-native"]
 # What `native` adds to the engine: QuickJS for npm/React components, WebGL
 # 1 and 2, the Web Audio API.

@@ -11,7 +11,8 @@ rustx = { package = "rustx-app", path = "../../crates/rustx", default-features =
 
 [features]
 default = ["native"]
-# Drawn by rustx itself (Blitz + Vello), no webview linked.
-native = ["rustx/native"]
+# Drawn by rustx itself (Blitz + Vello), no webview linked. No npm
+# component here, so no JavaScript engine either.
+native = ["rustx/native-core"]
 # `cargo run --no-default-features --features webview`: the system webview.
 webview = ["rustx/webview"]
