@@ -3,8 +3,8 @@ title: "Introduction"
 description: "Native software, written in Rust, drawn by rustx itself: no web view, no browser to ship."
 ---
 
-Components are written in `.rsx` files — the syntax of JSX,
-the language of Rust — and a `let mut` there is a state, with no annotation, no
+Components are written in `.rsx` files — <Highlight action="highlight">the syntax of JSX,
+the language of Rust</Highlight> — and a `let mut` there is a state, with no annotation, no
 macro, no `store::`. <Brand name="npm" /> libraries
 (<Brand name="react" />, <Brand name="recharts" />,
 <Brand name="tailwind" />, <Brand name="shadcn" />) are used from the
@@ -14,8 +14,8 @@ is four lines, because the ceremony is the framework's job.
 <Brand name="rust" /> and <Brand name="react" /> meet in one window. By default
 rustx draws that window **itself**: HTML and CSS through Blitz (Stylo, Taffy,
 Parley), pixels through Vello, and React with the other npm libraries in an
-embedded JavaScript engine, QuickJS-NG, all in one process. There is no
-system web view and no bundled browser. An `onClick` runs your Rust
+embedded JavaScript engine, QuickJS-NG, all in one process. <Highlight>There is no
+system web view and no bundled browser.</Highlight> An `onClick` runs your Rust
 closure, and props cross to a library component as JSON. See
 [engines](/docs/getting-started/engines).
 
@@ -88,8 +88,8 @@ fn Counter() -> Element {
 ```
 
 This file is `apps/counter/app/counter/page.rsx`, as it is. There is no
-`useState`, no provider, no reducer: `let mut n = 0;` written
-once gives as many counters as there are places it is called, and
+`useState`, no provider, no reducer: <Highlight action="highlight">`let mut n = 0;` written
+once gives as many counters as there are places it is called</Highlight>, and
 the rows of the list each keep their own through a rotation.
 
 ## License

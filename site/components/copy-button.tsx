@@ -4,6 +4,7 @@ import * as React from "react"
 import { IconCheck, IconCopy } from "@tabler/icons-react"
 import { cn } from "@/lib/utils"
 
+import { CopyParticles } from "@/components/copy-particles"
 import { Button } from "@/components/ui/button"
 
 function legacyCopyToClipboard(value: string) {
@@ -79,26 +80,28 @@ export function CopyButton({
   }, [hasCopied])
 
   return (
-    <Button
-      data-slot="copy-button"
-      data-copied={hasCopied}
-      size="icon"
-      variant={variant}
-      className={cn(
-        "absolute top-3 right-2 z-10 size-7 bg-code hover:opacity-100 focus-visible:opacity-100",
-        className
-      )}
-      onClick={async () => {
-        const hasCopied = await copyToClipboardWithMeta(value)
+    <CopyParticles>
+      <Button
+        data-slot="copy-button"
+        data-copied={hasCopied}
+        size="icon"
+        variant={variant}
+        className={cn(
+          "absolute top-3 right-2 z-10 size-7 bg-code hover:opacity-100 focus-visible:opacity-100",
+          className
+        )}
+        onClick={async () => {
+          const hasCopied = await copyToClipboardWithMeta(value)
 
-        if (hasCopied) {
-          setHasCopied(true)
-        }
-      }}
-      {...props}
-    >
-      <span className="sr-only">Copy</span>
-      {hasCopied ? <IconCheck /> : <IconCopy />}
-    </Button>
+          if (hasCopied) {
+            setHasCopied(true)
+          }
+        }}
+        {...props}
+      >
+        <span className="sr-only">Copy</span>
+        {hasCopied ? <IconCheck /> : <IconCopy />}
+      </Button>
+    </CopyParticles>
   )
 }

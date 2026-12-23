@@ -13,12 +13,19 @@ import promise5 from "@/assets/promise-5.webp";
 import promise6 from "@/assets/promise-6.webp";
 import promise7 from "@/assets/promise-7.webp";
 import promise8 from "@/assets/promise-8.webp";
-import Image, { StaticImageData } from "next/image";
+import type { StaticImageData } from "next/image";
 import { SquareArrowOutUpRight } from "lucide-react";
 
 import { BlurFade } from "@/components/magicui/blur-fade";
 import { BorderBeam } from "@/components/magicui/border-beam";
+import { HexagonPattern } from "@/components/magicui/hexagon-pattern";
 import { MagicCard } from "@/components/magicui/magic-card";
+import { AnimatedTitle } from "@/components/showcase/animated-title";
+import { FeaturedShot } from "@/components/showcase/featured-shot";
+import { FlipName } from "@/components/showcase/flip-name";
+import { GlareCard } from "@/components/showcase/glare-card";
+import { ListEndBlur } from "@/components/showcase/list-end-blur";
+import { RevealedShot } from "@/components/showcase/revealed-shot";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {
@@ -119,15 +126,22 @@ export default function ShowcasePage() {
   return (
     <div className="flex flex-1 flex-col">
       <PageHeader>
-        <PageHeaderHeading>The showcase</PageHeaderHeading>
+        <PageHeaderHeading>
+          <AnimatedTitle>The showcase</AnimatedTitle>
+        </PageHeaderHeading>
         <PageHeaderDescription>
           The applications of the repository serve as proof for the plans. Each
-          exists for a specific reason, and says which. No screenshots here:
-          what matters is what each one demonstrates.
+          exists for a specific reason, and says which: what matters is what
+          each one demonstrates.
         </PageHeaderDescription>
       </PageHeader>
 
-      <section className="border-t border-grid px-4 pt-6 pb-16 sm:px-6 lg:pt-8">
+      <section className="relative isolate border-t border-grid px-4 pt-6 pb-8 sm:px-6 lg:pt-8">
+        <HexagonPattern
+          radius={36}
+          gap={4}
+          className="-z-10 fill-transparent stroke-foreground/10 [mask-image:linear-gradient(to_bottom,black,transparent_70%)]"
+        />
         <div className="mx-auto grid w-full max-w-7xl gap-4 lg:grid-cols-2 lg:gap-6">
           {APPLICATIONS.map((application, index) => (
             <BlurFade
@@ -137,50 +151,59 @@ export default function ShowcasePage() {
               className={cn("min-w-0", STILL)}
             >
               <article className="relative h-full rounded-xl">
-                <MagicCard {...CARD} className="h-full rounded-xl">
-                  <div className="flex h-full flex-col gap-4 p-6 lg:p-8">
-                    <header className="flex flex-col">
-                      <div className="flex flex-row flex-wrap items-center gap-x-4 gap-y-1">
-                        <h2 className="font-mono text-lg font-semibold tracking-tight">
-                          {application.name}
-                        </h2>
-                        <p className="text-sm text-muted-foreground">
+                <GlareCard className="rounded-xl">
+                  <MagicCard {...CARD} className="h-full rounded-xl">
+                    <div className="flex h-full flex-col gap-4 p-6 lg:p-8">
+                      <header className="flex flex-col">
+                        <div className="flex flex-row flex-wrap items-center gap-x-4 gap-y-1">
+                          <FlipName name={application.name} />
+                          <p className="text-sm text-muted-foreground">
+                            {" "}
+                            {application.description}{" "}
+                          </p>
+                        </div>
+                        <p className="flex flex-row flex-wrap items-center gap-1 text-sm text-muted-foreground">
                           {" "}
-                          {application.description}{" "}
+                          Inpired by
+                          <a
+                            href={application.inpired_by.url}
+                            className="flex flex-row items-center gap-1 underline-offset-4 hover:text-foreground hover:underline"
+                          >
+                            {application.inpired_by.name}
+                            <SquareArrowOutUpRight
+                              size={12}
+                              aria-hidden="true"
+                            />
+                          </a>
                         </p>
-                      </div>
-                      <p className="flex flex-row flex-wrap items-center gap-1 text-sm text-muted-foreground">
-                        {" "}
-                        Inpired by
-                        <a
-                          href={application.inpired_by.url}
-                          className="flex flex-row items-center gap-1 underline-offset-4 hover:text-foreground hover:underline"
-                        >
-                          {application.inpired_by.name}
-                          <SquareArrowOutUpRight size={12} aria-hidden="true" />
-                        </a>
+                      </header>
+                      {index === 0 ? (
+                        <FeaturedShot
+                          alt={application.name}
+                          image={application.image}
+                        />
+                      ) : (
+                        <RevealedShot
+                          alt={application.name}
+                          image={application.image}
+                        />
+                      )}
+                      <p className="border-l-2 border-border pl-4 text-sm leading-relaxed text-muted-foreground">
+                        {application.what}
                       </p>
-                    </header>
-                    <Image
-                      alt={application.name}
-                      src={application.image}
-                      className="h-auto w-full rounded-lg border border-border"
-                    />
-                    <p className="border-l-2 border-border pl-4 text-sm leading-relaxed text-muted-foreground">
-                      {application.what}
-                    </p>
-                    <ul className="mt-auto flex flex-wrap gap-1.5 pt-2">
-                      {application.related.map((mot) => (
-                        <li
-                          key={mot}
-                          className="rounded-full border border-border bg-surface px-2.5 py-0.5 font-mono text-[0.7rem] text-muted-foreground"
-                        >
-                          {mot}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </MagicCard>
+                      <ul className="mt-auto flex flex-wrap gap-1.5 pt-2">
+                        {application.related.map((mot) => (
+                          <li
+                            key={mot}
+                            className="rounded-full border border-border bg-surface px-2.5 py-0.5 font-mono text-[0.7rem] text-muted-foreground"
+                          >
+                            {mot}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </MagicCard>
+                </GlareCard>
                 {index === 0 ? (
                   <BorderBeam
                     size={120}
@@ -194,6 +217,7 @@ export default function ShowcasePage() {
             </BlurFade>
           ))}
         </div>
+        <ListEndBlur className="mt-8" />
       </section>
     </div>
   );

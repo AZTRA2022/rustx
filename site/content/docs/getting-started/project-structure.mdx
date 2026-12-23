@@ -7,6 +7,52 @@ A rustx project is an ordinary cargo project, with two extra folders that the
 framework reads: `app/` for the screens, `assets/` for what the
 page loads.
 
+<FileTree
+  aria-label="The files of a rustx project"
+  tree={[
+    {
+      name: "my-app",
+      children: [
+        { name: "Cargo.toml" },
+        { name: "src", children: [{ name: "main.rs" }, { name: "api.rs" }] },
+        {
+          name: "app",
+          children: [
+            { name: "layout.rsx" },
+            { name: "page.rsx" },
+            { name: "settings", children: [{ name: "page.rsx" }] },
+            {
+              name: "repos",
+              children: [
+                { name: "layout.rsx" },
+                { name: "loading.rsx" },
+                { name: "error.rsx" },
+                { name: "[owner]", children: [{ name: "page.rsx" }] },
+              ],
+            },
+          ],
+        },
+        {
+          name: "assets",
+          children: [
+            { name: "index.html" },
+            { name: "icon.ico" },
+            { name: "tailwind.css" },
+          ],
+        },
+        { name: "components", children: [{ name: "ui", children: [] }] },
+        { name: "lib", children: [{ name: "utils.ts" }] },
+        { name: "package.json" },
+        { name: "tsconfig.json" },
+        { name: "components.json" },
+        { name: ".gitignore" },
+      ],
+    },
+  ]}
+/>
+
+What each one is for:
+
 ```text
 my-app/
   Cargo.toml          rustx = { package = "rustx-app", version = "{{rustx_version}}" }

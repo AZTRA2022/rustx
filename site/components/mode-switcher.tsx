@@ -5,8 +5,17 @@ import { useTheme } from "next-themes"
 
 import { cn } from "@/lib/utils"
 import { useMetaColor } from "@/hooks/use-meta-color"
-import { Button } from "@/components/ui/button"
+import { AnimatedThemeToggler } from "@/components/magicui/animated-theme-toggler"
+import { buttonVariants, type Button } from "@/components/ui/button"
 
+const subscribe = () => () => {}
+
+/**
+ * The theme switch: Magic UI's AnimatedThemeToggler, driven by
+ * next-themes. It reveals the new theme from the button (a view
+ * transition, skipped when motion is reduced), and next-themes keeps
+ * the choice; "Follow the system" stays in the ⌘K menu.
+ */
 export function ModeSwitcher({
   variant = "ghost",
   className,
@@ -16,42 +25,33 @@ export function ModeSwitcher({
 }) {
   const { setTheme, resolvedTheme } = useTheme()
   const { setMetaColor, metaColor } = useMetaColor()
+  // The server does not know the theme: draw "light" until hydrated, so
+  // the first client render matches the HTML.
+  const mounted = React.useSyncExternalStore(
+    subscribe,
+    () => true,
+    () => false
+  )
 
   React.useEffect(() => {
     setMetaColor(metaColor)
   }, [metaColor, setMetaColor])
 
-  const toggleTheme = React.useCallback(() => {
-    setTheme(resolvedTheme === "dark" ? "light" : "dark")
-  }, [resolvedTheme, setTheme])
+  const onThemeChange = React.useCallback(
+    (theme: "light" | "dark") => setTheme(theme),
+    [setTheme]
+  )
 
   return (
-    <Button
-      variant={variant}
-      size="icon"
-      className={cn("group/toggle extend-touch-target size-8", className)}
-      onClick={toggleTheme}
-    >
-      <svg
-        xmlns="http://www.w3.org/2000/svg"
-        width="24"
-        height="24"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="size-4.5"
-      >
-        <path stroke="none" d="M0 0h24v24H0z" fill="none" />
-        <path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />
-        <path d="M12 3l0 18" />
-        <path d="M12 9l4.65 -4.65" />
-        <path d="M12 14.3l7.37 -7.37" />
-        <path d="M12 19.6l8.85 -8.85" />
-      </svg>
-      <span className="sr-only">Change theme</span>
-    </Button>
+    <AnimatedThemeToggler
+      theme={mounted && resolvedTheme === "dark" ? "dark" : "light"}
+      onThemeChange={onThemeChange}
+      aria-label="Change theme"
+      className={cn(
+        buttonVariants({ variant, size: "icon" }),
+        "group/toggle extend-touch-target size-8 [&_svg]:size-4.5!",
+        className
+      )}
+    />
   )
 }

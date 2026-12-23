@@ -17,6 +17,8 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
+import { ProgressiveBlur } from "@/components/magicui/progressive-blur";
+import { useCanScrollDown } from "@/hooks/use-can-scroll-down";
 import { BoxIcon } from "lucide-react";
 
 function readScrollState() {
@@ -77,6 +79,7 @@ export function DocsSidebar({
 }: React.ComponentProps<typeof Sidebar> & { tree: typeof source.pageTree }) {
   const pathname = usePathname();
   const contentRef = React.useRef<HTMLDivElement>(null);
+  const canScrollDown = useCanScrollDown(contentRef);
 
   React.useLayoutEffect(() => {
     const container = contentRef.current;
@@ -188,6 +191,14 @@ export function DocsSidebar({
           );
         })}
       </SidebarContent>
+      {/* More pages below: the last visible ones blur away instead of being cut. */}
+      {canScrollDown && (
+        <ProgressiveBlur
+          position="bottom"
+          height="3rem"
+          blurLevels={[0.5, 1, 2, 4, 8]}
+        />
+      )}
     </Sidebar>
   );
 }

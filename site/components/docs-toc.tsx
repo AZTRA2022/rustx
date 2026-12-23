@@ -4,6 +4,8 @@ import * as React from "react"
 import { IconMenu3 } from "@tabler/icons-react"
 import { cn } from "@/lib/utils"
 
+import { useCanScrollDown } from "@/hooks/use-can-scroll-down"
+import { ProgressiveBlur } from "@/components/magicui/progressive-blur"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -121,6 +123,37 @@ export function DocsTableOfContents({
           {item.title}
         </a>
       ))}
+    </div>
+  )
+}
+
+/**
+ * The scrolling box around a long table of contents. When headings are
+ * left below, the bottom of the list blurs away (Magic UI's
+ * ProgressiveBlur); a list that fits is drawn as it is.
+ */
+export function DocsTocScroll({
+  className,
+  children,
+}: {
+  className?: string
+  children: React.ReactNode
+}) {
+  const ref = React.useRef<HTMLDivElement>(null)
+  const canScrollDown = useCanScrollDown(ref)
+
+  return (
+    <div className="relative flex min-h-0 flex-col">
+      <div ref={ref} className={className}>
+        {children}
+      </div>
+      {canScrollDown && (
+        <ProgressiveBlur
+          position="bottom"
+          height="3rem"
+          blurLevels={[0.5, 1, 2, 4, 8]}
+        />
+      )}
     </div>
   )
 }

@@ -82,3 +82,49 @@ export function HoverLink({ className, children, ...props }: LinkProps) {
     </Link>
   )
 }
+
+// Magic UI's PulsatingButton is a <button> too. Its keyframes in globals.css
+// are written with `boxShadow:` (a JavaScript name, which CSS ignores), so
+// this link carries its own, scoped by name; the ring is the brand orange and
+// stops under reduced motion.
+const PULSE_KEYFRAMES = `@keyframes home-pulsating-link {
+  0%, 100% { box-shadow: 0 0 0 0 var(--pulse-color); }
+  50% { box-shadow: 0 0 0 var(--distance) var(--pulse-color); }
+}`
+
+export function PulsatingLink({
+  className,
+  children,
+  style,
+  ...props
+}: LinkProps) {
+  return (
+    <Link
+      style={
+        {
+          "--pulse-color": "color-mix(in oklch, #f97316 45%, transparent)",
+          "--distance": "10px",
+          ...style,
+        } as CSSProperties
+      }
+      className={cn(
+        "relative inline-flex cursor-pointer items-center justify-center gap-2 rounded-full bg-primary px-6 py-2.5 text-center text-sm font-medium text-primary-foreground",
+        "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none",
+        className
+      )}
+      {...props}
+    >
+      <style href="home-pulsating-link" precedence="default">
+        {PULSE_KEYFRAMES}
+      </style>
+      <span className="relative z-10 flex items-center gap-2">
+        {children}
+        <ArrowRight aria-hidden="true" className="size-4" />
+      </span>
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 animate-[home-pulsating-link_1.6s_ease-out_infinite] rounded-[inherit] motion-reduce:animate-none"
+      />
+    </Link>
+  )
+}

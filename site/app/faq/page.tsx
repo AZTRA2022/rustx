@@ -6,8 +6,13 @@ import {
   PageHeaderDescription,
   PageHeaderHeading,
 } from "@/components/page-header"
+import { Count } from "@/components/faq/count"
+import { FaqBackdrop } from "@/components/faq/faq-backdrop"
+import { ScrambleHeading } from "@/components/faq/scramble-heading"
+import { AnimatedShinyText } from "@/components/magicui/animated-shiny-text"
 import { BlurFade } from "@/components/magicui/blur-fade"
 import { MagicCard } from "@/components/magicui/magic-card"
+import { Ripple } from "@/components/magicui/ripple"
 import { RUSTX_VERSION } from "@/lib/rustx-version"
 
 export const metadata: Metadata = {
@@ -145,16 +150,33 @@ const STILL =
 export default function FaqPage() {
   return (
     <div className="flex flex-1 flex-col">
-      <PageHeader>
-        <PageHeaderHeading>Questions</PageHeaderHeading>
+      <PageHeader className="relative isolate overflow-hidden">
+        <Ripple
+          aria-hidden="true"
+          mainCircleSize={180}
+          mainCircleOpacity={0.12}
+          numCircles={6}
+          className="-z-10 mask-[radial-gradient(ellipse_at_center,white,transparent_75%)]"
+        />
+        <PageHeaderHeading>
+          <ScrambleHeading text="Questions" />
+        </PageHeaderHeading>
         <PageHeaderDescription>
           What a visitor asks first. The answers come from the repository, and
           the limits are part of the answers.
         </PageHeaderDescription>
       </PageHeader>
 
-      <section className="border-t border-grid px-4 pt-6 pb-16 sm:px-6 lg:pt-8">
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
+      <section className="relative isolate overflow-hidden border-t border-grid px-4 pt-6 pb-16 sm:px-6 lg:pt-8">
+        <FaqBackdrop />
+        <div className="relative mx-auto flex w-full max-w-4xl flex-col gap-4">
+          <p className="flex justify-center">
+            <span className="rounded-full border border-border bg-background/80 px-4 py-1 text-sm backdrop-blur-sm">
+              <AnimatedShinyText className="text-muted-foreground dark:text-muted-foreground via-foreground/80 dark:via-foreground/80">
+                <Count value={ANSWERS.length} /> questions
+              </AnimatedShinyText>
+            </span>
+          </p>
           {ANSWERS.map((answer, index) => (
             <BlurFade
               key={answer.question}

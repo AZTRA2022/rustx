@@ -190,17 +190,20 @@ fn main() -> Result<(), rustx::Error> {
 | Server Components, `use client`, Server Actions | none. There is no server |
 | `next/image`, `next/font`, `next/link` | none. See [assets](/docs/getting-started/assets) |
 
-The same counter, in React and in `.rsx`:
+The same counter, in React and in `.rsx`; the `.rsx` side is
+`app/counter/page.rsx`:
 
-```tsx
+<CodeComparison
+  filename="Counter"
+  language="tsx"
+  before={`
 // React
 function Counter() {
   const [n, setN] = useState(0);
   return <button onClick={() => setN(n + 1)}>{n}</button>;
 }
-```
-
-```rust title="app/counter/page.rsx"
+`}
+  after={`
 // rustx: the let mut is the state; the closure writes it.
 fn Counter() -> Element {
     let mut n = 0;
@@ -210,7 +213,8 @@ fn Counter() -> Element {
 fn Page() -> Element {
     return <div>{Counter()}{Counter()}</div>;
 }
-```
+`}
+/>
 
 Two `Counter()` calls, two counts, as two `<Counter />` in React. See the
 [React docs on state](https://react.dev/learn/state-a-components-memory) for

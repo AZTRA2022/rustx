@@ -9,7 +9,7 @@ import { source } from "@/lib/source"
 import { absoluteUrl } from "@/lib/utils"
 import { DocsCopyPage } from "@/components/docs-copy-page"
 import { DocsPageLinks } from "@/components/docs-page-links"
-import { DocsTableOfContents } from "@/components/docs-toc"
+import { DocsTableOfContents, DocsTocScroll } from "@/components/docs-toc"
 import { MagicCard } from "@/components/magicui/magic-card"
 import { Button } from "@/components/ui/button"
 
@@ -160,9 +160,9 @@ export default async function Page(props: {
       <div className="sticky top-[calc(var(--header-height)+1px)] z-30 ml-auto hidden h-[90svh] w-(--sidebar-width) flex-col gap-4 overflow-hidden overscroll-none pb-8 xl:flex">
         <div className="h-(--top-spacing) shrink-0" />
         {doc.toc?.length ? (
-          <div className="flex scroll-fade scrollbar-none flex-col gap-8 overflow-y-auto px-8">
+          <DocsTocScroll className="flex scroll-fade scrollbar-none flex-col gap-8 overflow-y-auto px-8">
             <DocsTableOfContents toc={doc.toc} />
-          </div>
+          </DocsTocScroll>
         ) : null}
         <div className="hidden flex-1 flex-col gap-6 pt-2 xl:flex">
           <DocsPageLinks page={raw} url={absoluteUrl(page.url)} />

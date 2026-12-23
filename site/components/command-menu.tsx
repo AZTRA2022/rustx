@@ -7,7 +7,8 @@ import { useTheme } from "next-themes"
 import { getPagesFromFolder, type PageTreePage } from "@/lib/page-tree"
 import { type source } from "@/lib/source"
 import { cn } from "@/lib/utils"
-import { Button } from "@/components/ui/button"
+import { RippleButton } from "@/components/magicui/ripple-button"
+import { buttonVariants } from "@/components/ui/button"
 import {
   CommandDialog,
   CommandEmpty,
@@ -18,7 +19,18 @@ import {
   CommandSeparator,
 } from "@/components/ui/command"
 import { Kbd, KbdGroup } from "@/components/ui/kbd"
-import { ArrowRight, Box, Circle, CircleDashed, Hexagon, MessageCircleDashed, MoonStar, SquareDashed, SunDim, TriangleDashed } from "lucide-react"
+import {
+  ArrowRight,
+  Box,
+  Circle,
+  CircleDashed,
+  Hexagon,
+  MessageCircleDashed,
+  MoonStar,
+  SquareDashed,
+  SunDim,
+  TriangleDashed,
+} from "lucide-react"
 
 /**
  * ⌘K.
@@ -76,10 +88,14 @@ export function CommandMenu({
 
   return (
     <>
-      <Button
-        variant="secondary"
+      {/* Magic UI's RippleButton: a click (or Enter) ripples from where it
+          landed; with reduced motion the ripple does not play. */}
+      <RippleButton
+        type="button"
+        rippleColor="var(--muted-foreground)"
         className={cn(
-          "h-8 w-full justify-start gap-2 bg-surface px-2.5 text-sm font-normal text-muted-foreground shadow-none md:w-56 lg:w-64",
+          buttonVariants({ variant: "secondary" }),
+          "h-8 w-full justify-start rounded-md border-0 bg-surface px-2.5 py-0 text-sm font-normal text-muted-foreground shadow-none md:w-56 lg:w-64 [&>div]:flex [&>div]:w-full [&>div]:min-w-0 [&>div]:items-center [&>div]:gap-2",
           className
         )}
         onClick={() => setOpen(true)}
@@ -89,7 +105,7 @@ export function CommandMenu({
           <Kbd>⌘</Kbd>
           <Kbd>K</Kbd>
         </KbdGroup>
-      </Button>
+      </RippleButton>
       <CommandDialog
         open={open}
         onOpenChange={setOpen}
@@ -97,10 +113,10 @@ export function CommandMenu({
         description="A documentation page, or a setting."
         showCloseButton={false}
       >
-        <CommandInput placeholder="Type to search…"  />
-        <CommandList  className="no-scrollbar">
+        <CommandInput placeholder="Type to search…" />
+        <CommandList className="no-scrollbar">
           <CommandEmpty>Nothing by that name.</CommandEmpty>
-          <CommandGroup  heading="The site">
+          <CommandGroup heading="The site">
             {navItems.map((item) => (
               <CommandItem
                 key={item.href}
@@ -108,12 +124,18 @@ export function CommandMenu({
                 onSelect={() => run(() => router.push(item.href))}
               >
                 {/* Sorry guys, i know this code is bad, but i'm to lazy to make it better :) */}
-                {item.href.includes("docs") && <CircleDashed size={14} /> }
-                {item.href.includes("getting-started") && <SquareDashed  size={14} /> }
-                {item.href.includes("/showcase") && <TriangleDashed size={14} /> }
-                {item.href.includes("/faq") && <Hexagon size={14} /> }
-                {item.href.includes("/changelog") && <Box size={14} /> }
-                {item.href.includes("/blog") && <MessageCircleDashed size={14} /> }
+                {item.href.includes("docs") && <CircleDashed size={14} />}
+                {item.href.includes("getting-started") && (
+                  <SquareDashed size={14} />
+                )}
+                {item.href.includes("/showcase") && (
+                  <TriangleDashed size={14} />
+                )}
+                {item.href.includes("/faq") && <Hexagon size={14} />}
+                {item.href.includes("/changelog") && <Box size={14} />}
+                {item.href.includes("/blog") && (
+                  <MessageCircleDashed size={14} />
+                )}
                 {item.label}
               </CommandItem>
             ))}
@@ -126,7 +148,7 @@ export function CommandMenu({
                   value={`${group.name} ${page.name}`}
                   onSelect={() => run(() => router.push(page.url))}
                 >
-                 <CircleDashed size={14} />  {page.name}
+                  <CircleDashed size={14} /> {page.name}
                 </CommandItem>
               ))}
             </CommandGroup>

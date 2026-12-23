@@ -3,7 +3,10 @@ import Link from "next/link"
 
 import { formatDate, getPosts } from "@/lib/blog"
 import { BlurFade } from "@/components/magicui/blur-fade"
+import { HeaderMeteors } from "@/components/blog/header-meteors"
+import { KineticText } from "@/components/magicui/kinetic-text"
 import { MagicCard } from "@/components/magicui/magic-card"
+import { StripedPattern } from "@/components/magicui/striped-pattern"
 import {
   PageHeader,
   PageHeaderDescription,
@@ -32,8 +35,15 @@ export default function BlogPage() {
 
   return (
     <div className="flex flex-1 flex-col">
-      <PageHeader>
-        <PageHeaderHeading>Blog</PageHeaderHeading>
+      <PageHeader className="relative isolate overflow-hidden">
+        <HeaderMeteors />
+        <PageHeaderHeading>
+          <KineticText
+            as="span"
+            text="Blog"
+            className="justify-center motion-reduce:**:transition-none"
+          />
+        </PageHeaderHeading>
         <PageHeaderDescription>
           What was done in each release, and why. The short list of changes is
           in the{" "}
@@ -44,7 +54,12 @@ export default function BlogPage() {
         </PageHeaderDescription>
       </PageHeader>
 
-      <section className="border-t border-grid px-4 pt-6 pb-16 sm:px-6 lg:pt-8">
+      <section className="relative isolate border-t border-grid px-4 pt-6 pb-16 sm:px-6 lg:pt-8">
+        <StripedPattern
+          width={12}
+          height={12}
+          className="-z-10 text-foreground/10 [mask-image:linear-gradient(to_bottom,black,transparent_80%)]"
+        />
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
           {posts.map((post, index) => (
             <BlurFade

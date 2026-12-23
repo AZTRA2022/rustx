@@ -42,6 +42,7 @@ function plain(raw: string): string {
       title ? `**${title}.**\n` : ""
     )
     .replace(/^<\/Callout>\s*$/gm, "")
+    .replace(/<\/?Highlight\b[^>]*>/g, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim()
 }

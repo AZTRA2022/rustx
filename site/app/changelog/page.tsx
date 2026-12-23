@@ -7,7 +7,14 @@ import {
   PageHeaderDescription,
   PageHeaderHeading,
 } from "@/components/page-header";
+import { CopyVersion, LatestBadge } from "@/components/changelog/latest-release";
+import { HeaderGrid } from "@/components/changelog/header-grid";
+import { ReleasesBackdrop } from "@/components/changelog/releases-backdrop";
+import { Count } from "@/components/faq/count";
+import { AnimatedGradientText } from "@/components/magicui/animated-gradient-text";
 import { BlurFade } from "@/components/magicui/blur-fade";
+import { DiaTextReveal } from "@/components/magicui/dia-text-reveal";
+import { GridPattern } from "@/components/magicui/grid-pattern";
 import { MagicCard } from "@/components/magicui/magic-card";
 import { ShineBorder } from "@/components/magicui/shine-border";
 
@@ -273,6 +280,14 @@ const CARD = {
   gradientOpacity: 0.5,
 } as const;
 
+/** The colours of the title's reveal sweep, from the theme. */
+const REVEAL = [
+  "var(--chart-1)",
+  "var(--chart-2)",
+  "var(--chart-3)",
+  "var(--muted-foreground)",
+];
+
 /** With reduced motion, BlurFade shows its content at rest at once. */
 const STILL =
   "motion-reduce:opacity-100! motion-reduce:transform-none! motion-reduce:filter-none!";
@@ -280,8 +295,19 @@ const STILL =
 export default function ChangelogPage() {
   return (
     <div className="flex flex-1 flex-col">
-      <PageHeader>
-        <PageHeaderHeading>Changelog</PageHeaderHeading>
+      {/* The grid lies under the header and answers the pointer wherever
+          there is no text: the wrappers let the pointer through, the text
+          and its link take it back. */}
+      <PageHeader className="relative isolate overflow-hidden [&>div]:pointer-events-none [&>div>div>*]:pointer-events-auto">
+        <HeaderGrid />
+        <PageHeaderHeading>
+          <DiaTextReveal
+            text="Changelog"
+            textColor="var(--primary)"
+            colors={REVEAL}
+            duration={1.6}
+          />
+        </PageHeaderHeading>
         <PageHeaderDescription>
           What changed in each release, newest first, from the
           repository&apos;s CHANGELOG.md; before 0.5.0, from its two logs,
@@ -296,7 +322,42 @@ export default function ChangelogPage() {
         </PageHeaderDescription>
       </PageHeader>
 
-      <section className="border-t border-grid px-4 pt-6 pb-16 sm:px-6 lg:pt-8">
+      <nav
+        aria-label="Releases"
+        className="relative isolate overflow-hidden border-t border-grid px-4 py-6 sm:px-6"
+      >
+        <GridPattern
+          width={24}
+          height={24}
+          className="-z-10 stroke-border mask-[linear-gradient(to_bottom,white,transparent)]"
+        />
+        <div className="mx-auto flex w-full max-w-4xl flex-col items-center gap-3 text-center">
+          <p className="text-sm font-medium">
+            <AnimatedGradientText
+              colorFrom="var(--primary)"
+              colorTo="var(--chart-2)"
+              speed={1.5}
+            >
+              <Count value={RELEASES.length} /> releases
+            </AnimatedGradientText>
+          </p>
+          <ul className="flex flex-wrap justify-center gap-2">
+            {RELEASES.map((release) => (
+              <li key={release.version}>
+                <Link
+                  href={`#${release.version}`}
+                  className="inline-block rounded-md border border-border bg-background px-2 py-0.5 font-mono text-xs text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {release.version}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </nav>
+
+      <section className="relative isolate overflow-hidden border-t border-grid px-4 pt-6 pb-16 sm:px-6 lg:pt-8">
+        <ReleasesBackdrop />
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
           {RELEASES.map((release, index) => (
             <BlurFade
@@ -312,9 +373,12 @@ export default function ChangelogPage() {
                 <MagicCard {...CARD} className="rounded-xl">
                   <div className="flex min-w-0 flex-col gap-6 p-6 lg:p-8">
                     <header className="flex flex-col gap-2">
-                      <h2 className="font-mono text-2xl font-semibold tracking-tight">
-                        {release.version}
-                      </h2>
+                      <div className="flex items-start justify-between gap-4">
+                        <h2 className="font-mono text-2xl font-semibold tracking-tight">
+                          {release.version}
+                        </h2>
+                        {index === 0 ? <LatestBadge /> : null}
+                      </div>
                       {release.date ? (
                         <p className="font-mono text-xs text-muted-foreground">
                           {release.date}
@@ -324,6 +388,9 @@ export default function ChangelogPage() {
                         <p className="max-w-3xl text-sm leading-relaxed">
                           <Text>{release.summary}</Text>
                         </p>
+                      ) : null}
+                      {index === 0 ? (
+                        <CopyVersion version={release.version} />
                       ) : null}
                     </header>
                     {release.groups.map((group) => (

@@ -1,6 +1,7 @@
 import Link from "next/link"
 
 import { siteConfig } from "@/lib/config"
+import { FooterBrand } from "@/components/footer-brand"
 
 export function SiteFooter() {
   return (
@@ -21,10 +22,10 @@ export function SiteFooter() {
               </Link>
             ))}
           </nav>
-          <p>
+          <FooterBrand>
             <span className="font-medium text-foreground">rustx</span> —
             native software, written in Rust, drawn by its own engine.
-          </p>
+          </FooterBrand>
           <p>
             Licensed under MIT or Apache-2.0, at your option. The packages are{" "}
             <Link

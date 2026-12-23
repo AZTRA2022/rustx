@@ -4,6 +4,7 @@ import { CommandMenu } from "@/components/command-menu"
 import { GitHubLink } from "@/components/github-link"
 import { MainNav } from "@/components/main-nav"
 import { MobileNav } from "@/components/mobile-nav"
+import { NoiseTexture } from "@/components/magicui/noise-texture"
 import { ModeSwitcher } from "@/components/mode-switcher"
 import { Separator } from "@/components/ui/separator"
 
@@ -12,7 +13,12 @@ export function SiteHeader() {
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-grid bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-      <div className=" px-6">
+      {/* A faint grain under the bar; the content sits above it. */}
+      <NoiseTexture
+        aria-hidden="true"
+        className="opacity-20 dark:opacity-30"
+      />
+      <div className="relative z-10 px-6">
         <div className="flex h-(--header-height) items-center **:data-[slot=separator]:h-4!">
           <MobileNav
             tree={pageTree}

@@ -6,6 +6,8 @@ import { formatDate, getPosts } from "@/lib/blog"
 import { absoluteUrl } from "@/lib/utils"
 import { mdxComponents } from "@/mdx-components"
 import { BlurFade } from "@/components/magicui/blur-fade"
+import { AnimatedTitle } from "@/components/showcase/animated-title"
+import { ListEndBlur } from "@/components/showcase/list-end-blur"
 
 export const revalidate = false
 export const dynamic = "force-static"
@@ -57,9 +59,7 @@ export default async function PostPage(props: {
   return (
     <div className="flex flex-1 flex-col pb-8 text-[1.05rem] sm:text-[15px]">
       <div className="mx-auto flex w-full max-w-160 min-w-0 flex-1 flex-col gap-6 px-4 py-6 text-foreground md:px-0 lg:py-8">
-        <BlurFade
-          className="flex flex-col gap-2 motion-reduce:opacity-100! motion-reduce:transform-none! motion-reduce:filter-none!"
-        >
+        <BlurFade className="flex flex-col gap-2 motion-reduce:opacity-100! motion-reduce:transform-none! motion-reduce:filter-none!">
           <Link
             href="/blog"
             className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
@@ -67,7 +67,7 @@ export default async function PostPage(props: {
             Blog
           </Link>
           <h1 className="scroll-m-24 text-3xl font-semibold tracking-tight">
-            {post.title}
+            <AnimatedTitle>{post.title}</AnimatedTitle>
           </h1>
           <p className="font-mono text-xs text-muted-foreground">
             <time dateTime={post.date}>{formatDate(post.date)}</time>
@@ -81,6 +81,7 @@ export default async function PostPage(props: {
         <div className="typeset w-full flex-1 pb-16 sm:pb-0">
           <MDX components={mdxComponents} />
         </div>
+        <ListEndBlur className="-mt-6 h-12" />
       </div>
     </div>
   )

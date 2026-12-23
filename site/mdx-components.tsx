@@ -20,12 +20,10 @@ import { Kbd } from "@/components/ui/kbd"
 import { Mermaid } from "@/components/mermaid"
 import { BeamFlow } from "@/components/beam-flow"
 import { MagicCard } from "@/components/magicui/magic-card"
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@/components/ui/tabs"
+import { ClientTweetCard } from "@/components/magicui/client-tweet-card"
+import { TweetCard } from "@/components/magicui/tweet-card"
+import { CodeComparison, FileTree, Highlight } from "@/components/mdx-magic"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
 function getNodeText(node: React.ReactNode): string {
   if (typeof node === "string" || typeof node === "number") {
@@ -197,7 +195,10 @@ export const mdxComponents = {
   Tabs: ({ className, ...props }: React.ComponentProps<typeof Tabs>) => (
     <Tabs className={cn("relative mt-6 w-full", className)} {...props} />
   ),
-  TabsList: ({ className, ...props }: React.ComponentProps<typeof TabsList>) => (
+  TabsList: ({
+    className,
+    ...props
+  }: React.ComponentProps<typeof TabsList>) => (
     <TabsList
       className={cn(
         "justify-start gap-4 rounded-none bg-transparent px-0",
@@ -274,4 +275,29 @@ export const mdxComponents = {
     </Link>
   ),
   Kbd,
+  Highlight,
+  FileTree,
+  CodeComparison,
+  // A post on X, by id (Magic UI's Tweet Card). Fetched at build time on
+  // the server; `client` fetches it in the browser instead.
+  Tweet: ({
+    id,
+    client,
+    className,
+  }: {
+    id: string
+    client?: boolean
+    className?: string
+  }) =>
+    client ? (
+      <ClientTweetCard
+        id={id}
+        className={cn("not-typeset mx-auto my-6", className)}
+      />
+    ) : (
+      <TweetCard
+        id={id}
+        className={cn("not-typeset mx-auto my-6", className)}
+      />
+    ),
 }
