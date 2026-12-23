@@ -1054,7 +1054,9 @@ mod tests {
         let restart = settings.find("rustx::setup::restart()").expect("a restart");
         let after = &settings[restart..];
         assert!(
-            after[..after.find("} else if found").expect("the next branch")]
+            after[..after
+                .find("} else if rx_settings_found")
+                .expect("the next branch")]
                 .contains("rustx::setup::quit()"),
             "Restart does not leave"
         );

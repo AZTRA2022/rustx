@@ -505,7 +505,10 @@ mod tests {
         assert_eq!(first.rgba().unwrap().len(), 64 * 48 * 4);
         std::thread::sleep(Duration::from_millis(300));
         let fps = camera.fps();
-        assert!((30.0..70.0).contains(&fps), "50 fps asked, {fps} measured");
+        // Loose below: a shared CI machine (macOS runners) paces the
+        // pattern's thread at about 28. What is checked is that a rate is
+        // kept, and that it is not unbounded.
+        assert!((15.0..70.0).contains(&fps), "50 fps asked, {fps} measured");
         assert!(
             camera
                 .image_url_of_latest()

@@ -380,7 +380,6 @@ pub fn open(id: &str, request: Request) -> Result<Box<dyn Capture>, OsError> {
 }
 
 fn open_in_pool(id: &str, request: Request) -> Result<AvFoundation, OsError> {
-    authorize()?;
     let platform = |what: &str| OsError::Platform(format!("the camera {id}: {what}"));
     // SAFETY: every message below is AVFoundation's documented API, sent
     // with the argument and return types its headers declare.
@@ -405,6 +404,9 @@ fn open_in_pool(id: &str, request: Request) -> Result<AvFoundation, OsError> {
             }
         }
         let device = device.ok_or_else(|| OsError::NoSuchDevice(id.to_string()))?;
+        // Only now: a camera that is not there is said so without a
+        // permission dialog (which nobody answers on a CI machine).
+        authorize()?;
 
         let mut error: *mut AnyObject = null_mut();
         let input: Option<Retained<AnyObject>> = msg_send![

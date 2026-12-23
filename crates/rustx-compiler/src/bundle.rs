@@ -1550,11 +1550,11 @@ mod tests {
             std::fs::create_dir_all(app.join(dir)).unwrap();
         }
         std::fs::write(app.join("hooks/use-x.ts"), "").unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::thread::sleep(std::time::Duration::from_millis(100));
         let bundle = app.join(".rustx/bundle.js");
         std::fs::write(&bundle, "").unwrap();
         assert!(bundle_is_current(&app, &bundle));
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::thread::sleep(std::time::Duration::from_millis(100));
         std::fs::write(app.join("app/page.rsx"), "").unwrap();
         std::fs::write(app.join("node_modules/x/index.js"), "").unwrap();
         assert!(bundle_is_current(&app, &bundle));
@@ -1562,7 +1562,7 @@ mod tests {
         assert!(!bundle_is_current(&app, &bundle));
         // A library file the metafile names makes it stale too.
         std::fs::write(app.join("hooks/use-x.ts"), "").unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::thread::sleep(std::time::Duration::from_millis(100));
         std::fs::write(&bundle, "").unwrap();
         std::fs::write(
             app.join(".rustx/meta.json"),
@@ -1570,7 +1570,7 @@ mod tests {
         )
         .unwrap();
         assert!(bundle_is_current(&app, &bundle));
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::thread::sleep(std::time::Duration::from_millis(100));
         std::fs::write(app.join("node_modules/x/index.js"), "1").unwrap();
         assert!(!bundle_is_current(&app, &bundle));
         let _ = std::fs::remove_dir_all(&app);
