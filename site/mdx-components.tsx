@@ -17,6 +17,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
+import { Mermaid } from "@/components/mermaid"
 import {
   Tabs,
   TabsContent,
@@ -233,6 +234,7 @@ export const mdxComponents = {
   ),
   Brand,
   Callout,
+  Mermaid,
   Accordion: ({
     className,
     ...props

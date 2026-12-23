@@ -46,9 +46,43 @@ The first list of a session may take a few seconds, while <Brand name="rust-anal
 
 Everything below is <Brand name="rust-analyzer" />'s own answer, asked
 about the generated Rust and reported at the coordinates of your `.rsx`.
-This works for one reason worth knowing: a generated page **keeps its
-own line numbers**, so line *N* of the generated file is line *N* of the
-page, and a range that comes back needs no translation.
+
+<Mermaid chart={`
+sequenceDiagram
+  participant E as VS Code
+  participant L as rustx-lsp
+  participant R as rust-analyzer
+  E->>L: hover at page.rsx 42:17
+  L->>L: source map: rsx 42:17 → generated 42:31
+  L->>R: hover at target/rustx-pages/page_0.rs 42:31
+  R-->>L: signature, docs, range in generated coordinates
+  L->>L: range mapped back to the page
+  L-->>E: answer at page.rsx 42:17
+`} caption="One question about the Rust inside a page, and its way back." />
+
+A generated page **keeps its own line numbers**, and inside the markup
+the code between braces is copied **character for character**: the
+compiler records each copied run (`run l c gl gc n` in the page's
+source map), so a column inside `{ time_label(&event) }` lands on the
+same character in the generated file and back.
+
+The pages are read inside a **shadow crate**, `target/rustx-pages`,
+whose `src` is your application's `src`. The items of `src/main.rs`
+are included in it too, so a function written there is known to the
+pages: hover shows its signature, F12 opens `main.rs`, and completion
+offers it.
+
+```rust
+// src/main.rs
+/// "9:00 am" from minutes since midnight.
+pub fn time_label(minutes: u32) -> String { … }
+
+// app/page.rsx — no import needed: a page sees main.rs
+<span>{time_label(event.start)}</span>
+
+// src/clock.rs — a module of the crate is imported as in Rust
+use crate::clock::now;
+```
 
 | | |
 |---|---|
@@ -127,3 +161,10 @@ It writes the libraries found, the components of each, and the props it managed 
 
 `rustx-lsp` is an ordinary language server, started on a `.rsx` file;
 the VS Code extension is only a client and a grammar. An editor that can speak LSP can start it — the highlighting grammar is in `editors/vscode/syntaxes`, and it is reusable. No client has been written for Neovim, Zed or JetBrains, and that would be a welcome contribution: see [contributing](/docs/tooling/contributing).
+
+## References
+
+- [Language Server Protocol 3.17](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/) — the messages the server speaks
+- [rust-analyzer manual](https://rust-analyzer.github.io/book/) — what answers inside the braces
+- [VS Code language extensions](https://code.visualstudio.com/api/language-extensions/overview) — grammar, snippets and client
+- [Source Map v3](https://tc39.es/ecma426/) — the idea behind a page's map back to its `.rsx`

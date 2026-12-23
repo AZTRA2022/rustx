@@ -1,0 +1,78 @@
+---
+title: "Glass, transparency and zoom"
+description: "A see-through window, the desktop blurred behind it, and a page drawn larger or smaller than its CSS pixels."
+---
+
+Three settings of `Config` change how the window itself is drawn rather than what the page holds.
+
+```rust
+let app = App::new(
+    Config::new("Notes")
+        .size(760, 600)
+        .frameless()      // no system bar: the page draws its own
+        .blur_behind()    // see-through, and blurred where the compositor can
+        .zoom(0.8),       // everything 20 % smaller than its CSS pixels
+)?;
+```
+
+<figure className="my-6">
+  <img src="/images/docs/glass-notes-compositor.png" alt="The glass-notes example: a dark, half-clear notes panel with rounded corners over a grey desktop" />
+  <figcaption className="text-muted-foreground text-sm">`apps/glass-notes`, transparent and frameless, under a compositor: the grey desktop shows through the tint and outside the rounded corners.</figcaption>
+</figure>
+
+## `transparent()`
+
+The window is created with an alpha channel and nothing is laid under the page. Where the page paints nothing — an `html` and `body` with no background — the desktop shows. The panel, its rounded corners and its shadow are then the page's own:
+
+```rust
+fn Page() -> Element {
+    return <div style={{ height: "100vh", borderRadius: "28px", background: "rgba(38,40,44,0.62)", border: "1px solid rgba(255,255,255,0.16)", overflow: "hidden" }}>
+        …
+    </div>;
+}
+```
+
+<Mermaid chart={`
+flowchart LR
+  P[Page: rgba colours] --> V[vello_cpu: premultiplied RGBA]
+  V --> W["Word ARGB (alpha on top)"]
+  W --> S[softbuffer: 32-bit visual]
+  S --> C{Compositor?}
+  C -- yes --> D[Blended over the desktop]
+  C -- no --> B[Transparent parts drawn black]
+`} caption="Where the alpha goes, from the page to the screen." />
+
+A compositor must be running: on X11 that is Xfwm with compositing on, KWin, Mutter, picom… Without one, the see-through parts are black. With XFCE, turn it on in *Window Manager Tweaks → Compositor*.
+
+<Callout type="warn" title="Platforms">
+Transparency works on X11 today. The renderer presents through softbuffer 0.4, whose Wayland and macOS paths have no alpha, and Windows needs a layered window: those three draw the see-through parts opaque for now.
+</Callout>
+
+## `blur_behind()`
+
+The frosted glass of macOS and Windows 11: what is behind the window is blurred by the compositor. It implies `transparent()`. `rustx::os::window::blur_behind(pane)` returns `Ok(true)` when the compositor will blur and `Ok(false)` when none here knows how.
+
+| Platform | What blurs | State |
+|---|---|---|
+| Linux, KWin | `_KDE_NET_WM_BLUR_BEHIND_REGION` ([KWin blur effect](https://invent.kde.org/plasma/kwin/-/tree/master/src/plugins/blur)) | done |
+| Linux, Xfwm / Mutter / Wayland | nothing: no protocol for it ([ext-background-effect](https://wayland.app/protocols/ext-background-effect-v1) is in progress) | transparent only |
+| Windows 11 | Acrylic / Mica through [`DwmSetWindowAttribute`](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwm_systembackdrop_type) | not yet |
+| macOS | [`NSVisualEffectView`](https://developer.apple.com/documentation/appkit/nsvisualeffectview) | not yet |
+
+Where nothing blurs, a darker tint keeps the text readable. Inside the page, `backdrop-filter: blur(12px)` blurs the page's own content behind a box on every platform ([MDN](https://developer.mozilla.org/en-US/docs/Web/CSS/backdrop-filter)).
+
+## `zoom(f32)`
+
+The page is drawn `zoom` times its CSS pixels, as a browser's zoom does: layout, text and hit testing all follow. A design taken from a screenshot at another scale keeps its numbers:
+
+```rust
+Config::new("Fichiers").size(1440, 900).zoom(0.8)
+```
+
+The value is kept between 0.25 and 4. `Ctrl` + `=` / `-` / `0` still change it while the application runs. The webview engine does not read it yet.
+
+## References
+
+- winit, [`WindowAttributes::with_transparent`](https://docs.rs/winit/latest/winit/window/struct.WindowAttributes.html#method.with_transparent)
+- X.Org, [Composite extension](https://www.x.org/releases/current/doc/compositeproto/compositeproto.txt) — what makes a 32-bit window blend
+- Porter & Duff, *Compositing Digital Images* (1984) — why the alpha is premultiplied

@@ -32,6 +32,28 @@ fn Elsewhere() -> Element {
 - **inside a component**: one cell per place in the tree. Two
   `{Card(…)}` each have their own, and leaving the screen frees them.
 
+<Mermaid chart={`
+flowchart TB
+  subgraph App["The application (one process)"]
+    S["let mut points (top of a file)<br/>store::shared(name)"]
+    T["store::<Settings>()<br/>one value per type"]
+  end
+  subgraph Tree["The page tree"]
+    A["Page: let mut open"] --> B["Card 1: its own cell"]
+    A --> C["Card 2: its own cell"]
+  end
+  S -. read and written by .-> A
+  S -. read by .-> X[Elsewhere]
+  W[["a write"]] --> F["marks the screen"] --> R["one render per frame"]
+`} caption="Where a state lives, and what a write does." />
+
+The **whole application's context** is the first kind: a `let mut` at
+the top of any page, shared by name across every page of the router,
+or `rustx::store::<T>()` for one value per type. It belongs to the
+process: a second window of the same application, or a worker thread,
+does not share it — send it a message, or keep it in
+[`rustx::data`](/docs/the-system/app-data) to share through the disk.
+
 Reading is just reading. Writing marks the screen for the next frame:
 ten thousand writes in the same frame draw **once**. The rate is set by
 the render loop, not by the developer's `for` loop — there is no *debounce* to
