@@ -41,13 +41,13 @@ just before the window opens, which is the moment the natives are handed to
 the page's JavaScript. A native registered after the window has opened is
 never seen by the page.
 
-The same native works under both [engines](/docs/getting-started/engines):
+In the native [engine](/docs/getting-started/engines):
 
-| | webview | native |
-|---|---|---|
-| how the page reaches it | a synchronous request from the web view to your process | a direct call: QuickJS-NG runs on the window's thread and calls your closure |
-| when it is there | as soon as the page's scripts run | once the JavaScript engine has started, at the first library component a page mounts |
-| `register_async_native` | a promise, settled when the future ends | the same |
+| | |
+|---|---|
+| how the page reaches it | a direct call: QuickJS-NG runs on the window's thread and calls your closure |
+| when it is there | once the JavaScript engine has started, at the first library component a page mounts |
+| `register_async_native` | a promise, settled when the future ends |
 
 ## Calling it
 
@@ -93,6 +93,20 @@ closure runs. Nesting stops at 32 levels, which is also what stops a cycle.
 
 `#[derive(ToValue)]` and `record([…])` build values to return. A number is an `f64`
 on the way across, so a `u64` above 2^53 loses precision.
+
+```rust
+// called from the page as: describe({ user: { name: "Ada" }, tags: ["a", "b"] })
+register_native("describe", |arguments| {
+    let input = arguments.first().ok_or_else(|| NativeError::new("describe takes an object"))?;
+    let name = input.at(&["user", "name"]).and_then(Value::as_str).unwrap_or("someone");
+    let tags = input.get("tags").and_then(Value::as_list).map_or(0, |list| list.len());
+    Ok(rustx::record([
+        ("text", Value::String(format!("{name}, {tags} tag(s)"))),
+        ("tags", Value::Number(tags as f64)),
+    ]))
+});
+// the page receives { text: "Ada, 2 tag(s)", tags: 2 }
+```
 
 ## Errors
 
@@ -157,6 +171,16 @@ executable.
   component of your own in `.rsx`, as in
   [a rustx component in React](/docs/javascript-libraries/a-rustx-component-in-react).
 - It runs only in a page that is local. See [security](/docs/the-system/security).
+
+<Mermaid chart={`
+flowchart LR
+  subgraph Pull["what a native is: the page pulls"]
+    J1["page JS: word_count(text)"] -->|"call"| N["your closure"] -->|"return value"| J1
+  end
+  subgraph Push["what replaces a push: state, then props"]
+    T["a task or handler<br/>writes state"] --> RE["the page re-renders"] --> PR["new props to the<br/>library component"]
+  end
+`} caption="Rust never calls into the page; it changes state, and the props carry it." />
 
 ## The natives the framework installs
 

@@ -82,3 +82,12 @@ TypeScript or JavaScript, with or without JSX. There is no configuration to writ
 means; the rest is read from `package.json`.
 
 A build error is written to the terminal console with the file and the line, as esbuild reports them, and the window does not open on a half-working package.
+
+<Mermaid chart={`
+flowchart LR
+  C["components/**<br/>lib/**, hooks/**<br/>.ts .tsx .js .jsx"] --> E["esbuild<br/>(@/ from tsconfig.json)"]
+  PJ["package.json<br/>dependencies"] --> E
+  E -->|"ok"| B["assets/rustx-bundle.js<br/>carried in the binary"]
+  E -->|"error: file and line"| T["terminal, no window"]
+  B --> R["a capitalized tag in .rsx<br/>resolves to the export"]
+`} caption="One bundle, built by #[rustx::main]; a broken one stops the build instead of the window." />

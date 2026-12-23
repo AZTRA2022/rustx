@@ -29,6 +29,13 @@ each is driven by the tests in their `tests/` folders.
 | `recharts` 2.12.7 | a chart that is given new props from Rust and updates without being rebuilt |
 | `react-markdown` 9.0.1 | children written in the page reach the library |
 
+What "driven by the tests" means, in one line of `apps/zoo`'s kind:
+
+```sh
+# a library component draws, a click reaches Rust, nothing logs an error
+RUSTX_HEADLESS="expect button 'Open'; click button; expect [role=dialog] 'Dialog'; monkey 200" cargo run
+```
+
 What the tests show for these: a library component draws; a handler on an
 installed component reaches Rust; a Radix dialog opens and closes; a Tailwind
 class written in a page reaches the screen; leaving the page takes what the
@@ -36,7 +43,8 @@ library drew with it.
 
 ## In the native engine
 
-The table above was measured in the webview. The native engine runs the same
+The table above was measured with the system-webview engine, which rustx no
+longer has; it is kept until it is measured again. The native engine runs the same
 bundle in QuickJS-NG, against a DOM written for it
 (`crates/rustx-native/js/dom.js`). Every example application under `apps/`,
 `hybrid` and `zoo` included, runs headless in the native engine in CI, with 200
@@ -70,11 +78,22 @@ So, in practice:
 - a library that persists in `localStorage` (a theme switcher such as
   `next-themes`), talks to a server from JavaScript (a Supabase or Convex
   client), draws with WebGL (Three.js, map renderers) or relies on
-  `MutationObserver` does not, or not fully. Use the
-  [webview](/docs/getting-started/engines) for that page, or move the part
-  that talks to the outside into Rust.
+  `MutationObserver` does not, or not fully. Move the part that talks to the
+  outside into Rust: a [native](/docs/javascript-libraries/rust-bridge) or a
+  [task](/docs/async/network-calls).
 
 Each row is detailed on [engines](/docs/getting-started/engines).
+
+<Mermaid chart={`
+flowchart TD
+  L["a library you want"] --> B{"does esbuild<br/>bundle it?"}
+  B -->|"no"| X["imports next/*, Node APIs…:<br/>replace the import"]
+  B -->|"yes"| N{"does it reach the network,<br/>XMLHttpRequest, WebSocket,<br/>a Worker or indexedDB?"}
+  N -->|"yes"| R["move that part to Rust:<br/>a native or a task"]
+  N -->|"no"| O{"does it need a real<br/>MutationObserver or history?"}
+  O -->|"yes"| W["works partly: test it headless"]
+  O -->|"no"| OK["the kind that works:<br/>React, Radix, icons, SVG charts"]
+`} caption="Read from the surface table above." />
 
 ## Supported by the code, not measured
 
@@ -99,9 +118,35 @@ Each row is detailed on [engines](/docs/getting-started/engines).
   in the example application. Nothing checks focus behaviour in a window made
   with `Config::frameless()`.
 
+Trying one is three commands and a headless run:
+
+```sh
+npm install sonner
+# write <Toaster /> and a button that calls toast() in a component of your own
+RUSTX_HEADLESS="click button; expect body 'Saved'; shot /tmp/toast.png" cargo run
+```
+
 ## What does not cross, in any library
 
 Three limits come from the boundary and not from a library:
+
+<Mermaid chart={`
+flowchart LR
+  subgraph RS[".rsx page"]
+    V["values: null, bool, number,<br/>string, list, object"]
+    CB["closures, as callbacks"]
+    EL["Element children"]
+  end
+  subgraph JS["library component"]
+    RP["render props, refs"]
+    DT["Date, Map, DOM nodes"]
+  end
+  V -->|"cross"| JS
+  CB -->|"cross: called with the library's arguments"| JS
+  EL -->|"cross"| JS
+  RP -.-x|"cannot be given from .rsx"| RS
+  DT -.-x|"stay on the TypeScript side"| RS
+`} caption="What crosses is a value; what is not stays in TypeScript." />
 
 - a component that takes a **render prop** (a function as a child) or a `ref`
   cannot be given one from a `.rsx` page;
@@ -120,3 +165,11 @@ written in TypeScript, that keeps the detail on its side.
 
 If you try something from the second or third list, the result is worth having
 either way. See [contributing](/docs/tooling/contributing).
+
+```md
+**Library:** sonner 1.5.0, through components/Toasts.tsx
+**Engine:** native, `features = ["js"]`, Linux X11
+**Result:** works / partly / no
+**What I checked:** a toast appears on click, disappears after 4 s
+**Headless line:** RUSTX_HEADLESS="click button; expect body 'Saved'"
+```

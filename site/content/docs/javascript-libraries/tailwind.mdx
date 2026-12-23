@@ -30,6 +30,23 @@ command line has a version.
 | `components/**` | the project's React components, where shadcn keeps its own |
 | `lib/**` | what they import |
 
+A class written only in Rust is still found, because `src/**/*.rs` is read too:
+
+```rust title="src/styles.rs"
+// Tailwind sees "rounded-full bg-emerald-500" here and generates both classes.
+pub const ONLINE: &str = "size-2 rounded-full bg-emerald-500";
+pub const OFFLINE: &str = "size-2 rounded-full bg-zinc-400";
+```
+
+```rust
+// app/status/page.rsx
+return <span className={if online { crate::styles::ONLINE } else { crate::styles::OFFLINE }} />;
+```
+
+A class built by `format!("bg-{colour}-500")` is not found: Tailwind reads the
+files, it does not run them. See
+[detecting classes in the Tailwind docs](https://tailwindcss.com/docs/detecting-classes-in-source-files).
+
 ## Tokens are not enough
 
 A style sheet that declares `--background` and `--foreground` does

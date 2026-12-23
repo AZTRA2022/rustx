@@ -39,6 +39,20 @@ record([("at", 1.0.to_value()), ("value", 4.0.to_value())])
 And nothing else. A function, a `Date`, a DOM node, a `Map` do not cross: whatever needs those things keeps them on the TypeScript side, in
 [a component of your own](/docs/javascript-libraries/your-own-components).
 
+```rust
+use rustx::{Value, record};
+
+// what React receives as { name: "cpu", load: 0.42, tags: ["hot"], since: null }
+let reading = record([
+    ("name", Value::String("cpu".into())),
+    ("load", Value::Number(0.42)),
+    ("tags", Value::List(vec![Value::String("hot".into())])),
+    ("since", Value::Null),       // a Date does not cross: send a number or a string
+]);
+```
+
+A struct does the same with `#[derive(ToValue)]`, field by field.
+
 ## Reading what comes back
 
 A callback receives `Value`s, and they are read with their accessors:
@@ -132,3 +146,13 @@ What does not cross is a **function** child: React turns it into a
 
 Attribute names are React's — `className`, `htmlFor`,
 `onClick` — on capitalized **and** lowercase tags. There are not two conventions to remember depending on which side of the boundary you are on.
+
+```rust
+return <div>
+    <label htmlFor="volume" className="text-sm">Volume</label>   // a DOM tag
+    <Slider id="volume" className="w-48" defaultValue={vec![50]} /> // a library tag
+</div>;
+```
+
+Both lines say `className`; React gives the first to the DOM as `class`, and
+the second to the library as its `className` prop.

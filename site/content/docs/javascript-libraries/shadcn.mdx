@@ -80,6 +80,19 @@ Pairs that shadcn does not always install itself are requested like the rest: `n
 
 This is where a style sheet copied by hand goes wrong, and it shows first: a white window whose `className`s are all words in attributes. `@theme inline` is the missing bridge, and it is explained in [Tailwind](/docs/javascript-libraries/tailwind).
 
+```css title="assets/tailwind.css (the part that is forgotten)"
+:root { --background: oklch(1 0 0); --foreground: oklch(0.141 0.005 285.823); }
+.dark { --background: oklch(0.141 0.005 285.823); --foreground: oklch(0.985 0 0); }
+
+/* without this block, bg-background and text-foreground are not classes */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+}
+```
+
+See [theming in the shadcn/ui docs](https://ui.shadcn.com/docs/theming).
+
 ## What does not cross
 
 A shadcn component that takes a **function child** — a *render prop*
@@ -93,3 +106,25 @@ shadcn invents — are passed as ordinary callbacks and receive
 their arguments as they are. Only DOM events (`onClick`,
 `onInput`, `onChange`…) on a **lowercase** tag are converted into
 a rustx `Event`.
+
+A render prop, kept on the TypeScript side:
+
+```tsx
+// components/UserCombobox.tsx: the function child never leaves this file
+import { Command, CommandItem, CommandList } from "@/components/ui/command"
+
+export default function UserCombobox({ users, onPick }: { users: string[]; onPick: (u: string) => void }) {
+  return (
+    <Command>
+      <CommandList>
+        {users.map((u) => <CommandItem key={u} onSelect={() => onPick(u)}>{u}</CommandItem>)}
+      </CommandList>
+    </Command>
+  )
+}
+```
+
+```rust
+// the .rsx page gives it values and a callback, which cross
+return <UserCombobox users={names.clone()} onPick={move |user: rustx::Value| picked = user.as_str().unwrap_or("").to_string()} />;
+```

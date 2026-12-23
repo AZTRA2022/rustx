@@ -69,6 +69,21 @@ and the framework leaves them out without asking:
 A package declared in `dependencies` and absent from `node_modules`, however,
 is named, because the fix is a command.
 
+```jsonc title="package.json, labelled"
+{
+  "dependencies": {
+    "react": "18.3.1",           // bundled
+    "recharts": "2.12.7",        // bundled
+    "@tiptap/pm": "2.4.0",       // subpaths only: a page imports @tiptap/pm/state
+    "tw-animate-css": "1.2.5",   // a style sheet: left to Tailwind
+    "tailwindcss": "4.1.0",      // a build tool: left out
+    "esbuild": "0.28.2"          // a build tool: left out
+  }
+}
+```
+
+(JSON has no comments: they are here to label the lines, not to be copied.)
+
 ## What the boundary costs
 
 A library component is a **node rendered by React**, in the page. Your Rust
@@ -76,6 +91,20 @@ runs in another place, so props cross as JSON and a callback is a message
 that runs your closure a moment later.
 What that changes for the code is read in
 [props that cross](/docs/javascript-libraries/props-that-cross).
+
+<Mermaid chart={`
+sequenceDiagram
+  participant P as your .rsx page (Rust)
+  participant R as runtime
+  participant J as QuickJS + React
+  P->>R: LineChart data={points}
+  R->>J: fm: mount LineChart, props as JSON
+  J->>J: React draws the chart into the document
+  J-->>R: onClick(point) from the library
+  R->>P: your closure runs, a moment later
+  P->>R: points.push(…) marks the state
+  R->>J: new props as JSON: React updates, not rebuilt
+`} caption="Props go one way as JSON; callbacks come back as messages that run your closure." />
 
 An application that writes no capitalized tag has neither React, nor
 esbuild, nor `node_modules`: there is no package by default.

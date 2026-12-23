@@ -43,6 +43,21 @@ carries `null`, a boolean, a number, a string, an array or an object — and not
 
 Not a snapshot. The component becomes a **root of its own**, redrawn by the same frame as everything else on the page, with its own cells, effects and tasks. Releasing the node releases all of that, like unmounting any root.
 
+<Mermaid chart={`
+flowchart TB
+  subgraph RX["rustx tree (the page)"]
+    P["Page()"] --> L["Dialog: a library component"]
+  end
+  subgraph REACT["React, inside that node"]
+    L --> D["DialogContent"] --> N["a DOM node React owns"]
+  end
+  subgraph ROOT["a second rustx root, in N"]
+    N --> C["Counter(): its own cells,<br/>effects, tasks"]
+  end
+  F(["one frame"]) -.-> P
+  F -.-> C
+`} caption="React owns the node; rustx owns what is drawn in it, on the same frame." />
+
 ## A name that does not exist
 
 The call throws, and the sentence says what to do:
