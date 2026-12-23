@@ -1,6 +1,6 @@
 ---
 title: "Styling"
-description: "Every way CSS reaches a rustx window, in which order, and what the native engine supports."
+description: "Every way CSS reaches a rustx window, in which order, and what the native and view engines support."
 ---
 
 A rustx window is styled with CSS, the same CSS as a web page: there is no
@@ -158,6 +158,42 @@ fn Page() -> Element {
     </div>;
 }
 ```
+
+## What the view engine supports
+
+The experimental [view engine](/docs/getting-started/engines) has no CSS
+engine: it reads a subset of CSS itself, and lays it out with Taffy. The
+subset is written once, in `crates/rustx-compiler/src/css.rs`, and a test of
+`rustx-view` checks that every property listed there is one it draws.
+
+| | |
+|---|---|
+| properties | boxes (`width`, `height` and their limits, `margin`, `padding`, `border*`, `border-radius`, `box-sizing`, `aspect-ratio`), flex and grid (`display`, `flex*`, `grid*`, `gap`, `align-*`, `justify-*`, `place-*`, `order`), position (`position`, `inset`, `top`/`right`/`bottom`/`left`, `z-index`), paint (`background*`, `color`, `opacity`, `box-shadow`, `outline`, `backdrop-filter`, `visibility`, `fill`, `stroke`, `accent-color`, `object-fit`), text (`font*`, `line-height`, `letter-spacing`, `text-align`, `text-decoration`, `text-shadow`, `text-transform`, `text-overflow`, `text-wrap`, `white-space`, `list-style*`), `overflow`, `transform`, `translate`, `rotate`, `scale`, `cursor`, `pointer-events` |
+| selectors | types, classes, ids, attributes, combinators; `:hover`, `:focus`, `:focus-visible`, `:focus-within`, `:active`, `:checked`, `:disabled`, `:enabled`, `:required`, `:placeholder-shown`, `:empty`, `:root`, `:first-child`, `:last-child`, `:only-child`, `:first-of-type`, `:last-of-type`, `:nth-child()`, `:nth-last-child()`, `:nth-of-type()`, `:is()`, `:where()`, `:not()` |
+| at-rules | `@media` (`width`, `height` and their `min-`/`max-`, `prefers-color-scheme`, `prefers-reduced-motion`, `hover`, `pointer`, `orientation`), `@layer`, `@supports`, `@property`, `@font-face`, `@import` |
+| variables | custom properties and `var()` |
+
+What it does not draw:
+
+- **`transition` and `animation`**: the end state shows at once, without the motion; `@keyframes` are not drawn;
+- **`::before`, `::after` and `::marker` with `content`**: no generated box;
+- **nested rules** (CSS nesting): read as plain declarations;
+- **`@container`**: measured against the window, not the container;
+- any property outside the list above. A few that change nothing visible
+  (`user-select`, `will-change`, `appearance`, the `background-position`
+  family and others) are ignored without a word.
+
+The build says it. Every rule outside the subset, in the sheet Tailwind wrote,
+in `assets/**/*.css` and in the `<style>` of `assets/index.html`, is printed
+once with its file and line, whatever the engine:
+
+```text
+warning: assets/app.css:42: `@keyframes`: animations are not drawn; rustx-view draws the rest of the sheet
+warning: assets/app.css:57: `:visited` never matches; rustx-view draws the rest of the sheet
+```
+
+The rest of the sheet still applies. The native engine, built on Stylo, draws
+all of it; the warnings matter only for a window drawn by `view`.
 
 ## Tailwind
 

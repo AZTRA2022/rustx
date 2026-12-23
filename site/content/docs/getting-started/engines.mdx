@@ -16,10 +16,10 @@ Two engines can do that:
 | Cargo feature of `rustx-app` | `native-core`, on by default; `js` adds QuickJS for npm components | `view` |
 | crate | `rustx-native` | `rustx-view` |
 | HTML and CSS | [Blitz](https://github.com/DioxusLabs/blitz): Stylo (Firefox's CSS engine) for style, Taffy for layout (block, flex, grid), Parley for text | rustx's own element tree and style code; [Taffy](https://docs.rs/taffy) for layout, [Parley](https://docs.rs/parley) for text. No Blitz, no Stylo |
-| pixels | [Vello](https://github.com/linebender/vello), on the CPU (or the GPU with `gpu`), written into the window through `softbuffer` | Vello on the CPU, through `softbuffer` |
+| pixels | [Vello](https://github.com/linebender/vello), on the CPU (or the GPU with `gpu`), written into the window through `softbuffer` | Vello on the CPU, through `softbuffer` (or the GPU with `view-gpu`) |
 | JavaScript | QuickJS-NG (`rquickjs`, feature `js`), started the first time a page mounts a library component, with a DOM written in JavaScript (`crates/rustx-native/js/dom.js`) | none |
 | processes | one: the window, your Rust and the JavaScript share one thread | one |
-| memory, `apps/counter` measured on Linux (X11) | 32 MB resident, 5.2 MB anonymous (release); 4.9 MB private dirty with the `lean` profile | not measured for the docs yet |
+| memory, `apps/counter` measured on Linux (X11) | 32 MB resident, 5.2 MB anonymous (release); 4.9 MB private dirty with the `lean` profile | 18 to 23 MB resident (release, headless); 170 crates compiled, a 17 MB program |
 | network from page JavaScript | none: `fetch` reads the application's own files and `data:` URLs | no JavaScript |
 
 The figures come from `docs/architecture/rendering-engine-evaluation.md`
