@@ -22,6 +22,16 @@ began — the bug hunt against a project written from the outside, and
 the log of gaps found while building on it. What is still open is
 below, and the largest of it is not code.
 
+<Mermaid chart={`
+stateDiagram-v2
+  [*] --> Found: rustx new beside the repo,<br/>no workaround
+  Found --> Open: written down here
+  Open --> HalfClosed: the silent failure is fixed,<br/>the cause is not
+  HalfClosed --> Closed: works, with a test
+  Open --> Closed: works, with a test
+  Closed --> [*]: moves to what the logs have closed
+`} caption="How an entry lives on this page: it leaves when the thing works." />
+
 ## What is still open
 
 - **An `async fn` written beside a page cannot reach a value of the page.** The compiler refuses this explicitly, and says where to declare the value. A page reads its values in an `async` block written *inside* the component, and an ordinary `async fn` takes what it needs as arguments. This is a limit, not a surprise.
@@ -30,7 +40,7 @@ below, and the largest of it is not code.
 - **Completion and auto-import for an installed crate's own functions and components inside a `.rsx`.** `rustx-lsp` already relays `rust-analyzer` for the generated file; what a `.rsx` cannot yet do is list a crate's public items before the full path (`rustx::dialog::open`, `std::fs::read`) is typed out by hand, the way the Rust Analyzer extension does for ordinary `.rs` files. What exists today (`libraries.rs`, `suggest.rs`) covers the JavaScript libraries declared in `package.json`, not Rust crates.
 - **Half-closed: a component name that collides with a library's.** `LineChart` written without its library's name can resolve to the wrong one if two installed libraries both export something by that name — `recharts` and `lucide-react` both do. The silent failure this used to cause is fixed (see below); the collision itself is not yet flagged at build time.
 - **Half-closed: global shortcuts, the tray and window control on Linux and macOS.** The clipboard, notifications, autostart, a single instance, the camera list, and the file dialog are now real on both, and global shortcuts are real on Linux (`XGrabKey` under X11, the GlobalShortcuts portal under Wayland). The tray is real on Linux too (a StatusNotifierItem and its dbusmenu on the session bus), and window control under X11 has been seen working under a real window manager (Xfwm4: maximize, restore, keep above, no frame, close). On macOS, shortcuts (Carbon `RegisterEventHotKey`) and the tray (`NSStatusItem`) are written and type-check against the Apple target, but have never run on a Mac. See [What is not written](#what-is-not-written).
-- **Open, and the largest of them: nothing has been used on a real Mac or Linux desktop.** The web view suite, the install, update and uninstall of the packaged application, the seven `system/` screens, the frameless window's controls and the update check run on Windows, Ubuntu (under Xvfb) and macOS runners on every push, and a picture of each screen is uploaded. That proves they start and answer a script. It does not prove they look right on a person's desktop, that a drag works, or that a signed build passes Gatekeeper. Running the application on the system it was written for, and saying what happened, is still the most useful contribution. See [platforms](/docs/the-system/platforms).
+- **Open, and the largest of them: nothing has been used on a real Mac or Linux desktop.** The engine's test suite, the install, update and uninstall of the packaged application, the seven `system/` screens, the frameless window's controls and the update check run on Windows, Ubuntu (under Xvfb) and macOS runners on every push, and a picture of each screen is uploaded. That proves they start and answer a script. It does not prove they look right on a person's desktop, that a drag works, or that a signed build passes Gatekeeper. Running the application on the system it was written for, and saying what happened, is still the most useful contribution. See [platforms](/docs/the-system/platforms).
 
 ## The native engine
 
@@ -77,15 +87,22 @@ These are not defects: they are things that no application has yet demanded hard
 - **Dragging a file *out of* the application** to the explorer.
   The other direction works and gives the real paths; this one requires an object that the window's process must hold for the whole gesture.
 - **Closing to the system tray.** The icon does not keep the application alive: the message loop stops with the last window. The "minimize to the tray" behavior requires keeping a hidden window, and that is not written.
-- **Video recording** beyond what the web view already gives — `MediaRecorder`, `getDisplayMedia`. A still image of the screen **is** written now: see [screens and capture](/docs/the-system/screens-and-capture).
+- **Video recording**: `MediaRecorder`, `getDisplayMedia`. A still image of the screen **is** written now: see [screens and capture](/docs/the-system/screens-and-capture).
 - **A theme helper for your own pages.** The framework has a palette for its own screens (Next.js's, as CSS variables), and your pages may use the variables; a theme switch is a few lines of `.rsx` and CSS, written out on [themes](/docs/getting-started/themes). There is no Rust API to set an attribute on `<html>`, so an application-level theme lives on a wrapper element, and the framework's own screens keep following the system.
 - **A sign-in helper.** No OAuth flow, no loopback listener, no state parameter, no code exchange. The two pieces such a flow needs now exist — [`shell::open_url`](/docs/the-system/the-file-manager) and [`shell::register_scheme`](/docs/the-system/the-file-manager) — and nothing wires them together. See [security](/docs/the-system/security).
 - **A context menu on Linux.** [`menu::popup`](/docs/the-system/menus) is written for Windows and macOS; on Linux it refuses, because there is no menu in X11 or Wayland and a toolkit draws one. This one is unlikely to change: linking GTK to draw a grey rectangle would cost the whole of GTK and a second event loop. Draw it in the page.
-- **A menu bar on Windows and Linux.** `menu::application()` installs the standard macOS one, and does nothing on the other two: a menu bar there belongs to a window, and the window is the web view's. Draw it in the page.
+- **A menu bar on Windows and Linux.** `menu::application()` installs the standard macOS one, and does nothing on the other two: a menu bar there belongs to a window, and rustx draws the window's whole content. Draw it in the page.
 - **Placing a second window at opening.** `What` takes a size and the system chooses the corner; once open, the first window can move and resize it (`Window::set_position`, `set_size`, `set_title`, over the pipe between the two processes). [`os::screen`](/docs/the-system/screens-and-capture) says where the monitors are, which is half of what placing a window needs; the other half is not there.
 - **A `.deb` installed on a real desktop, and anything at all on a Mac.** The formats are written and CI reads them back; nobody has double-clicked one.
 - **A page cannot reach its own `Pane`.** `os::attention`'s `flash` and `progress` take one, and so does [`menu::popup`](/docs/the-system/menus), and `rustx::window` never hands the page one — so a page cannot put progress on its own taskbar icon or open a system menu. `badge` takes no window and is callable from anywhere. This is now the single gap that blocks the most other things.
 - **A path parameter is not percent-decoded.** `/search/caf%C3%A9` reaches the page as `caf%C3%A9`. Only the query string is decoded, and `with_query` is the lossless way to carry text. See [parameters](/docs/the-router/parameters).
+
+  ```rust
+  // app/search/[term]/page.rsx, opened at /search/caf%C3%A9
+  fn Page(term: String) -> Element {
+      return <p>{term}</p>;   // shows caf%C3%A9, not café
+  }
+  ```
 - **The refusal does not name the file to write.** `OsError::Unsupported` names the capability and the platform and stops there, and several `OsError::Platform` sentences are still written in French. Both are being worked on.
 
 ## What the logs have closed
@@ -115,3 +132,16 @@ For those who want to know what the two nights of bug hunting changed.
 ## Reporting something
 
 The two logs are in the repository, and a new entry is welcome there — with what was written, what was expected, and what happened. See [contributing](/docs/tooling/contributing).
+
+```md
+### A `<select>` loses its value after a route change
+
+- **Written:** `app/settings/page.rsx`, a `let mut unit` bound to a `<select>`
+  (the page, eleven lines, pasted below)
+- **Expected:** the chosen unit is still selected after `/` and back
+- **Happened:** the first option is selected; `unit` still holds "km"
+- **Where:** native engine, Linux X11, `rustx-app` 0.6.1, `cargo run --release`
+- **Headless:** `RUSTX_HEADLESS="go /settings; go /; go /settings; shot /tmp/s.png"`
+```
+
+The example is a model of the shape, not a known bug.

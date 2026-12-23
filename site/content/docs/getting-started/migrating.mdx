@@ -14,12 +14,28 @@ to guess: look in [what's left](/docs/whats-left).
 | the language of the app | JavaScript, in two processes | Rust backend, JavaScript frontend | Rust, with markup in `.rsx` files |
 | the UI | any web framework | any web framework | `.rsx` pages. React libraries on the side |
 | the editor | VS Code, with JS tooling | VS Code, with JS tooling | a VS Code extension: highlighting, snippets, and `rust-analyzer` answering inside the braces. See [the editor](/docs/tooling/the-editor) |
-| the engine | Chromium, bundled | the system's web view | the system's web view (WebView2, WKWebView, WebKitGTK) |
+| the engine | Chromium, bundled | the system's web view | its own, compiled in: Blitz (HTML and CSS) and Vello (pixels). No web view. See [engines](/docs/getting-started/engines) |
 | platforms | Windows, macOS, Linux | Windows, macOS, Linux | Windows is written and run. Linux and macOS are written, compiled by their own target in CI, and have never been *run* — see [platforms](/docs/the-system/platforms) |
 | the backend process | the main process (Node) | the Rust core | none. Your Rust runs in the page's process |
 
 The last row is the one that changes how you design. There is no backend to
 call. See [where your code runs](/docs/getting-started/where-code-runs).
+
+<Mermaid chart={`
+flowchart LR
+  subgraph E["Electron"]
+    direction TB
+    EM["main process (Node)"] <-->|"IPC"| ER["renderer (Chromium)"]
+  end
+  subgraph T["Tauri"]
+    direction TB
+    TC["Rust core"] <-->|"invoke / emit"| TW["system web view"]
+  end
+  subgraph R["rustx"]
+    direction TB
+    RP["one process: your .rsx pages,<br/>state and system calls,<br/>drawn by Blitz + Vello"]
+  end
+`} caption="Two processes and a message channel, against one process and a function call." />
 
 ## Talking to the backend
 
@@ -34,7 +50,58 @@ call. See [where your code runs](/docs/getting-started/where-code-runs).
 A native is synchronous. It returns before the next line runs, and it takes and
 returns plain values (null, boolean, number, string, list, object).
 
+The same greeting, in Tauri and in rustx:
+
+```rust
+// Tauri: a command in the core…
+#[tauri::command]
+fn greet(name: &str) -> String {
+    format!("Hello, {name}")
+}
+// …and, in the frontend: const said = await invoke("greet", { name: "Ada" });
+```
+
+```rust title="app/hello/page.rsx"
+// rustx: the page calls the function. There is no frontend to cross to.
+let mut said = String::new();
+
+fn greet(name: &str) -> String {
+    format!("Hello, {name}")
+}
+
+fn Page() -> Element {
+    return <div>
+        <button onClick={move |_| said = greet("Ada")}>Greet</button>
+        <p>{said.clone()}</p>
+    </div>;
+}
+```
+
 ## The window and the system
+
+A frameless window with its own close button, then a file dialog, both from a
+page:
+
+```rust title="app/open/page.rsx"
+let mut chosen = String::from("nothing yet");
+
+fn Page() -> Element {
+    return <div>
+        <div style={{ display: "flex", height: "32px" }}>
+            <div style={{ flex: "1" }} onMouseDown={move |_| rustx::window::drag()}></div>
+            <button onClick={move |_| rustx::window::shut()}>{"\u{2715}"}</button>
+        </div>
+        <button onClick={move |_| {
+            chosen = match rustx::dialog::open(rustx::dialog::Ask::new("Open a note")) {
+                Ok(paths) => format!("{} file(s)", paths.len()),
+                Err(rustx::dialog::DialogError::Cancelled) => "cancelled".into(),
+                Err(error) => error.to_string(),
+            };
+        }}>Open…</button>
+        <p>{chosen.clone()}</p>
+    </div>;
+}
+```
 
 | | Electron | Tauri | rustx |
 |---|---|---|---|
@@ -84,6 +151,21 @@ rather than failing silently — see [platforms](/docs/the-system/platforms).
 | permissions and capabilities | none | capability files | none. Pages may call every registered native |
 | remote content | allowed | allowed, with a policy | **refused**. Only local files load. See [security](/docs/the-system/security) |
 
+What `tauri.conf.json` says about the window, `Config` says in `main.rs`:
+
+```json
+{ "app": { "windows": [{ "title": "Notes", "width": 900, "height": 640, "decorations": false }] } }
+```
+
+```rust title="src/main.rs"
+use rustx::{App, Config};
+
+#[rustx::main]
+fn main() -> Result<(), rustx::Error> {
+    App::new(Config::new("Notes").size(900, 640).frameless())?.run()
+}
+```
+
 ## Coming from a React app
 
 | React or Next.js | rustx |
@@ -102,6 +184,32 @@ rather than failing silently — see [platforms](/docs/the-system/platforms).
 | Tailwind, shadcn/ui, Recharts | the same libraries, as capitalized tags. See [JavaScript libraries](/docs/javascript-libraries) |
 | Server Components, `use client`, Server Actions | none. There is no server |
 | `next/image`, `next/font`, `next/link` | none. See [assets](/docs/getting-started/assets) |
+
+The same counter, in React and in `.rsx`:
+
+```tsx
+// React
+function Counter() {
+  const [n, setN] = useState(0);
+  return <button onClick={() => setN(n + 1)}>{n}</button>;
+}
+```
+
+```rust title="app/counter/page.rsx"
+// rustx: the let mut is the state; the closure writes it.
+fn Counter() -> Element {
+    let mut n = 0;
+    return <button onClick={move |_| n += 1}>{n}</button>;
+}
+
+fn Page() -> Element {
+    return <div>{Counter()}{Counter()}</div>;
+}
+```
+
+Two `Counter()` calls, two counts, as two `<Counter />` in React. See the
+[React docs on state](https://react.dev/learn/state-a-components-memory) for
+the model this mirrors.
 
 ## Porting a React app
 
@@ -122,6 +230,17 @@ rather than failing silently — see [platforms](/docs/the-system/platforms).
 A rustx component is not a React component. React draws inside rustx, and
 rustx can draw inside a node React owns. See
 [a rustx component in React](/docs/javascript-libraries/a-rustx-component-in-react).
+
+<Mermaid chart={`
+flowchart TD
+  A["rustx new"] --> B["components/ ← your React components, as they are"]
+  B --> C["package.json deps, npm install,<br/>assets/tailwind.css"]
+  C --> D["drop next/* imports"]
+  D --> E["each route → a folder of app/<br/>a thin page.rsx drawing the React page"]
+  E --> F["fetching and system calls → Rust"]
+  F --> G["state → let mut, one screen at a time"]
+  G -.->|"until nothing is left in React"| E
+`} caption="The two trees share one frame loop, so the port can go one screen at a time." />
 
 Nothing here has been done to a large existing application. Expect to hit things
 that are not documented, and report them.

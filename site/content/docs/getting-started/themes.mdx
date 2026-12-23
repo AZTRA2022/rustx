@@ -92,14 +92,13 @@ The framework's screens then use your colours too.
 ## Light or dark: who decides
 
 By default, **the system**. The palette changes through the CSS media query
-`prefers-color-scheme`, and what that query answers depends on the engine:
+`prefers-color-scheme`, and the native engine answers it this way:
 
-| | webview | native |
-|---|---|---|
-| `@media (prefers-color-scheme: dark)` in CSS | the system's setting, through the web view | the window's theme as the system reports it to winit when the window opens, **light** if the system says nothing. A change while the window is open is followed |
-| `matchMedia("(prefers-color-scheme: dark)")` in JavaScript | the system's setting, and its `change` event | always `false`, and no `change` event |
-| a [headless run](/docs/tooling/headless) | — | always light |
-| `RUSTX_THEME=light` or `RUSTX_THEME=dark` | forces the default palette (sets `data-rx-theme` on `<html>`) | works only once the JavaScript engine has started (a page that mounts a library component). In a window made only of `.rsx` it does nothing |
+| | native engine |
+|---|---|
+| `@media (prefers-color-scheme: dark)` in CSS | the window's theme as the system reports it to winit when the window opens, **light** if the system says nothing. A change while the window is open is followed |
+| a [headless run](/docs/tooling/headless) | always light |
+| `RUSTX_THEME=light` or `RUSTX_THEME=dark` | sets `data-rx-theme` on `<html>` through a page script, so it works only once a page script runs. In a window made only of `.rsx` it does nothing |
 
 `RUSTX_THEME` is for looking at both palettes without changing the system's
 setting. It is not a way to ship a theme: the user does not set environment
@@ -124,8 +123,21 @@ It is read when you call it; nothing tells your page when it changes.
 ## A theme switch the user controls
 
 What the user chooses is application state. Keep it in a `let mut`, put it on
-an element as a class, and let CSS do the rest. This works the same in both
-engines, because it is only `.rsx` and CSS.
+an element as a class, and let CSS do the rest: it is only `.rsx` and CSS.
+
+<Mermaid chart={`
+stateDiagram-v2
+  [*] --> System: first run
+  System --> Light: button Light
+  System --> Dark: button Dark
+  Light --> Dark: button Dark
+  Dark --> Light: button Light
+  Light --> System: button System
+  Dark --> System: button System
+  System: system<br/>class "shell": @media decides
+  Light: light<br/>class "shell theme-light"
+  Dark: dark<br/>class "shell theme-dark"
+`} caption="Three states, one let mut; each one is a class on the wrapper, and each change is written to the data folder." />
 
 ### 1. The CSS
 
@@ -217,14 +229,26 @@ own: see [headless testing](/docs/tooling/headless)).
 
 ### 3. Persisting the choice
 
-`rustx::data` is the place, in both engines. Two things that look like the
-answer are not:
+`rustx::data` is the place: a file in the application's own data folder, read
+and written from Rust.
 
-- **`localStorage`** does not exist in the native engine, and in the webview it
-  lives in the web view's profile, which the engine may clear and Rust cannot
-  read. A library that keeps its theme there (such as `next-themes`) does not
-  work in the native engine.
-- **A cookie**: the same profile, the same problem.
+<Mermaid chart={`
+sequenceDiagram
+  participant U as User
+  participant L as app/layout.rsx
+  participant D as rustx::data (data folder)
+  U->>L: clicks Dark
+  L->>L: theme = "dark" (redraw next frame)
+  L->>D: write_text("theme", "dark")
+  Note over U,D: the application is closed, then started again
+  L->>D: effect((), …): read_text("theme")
+  D-->>L: Ok(Some("dark"))
+  L->>L: theme = "dark", drawn on the next frame
+`} caption="The choice survives a restart because Rust wrote it, not the page." />
+
+A cookie, or a library that keeps its theme in the page's storage (such as
+`next-themes`), is not the place: the window is not a browser profile, and
+Rust cannot read what a page script stored.
 
 ### With Tailwind and shadcn/ui
 
@@ -264,22 +288,19 @@ block, without which `bg-background` is not a class at all.
 - **The window's frame**: the title bar is drawn by the system, in the
   system's colours. A frameless window draws its own: see
   [frameless](/docs/the-window/frameless).
-- **The first frame** of a webview window: `Config::background(r, g, b)` is the
-  colour behind the page while it loads, so a dark application does not flash
-  white. The native engine does not apply it (see
-  [engines](/docs/getting-started/engines)).
+- **The first frame**: `Config::background(r, g, b)` is not applied by the
+  native engine (see [engines](/docs/getting-started/engines)), so the first
+  frame is the page's own background.
 
-## With JavaScript, in the webview
-
-The framework's palette also answers to `data-rx-theme` on `<html>`. A script
-in the page can set it:
-
-```html
-<script>
-  document.documentElement.setAttribute("data-rx-theme", "dark");
-</script>
-```
-
-This forces `--rx-*` only, not your own variables. In the native engine a page
-script runs only after a library component has been mounted, which is why the
-`.rsx` switch above is the one to use in both.
+<Mermaid chart={`
+flowchart TB
+  subgraph Win["the window"]
+    F["title bar: the system's colours<br/>(or yours, if frameless)"]
+    subgraph Root[":root  --rx-* from the system"]
+      subgraph Wrap["layout wrapper .theme-dark"]
+        P["every screen of app/"]
+      end
+      NF["not-found, error screen,<br/>system/ pages"]
+    end
+  end
+`} caption="Only what sits inside the wrapper follows its class; the rest follows :root." />

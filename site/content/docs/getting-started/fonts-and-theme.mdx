@@ -15,8 +15,9 @@ layer named `rustx-base`, and any rule your application writes wins over them.
 }
 ```
 
-The webview carries Inter inside the binary; the native engine, the default,
-does not, and uses the system's interface font unless Inter is installed. Name
+The native engine uses the system's interface font unless Inter is installed,
+or `RUSTX_INTER` is set (then the five Inter faces carried in the binary are
+used). Name
 your own font on `html` or `body`, ship it with `@font-face` if it matters, and
 end the list with a generic family. Everything about fonts, per engine, is on
 [fonts](/docs/getting-started/fonts).
@@ -39,6 +40,20 @@ The framework's screens (the seven pages of `system/`, the default not-found
 and error screens) use them, and so may your pages. How light and dark follow
 the system in each engine, how to change the palette, and a theme switch the
 user controls and the application remembers: [themes](/docs/getting-started/themes).
+
+```rust title="app/card/page.rsx"
+fn Page() -> Element {
+    // No colour written: the card follows light and dark with the system.
+    return <article style={{
+        background: "var(--rx-bg)", color: "var(--rx-fg)",
+        border: "1px solid var(--rx-border)", borderRadius: "8px", padding: "16px",
+    }}>
+        <h3>Backup finished</h3>
+        <p style={{ color: "var(--rx-muted)" }}>{"3 files, 12 MB"}</p>
+        <a style={{ color: "var(--rx-accent)" }}>Show them</a>
+    </article>;
+}
+```
 
 `rustx::screens::{not_found, forbidden, unauthorized, error_screen}` give the
 framework's screens as elements to put in your own layout. See

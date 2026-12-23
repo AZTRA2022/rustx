@@ -19,15 +19,21 @@ For JavaScript libraries, you need <Brand name="node" /> and
 
 | | to build | to run |
 |---|---|---|
-| Linux, native engine (default) | `libfontconfig1-dev` and `libxkbcommon-dev` (Debian and Ubuntu names), as the CI job `native` installs | an X11 or Wayland session, fontconfig, and at least one font |
-| Linux, webview engine | `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxdo-dev` | WebKitGTK 4.1 |
-| Windows | Rust with the MSVC toolchain (Visual Studio Build Tools) | nothing for the native engine; the WebView2 Runtime for the webview, which Windows 11 and current Windows 10 already have |
-| macOS | the Xcode command line tools (`xcode-select --install`) | the webview uses WKWebView, which is part of macOS; the native engine has not been run on a Mac |
+| Linux | `libfontconfig1-dev` and `libxkbcommon-dev` (Debian and Ubuntu names), as the CI job `native` installs | an X11 or Wayland session, fontconfig, and at least one font |
+| Windows | Rust with the MSVC toolchain (Visual Studio Build Tools) | nothing |
+| macOS | the Xcode command line tools (`xcode-select --install`) | nothing to install; the native engine has not been run on a Mac yet |
 
 The native engine is run in CI on Linux only. It is built on winit and
 softbuffer, which support Windows and macOS, but nobody has run it there yet.
-To use the system's web view instead, or as well, see
+There is no web view to install on any system: see
 [engines](/docs/getting-started/engines).
+
+```sh
+# Debian and Ubuntu: what the native engine needs to build
+sudo apt install libfontconfig1-dev libxkbcommon-dev
+# Fedora
+sudo dnf install fontconfig-devel libxkbcommon-devel
+```
 
 ## A project
 
@@ -41,7 +47,7 @@ Ten files, and a window:
 
 ```text
 my-app/
-  Cargo.toml          rustx = { package = "rustx-app", version = "0.5" }
+  Cargo.toml          rustx = { package = "rustx-app", version = "0.6" }
   src/main.rs         the window, in four lines
   app/page.rsx        the `/` page
   assets/readme.md    a note: what this folder is for
@@ -68,7 +74,7 @@ all the code is written as `rustx::`:
 
 ```toml
 [dependencies]
-rustx = { package = "rustx-app", version = "0.5" }
+rustx = { package = "rustx-app", version = "0.6" }
 ```
 
 The whole `main.rs`:
@@ -84,17 +90,30 @@ fn main() -> Result<(), rustx::Error> {
 }
 ```
 
-The dependency line asks for `rustx-app` with its default features, which
-means the native engine. For the web view:
-
-```toml
-rustx = { package = "rustx-app", version = "0.5", default-features = false, features = ["webview"] }
-```
+The dependency line asks for `rustx-app`, whose default feature is the native
+engine: rustx draws the window itself, with no web view and no browser.
 
 `#[rustx::main]` does all the rest: it compiles the `.rsx` files in `app/` into
 Rust, writes the route table, builds the JavaScript package and the
 style sheet if there is a `package.json`, finds or writes
 `assets/index.html`, and opens the window. None of these lines varies from one
 application to another, so none of them has to be written.
+
+<Mermaid chart={`
+flowchart LR
+  subgraph Build["cargo build: #[rustx::main] expands"]
+    A["app/**/*.rsx"] -->|"rustx-compiler"| B["Rust functions"]
+    A --> T["route table"]
+    PJ["package.json?"] -->|"esbuild"| JS["assets/rustx-bundle.js"]
+    PJ --> CSS["Tailwind stylesheet"]
+    IX["assets/index.html<br/>(found or written)"]
+  end
+  B --> EXE[["one executable"]]
+  T --> EXE
+  JS --> EXE
+  CSS --> EXE
+  IX --> EXE
+  EXE -->|"run"| W["the window"]
+`} caption="Everything a build.rs would do elsewhere happens inside the attribute." />
 
 There is **no `build.rs`**, and nothing to configure.

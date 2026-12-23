@@ -18,13 +18,28 @@ An application imports one crate, `rustx`, and these modules are on it.
 | `Config::new(title: impl Into<String>) -> Config` | 1024 by 768. The other methods are in [configuration](/docs/getting-started/configuration) |
 | `#[rustx::main]`, `#[rustx::main(pages)]` | the attribute on `main` |
 
+<Mermaid chart={`
+flowchart LR
+  R(("rustx"))
+  R --> S["App, Config, #[main]"]
+  R --> RO["router"]
+  R --> W["window"]
+  R --> T["task, poster, on_frame"]
+  R --> B["register_native, foreign,<br/>on_context_created"]
+  R --> SY["clipboard, dialog, notify, tray,<br/>shortcut, instance, autostart,<br/>devices, terminal, dropped"]
+  R --> OS["os: audio, capture, screen,<br/>secret, system, window…"]
+  R --> V["Value, Element, Event, record"]
+  R --> TK["tokio, time"]
+  R --> D["data, update, screens"]
+`} caption="One crate, rustx; every module of this page hangs from it." />
+
 `rustx::Error` has four variants and is `#[non_exhaustive]`:
 
 | | |
 |---|---|
 | `IndexNotFound(PathBuf)` | the document does not exist on disk |
 | `RemoteContentForbidden` | the document is a remote URL |
-| `EngineInit(String)` | the engine could not start; displayed as `could not initialize the engine: …`. Native: winit could not open a window (`the native window could not run: …`), usually no display. Webview: the web view could not start (on Windows, is the WebView2 runtime installed?). Either: no engine compiled in, or `RUSTX_ENGINE=webview` in a build without the `webview` feature |
+| `EngineInit(String)` | the engine could not start; displayed as `could not initialize the engine: …`. winit could not open a window (`the native window could not run: …`), usually no display; or no engine was compiled in |
 | `NoPage` | a window was asked for from somewhere with no page |
 
 ## `router`
@@ -45,6 +60,18 @@ An application imports one crate, `rustx`, and these modules are on it.
 See [navigating](/docs/the-router/navigating) and
 [the query string](/docs/the-router/the-query-string).
 
+```rust title="app/reference/router/page.rsx"
+fn Page() -> Element {
+    let sort = rustx::router::query("sort");          // "" when absent
+    return <nav>
+        <span>{rustx::router::current()}</span>
+        <button onClick={move |_| rustx::router::replace(rustx::router::with_query("sort", Some("name")))}>by name</button>
+        <button disabled={!rustx::router::can_go_back()} onClick={move |_| { rustx::router::back(); }}>back</button>
+        <span>{sort}</span>
+    </nav>;
+}
+```
+
 ## `window`
 
 All of these act on the window the calling page is in.
@@ -61,6 +88,24 @@ All of these act on the window the calling page is in.
 | `What::new(name)` with `.titled(t)`, `.size(w, h)`, `.at(route)`, `.frameless()` | what to open |
 | `Window::name() -> &str`, `Window::close()` | the handle `open` returns. Dropping it does not close the window |
 | `about() -> About` | `name`, `version`, `description`, `publisher` |
+
+```rust title="app/reference/window/page.rsx"
+let mut said = String::new();
+
+fn Page() -> Element {
+    return <div>
+        <button onClick={move |_| rustx::window::toggle_maximize()}>maximize</button>
+        <button onClick={move |_| {
+            let what = rustx::window::What::new("inspector").titled("Inspector").size(420, 600).at("/inspector");
+            said = match rustx::window::open(what) {
+                Ok(window) => format!("opened {}", window.name()),
+                Err(error) => error.to_string(),
+            };
+        }}>inspector</button>
+        <p>{said.clone()}</p>
+    </div>;
+}
+```
 
 See [the window](/docs/the-window).
 
@@ -81,6 +126,20 @@ See [the window](/docs/the-window).
 [keep, effect, task](/docs/getting-started/keep-effect-task) and
 [cancellation](/docs/async/cancellation).
 
+```rust title="app/reference/task/page.rsx"
+let mut sum = 0u64;
+
+fn Page() -> Element {
+    // A Task kept by the component's cell: dropped, hence cancelled, when it leaves.
+    let job = keep(rustx::task::spawn(move |alive| {
+        let total: u64 = (1..=1_000_000u64).sum();
+        let _ = alive.post(move || sum = total);
+    }));
+
+    return <p>{sum} {if job.with(|task| task.is_running()) { "computing" } else { "done" }}</p>;
+}
+```
+
 ## The bridge
 
 | | |
@@ -89,6 +148,21 @@ See [the window](/docs/the-window).
 | `NativeError::new(message)` | thrown into JavaScript |
 | `foreign::register_component(name, component)` | let React mount a component |
 | `on_context_created(hook)` | work when the page's context appears |
+
+```rust title="src/main.rs"
+use rustx::{App, Config, NativeError, Value, register_native};
+
+#[rustx::main]
+fn main() -> Result<(), rustx::Error> {
+    App::new(Config::new("Notes").on_context_created(|| {
+        register_native("shout", |arguments| match arguments.first().and_then(Value::as_str) {
+            Some(text) => Ok(Value::String(text.to_uppercase())),
+            None => Err(NativeError::new("shout takes a string")),
+        });
+    }))?
+    .run()
+}
+```
 
 See [the Rust bridge](/docs/javascript-libraries/rust-bridge).
 
@@ -146,6 +220,19 @@ A platform that has not written a capability returns
 [platforms](/docs/the-system/platforms) for what each platform does, and
 for which of it has ever been executed.
 
+```rust title="app/reference/system/page.rsx"
+fn Page() -> Element {
+    // facade module, short name
+    let pasted = rustx::clipboard::text().unwrap_or_default();
+    // behind os::, a Result whose refusal is the answer
+    let theme = match rustx::os::system::theme() {
+        Ok(theme) => format!("{theme:?}"),
+        Err(refusal) => refusal.to_string(),
+    };
+    return <p>{format!("clipboard: {pasted} · theme: {theme}")}</p>;
+}
+```
+
 ## Values and elements
 
 | | |
@@ -154,8 +241,29 @@ for which of it has ever been executed.
 | `ToValue`, `#[derive(ToValue)]`, `record([…])` | build a `Value`. See [props that cross](/docs/javascript-libraries/props-that-cross) |
 | `Element`, `Event`, `Handler` | what a component returns, what a handler receives. See [attributes and events](/docs/getting-started/attributes-and-events) |
 
+The same paragraph, in `.rsx` and with the builder that `src/main.rs` uses
+(for `Config::not_found`, for example):
+
+```rust
+// in app/…: <p className="note">{"Saved"}</p>
+use rustx::{AttributeValue, Element};
+
+let note = Element::tag("p")
+    .attribute("class", AttributeValue::Text("note".to_string()))
+    .child(Element::Text("Saved".to_string()))
+    .build();
+```
+
 ## Re-exports for your own `async` code
 
 `rustx::time` is `tokio::time`, and `rustx::tokio` is tokio itself, so a page
 and `main` use the same runtime that `task(async { … })` runs on. See
 [async](/docs/async).
+
+```rust title="src/api.rs"
+// an ordinary async fn, outside app/: the same runtime, through the facade
+pub async fn search(query: String) -> Result<Vec<String>, String> {
+    rustx::time::sleep(std::time::Duration::from_millis(10)).await;
+    Ok(vec![query])
+}
+```

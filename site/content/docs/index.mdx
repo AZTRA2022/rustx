@@ -1,6 +1,6 @@
 ---
 title: "Introduction"
-description: "Native software, written in Rust, drawn by rustx itself or by the system's web view."
+description: "Native software, written in Rust, drawn by rustx itself: no web view, no browser to ship."
 ---
 
 Components are written in `.rsx` files — the syntax of JSX,
@@ -14,17 +14,15 @@ is four lines, because the ceremony is the framework's job.
 <Brand name="rust" /> and <Brand name="react" /> meet in one window. By default
 rustx draws that window **itself**: HTML and CSS through Blitz (Stylo, Taffy,
 Parley), pixels through Vello, and React with the other npm libraries in an
-embedded JavaScript engine, QuickJS-NG, all in one process. The system's web
-view (WebView2, WKWebView, WebKitGTK) is the other engine, one Cargo feature
-away, for pages that need a whole browser. An `onClick` runs your Rust
+embedded JavaScript engine, QuickJS-NG, all in one process. There is no
+system web view and no bundled browser. An `onClick` runs your Rust
 closure, and props cross to a library component as JSON. See
 [engines](/docs/getting-started/engines).
 
 <Callout title="Status">
 The workspace is at `0.6.1`, and the API may still change. The native engine is
 the default and is run on Linux, in CI, headless, against every example
-application; nobody has run it on Windows or macOS yet. The webview engine is
-written and measured on Windows, and run on Ubuntu and macOS runners in CI.
+application; nobody has run it on Windows or macOS yet.
 `rustx-os` is complete on Windows; on macOS and Linux most capabilities are
 written, and those that are not refuse by naming the platform. See
 [platforms](/docs/the-system/platforms) and [what's left](/docs/whats-left).
@@ -40,8 +38,8 @@ written, and those that are not refuse by naming the platform. See
   scope;
 - [Routes](/docs/getting-started/routes) — the `app/` folder, in the
   manner of Next;
-- [Engines](/docs/getting-started/engines) — native or webview, and what each
-  one draws;
+- [Engines](/docs/getting-started/engines) — the native engine, the experimental view
+  engine, and what each one draws;
 - [Every default](/docs/getting-started/defaults) — what you get when you say
   nothing;
 - [Styling](/docs/getting-started/styling), [fonts](/docs/getting-started/fonts)

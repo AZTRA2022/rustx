@@ -25,7 +25,7 @@ code, pre, kbd {
 
 To be sure the font is there on every machine, ship it in `assets/` and declare
 it with `@font-face` (below). That is the only way to get the same letters on
-every system and under both engines.
+every system.
 
 ## What the framework sets when you say nothing
 
@@ -55,23 +55,20 @@ Other places set a font too, and they are all ordinary CSS you can override:
 | the `assets/tailwind.css` `rustx new` writes | `--font-sans: "Segoe UI Variable Text", "Segoe UI", ui-sans-serif, system-ui, -apple-system, sans-serif`, put on `body` by `@layer base`; `--font-mono: ui-monospace, "Cascadia Mono", Consolas, "Liberation Mono", monospace` |
 | the native engine's user-agent sheet (Blitz) | `input`, `select`, `button`: `system-ui, sans-serif`; `textarea`: `monospace` |
 
-## What each engine finds
+## What the engine finds
 
-### The webview
+<Mermaid chart={`
+flowchart TD
+  F["font-family: Inter, system-ui, sans-serif"] --> A{"an @font-face<br/>for Inter?"}
+  A -->|"yes"| U["the declared file"]
+  A -->|"no"| E{"RUSTX_FONTS set?"}
+  E -->|"yes"| L["only the listed files:<br/>the first is sans-serif, system-ui"]
+  E -->|"no"| I{"Inter installed?<br/>(or RUSTX_INTER set)"}
+  I -->|"yes"| IN["Inter"]
+  I -->|"no"| S["system-ui: the system's<br/>interface font (fontconfig)"]
+`} caption="How the native engine resolves the framework's default list." />
 
-The webview carries **Inter** inside the binary: the variable font (weights 100
-to 900), in five subsets (latin, latin-ext, cyrillic, greek, vietnamese), under
-the SIL Open Font License, as `data:` URIs with their `unicode-range`. No
-request is made and the window works offline; the web view decodes only the
-subsets the page's text needs. So the rule above gives Inter in every webview
-window.
-
-Everything else is the system's: the web view looks up any other family name
-among the fonts installed on the machine, and falls back to its own defaults
-for the generic families and for scripts Inter does not cover (Arabic, Hebrew,
-CJK).
-
-### The native engine
+### Installed fonts and `@font-face`
 
 The native engine does **not** carry Inter by default: the 300 KB of `woff2`
 are left out of its copy of the stylesheet. `Inter` in the rule above is then
@@ -91,7 +88,7 @@ Two environment variables change this:
 | | |
 |---|---|
 | `RUSTX_FONTS=/a.ttf:/b.ttf` | the window uses **only** these files, and not the system's list. The first file's family becomes `sans-serif`, `system-ui`, `ui-sans-serif` and `serif`; any family whose name contains `Mono` becomes `monospace` and `ui-monospace` (the sans one if none does). A file that cannot be read is skipped with `rustx-native: cannot read font <path>` on stderr. For a device whose fonts are known: the smallest memory a window gets |
-| `RUSTX_INTER` | set to anything, the native engine puts the five embedded Inter faces in its stylesheet, as the webview does |
+| `RUSTX_INTER` | set to anything, the native engine puts the five Inter faces carried in the binary in its stylesheet |
 
 <Callout type="warn" title="Observed on Linux, 2026-12-15">
 Three things were seen in headless runs of the native engine that a page should
@@ -155,26 +152,50 @@ travels with the application without anything to declare (see
 |---|---|
 | a `<style>` in `assets/index.html` | `assets/fonts/x.woff2` |
 | `assets/tailwind.css`, compiled by the framework | `assets/fonts/x.woff2`: the compiled sheet is put in the document as a `<style>` |
-| a `<link rel="stylesheet" href="css/app.css">`, **webview** | `assets/css/fonts/x.woff2`: relative to the CSS file, as in a browser |
-| the same `<link>`, **native** | `assets/fonts/x.woff2`: the native engine inlines linked stylesheets as `<style>` |
+| a `<link rel="stylesheet" href="css/app.css">` | `assets/fonts/x.woff2`, **not** `assets/css/fonts/…` as in a browser: the native engine inlines linked stylesheets as `<style>` |
 
 A URL that starts with `/` is read from the root of `assets/` in every case:
 `url("/fonts/x.woff2")` is the spelling that means the same thing everywhere.
 
+```text
+assets/
+  index.html          <style>@font-face { src: url("/fonts/Geist.woff2") }</style>
+  css/app.css         @font-face { src: url("/fonts/Geist.woff2") }   same file
+  fonts/Geist.woff2
+```
+
 ### Formats and descriptors
 
-| | webview | native |
-|---|---|---|
-| WOFF2, WOFF | yes | yes |
-| TTF, OTF | yes | yes, recognised by `format()`, by the file extension, or by the first bytes of the file |
-| `src: local("…")` | yes | **no**: skipped, so put a `url()` in the same `src` list |
-| a remote `https://` URL | as the web view allows | **no**: the native engine loads no remote resource |
-| a `data:` URL | yes | yes |
-| `font-weight: 100 900` (a variable font) | yes | yes |
-| `font-style`, `font-weight` per face | yes | yes: the face is registered under the family name and the weight and style the rule declares |
+| | native engine |
+|---|---|
+| WOFF2, WOFF | yes |
+| TTF, OTF | yes, recognised by `format()`, by the file extension, or by the first bytes of the file |
+| `src: local("…")` | **no**: skipped, so put a `url()` in the same `src` list |
+| a remote `https://` URL | **no**: the native engine loads no remote resource |
+| a `data:` URL | yes |
+| `font-weight: 100 900` (a variable font) | yes |
+| `font-style`, `font-weight` per face | yes: the face is registered under the family name and the weight and style the rule declares |
 
 Declare one `@font-face` per file. For a variable font, one rule with a weight
-range is enough.
+range is enough:
+
+```css title="assets/index.html, in a <style>"
+@font-face {
+  font-family: "Geist";
+  src: local("Geist"), url("/fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;          /* one file, every weight */
+  font-style: normal;
+}
+@font-face {
+  font-family: "Geist";
+  src: url("/fonts/Geist-Italic.ttf");   /* recognised by its extension */
+  font-style: italic;
+}
+html { font-family: "Geist", system-ui, sans-serif; }
+```
+
+`local("Geist")` is skipped by the native engine, so the `url()` after it is
+what loads. See [`@font-face` on MDN](https://developer.mozilla.org/en-US/docs/Web/CSS/@font-face).
 
 ## Fallback, character by character
 
@@ -183,10 +204,18 @@ Each character is drawn with the first family in the list that has it. A
 letters in Inter and the Japanese ones in whatever `system-ui` resolves to that
 has Japanese, or in any installed font that has them.
 
-- In the **webview**, the system's fallback is the browser's: broad on every
-  desktop.
-- In the **native engine**, it is the installed fonts. With `RUSTX_FONTS`, it is
-  only the listed files: a character none of them has is not drawn.
+The fallback is the installed fonts. With `RUSTX_FONTS`, it is only the listed
+files: a character none of them has is not drawn.
+
+<Mermaid chart={`
+flowchart LR
+  T["text: Hello 日本"] --> H["H e l l o"]
+  T --> J["日 本"]
+  H -->|"Inter has them"| I["drawn in Inter"]
+  J -->|"Inter does not"| S{"system-ui<br/>has Japanese?"}
+  S -->|"yes"| SY["drawn in system-ui"]
+  S -->|"no"| AN["any installed font that has them,<br/>or nothing with RUSTX_FONTS"]
+`} caption="Fallback is per character, not per element." />
 
 If a script matters to your users, ship a font that covers it, or test on a
 machine set up like theirs.
@@ -234,10 +263,16 @@ A class and a stylesheet are better for anything used twice. See
 - **Native engine:** a [headless run](/docs/tooling/headless) with a `shot`
   step writes the window's pixels to a PNG, painted the way the window paints
   them: `RUSTX_HEADLESS="shot /tmp/page.png" cargo run`.
-- **Webview, in a debug build:** the developer tools are on; the computed
-  style of an element names the font actually used.
 - **Linux:** `fc-match system-ui`, `fc-match sans-serif` and `fc-match
   monospace` say what fontconfig resolves those names to.
+
+```sh
+$ fc-match system-ui
+DejaVuSans.ttf: "DejaVu Sans" "Book"
+# the same page, drawn with one known font only, written to a PNG
+$ RUSTX_FONTS=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
+  RUSTX_HEADLESS="shot /tmp/page.png" cargo run
+```
 
 ## Canvas text
 

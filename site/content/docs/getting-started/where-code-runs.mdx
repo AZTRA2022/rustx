@@ -11,16 +11,23 @@ one place. This page says where.
 
 ## One executable, one window
 
-The executable the user started holds your Rust code and the window. Who draws
-the window depends on the [engine](/docs/getting-started/engines):
+The executable the user started holds your Rust code and the window. The same
+process runs your code, owns the state **and** draws the window: the document
+(Blitz), the pixels (Vello), all on the window's thread. There is no web view
+and no second process. See [engines](/docs/getting-started/engines).
 
-| | native engine (default) | webview engine |
-|---|---|---|
-| your **process** | runs your Rust code, owns the state, **and** draws the window: the document (Blitz), the pixels (Vello) and the page's JavaScript (QuickJS-NG), all on the window's thread | runs your Rust code, owns the state and the window handle |
-| the **web view** | — | WebView2, WKWebView or WebKitGTK: draws the DOM and runs the page's JavaScript, in processes of its own |
-
-Either way, the page holds the JavaScript libraries you installed and nothing
-of yours that is written in Rust.
+<Mermaid chart={`
+flowchart TB
+  subgraph Next["Next.js"]
+    direction LR
+    SV["server: Server Components,<br/>Route Handlers"] -->|"HTML + JSON over HTTP"| CL["browser: client components,<br/>hydration"]
+  end
+  subgraph RX["rustx: one executable"]
+    direction LR
+    PG["your pages (compiled Rust)<br/>state, router, handlers"] -->|"commands, once per frame"| EN["native engine<br/>Blitz + Vello"]
+    EN -->|"events"| PG
+  end
+`} caption="Next.js has two sides joined by the network; rustx has one process and a function call." />
 
 `App::new` opens the window and runs until it closes. A second window is the
 same executable started again, with its own state: see
@@ -43,6 +50,22 @@ on the thread that owns the window. That is the choice the rest follows from:
   thread). The framework numbers each input, so a value it sends back that is
   older than what the user has typed is ignored and never overwrites it.
 
+```rust title="app/greet/page.rsx"
+let mut name = String::new();
+
+fn Page() -> Element {
+    // Both closures are ordinary Rust, called in this process, on the
+    // window's thread: no request, no serialisation of `name`.
+    return <div>
+        <input value={name.clone()} onInput={move |event| name = event.value} />
+        <p>{if name.is_empty() { "Who are you?".to_string() } else { format!("Hello, {name}") }}</p>
+        <button onClick={move |_| name.clear()}>Clear</button>
+    </div>;
+}
+```
+
+The paragraph changes on every keystroke, in the same frame as the field.
+
 ## Threads
 
 | | |
@@ -56,10 +79,26 @@ that does not end freezes the window, and after five seconds the engine prints
 which component has been drawing since. Work that waits goes in a task. See
 [keep, effect, task](/docs/getting-started/keep-effect-task) and [async](/docs/async).
 
+<Mermaid chart={`
+flowchart LR
+  subgraph WT["window thread"]
+    H["handlers, renders,<br/>all state"]
+  end
+  subgraph TT["task(move |alive| …)"]
+    X["your thread:<br/>computes"]
+  end
+  subgraph AW["rustx-async workers (tokio)"]
+    Y["async blocks:<br/>wait"]
+  end
+  X -->|"alive.post(job)"| H
+  Y -->|"writes, posted"| H
+  H -.->|"reads"| Y
+`} caption="Only the window thread writes state; the others post to it." />
+
 ## Where the JavaScript libraries are
 
-React, shadcn and the other libraries run in the page: in the web view's
-JavaScript engine, or, in the native engine, in QuickJS-NG, which starts the
+React, shadcn and the other libraries run in the page: in the native engine's
+embedded JavaScript engine, QuickJS-NG, which starts the
 first time a page mounts a library component. A component of a library
 is a node that React draws inside the tree rustx draws. What passes between the
 two is JSON: `null`, a boolean, a number, a string, a list or an object of these.
@@ -79,6 +118,18 @@ Code in your own `.rsx` pages is never compiled to JavaScript. See
   synchronous request and which answers with a value or an error;
 - what only the window knows, such as the real path of a dropped file, and what
   only the window can do, such as obeying a window command.
+
+<Mermaid chart={`
+sequenceDiagram
+  participant D as Document (Blitz)
+  participant R as runtime
+  participant P as your page
+  D->>R: event record: input, node 7, value "Al"
+  R->>P: run the onInput closure
+  P->>R: name = "Al" marks the state
+  R->>P: next frame: render
+  R->>D: commands: sp node 7 value, tx node 9
+`} caption="What crosses: events one way, commands the other, both on the same thread." />
 
 A native registered with `register_native` runs on the window thread while the
 page waits for it (in the native engine there is no request at all: the
@@ -101,6 +152,23 @@ The clipboard, the dialogs, the tray and the shortcuts are ordinary function
 calls made from your page code. A dialog runs its own message loop while it is
 open, so the window stays drawn and the call still reads like a function. See
 [the system](/docs/the-system).
+
+```rust title="app/copy/page.rsx"
+let mut said = String::new();
+
+fn Page() -> Element {
+    return <div>
+        <button onClick={move |_| {
+            // a system call, made directly from the handler
+            said = match rustx::clipboard::set_text("copied from rustx") {
+                Ok(()) => "on the clipboard".into(),
+                Err(error) => error.to_string(),
+            };
+        }}>Copy</button>
+        <p>{said.clone()}</p>
+    </div>;
+}
+```
 
 ## If you come from Next.js
 

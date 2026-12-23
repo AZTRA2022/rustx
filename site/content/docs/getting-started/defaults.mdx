@@ -4,16 +4,14 @@ description: "What a rustx application gets when it says nothing: the engine, th
 ---
 
 Every value on this page is read from the source, with the file it comes from.
-When a default differs between the two [engines](/docs/getting-started/engines),
-both are given.
+They are the native engine's: see [engines](/docs/getting-started/engines).
 
 ## The engine and the features
 
 | | default | where it is set |
 |---|---|---|
 | the engine | **native** (Blitz, Vello on the CPU) | `default = ["native-core"]` in `crates/rustx/Cargo.toml` |
-| the webview | not compiled in | `webview` is an opt-in feature of `rustx-app` |
-| `RUSTX_ENGINE` | unset: the native engine draws when it is compiled in | `crates/rustx-webview/src/engine.rs` |
+| `RUSTX_ENGINE` | unset: the native engine draws; `view` picks the experimental view engine when it is compiled in | `crates/rustx/src/lib.rs` (`App::run`) |
 | JavaScript in the native engine | none by default; with `js`, QuickJS-NG, started at the first library component a page mounts | `rustx-app`'s `js` feature, off by default (`rustx new` turns it on) |
 | painting threads | one: the window's | `parallel-paint` is off |
 | accessibility tree (native) | off | `rustx-native`'s `a11y` feature is off |
@@ -33,7 +31,7 @@ Every feature is on [Cargo features](/docs/tooling/features).
 | position | the system's choice (`centered` is off) |
 | always on top | no |
 | remember the window's place | no |
-| background while loading | the system's (webview only) |
+| background (`Config::background`) | none; not applied by the native engine |
 | frame | the system's frame (`Dressing::System`); `frameless()` removes it |
 | scrollbars | drawn |
 | document | `assets/index.html`; when it does not exist, the default document below |
@@ -46,10 +44,23 @@ Every feature is on [Cargo features](/docs/tooling/features).
 | permissions listed | none |
 | updates | none: no update row on the settings screen |
 | portable | no: a binary stamped by `rustx package` installs itself when run outside its install location |
-| icon | webview: `assets/icon.ico` if it exists. Native window: `assets/icon.png` if it exists |
+| icon | the window's: `assets/icon.png` if it exists. The `.exe`'s: `assets/icon.ico` |
 | version, description, publisher | `Cargo.toml`'s `version`, `description` and first `authors` entry |
 
 Every method is on [configuration](/docs/getting-started/configuration).
+
+The shortest program, and what it gets from this table:
+
+```rust title="src/main.rs"
+use rustx::{App, Config};
+
+#[rustx::main]
+fn main() -> Result<(), rustx::Error> {
+    // 1024 by 768, resizable, the system's frame and position, starts at `/`,
+    // the framework's 404 and error screens, the data folder named "Notes".
+    App::new(Config::new("Notes"))?.run()
+}
+```
 
 The project `rustx new` writes asks for `Config::new("<Name>").size(900, 640)`,
 where `<Name>` is the project's name with dashes and underscores as spaces and
@@ -86,10 +97,10 @@ With no `assets/index.html`, the framework serves this one from memory
 | | default |
 |---|---|
 | font of `html` | `Inter, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`, in `@layer rustx-base` |
-| Inter | carried by the webview (5 subsets, weights 100 to 900). Not carried by the native engine unless `RUSTX_INTER` is set: there, `system-ui` is used unless Inter is installed |
-| buttons and fields, native | `system-ui, sans-serif`; `textarea`: `monospace` (Blitz's user-agent sheet) |
+| Inter | in the binary (5 subsets, weights 100 to 900), but used only when `RUSTX_INTER` is set; otherwise `system-ui`, unless Inter is installed |
+| buttons and fields | `system-ui, sans-serif`; `textarea`: `monospace` (Blitz's user-agent sheet) |
 | palette | `--rx-bg`, `--rx-fg`, `--rx-muted`, `--rx-border`, `--rx-accent`, `--rx-danger`: Next.js's black on white, white on black in dark mode |
-| light or dark | the system's (`prefers-color-scheme`). Native: what the system tells the window, light when it says nothing; headless: light |
+| light or dark | the system's (`prefers-color-scheme`): what the system tells the window, light when it says nothing; headless: light |
 | `body` background | not set by the framework. Set it from `--rx-bg` or your own variable |
 
 The values and how to change them: [fonts](/docs/getting-started/fonts),
@@ -99,7 +110,7 @@ The values and how to change them: [fonts](/docs/getting-started/fonts),
 
 | file | default content |
 |---|---|
-| `Cargo.toml` | `rustx = { package = "rustx-app", version = "0.<minor of rustx-cli>" }`, edition 2024, version `0.1.0` |
+| `Cargo.toml` | `rustx = { package = "rustx-app", version = "0.<minor of rustx-cli>", features = ["js"] }`, edition 2024, version `0.1.0` |
 | `src/main.rs` | `Config::new("<Name>").size(900, 640)`, and `windows_subsystem = "windows"` in release builds so Windows opens no console |
 | `app/page.rsx` | a counter: `let mut clicks = 0;`, dark background `#0b0b10`, text `#f4f4f5`, a violet button `#7f5af0`, `system-ui, sans-serif` |
 | `assets/tailwind.css` | Tailwind 4 with `tw-animate-css`, shadcn/ui's variables at base colour zinc on `:root` and `.dark`, `--radius: 0.625rem` |
@@ -110,19 +121,31 @@ See [installation](/docs/getting-started/installation).
 
 ## Folders on the user's machine
 
+```rust title="app/where/page.rsx"
+fn Page() -> Element {
+    // Where this application writes, on this machine.
+    let data = rustx::data::directory()
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|error| error.to_string());
+
+    return <p>{"data folder: "}{data}</p>;
+}
+```
+
+For `Config::new("Notes")` on Linux this shows
+`data folder: /home/<you>/.local/share/Notes` (or `$XDG_DATA_HOME/Notes`).
+
 | | default |
 |---|---|
 | the application's data | `rustx::data::directory()`: `%APPDATA%\<name>`, `~/Library/Application Support/<name>`, `$XDG_DATA_HOME/<name>` or `~/.local/share/<name>`. See [app data](/docs/the-system/app-data) |
 | `assets/` unpacked from the binary | `%LOCALAPPDATA%\rustx\<title in lowercase, dashes>\assets`, or the system's temporary folder when `LOCALAPPDATA` is not set. Skipped when an `assets/` folder sits beside the executable |
-| the webview's profile (Windows) | `%LOCALAPPDATA%\<title, characters other than letters, digits, - and _ replaced by _>\webview`. On macOS and Linux, wry's own choice |
-| compiled JavaScript (native) | `$XDG_CACHE_HOME/rustx/js`, or `~/.cache/rustx/js`, for scripts of 64 KB or more |
+| compiled JavaScript | `$XDG_CACHE_HOME/rustx/js`, or `~/.cache/rustx/js`, for scripts of 64 KB or more |
 
 ## The window at run time
 
 | | default |
 |---|---|
-| developer tools (webview) | on in a debug build, off in a release build |
-| developer tools (native) | none |
+| developer tools | none |
 | the frame loop's floor | a frame at least every 100 ms when nothing asks for one, so work no event announces still lands |
 | a component that never returns | after 5 seconds the engine prints which component has been drawing since |
 | `<title>` in a page | names the window while the page is shown |

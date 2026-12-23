@@ -12,7 +12,7 @@ by the page, as they are.
 | | |
 |---|---|
 | `index.html` | the document the pages are mounted in. Optional |
-| `icon.ico` | the webview window's icon and the `.exe`'s, found without being declared |
+| `icon.ico` | the `.exe`'s icon, found without being declared |
 | `icon.png` | the native window's icon, and the Linux package's, found by its name |
 | `tailwind.css` | your style sheet, if you use Tailwind |
 | `rustx-bundle.js` | **written by the build** from `package.json`. Do not edit or commit it |
@@ -24,15 +24,21 @@ variables. There is no `index.html` and no `icon.ico` until you add them.
 The `.gitignore` it writes excludes `/target`, `/node_modules`,
 `/.rustx/` and `/assets/rustx-bundle.js`.
 
+```text
+assets/
+  index.html          optional: the document, <meta>, <link>, <style>
+  icon.png            the window's icon (any PNG)
+  icon.ico            the .exe's icon (Windows)
+  tailwind.css        your Tailwind entry
+  rustx-bundle.js     written by the build: ignored by git
+  fonts/Geist.woff2   yours: url("/fonts/Geist.woff2")
+  images/hero.webp    yours: <img src="/images/hero.webp" />
+```
+
 ## How a path resolves
 
-`assets/` is the **root** the page is served from, in both engines:
-
-| | the page's address | `assets/logo.png` is |
-|---|---|---|
-| webview, Windows | `http://rustx.localhost/index.html` | `http://rustx.localhost/logo.png` |
-| webview, macOS and Linux | `rustx://localhost/index.html` | `rustx://localhost/logo.png` |
-| native | `rustx://app/` | `rustx://app/logo.png` |
+`assets/` is the **root** the page is served from: the page's address is
+`rustx://app/`, and `assets/logo.png` is `rustx://app/logo.png`.
 
 So a relative path and a path from the root both reach the file:
 
@@ -43,6 +49,16 @@ return <img src="/icons/save.svg" alt="Save" />;               // assets/icons/s
 
 A path that climbs out of `assets/` (`../secret.txt`) is refused with a 403, and
 a file that is not there is a 404.
+
+<Mermaid chart={`
+flowchart LR
+  S["src=logo.png<br/>src=/icons/save.svg"] --> R["resolved against rustx://app/"]
+  R --> C{"inside assets/?"}
+  C -->|"no: ../secret.txt"| F["403"]
+  C -->|"yes"| E{"file exists?"}
+  E -->|"no"| N["404"]
+  E -->|"yes"| OK["the bytes, as they are"]
+`} caption="One root for every path; nothing outside it is served." />
 
 An application with **no** `assets/index.html` is given a generated document,
 served from memory with the same root, so `logo.png` above still works. Its
@@ -90,9 +106,7 @@ which formats are read and how fallback works are on
 
 ## Images
 
-The webview decodes what the system's web view decodes: PNG, JPEG, GIF, WebP
-and SVG everywhere, AVIF where the web view supports it. The native engine
-decodes PNG, JPEG, GIF, WebP and SVG, and not AVIF. The framework does not
+The native engine decodes PNG, JPEG, GIF, WebP and SVG, and not AVIF. The framework does not
 touch them, so:
 
 - save an image at the size it is shown, or at twice that for a high-density
@@ -101,11 +115,25 @@ touch them, so:
 - there is no lazy-loading helper. `loading="lazy"` is an attribute of the tag
   like any other.
 
+```rust title="app/gallery/page.rsx"
+fn Page() -> Element {
+    // hero.webp is shown at 160 px and saved at 320 px, for a high-density
+    // screen; logo.svg is a drawing, sharp at every size.
+    return <div style={{ display: "flex", gap: "12px" }}>
+        <img src="/images/hero.webp" width="160" height="90" alt="Harbour at dawn" />
+        <img src="/icons/logo.svg" width="48" height="48" alt="" />
+    </div>;
+}
+```
+
 For an image that comes from the user, such as a chosen or dropped file, the
 `PathBuf` from [file dialogs](/docs/the-system/file-dialogs) or
 [dropped files](/docs/the-system/dropped-files) is a path on disk. Read it in
 Rust, and turn it into what the page shows. Do not point `src` at a path you
 did not check.
+
+See [MDN's image file type guide](https://developer.mozilla.org/en-US/docs/Web/Media/Guides/Formats/Image_types)
+for when to choose which format.
 
 ## Icons
 
@@ -113,9 +141,21 @@ For icons inside the page, an `<svg>` written in the `.rsx`, an `.svg` file, or
 an icon library such as `lucide-react`, which is a JavaScript library like the
 others. See [JavaScript libraries](/docs/javascript-libraries).
 
-The window's logo is a different thing: an `.ico`, named with
-`Config::icon("assets/icon.ico")`, for the webview and the `.exe`; the native
-window reads `assets/icon.png` by its name. See
+```rust title="app/save/page.rsx"
+fn Page() -> Element {
+    // An icon written in the page: it takes the text colour.
+    return <button style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <path d="M3 2h8l2 2v10H3z M5 2v4h6V2 M5 14v-5h6v5" />
+        </svg>
+        {"Save"}
+    </button>;
+}
+```
+
+The window's logo is a different thing: the window reads `assets/icon.png` by
+its name, and the `.exe` carries an `.ico`, named with
+`Config::icon("assets/icon.ico")`. See
 [the logo and identity](/docs/the-window/the-logo-and-identity).
 
 ## When you ship
@@ -134,6 +174,15 @@ At run time the framework looks in this order:
    `%LOCALAPPDATA%\rustx\<title>\assets` (the system's temporary folder
    where `LOCALAPPDATA` is not set) and rewritten only when the bytes differ;
 3. the project folder, which is the `rustx dev` case.
+
+<Mermaid chart={`
+flowchart TD
+  S["the application starts"] --> A{"assets/ beside<br/>the executable?"}
+  A -->|"yes"| U1["use it<br/>(rustx package copies it there)"]
+  A -->|"no"| B{"copy inside the binary?"}
+  B -->|"yes"| U2["unpack once to<br/>%LOCALAPPDATA%\\rustx\\title\\assets<br/>(rewritten when the bytes differ)"]
+  B -->|"no"| U3["the project folder<br/>(rustx dev)"]
+`} caption="The first folder found wins." />
 
 This used to be the third line only, and it was the worst defect this page
 had: a release folder copied to a machine where the project did not exist
