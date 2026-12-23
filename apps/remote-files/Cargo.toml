@@ -2,7 +2,7 @@
 name = "remote-files"
 publish = false
 # Sa propre version : le .deb la porte (fichiers_<version>_amd64.deb).
-version = "0.6.2"
+version = "0.6.3"
 edition.workspace = true
 license.workspace = true
 authors = ["Remote Share contributors"]
