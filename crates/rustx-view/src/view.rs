@@ -1537,14 +1537,14 @@ impl View {
         let Leaf::Text { runs, align, .. } = &self.leaves[i] else {
             return;
         };
-        let (mut runs, align) = (runs.clone(), *align);
+        let (original, align) = (runs.clone(), *align);
         let Some((_, layout)) = &self.texts[i] else {
             return;
         };
         let mark = Run {
             text: "…".into(),
-            style: runs.last().map(|r| r.style.clone()).unwrap_or_default(),
-            node: runs.last().map_or(0, |r| r.node),
+            style: original.last().map(|r| r.style.clone()).unwrap_or_default(),
+            node: original.last().map_or(0, |r| r.node),
         };
         let mark_width = text_layout(
             &mut self.fonts,
@@ -1554,30 +1554,44 @@ impl View {
             Align::Start,
         )
         .width();
-        let cut = parley::Cursor::from_point(layout, (width - mark_width).max(0.0), 1.0).index();
-        let mut at = 0;
-        for r in runs.iter_mut() {
-            let end = at + r.text.len();
-            if cut <= at {
-                r.text.clear();
-            } else if cut < end {
-                let mut keep = cut - at;
-                while !r.text.is_char_boundary(keep) {
-                    keep -= 1;
+        let mut cut =
+            parley::Cursor::from_point(layout, (width - mark_width).max(0.0), 1.0).index();
+        let whole: String = original.iter().map(|r| r.text.as_str()).collect();
+        // The cursor goes to the nearest cluster edge, which may be past the
+        // point: one character less while the line still overflows.
+        let layout = loop {
+            let mut runs = original.clone();
+            let mut at = 0;
+            for r in runs.iter_mut() {
+                let end = at + r.text.len();
+                if cut <= at {
+                    r.text.clear();
+                } else if cut < end {
+                    let mut keep = cut - at;
+                    while !r.text.is_char_boundary(keep) {
+                        keep -= 1;
+                    }
+                    r.text.truncate(keep);
                 }
-                r.text.truncate(keep);
+                at = end;
             }
-            at = end;
-        }
-        runs.retain(|r| !r.text.is_empty());
-        let end = runs.last_mut().map(|r| r.text.trim_end().len());
-        if let (Some(r), Some(end)) = (runs.last_mut(), end) {
-            r.text.truncate(end);
-            r.text.push('…');
-        } else {
-            runs.push(mark);
-        }
-        let layout = text_layout(&mut self.fonts, &mut self.layouts, &runs, None, align);
+            runs.retain(|r| !r.text.is_empty());
+            let end = runs.last_mut().map(|r| r.text.trim_end().len());
+            if let (Some(r), Some(end)) = (runs.last_mut(), end) {
+                r.text.truncate(end);
+                r.text.push('…');
+            } else {
+                runs.push(mark.clone());
+            }
+            let layout = text_layout(&mut self.fonts, &mut self.layouts, &runs, None, align);
+            if layout.width() <= width || cut == 0 {
+                break layout;
+            }
+            cut = whole[..cut.min(whole.len())]
+                .char_indices()
+                .next_back()
+                .map_or(0, |(at, _)| at);
+        };
         self.texts[i] = Some((width, layout));
         // Not the leaf's own text any more: not kept for the next layout.
         self.keys[i].clear();
