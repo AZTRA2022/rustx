@@ -78,6 +78,49 @@ pub fn timezone() -> Result<String, OsError> {
     crate::platform::system::timezone()
 }
 
+/// Le décalage de l'heure locale sur UTC, en secondes vers l'est, à
+/// l'instant `at` (secondes Unix) : `3600` à Paris en hiver, `7200` en
+/// été. `0` quand le système ne le dit pas.
+pub fn utc_offset_at(at: i64) -> i64 {
+    #[cfg(unix)]
+    {
+        unix_offset(at)
+    }
+    #[cfg(windows)]
+    {
+        // shortcut: Windows gives the offset of now, not of `at`; a date
+        // on the other side of a DST change is an hour off there.
+        let _ = at;
+        crate::platform::system::utc_offset()
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = at;
+        0
+    }
+}
+
+/// `localtime_r` of the C library std already links: it reads `$TZ` and
+/// `/etc/localtime`, rules and all.
+#[cfg(unix)]
+fn unix_offset(at: i64) -> i64 {
+    use std::ffi::{c_char, c_int, c_long};
+    #[repr(C)]
+    struct Tm {
+        fields: [c_int; 9],
+        gmtoff: c_long,
+        zone: *const c_char,
+    }
+    unsafe extern "C" {
+        fn localtime_r(time: *const i64, out: *mut Tm) -> *mut Tm;
+    }
+    let mut tm = Tm { fields: [0; 9], gmtoff: 0, zone: std::ptr::null() };
+    // SAFETY: two pointers to this stack; `time_t` is 64 bits on every
+    // Unix rustx builds for.
+    let answered = unsafe { localtime_r(&at, &mut tm) };
+    if answered.is_null() { 0 } else { tm.gmtoff as i64 }
+}
+
 /// Le facteur d'échelle de l'écran principal : `1.0` à 96 dpi, `2.0`
 /// sur un écran Retina ou à 200 %.
 pub fn scale() -> Result<f64, OsError> {
@@ -182,6 +225,26 @@ mod tests {
         assert_eq!(bcp47("en").as_deref(), Some("en"));
         assert_eq!(bcp47("C.UTF-8"), None, "C is no language at all");
         assert_eq!(bcp47(""), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_offset_follows_tz() {
+        // A child process: `TZ` is read once per process by the C library.
+        if std::env::var("RUSTX_OFFSET_CHILD").is_ok() {
+            // 2026-01-15 and 2026-07-15, noon UTC.
+            println!("{} {}", utc_offset_at(1_768_478_400), utc_offset_at(1_784_116_800));
+            return;
+        }
+        let me = std::env::current_exe().unwrap();
+        let out = std::process::Command::new(me)
+            .args(["--exact", "system::tests::the_offset_follows_tz", "--nocapture"])
+            .env("RUSTX_OFFSET_CHILD", "1")
+            .env("TZ", "Europe/Paris")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains("3600 7200"), "{text}");
     }
 
     #[test]

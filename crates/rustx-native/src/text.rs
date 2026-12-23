@@ -1,5 +1,5 @@
-//! Text the native engine draws itself, outside Blitz's own layout: field
-//! placeholders (src/placeholder.rs) and canvas `fillText` (src/canvas.rs).
+//! Text the native engine draws itself, outside Blitz's own layout:
+//! canvas `fillText` (src/canvas.rs).
 //!
 //! One font context for the thread (the system's fonts, or `RUSTX_FONTS`):
 //! the document's is private to Blitz, so a web font the page loaded falls

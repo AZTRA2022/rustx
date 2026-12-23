@@ -78,3 +78,15 @@ fn a_raw_string_inside_jsx_does_not_end_the_region_early() {
         &source[spans[0].start..spans[0].end]
     );
 }
+
+#[test]
+fn a_tag_after_a_statement_is_the_tail_of_its_block() {
+    // B-058: `if … { let x = …; <div/> }` and a tail after a block.
+    let source = "fn a() -> Element { let x = 1; <div>{x}</div> }\nfn b() -> Element { if c { f(); } <p/> }";
+    let spans = rustx_compiler::scan::find_jsx(source).expect("scannable");
+    let found: Vec<&str> = spans.iter().map(|s| &source[s.start..s.end]).collect();
+    assert_eq!(found, vec!["<div>{x}</div>", "<p/>"]);
+    // A qualified path after `;` is still Rust.
+    let path = "fn c() { let a = 1; <T as Tr>::f(); }";
+    assert!(rustx_compiler::scan::find_jsx(path).expect("scannable").is_empty());
+}

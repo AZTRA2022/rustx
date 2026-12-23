@@ -1563,7 +1563,51 @@ fn names_used(source: &str, name: &str, spans: &[Span]) -> Vec<Span> {
         .filter(|span| !reaches_into_something_else(source.as_bytes(), span.start))
         .filter(|span| !bound_by_a_let(source, span.start))
         .filter(|span| !names_a_field(source.as_bytes(), *span))
+        .filter(|span| !shadowed_by_a_let(source, name, span.start))
         .collect()
+}
+
+/// Is the name at `at` a local that a `let` inside a function bound earlier
+/// in this block or one around it? `let picked = …; d.kind = picked;` in a
+/// handler reads the local, not the page value of that name (B-078). The
+/// page's own `let mut picked` sits outside every brace and does not count.
+/// shortcut: braces in strings and comments are counted too, and a closure
+/// parameter of the name is not seen; a page that needs it renames the local.
+fn shadowed_by_a_let(source: &str, name: &str, at: usize) -> bool {
+    let bytes = source.as_bytes();
+    let depth_at = bytes[..at].iter().fold(0i64, |d, b| match b {
+        b'{' => d + 1,
+        b'}' => d - 1,
+        _ => d,
+    });
+    // `inner`: braces closed between here and the scan (a block that ended);
+    // `outer`: blocks this one sits in, passed on the way back.
+    let (mut inner, mut outer) = (0i64, 0i64);
+    let mut index = at;
+    while index > 0 {
+        index -= 1;
+        match bytes[index] {
+            b'}' => inner += 1,
+            b'{' if inner > 0 => inner -= 1,
+            b'{' => outer += 1,
+            _ if inner == 0
+                && bytes[index..].starts_with(name.as_bytes())
+                && (index == 0 || !is_word_byte(bytes[index - 1]))
+                && !bytes.get(index + name.len()).is_some_and(|b| is_word_byte(*b))
+                && depth_at - outer >= 1
+                // A `let mut` right in a component's body is that component's state.
+                && (depth_at - outer >= 2 || !source[..index].trim_end().ends_with("let mut"))
+                && bound_by_a_let(source, index) =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+        if depth_at - outer < 1 {
+            return false;
+        }
+    }
+    false
 }
 
 /// Is this occurrence the field of a struct, as `Entry { path: p }`
@@ -1617,7 +1661,7 @@ fn bound_by_a_let(source: &str, at: usize) -> bool {
                 }
             }
             // `let`, as a word and not the tail of `violet`.
-            b't' if index >= 2 && &source[index - 2..=index] == "let" => {
+            b't' if index >= 2 && &bytes[index - 2..=index] == b"let" => {
                 let before = index.checked_sub(3).map(|at| bytes[at]);
                 let word = before.is_some_and(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
                 if !word {
@@ -1839,6 +1883,11 @@ fn mutations_in(
         })
         .collect();
     for span in occurrences(source, name, &inside) {
+        // `let picked = …` in a handler binds a local of that name: no write
+        // to the page value (it became `let picked.set(…)`).
+        if bound_by_a_let(source, span.start) || shadowed_by_a_let(source, name, span.start) {
+            continue;
+        }
         let after = skip_spaces(bytes, span.end);
         let kind = match bytes.get(after) {
             // `n = 5`, but not `n == 5`.

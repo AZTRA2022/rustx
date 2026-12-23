@@ -601,6 +601,11 @@ pub(crate) fn handle_pointerup(
         if event.is_finger() {
             doc.focus_nearest_focussable_ancestor_at(target, timestamp);
         }
+        // rustx: the click goes to the nearest common ancestor of the press's
+        // down and up targets (UI Events), not to where it came up: Radix's
+        // Select opens its list under the pointer, and the release picked the
+        // item there.
+        let target = click_target(doc, target);
         doc.queue_ua_event(target, DomEventData::Click(event.clone()), timestamp);
     }
 
@@ -608,6 +613,28 @@ pub(crate) fn handle_pointerup(
     if do_click && event.button == MouseEventButton::Secondary {
         doc.queue_ua_event(target, DomEventData::ContextMenu(event.clone()), timestamp);
     }
+}
+
+/// The nearest common ancestor of the press's down target and `up`.
+fn click_target(doc: &BaseDocument, up: NodeId) -> NodeId {
+    let Some(down) = doc.mousedown_node_id else {
+        return up;
+    };
+    let up = doc.nearest_non_anonymous_ancestor(up).unwrap_or(up);
+    let mut downs = Vec::new();
+    let mut at = Some(down);
+    while let Some(id) = at {
+        downs.push(id);
+        at = doc.get_node(id).and_then(|n| n.parent);
+    }
+    let mut at = Some(up);
+    while let Some(id) = at {
+        if downs.contains(&id) {
+            return id;
+        }
+        at = doc.get_node(id).and_then(|n| n.parent);
+    }
+    up
 }
 
 pub(crate) fn handle_click(

@@ -925,6 +925,10 @@ fn create_text_editor(doc: &mut BaseDocument, input_element_id: NodeId, is_multi
         node.attr(local_name!("value")).unwrap_or("").to_string()
     };
     let is_focussed = node.is_focussed();
+    let placeholder = node
+        .attr(local_name!("placeholder"))
+        .filter(|text| !text.is_empty())
+        .map(str::to_string);
     let element = &mut node.data.downcast_element_mut().unwrap();
     if !matches!(element.special_data, SpecialElementData::TextInput(_)) {
         let mut text_input_data = TextInputData::new(is_multiline);
@@ -969,10 +973,29 @@ fn create_text_editor(doc: &mut BaseDocument, input_element_id: NodeId, is_multi
     editor.set_alignment(alignment);
     editor.set_base_direction(base_direction);
 
+    // rustx: the placeholder, in the field's style (B-076).
+    let scale = editor.get_scale();
+    let styles = editor.edit_styles().clone();
+    text_input_data.placeholder = placeholder.map(|text| {
+        let mut shown = Box::new(parley::PlainEditor::new(16.0));
+        shown.set_scale(scale);
+        *shown.edit_styles() = styles;
+        shown.set_text(&text);
+        shown.set_alignment(alignment);
+        shown.set_base_direction(base_direction);
+        shown
+    });
+
     // A single-line input never wraps, so its text is laid out now. A textarea's is laid out once
     // layout knows its width.
     if !is_multiline {
-        editor.refresh_layout(&mut doc.font_ctx.lock().unwrap(), &mut doc.layout_ctx);
+        let font_ctx = &mut doc.font_ctx.lock().unwrap();
+        text_input_data
+            .editor
+            .refresh_layout(font_ctx, &mut doc.layout_ctx);
+        if let Some(shown) = &mut text_input_data.placeholder {
+            shown.refresh_layout(font_ctx, &mut doc.layout_ctx);
+        }
     }
 }
 

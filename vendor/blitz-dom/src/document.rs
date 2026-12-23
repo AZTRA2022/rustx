@@ -2961,6 +2961,32 @@ impl BaseDocument {
         (pos, *self.nodes[node_id].unrounded_layout())
     }
 
+    /// The border box of a node in page coordinates through every `transform` on
+    /// its containing-block chain, or `None` when there is none on it.
+    fn transformed_box(&self, node_id: NodeId, width: f64, height: f64) -> Option<kurbo::Rect> {
+        let scale = self.viewport.scale_f64();
+        let mut any = false;
+        let mut to_page = kurbo::Affine::IDENTITY;
+        let mut current = Some(node_id);
+        while let Some(id) = current {
+            let node = &self.nodes[id];
+            if id != node_id {
+                let scrolled = node.scroll_offset();
+                to_page = kurbo::Affine::translate((-scrolled.x, -scrolled.y)) * to_page;
+            }
+            if let Some(t) = node.transform().as_deref() {
+                any = true;
+                // Stored in device pixels: back to CSS pixels.
+                let [a, b, c, d, e, f] = t.as_coeffs();
+                to_page = kurbo::Affine::new([a, b, c, d, e / scale, f / scale]) * to_page;
+            }
+            let at = node.unrounded_layout().location;
+            to_page = kurbo::Affine::translate((at.x as f64, at.y as f64)) * to_page;
+            current = node.containing_block();
+        }
+        any.then(|| to_page.transform_rect_bbox(kurbo::Rect::new(0.0, 0.0, width, height)))
+    }
+
     /// The page scroll to take off a node's position to get client coordinates. Zero for a
     /// box anchored to the viewport (see [`Node::is_viewport_anchored`]), which does not move
     /// with the page.
@@ -2983,6 +3009,18 @@ impl BaseDocument {
         let (pos, layout) = self.physical_unrounded_geometry(node_id);
         let size = layout.size;
         let scroll = self.client_scroll_offset(node);
+
+        // rustx: the box's and its ancestors' `transform`s move it (a popper in
+        // a dialog centred by `translate(-50%,-50%)` was off by half the
+        // dialog, B-064). Composed as the hit test inverts them.
+        if let Some(moved) = self.transformed_box(node_id, size.width as f64, size.height as f64) {
+            return Some(BoundingRect {
+                x: snap_to_layout_unit(moved.x0 - scroll.x),
+                y: snap_to_layout_unit(moved.y0 - scroll.y),
+                width: snap_to_layout_unit(moved.width()),
+                height: snap_to_layout_unit(moved.height()),
+            });
+        }
 
         Some(BoundingRect {
             x: snap_to_layout_unit(pos.x as f64 - scroll.x),

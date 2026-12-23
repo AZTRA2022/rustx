@@ -5,7 +5,7 @@
 //! which, so the scanner decides from its neighbours:
 //!
 //! **A `<` opens a tag when the token just before it is one of `return`,
-//! `=>`, `{`, `(`, `,`, `=`, or the start of the file, and the character
+//! `=>`, `{`, `(`, `,`, `=`, `;`, `}`, or the start of the file, and the character
 //! just after it is an identifier, `/`, or `>` with no space between.**
 //!
 //! Generics fail the first half — they follow an identifier or a `:` —
@@ -34,6 +34,9 @@ enum Previous {
     Comma,
     Equals,
     Pipe,
+    /// The end of a statement or of a block: what follows starts an
+    /// expression, the tail of a block (`let x = …; <div/>`).
+    StatementEnd,
     Anything,
 }
 
@@ -114,6 +117,7 @@ fn scan_range(source: &str, start: usize, end: usize) -> Result<Vec<Span>, Compi
             // The end of a closure's parameter list, as in
             // `items.iter().map(|name| <li>{name}</li>)`.
             b'|' => Previous::Pipe,
+            b';' | b'}' => Previous::StatementEnd,
             _ => Previous::Anything,
         };
         if previous == Previous::FatArrow {

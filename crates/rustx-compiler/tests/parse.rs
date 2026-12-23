@@ -286,3 +286,11 @@ fn a_tree_at_the_limit_is_still_accepted() {
     );
     rustx_compiler::transpile::transpile(&source).expect("a tree at the limit compiles");
 }
+
+#[test]
+fn html_entities_in_text_and_literal_attributes_are_decoded() {
+    let node = parse_one(r#"<p title="a &amp; b">Dupont &amp; Fils &#8217; &#x41; & co &unknown;</p>"#);
+    let Node::Tag(tag) = node else { panic!() };
+    assert!(matches!(&tag.children[0], Node::Text(t) if t == "Dupont & Fils ’ A & co &unknown;"));
+    assert!(matches!(&tag.attributes[0].value, AttributeSource::Literal(v) if v == "a & b"));
+}

@@ -141,3 +141,42 @@ fn a_select_shows_its_chosen_option() {
     assert!(b[2] > 20 && b[3] > 10, "CPU is drawn: {r:?}");
     assert!(select[2] >= b[2] + 16 && select[3] >= b[3] + 8, "{r:?}");
 }
+
+/// A transformed ancestor moves the box (B-064): a popper anchored in a
+/// dialog centred by `translate(-50%,-50%)` was off by half the dialog.
+#[test]
+fn a_transformed_ancestor_moves_the_bounding_rect() {
+    let markup = "<div style=\"position:fixed;left:400px;top:300px;width:200px;height:100px;transform:translate(-50%,-50%)\"><div data-p=in style=\"margin-left:20px;width:10px;height:10px\"></div><div data-p=big style=\"width:10px;height:10px;transform:scale(2)\"></div></div><div data-p=plain style=\"width:10px;height:10px\"></div>";
+    let r = parsed(&rects("", markup));
+    assert_eq!(r["in"], [320, 250, 10, 10], "{r:?}");
+    assert_eq!(r["big"], [295, 255, 20, 20], "{r:?}");
+    assert_eq!(r["plain"], [8, 8, 10, 10], "{r:?}");
+}
+
+/// `offsetTop` and `offsetLeft` count from the `offsetParent`, not from the
+/// window (Radix's Select lined its list up with them, and put it at the top
+/// of the window).
+#[test]
+fn offsets_count_from_the_offset_parent() {
+    let css = "#p{position:relative;margin:50px 0 0 30px;padding:10px} #c{margin-top:5px;height:20px;width:40px}";
+    let markup = "<div id=p><div id=c data-p=c></div></div>";
+    let page = format!("<html><head><style>{css}</style></head><body><div id=app></div></body></html>");
+    let html = blitz_html::HtmlDocument::from_html(
+        &page,
+        blitz_dom::DocumentConfig { ua_stylesheets: rustx_native::user_agent_sheets(), ..Default::default() },
+    );
+    let mut doc = rustx_native::NativeDoc::new(html);
+    doc.inner_mut().set_viewport(blitz_traits::shell::Viewport { window_size: (800, 600), ..Default::default() });
+    doc.set_scripts(vec![format!(
+        "window.__rustx_react = {{ mount(name, container) {{ container.innerHTML = {}; requestAnimationFrame(() => {{ const c = document.getElementById('c'); container.setAttribute('data-r', [c.offsetLeft, c.offsetTop, c.offsetWidth, c.offsetHeight, c.offsetParent && c.offsetParent.id].join(',')); }}); }}, unmount() {{}} }};",
+        serde_json::to_string(markup).unwrap()
+    )]);
+    doc.apply(&[json!(["by", 1, "app"]), json!(["fm", 1, "Probe", {}, []])]);
+    doc.run_js();
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    doc.run_js();
+    let inner = doc.inner();
+    let app = inner.get_element_by_id("app").unwrap();
+    let said = inner.get_node(app).unwrap().attr(blitz_dom::LocalName::from("data-r")).unwrap_or_default().to_string();
+    assert_eq!(said, "10,15,40,20,p");
+}

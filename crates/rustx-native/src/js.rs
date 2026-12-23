@@ -666,6 +666,29 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
             .unwrap_or_else(|| "[0,0,0,0]".into())
         })?,
     )?;
+    // CSSOM's `offsetLeft`/`offsetTop`/`offsetWidth`/`offsetHeight`, against
+    // the `offsetParent`, and that parent's id (-1: none). Radix's Select
+    // lines its list up from them.
+    host.set(
+        "offset",
+        Function::new(ctx.clone(), |id: f64| -> Vec<f64> {
+            with_doc(|doc| {
+                let node = node_of(doc, id)?;
+                let parent = {
+                    let mut inner = doc.html.inner_mut();
+                    forced(|| inner.resolve_at_frame_time());
+                    let r = inner.offset_rect(node)?;
+                    let parent = inner.get_node(node)?.offset_parent().map(|p| p.id);
+                    (r, parent)
+                };
+                let (r, parent) = parent;
+                let parent = parent.map_or(-1.0, |p| doc.adopt_node(p) as f64);
+                Some(vec![r.x, r.y, r.width, r.height, parent])
+            })
+            .flatten()
+            .unwrap_or_else(|| vec![0.0, 0.0, 0.0, 0.0, -1.0])
+        })?,
+    )?;
     // Many boxes with one layout: `[x, y, w, h, ...]` for each id, in order
     // (what observers read each frame).
     host.set(
@@ -1362,7 +1385,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     let stale = Function::new(ctx.clone(), || CLEAN.with(|c| c.set(false)))?;
     let wrap: Function = ctx.eval(
         r#"(host, stale) => {
-            const reads = new Set(["rect", "rects", "metrics", "computed", "supports", "now", "wake", "log", "text", "tag", "find", "viewport", "queryAll", "attr", "attrNames", "parentOf", "childrenOf", "familyOf", "fieldValue", "hit", "caretAt", "caretRect", "textSelection", "imageSize", "canvasRead", "measureText", "prefersDark", "clipboardText", "storageLoad", "readDropped", "randomBytes"]);
+            const reads = new Set(["rect", "offset", "rects", "metrics", "computed", "supports", "now", "wake", "log", "text", "tag", "find", "viewport", "queryAll", "attr", "attrNames", "parentOf", "childrenOf", "familyOf", "fieldValue", "hit", "caretAt", "caretRect", "textSelection", "imageSize", "canvasRead", "measureText", "prefersDark", "clipboardText", "storageLoad", "readDropped", "randomBytes"]);
             for (const name of Object.keys(host)) {
                 const f = host[name];
                 if (typeof f !== "function" || reads.has(name)) continue;

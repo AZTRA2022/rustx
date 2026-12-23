@@ -309,35 +309,7 @@ pub fn modules_of(manifest: &Path) -> Vec<String> {
 pub fn functions_in_several(manifest: &Path, modules: &[String]) -> Vec<(String, Vec<String>)> {
     let mut seen: Vec<(String, Vec<String>)> = Vec::new();
     for module in modules {
-        let source = std::fs::read_to_string(manifest.join("src").join(format!("{module}.rs")))
-            .or_else(|_| std::fs::read_to_string(manifest.join("src").join(module).join("mod.rs")));
-        let Ok(tokens) = source.unwrap_or_default().parse::<proc_macro2::TokenStream>() else {
-            continue;
-        };
-        let tokens: Vec<proc_macro2::TokenTree> = tokens.into_iter().collect();
-        for (at, token) in tokens.iter().enumerate() {
-            let proc_macro2::TokenTree::Ident(word) = token else { continue };
-            if word != "fn" {
-                continue;
-            }
-            // `pub fn`, `pub(crate) fn`, `pub async fn`, `pub const unsafe fn`…
-            use proc_macro2::{Delimiter, TokenTree};
-            let public = tokens[..at]
-                .iter()
-                .rev()
-                .find(|before| match before {
-                    TokenTree::Ident(word) => !["async", "const", "unsafe", "extern"]
-                        .contains(&word.to_string().as_str()),
-                    TokenTree::Literal(_) => false,
-                    TokenTree::Group(group) => group.delimiter() != Delimiter::Parenthesis,
-                    TokenTree::Punct(_) => true,
-                })
-                .is_some_and(|before| matches!(before, TokenTree::Ident(word) if word == "pub"));
-            let Some(proc_macro2::TokenTree::Ident(name)) = tokens.get(at + 1) else { continue };
-            if !public {
-                continue;
-            }
-            let name = name.to_string();
+        for name in functions_in(&module_source(manifest, module), true) {
             match seen.iter_mut().find(|(already, _)| *already == name) {
                 Some((_, by)) if !by.contains(module) => by.push(module.clone()),
                 Some(_) => {}
@@ -347,6 +319,65 @@ pub fn functions_in_several(manifest: &Path, modules: &[String]) -> Vec<(String,
     }
     seen.retain(|(_, by)| by.len() > 1);
     seen
+}
+
+/// The `fn` names of `src/main.rs` (or `src/lib.rs`) that an opened module
+/// also exports. The pages open the crate root by glob as well, so such a
+/// name is ambiguous (`E0659`); an explicit `use` of the root's own wins.
+pub fn root_functions_also_in_modules(manifest: &Path, modules: &[String]) -> Vec<String> {
+    let root = std::fs::read_to_string(manifest.join("src/main.rs"))
+        .or_else(|_| std::fs::read_to_string(manifest.join("src/lib.rs")))
+        .unwrap_or_default();
+    let exported: Vec<String> = modules
+        .iter()
+        .flat_map(|module| functions_in(&module_source(manifest, module), true))
+        .collect();
+    let mut found: Vec<String> = functions_in(&root, false)
+        .into_iter()
+        .filter(|name| name != "main" && exported.contains(name))
+        .collect();
+    found.dedup();
+    found
+}
+
+fn module_source(manifest: &Path, module: &str) -> String {
+    std::fs::read_to_string(manifest.join("src").join(format!("{module}.rs")))
+        .or_else(|_| std::fs::read_to_string(manifest.join("src").join(module).join("mod.rs")))
+        .unwrap_or_default()
+}
+
+/// The top-level `fn` names of a file, only the `pub` ones when asked.
+fn functions_in(source: &str, public_only: bool) -> Vec<String> {
+    use proc_macro2::{Delimiter, TokenTree};
+    let Ok(tokens) = source.parse::<proc_macro2::TokenStream>() else {
+        return Vec::new();
+    };
+    let tokens: Vec<TokenTree> = tokens.into_iter().collect();
+    let mut names = Vec::new();
+    for (at, token) in tokens.iter().enumerate() {
+        let TokenTree::Ident(word) = token else { continue };
+        if word != "fn" {
+            continue;
+        }
+        // `pub fn`, `pub(crate) fn`, `pub async fn`, `pub const unsafe fn`…
+        let public = tokens[..at]
+            .iter()
+            .rev()
+            .find(|before| match before {
+                TokenTree::Ident(word) => {
+                    !["async", "const", "unsafe", "extern"].contains(&word.to_string().as_str())
+                }
+                TokenTree::Literal(_) => false,
+                TokenTree::Group(group) => group.delimiter() != Delimiter::Parenthesis,
+                TokenTree::Punct(_) => true,
+            })
+            .is_some_and(|before| matches!(before, TokenTree::Ident(word) if word == "pub"));
+        let Some(TokenTree::Ident(name)) = tokens.get(at + 1) else { continue };
+        if public || !public_only {
+            names.push(name.to_string());
+        }
+    }
+    names
 }
 
 pub fn modules_with_cfg_of(manifest: &Path) -> Vec<(String, Vec<String>)> {
@@ -408,5 +439,11 @@ mod several {
         .expect("a module");
         let found = super::functions_in_several(&app, &["sim".into(), "ui".into()]);
         assert_eq!(found, vec![("clock".to_string(), vec!["sim".to_string(), "ui".to_string()])]);
+        // B-073: a `fn` of `main.rs`, public or not, named like a module's.
+        std::fs::write(app.join("src/main.rs"), "mod sim;\nfn only_here() {}\nfn tick() {}\nfn main() {}")
+            .expect("a root");
+        let root = super::root_functions_also_in_modules(&app, &["sim".into(), "ui".into()]);
+        assert_eq!(root, vec!["only_here".to_string()]);
+        let _ = std::fs::remove_dir_all(&app);
     }
 }

@@ -127,7 +127,6 @@ impl WindowRenderer for LeanRenderer {
         let started = std::time::Instant::now();
         let scene = crate::damage::record(self.width, self.height, |p| {
             draw_fn(p);
-            crate::placeholder::paint(p);
         });
         let recorded = started.elapsed();
         let active = match &mut self.active {

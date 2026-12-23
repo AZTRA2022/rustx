@@ -301,8 +301,6 @@ impl Session {
                     AntiAliasing::Enabled,
                 );
                 blitz_paint::paint_scene(p, &mut inner, scale, w, h, 0, 0);
-                crate::placeholder::collect(&inner);
-                crate::placeholder::paint(p);
             },
             &mut pixels,
         );
@@ -318,8 +316,6 @@ impl Session {
         let mut inner = self.doc.inner_mut();
         let scene = crate::damage::record(w, h, |p| {
             blitz_paint::paint_scene(p, &mut inner, scale, w, h, 0, 0);
-            crate::placeholder::collect(&inner);
-            crate::placeholder::paint(p);
         });
         drop(inner);
         self.whole.resize((w * h * 4) as usize, 0);

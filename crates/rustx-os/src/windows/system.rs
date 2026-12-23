@@ -143,6 +143,20 @@ pub fn timezone() -> Result<String, OsError> {
     Ok(String::from_utf16_lossy(&key[..end]))
 }
 
+/// Secondes vers l'est d'UTC, maintenant : Windows tient un biais en
+/// minutes vers l'ouest, plus celui de l'heure d'été quand elle court.
+pub fn utc_offset() -> i64 {
+    let mut zone = DYNAMIC_TIME_ZONE_INFORMATION::default();
+    // SAFETY: une structure de cette pile.
+    let answer = unsafe { GetDynamicTimeZoneInformation(&mut zone) };
+    let bias = match answer {
+        u32::MAX => return 0,
+        2 => zone.Bias + zone.DaylightBias,
+        _ => zone.Bias + zone.StandardBias,
+    };
+    -(bias as i64) * 60
+}
+
 /// L'échelle du système, en dpi sur 96.
 ///
 /// Ce que Windows rend dépend de la déclaration du processus : un

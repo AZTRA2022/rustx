@@ -230,7 +230,7 @@ impl Cursor<'_> {
             self.index += 1;
         }
         kept.push_str(&self.source[from..self.index]);
-        collapse(&kept)
+        collapse(&kept).map(|text| decode_entities(&text))
     }
 
     fn attributes(&mut self) -> Result<Vec<Attribute>, CompileError> {
@@ -256,7 +256,7 @@ impl Cursor<'_> {
                     Some(b'"') => {
                         let open = self.index;
                         self.index = skip_attribute_string(self.source, open)?;
-                        AttributeSource::Literal(self.source[open + 1..self.index - 1].to_string())
+                        AttributeSource::Literal(decode_entities(&self.source[open + 1..self.index - 1]))
                     }
                     Some(b'{') => AttributeSource::Expression(self.braced_rust(
                         crate::attributes::is_event(&name).then_some(name.as_str()),
@@ -421,6 +421,49 @@ fn is_only_comments(code: &str) -> bool {
         }
     }
     true
+}
+
+/// JSX text decodes HTML entities (`&amp;`, `&nbsp;`, `&#8217;`), as React
+/// does; a `&` that starts none stays a `&` ("Dupont & Fils").
+/// shortcut: the common named entities only, add from the HTML table when a page needs one.
+fn decode_entities(text: &str) -> String {
+    const NAMED: [(&str, char); 26] = [
+        ("amp", '&'), ("lt", '<'), ("gt", '>'), ("quot", '"'), ("apos", '\''),
+        ("nbsp", '\u{a0}'), ("copy", '©'), ("reg", '®'), ("trade", '™'),
+        ("hellip", '…'), ("mdash", '—'), ("ndash", '–'), ("laquo", '«'),
+        ("raquo", '»'), ("euro", '€'), ("middot", '·'), ("times", '×'),
+        ("deg", '°'), ("rsquo", '’'), ("lsquo", '‘'), ("rdquo", '”'),
+        ("ldquo", '“'), ("bull", '•'), ("larr", '←'), ("rarr", '→'), ("thinsp", '\u{2009}'),
+    ];
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let decoded = rest[1..].find(';').filter(|end| *end <= 10).and_then(|end| {
+            let name = &rest[1..1 + end];
+            let character = match name.strip_prefix('#') {
+                Some(hex) if hex.starts_with(['x', 'X']) => {
+                    u32::from_str_radix(&hex[1..], 16).ok().and_then(char::from_u32)
+                }
+                Some(decimal) => decimal.parse().ok().and_then(char::from_u32),
+                None => NAMED.iter().find(|(n, _)| *n == name).map(|(_, c)| *c),
+            };
+            character.map(|c| (c, end + 2))
+        });
+        match decoded {
+            Some((character, length)) => {
+                out.push(character);
+                rest = &rest[length..];
+            }
+            None => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 fn collapse(text: &str) -> Option<String> {

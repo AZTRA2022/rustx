@@ -104,11 +104,11 @@ pub fn relay(from: &Device, e: &Entry, to: &Device, by: &str) {
     });
 }
 
-pub fn answers() -> Vec<Done> {
+pub fn take_done() -> Vec<Done> {
     net::take_done()
 }
 
-pub fn neighbours() -> Vec<(String, String)> {
+pub fn discovered() -> Vec<(String, String)> {
     net::discovered()
 }
 
@@ -219,9 +219,18 @@ fn civil(days: i64) -> (i64, u32, u32) {
 }
 
 /// `23 déc. 2026, 14:05`. shortcut: UTC, as std knows no time zone.
+/// Unix seconds on this machine's wall clock: what a date is shown in.
+fn local(secs: u64) -> i64 {
+    secs as i64 + rustx::system::utc_offset_at(secs as i64)
+}
+
 pub fn date_label(secs: u64) -> String {
-    let (y, m, d) = civil(secs as i64 / 86_400);
-    let minute = (secs % 86_400) / 60;
+    clock_label(local(secs))
+}
+
+fn clock_label(local: i64) -> String {
+    let (y, m, d) = civil(local.div_euclid(86_400));
+    let minute = local.rem_euclid(86_400) / 60;
     format!("{d} {} {y}, {:02}:{:02}", MONTHS[m as usize - 1], minute / 60, minute % 60)
 }
 
@@ -295,12 +304,12 @@ pub struct Day {
 
 /// The last `n` days, oldest first: files sent and files received.
 pub fn per_day(log: &[Transfer], n: i64) -> Vec<Day> {
-    let today = net::now() as i64 / 86_400;
+    let today = local(net::now()).div_euclid(86_400);
     (0..n)
         .rev()
         .map(|back| {
             let d = today - back;
-            let of = |kinds: &[&str]| log.iter().filter(|t| t.at as i64 / 86_400 == d && kinds.contains(&t.kind.as_str())).count() as f64;
+            let of = |kinds: &[&str]| log.iter().filter(|t| local(t.at).div_euclid(86_400) == d && kinds.contains(&t.kind.as_str())).count() as f64;
             Day { day: day_label(d), sent: of(&["envoyé"]), received: of(&["reçu", "téléchargé"]) }
         })
         .collect()
@@ -345,8 +354,8 @@ mod tests {
     fn sizes_dates_and_paths_read_as_french() {
         assert_eq!(size_label(512), "512 o");
         assert_eq!(size_label(1536), "1,5 Ko");
-        assert_eq!(date_label(0), "1 janv. 1970, 00:00");
-        assert_eq!(date_label(1_798_000_000), "23 déc. 2026, 04:26");
+        assert_eq!(clock_label(0), "1 janv. 1970, 00:00");
+        assert_eq!(clock_label(1_798_000_000), "23 déc. 2026, 04:26");
         assert_eq!(crumbs("a/b/c").last().map(|c| c.1.clone()), Some("a/b/c".to_string()));
         assert_eq!(parent_of("a/b"), "a");
         assert_eq!(parent_of("a"), "");

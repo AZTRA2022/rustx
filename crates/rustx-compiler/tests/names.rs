@@ -19,3 +19,14 @@ fn A() -> Element {\n    let e = Entry { path: path.clone(), size: 1 };\n    let
     assert!(!text.contains("path.get():"), "a field name is not a read: {text}");
     assert!(text.contains("path.get()"), "the read is still a read");
 }
+
+#[test]
+fn a_let_in_a_handler_that_shadows_a_state_is_a_local() {
+    // B-078: it became `let picked.set(…)`.
+    let page = "let mut picked: String = String::new();\nlet mut kind: String = String::new();\n\
+fn A() -> Element {\n    return <div onClick={move |_| { let picked = \"x\".to_string(); kind = picked; }}>{\"a\"}</div>;\n}\n";
+    let built = rustx_compiler::transpile::transpile(page).expect("the page compiles");
+    let text = format!("{built:?}");
+    assert!(!text.contains("picked . set") && !text.contains("picked.set"), "a binding is no write: {text}");
+    assert!(text.contains("kind . set (picked)"), "the write is still a write: {text}");
+}

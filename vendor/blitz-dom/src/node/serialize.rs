@@ -288,6 +288,20 @@ impl Node {
                 {
                     writer.push_str(" style=\"background-color:initial!important\"");
                 }
+                // usvg sees no CSS: the font the page gives an inline `<svg>` is
+                // what its `<text>` inherits (B-075), so it goes on the root.
+                if opts.resolve_current_color
+                    && nesting == 0
+                    && data.attr(local_name!("font-family")).is_none()
+                    && let Some(computed) = self.primary_styles()
+                {
+                    writer.push_str(" font-family=\"");
+                    encode_quoted_attribute_to_string(
+                        &computed.get_font().font_family.to_css_string(),
+                        writer,
+                    );
+                    writer.push('"');
+                }
                 if !has_children {
                     writer.push_str(" /");
                 }

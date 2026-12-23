@@ -663,7 +663,6 @@ impl Document for NativeDoc {
             };
             passes += 1;
         }
-        crate::placeholder::collect(&self.inner());
         if crate::render::frame_log() && self.inner().is_animating() {
             animating_now(&self.inner());
         }

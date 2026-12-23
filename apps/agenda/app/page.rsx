@@ -35,7 +35,6 @@ let mut toast: String = String::new();
 let mut toast_tick: u32 = 0;
 let mut deleted: Vec<Event> = Vec::new();
 let mut people_query: String = String::new();
-let mut choosing: String = String::new();
 
 fn Page() -> Element {
     effect((), || {
@@ -928,42 +927,30 @@ fn Field(label: String, value: String, hint: String, which: String) -> Element {
     </label>;
 }
 
-/// A pick among a few: a list under the field. Radix's Select, and a
-/// Popover inside a Dialog, lose their clicks in this engine (BOUNTY
-/// B-063, B-065), so the list is the page's own.
+/// A pick among a few: shadcn's Select, styled as the other fields.
 fn Choice(label: String, value: String, options: Vec<(String, String)>, which: String) -> Element {
-    let shown = options.iter().find(|(v, _)| *v == value).map(|(_, l)| l.clone()).unwrap_or(value.clone());
-    let is_open = choosing == which;
-    let key = which.clone();
-    return <div className="relative flex min-w-0 flex-col gap-1.5">
+    return <div className="flex min-w-0 flex-col gap-1.5">
         <span className="text-[11px] font-medium text-muted">{label.clone()}</span>
-        <button type="button" className="flex h-10 w-full items-center justify-between rounded-lg bg-chip px-3 text-[13px] hover:bg-[#2c2c2c]" onClick={move |_| {
-            choosing = if choosing == key { String::new() } else { key.clone() };
+        <Select value={value.clone()} onValueChange={move |given: rustx::Value| {
+            let picked = given.as_str().unwrap_or("").to_string();
+            let mut d = draft.clone();
+            if which == "kind" {
+                d.kind = picked;
+            } else {
+                d.minutes = picked;
+            }
+            draft = d;
         }}>
-            <span className="truncate">{shown}</span>
-            <IconDown size={15} />
-        </button>
-        <div className={if is_open { "absolute left-0 right-0 top-full z-20 mt-1 rounded-xl border border-[#333] bg-[#232323] p-1 shadow-2xl" } else { "hidden" }}>
-            {options.iter().map(|(v, l)| Option(v.clone(), l.clone(), *v == value, which.clone())).collect::<Vec<_>>()}
-        </div>
+            <SelectTrigger className="h-10 w-full rounded-lg border-0 bg-chip px-3 text-[13px] text-text hover:bg-[#2c2c2c]"><SelectValue /></SelectTrigger>
+            <SelectContent className="rounded-xl border-[#333] bg-[#232323] text-[#d4d4d4]">
+                {options.iter().map(|(v, l)| Option(v.clone(), l.clone())).collect::<Vec<_>>()}
+            </SelectContent>
+        </Select>
     </div>;
 }
 
-fn Option(value: String, label: String, on: bool, which: String) -> Element {
-    let look = if on { "bg-[#2a2a2a] text-white" } else { "text-[#d4d4d4] hover:bg-[#262626]" };
-    return <button type="button" className={format!("flex h-9 w-full items-center justify-between rounded-lg px-2.5 text-[13px] {look}")} onClick={move |_| {
-        let mut d = draft.clone();
-        if which == "kind" {
-            d.kind = value.clone();
-        } else {
-            d.minutes = value.clone();
-        }
-        draft = d;
-        choosing = String::new();
-    }}>
-        <span>{label.clone()}</span>
-        {if on { <IconCheck size={14} /> } else { <span></span> }}
-    </button>;
+fn Option(value: String, label: String) -> Element {
+    return <SelectItem value={value} className="h-9 rounded-lg px-2.5 text-[13px] focus:bg-[#2a2a2a] focus:text-white">{label}</SelectItem>;
 }
 
 fn Swatch(color: String) -> Element {
@@ -1072,21 +1059,7 @@ fn Form() -> Element {
                     }}
                 </div>
                     <Button type="button" variant="secondary" className="h-10 rounded-lg px-5 text-[13px]" onClick={move |_| { form_open = false; }}>Cancel</Button>
-                    <Button type="button" className="h-10 rounded-lg px-6 text-[13px] font-semibold" onClick={move |_| {
-                        match commit(&events, &draft) {
-                            Ok((all, saved)) => {
-                                events = all;
-                                form_open = false;
-                                anchor = saved.day;
-                                picked = saved.day;
-                                mini = month_start(saved.day);
-                                toast = if editing { "Event updated.".to_string() } else { "Event created.".to_string() };
-                                deleted = Vec::new();
-                                toast_tick = 0;
-                            }
-                            Err(problem) => form_error = problem,
-                        }
-                    }}>Save</Button>
+                    <Button type="submit" className="h-10 rounded-lg px-6 text-[13px] font-semibold">Save</Button>
                 </div>
             </form>
         </DialogContent>

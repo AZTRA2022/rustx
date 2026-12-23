@@ -810,14 +810,121 @@ fn bundle_is_current(app: &Path, bundle: &Path) -> bool {
     ];
     let mut latest = None;
     newest(app, &mut latest);
+    // `node_modules` is too large to walk, but esbuild names the files it
+    // read in its metafile: a patched or updated library makes the bundle stale.
+    if let Ok(meta) = std::fs::read_to_string(bundle.with_file_name("meta.json")) {
+        for input in metafile_inputs(&meta) {
+            if input.starts_with("node_modules/") {
+                if let Ok(when) = std::fs::metadata(app.join(&input)).and_then(|a| a.modified()) {
+                    latest = Some(latest.map_or(when, |seen: std::time::SystemTime| seen.max(when)));
+                }
+            }
+        }
+    }
     latest.is_none_or(|input| input <= built)
+}
+
+/// The packages `node_modules` holds more than once at the same version, each
+/// with the copy every import is sent to (`./node_modules/…`).
+///
+/// npm nests a package under the one that needs it when it cannot hoist it,
+/// and esbuild bundles each copy: a library that keeps state at module level
+/// then has two of it. Radix's focus scopes did: a Select in a Dialog each
+/// trapped the focus in its own stack, and took it from the other forever.
+/// Only identical versions are merged; two versions are two libraries.
+fn duplicate_packages(app: &Path) -> Vec<(String, String)> {
+    fn walk(dir: &Path, relative: &str, depth: usize, into: &mut Vec<(String, String, String)>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            if name.starts_with('@') {
+                walk(&path, &format!("{relative}/{name}"), depth, into);
+                continue;
+            }
+            let here = format!("{relative}/{name}");
+            if let Ok(manifest) = std::fs::read_to_string(path.join("package.json")) {
+                let field = |key: &str| {
+                    let at = manifest.find(&format!("\"{key}\""))?;
+                    let rest = &manifest[at + key.len() + 2..];
+                    let open = rest.find('"')? + 1;
+                    let close = rest[open..].find('"')? + open;
+                    Some(rest[open..close].to_string())
+                };
+                if let (Some(package), Some(version)) = (field("name"), field("version")) {
+                    into.push((package, version, format!(".{here}")));
+                }
+            }
+            // A copy npm could not hoist sits in its dependent's own folder.
+            if depth < 4 && path.join("node_modules").is_dir() {
+                walk(&path.join("node_modules"), &format!("{here}/node_modules"), depth + 1, into);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(&app.join("node_modules"), "/node_modules", 0, &mut found);
+    // The shallowest copy is the one kept.
+    found.sort_by_key(|(_, _, path)| (path.matches("/node_modules").count(), path.len()));
+    let mut aliases: Vec<(String, String)> = Vec::new();
+    for (i, (name, version, path)) in found.iter().enumerate() {
+        let twin = found[i + 1..].iter().any(|(n, v, _)| n == name && v == version);
+        let first = !found[..i].iter().any(|(n, _, _)| n == name);
+        if twin && first {
+            aliases.push((name.clone(), path.clone()));
+        }
+    }
+    aliases
+}
+
+fn aliases_json(aliases: &[(String, String)]) -> String {
+    let quoted = |text: &str| format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""));
+    let pairs: Vec<String> = aliases.iter().map(|(n, p)| format!("{}:{}", quoted(n), quoted(p))).collect();
+    format!("{{{}}}", pairs.join(","))
+}
+
+/// The keys of an esbuild metafile's `inputs` object: the files the bundle read.
+fn metafile_inputs(meta: &str) -> Vec<String> {
+    let Some(start) = meta.find("\"inputs\"") else {
+        return Vec::new();
+    };
+    let (mut depth, mut inputs, mut chars) = (0usize, Vec::new(), meta[start + 8..].chars());
+    while let Some(c) = chars.next() {
+        match c {
+            '{' | '[' => depth += 1,
+            '}' | ']' => {
+                if depth <= 1 {
+                    break;
+                }
+                depth -= 1;
+            }
+            '"' => {
+                let mut text = String::new();
+                while let Some(c) = chars.next() {
+                    match c {
+                        '\\' => text.extend(chars.next()),
+                        '"' => break,
+                        c => text.push(c),
+                    }
+                }
+                // A key straight inside `inputs` is followed by `:`.
+                if depth == 1 && chars.clone().find(|c| !c.is_whitespace()) == Some(':') {
+                    inputs.push(text);
+                }
+            }
+            _ => {}
+        }
+    }
+    inputs
 }
 
 /// esbuild through its JavaScript API, with Sass as a plugin: the command
 /// line takes no plugin, and a component that imports a `.scss` (TipTap's
 /// do) was refused. The options are `run_esbuild`'s: keep the two in step.
 const ESBUILD_WITH_SASS: &str = r#"// Generated by rustx. Nobody edits this file, and nobody commits it.
-const [, , app, entry, outfile] = process.argv;
+const [, , app, entry, outfile, metafile, aliases] = process.argv;
 const path = require("path");
 const need = require("module").createRequire(path.join(app, "package.json"));
 const esbuild = need("esbuild");
@@ -836,6 +943,8 @@ esbuild
     outfile,
     logLevel: "error",
     logLimit: 0,
+    metafile: true,
+    alias: JSON.parse(aliases || "{}"),
     plugins: [
       {
         name: "sass",
@@ -849,6 +958,7 @@ esbuild
       },
     ],
   })
+  .then((result) => result && result.metafile && require("fs").writeFileSync(metafile, JSON.stringify(result.metafile)))
   .catch(() => process.exit(1));
 "#;
 
@@ -862,6 +972,8 @@ fn run_esbuild(esbuild: &Path, entry: &Path, bundle: &Path, app: &Path) -> Resul
             .arg(app)
             .arg(entry)
             .arg(bundle)
+            .arg(bundle.with_file_name("meta.json"))
+            .arg(aliases_json(&duplicate_packages(app)))
             .current_dir(app)
             .output()
             .map_err(|error| format!("rustx could not run node: {error}"))?;
@@ -899,6 +1011,12 @@ fn run_esbuild(esbuild: &Path, entry: &Path, bundle: &Path, app: &Path) -> Resul
         // Every error: the default six hid the rest of a refused build.
         .arg("--log-limit=0")
         .arg(format!("--outfile={}", bundle.display()))
+        .arg(format!("--metafile={}", bundle.with_file_name("meta.json").display()))
+        .args(
+            duplicate_packages(app)
+                .into_iter()
+                .map(|(name, kept)| format!("--alias:{name}={kept}")),
+        )
         .current_dir(app)
         .output()
         .map_err(|error| format!("rustx could not run {}: {error}", esbuild.display()))?;
@@ -1354,6 +1472,39 @@ mod tests {
     }
 
     #[test]
+    fn a_package_nested_twice_at_one_version_is_bundled_once() {
+        let app = std::env::temp_dir().join(format!("rustx-dupes-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&app);
+        let package = |dir: &str, name: &str, version: &str| {
+            std::fs::create_dir_all(app.join(dir)).unwrap();
+            std::fs::write(
+                app.join(dir).join("package.json"),
+                format!("{{\"name\": \"{name}\", \"version\": \"{version}\"}}"),
+            )
+            .unwrap();
+        };
+        package("node_modules/radix-ui", "radix-ui", "1.0.0");
+        package("node_modules/radix-ui/node_modules/@radix-ui/react-focus-scope", "@radix-ui/react-focus-scope", "1.3.5");
+        package("node_modules/@radix-ui/react-select", "@radix-ui/react-select", "2.0.0");
+        package("node_modules/@radix-ui/react-select/node_modules/@radix-ui/react-focus-scope", "@radix-ui/react-focus-scope", "1.3.5");
+        package("node_modules/a/node_modules/b", "b", "1.0.0");
+        package("node_modules/c/node_modules/b", "b", "2.0.0");
+        let found = duplicate_packages(&app);
+        assert_eq!(
+            found,
+            vec![(
+                "@radix-ui/react-focus-scope".to_string(),
+                "./node_modules/radix-ui/node_modules/@radix-ui/react-focus-scope".to_string()
+            )]
+        );
+        assert_eq!(
+            aliases_json(&found),
+            "{\"@radix-ui/react-focus-scope\":\"./node_modules/radix-ui/node_modules/@radix-ui/react-focus-scope\"}"
+        );
+        let _ = std::fs::remove_dir_all(&app);
+    }
+
+    #[test]
     fn a_hook_saved_after_the_bundle_makes_it_stale_and_a_page_does_not() {
         let app = std::env::temp_dir().join(format!("rustx-fresh-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&app);
@@ -1370,6 +1521,19 @@ mod tests {
         std::fs::write(app.join("node_modules/x/index.js"), "").unwrap();
         assert!(bundle_is_current(&app, &bundle));
         std::fs::write(app.join("hooks/use-x.ts"), "1").unwrap();
+        assert!(!bundle_is_current(&app, &bundle));
+        // A library file the metafile names makes it stale too.
+        std::fs::write(app.join("hooks/use-x.ts"), "").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&bundle, "").unwrap();
+        std::fs::write(
+            app.join(".rustx/meta.json"),
+            r#"{"inputs":{"node_modules/x/index.js":{"bytes":0,"imports":[{"path":"a"}]},"hooks/use-x.ts":{}},"outputs":{"b.js":{}}}"#,
+        )
+        .unwrap();
+        assert!(bundle_is_current(&app, &bundle));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(app.join("node_modules/x/index.js"), "1").unwrap();
         assert!(!bundle_is_current(&app, &bundle));
         let _ = std::fs::remove_dir_all(&app);
     }

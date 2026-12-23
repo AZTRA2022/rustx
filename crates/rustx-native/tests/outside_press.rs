@@ -13,7 +13,13 @@ use keyboard_types::Modifiers;
 use serde_json::json;
 
 fn press(doc: &mut rustx_native::NativeDoc, x: f32, y: f32) {
+    press_from(doc, (x, y), (x, y));
+}
+
+/// Down at `from`, up at `to`.
+fn press_from(doc: &mut rustx_native::NativeDoc, from: (f32, f32), to: (f32, f32)) {
     for down in [true, false] {
+        let (x, y) = if down { from } else { to };
         let e = BlitzPointerEvent {
             id: BlitzPointerId::MOUSE,
             is_primary: true,
@@ -119,4 +125,36 @@ fn a_custom_event_sent_to_the_pressed_node_reaches_its_listener() {
         log(&mut doc),
         "down:html outside:true down:html outside:true"
     );
+}
+
+/// A click on a submit button submits its form, as in a browser (B-069: a
+/// shadcn `Button type="submit"` in a form did nothing); `type="button"`
+/// does not, and a click whose default was prevented does not.
+#[test]
+fn a_click_on_a_submit_button_submits_its_form() {
+    let mut doc = session(
+        "container.innerHTML = '<form id=f><button id=go style=\"display:block;width:100px;height:40px\">Go</button><button id=no type=button style=\"display:block;width:100px;height:40px\">No</button><button id=stop style=\"display:block;width:100px;height:40px\">Stop</button></form>'; \
+         const said = []; const say = (w) => { said.push(w); container.setAttribute('data-log', said.join(' ')); }; \
+         document.getElementById('f').addEventListener('submit', (e) => { say('submit:' + (e.submitter && e.submitter.id)); e.preventDefault(); }); \
+         document.getElementById('stop').addEventListener('click', (e) => e.preventDefault());",
+    );
+    press(&mut doc, 20.0, 20.0);
+    press(&mut doc, 20.0, 60.0);
+    press(&mut doc, 20.0, 100.0);
+    assert_eq!(log(&mut doc), "submit:go");
+}
+
+/// A click goes to the nearest common ancestor of where the press went down
+/// and where it came up, as in a browser: Radix's Select opens under the
+/// pointer, and the release on its item must not pick it.
+#[test]
+fn a_click_goes_to_the_common_ancestor_of_down_and_up() {
+    let mut doc = session(
+        "container.innerHTML = '<div id=box><p id=a style=\"height:40px;margin:0\">a</p><p id=b style=\"height:40px;margin:0\">b</p></div>'; \
+         const said = []; const say = (w) => { said.push(w); container.setAttribute('data-log', said.join(' ')); }; \
+         document.addEventListener('click', (e) => say('click:' + e.target.id));",
+    );
+    press_from(&mut doc, (20.0, 20.0), (20.0, 60.0));
+    press(&mut doc, 20.0, 60.0);
+    assert_eq!(log(&mut doc), "click:box click:b");
 }

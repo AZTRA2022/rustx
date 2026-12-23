@@ -67,7 +67,7 @@ fn Page() -> Element {
     async move {
         loop {
             rustx::time::sleep(std::time::Duration::from_millis(120)).await;
-            for done in answers() {
+            for done in take_done() {
                 match done {
                     Done::Listed { device, path: at, entries } => match entries {
                         Ok(list) => {
@@ -156,7 +156,7 @@ fn Page() -> Element {
                 let d = find(&machines(&me, &devices), &current);
                 ask_list(&d, &path);
                 ask_recent(&d);
-                heard = neighbours();
+                heard = discovered();
             }
             if !toast.is_empty() {
                 toast_tick += 1;

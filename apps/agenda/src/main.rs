@@ -201,10 +201,10 @@ pub fn duration(minutes: u32) -> String {
 
 /// Today and the minute of the day, on this machine's clock.
 ///
-/// shortcut: UTC, not the local time zone (std has no time zones); read
-/// the zone through the platform when the agenda is used across zones.
+/// The local wall clock: the zone comes from the system.
 pub fn now() -> (i64, u32) {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    let utc = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    let secs = utc + rustx::system::utc_offset_at(utc);
     (secs.div_euclid(86_400), (secs.rem_euclid(86_400) / 60) as u32)
 }
 

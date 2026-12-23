@@ -176,3 +176,28 @@ fn the_page_hears_an_animation_start_and_end() {
         .to_string();
     assert_eq!(log, "animationstart:exit:true animationend:exit:true");
 }
+
+/// A node taken out of the document while it animates, then put back, plays
+/// its animation again (B-063: Radix's Select list stayed at `opacity: 0`).
+#[test]
+fn an_animation_restarts_when_its_node_comes_back() {
+    use serde_json::json;
+    let html = blitz_html::HtmlDocument::from_html(
+        "<html><head><style>@keyframes enter { from { opacity: 0 } } #box { width: 10px; height: 10px; animation: enter 150ms linear }</style></head><body><div id=app></div></body></html>",
+        Default::default(),
+    );
+    let mut doc = rustx_native::NativeDoc::new(html);
+    doc.apply(&[
+        json!(["by", 1, "app"]),
+        json!(["el", 2, "div"]),
+        json!(["sa", 2, "id", "box"]),
+        json!(["ap", 1, 2]),
+    ]);
+    assert!(opacity(&mut doc, 0) < 0.1);
+    doc.apply(&[json!(["dt", 2])]);
+    doc.inner_mut().resolve_frame(at(20));
+    doc.apply(&[json!(["ap", 1, 2])]);
+    let back = opacity(&mut doc, 40);
+    let later = opacity(&mut doc, 400);
+    assert!(later > 0.95, "plays to the end: {back} then {later}");
+}

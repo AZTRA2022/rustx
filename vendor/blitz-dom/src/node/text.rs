@@ -32,6 +32,9 @@ pub struct TextInputData {
     /// `final_layout`. Paint draws text from the unrounded origin so that it keeps its sub-pixel
     /// position while box edges stay snapped. Set by the `writing-mode` layout pass; zero otherwise.
     pub content_box_subpixel_offset: taffy::Point<f32>,
+    /// rustx: the `placeholder` text, laid out with the field's style and painted
+    /// (at half opacity) while the field is empty, in paint order (B-076).
+    pub placeholder: Option<Box<parley::PlainEditor<TextBrush>>>,
 }
 
 // FIXME: Implement Clone for PlainEditor
@@ -50,6 +53,7 @@ impl TextInputData {
             is_multiline,
             scroll_offset: 0.0,
             content_box_subpixel_offset: taffy::Point::ZERO,
+            placeholder: None,
         }
     }
 
@@ -65,6 +69,9 @@ impl TextInputData {
         self.wrap_width = width;
         self.editor
             .set_width(width.map(|width| width * self.editor.get_scale()));
+        if let Some(placeholder) = &mut self.placeholder {
+            placeholder.set_width(width.map(|width| width * placeholder.get_scale()));
+        }
     }
 
     /// Returns the CSS-pixel offset that centers a single line in the content box.

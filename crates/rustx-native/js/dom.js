@@ -870,6 +870,20 @@
   // A click on a file field that the page did not prevent opens the system's
   // file dialog (host.pickFiles, which waits for the answer); the choice
   // lands in `files` with `input` then `change`, as in a browser.
+  // A click on a submit button submits its form: `submit` on the form, with
+  // its `submitter`, which reaches React's and the `.rsx`'s handlers (B-069).
+  function submitFor(node) {
+    const button = node.closest && node.closest("button, input[type=submit]");
+    if (!button || button.hasAttribute("disabled")) return;
+    if (button.localName === "button" && (button.getAttribute("type") || "submit").toLowerCase() !== "submit") return;
+    const owner = button.getAttribute("form");
+    const form = owner ? document.getElementById(owner) : button.closest("form");
+    if (!form) return;
+    const event = new Event("submit", { bubbles: true, cancelable: true });
+    event.submitter = button;
+    form.dispatchEvent(event);
+  }
+
   function pickFilesFor(el) {
     if (el.localName !== "input" || el.type !== "file" || el.disabled) return;
     let chosen;
@@ -1037,11 +1051,13 @@
       return new DOMRect(x, y, width, height);
     }
     getClientRects() { const r = this.getBoundingClientRect(); return r.width || r.height ? [r] : []; }
-    get offsetWidth() { return this.getBoundingClientRect().width; }
-    get offsetHeight() { return this.getBoundingClientRect().height; }
-    get offsetLeft() { return this.getBoundingClientRect().left; }
-    get offsetTop() { return this.getBoundingClientRect().top; }
-    get offsetParent() { return this.parentElement; }
+    // CSSOM View: against the offsetParent, untransformed (Blitz's offset_rect).
+    _offset() { flush(); return host.offset(this._id); }
+    get offsetWidth() { return this._offset()[2]; }
+    get offsetHeight() { return this._offset()[3]; }
+    get offsetLeft() { return this._offset()[0]; }
+    get offsetTop() { return this._offset()[1]; }
+    get offsetParent() { const id = this._offset()[4]; return id < 0 ? null : adopt(id); }
     // Scrolling, from Blitz: [left, top, scrollWidth, scrollHeight, clientWidth, clientHeight].
     _metrics() { flush(); return JSON.parse(host.metrics(this._id)); }
     get clientWidth() { return this._metrics()[4]; }
@@ -4195,7 +4211,7 @@
       // What the window does when the page did not prevent it, in an editing host.
       if (!event.defaultPrevented) {
         if (type === "keydown") editByKey(event);
-        else if (type === "click") pickFilesFor(node);
+        else if (type === "click") { pickFilesFor(node); submitFor(node); }
         else if (type === "mousedown" || type === "mouseup") editByPointer(node, type, r);
       }
       const b = g.__rustx_profile && host.now();

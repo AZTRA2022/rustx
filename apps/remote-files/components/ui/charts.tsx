@@ -31,8 +31,8 @@ export function ActivityBars({ data = [] as Day[] }: { data?: Day[] }) {
   return (
     <ResponsiveContainer width="100%" height={240}>
       <BarChart data={data} barGap={2}>
-        <XAxis dataKey="day" tick={{ fill: "#8c8c8c", fontSize: 11, fontFamily: "Inter" }} axisLine={false} tickLine={false} />
-        <YAxis allowDecimals={false} tick={{ fill: "#5e5e5e", fontSize: 11, fontFamily: "Inter" }} axisLine={false} tickLine={false} width={28} />
+        <XAxis dataKey="day" tick={{ fill: "#8c8c8c", fontSize: 11 }} axisLine={false} tickLine={false} />
+        <YAxis allowDecimals={false} tick={{ fill: "#5e5e5e", fontSize: 11 }} axisLine={false} tickLine={false} width={28} />
         <Tooltip contentStyle={tip} cursor={{ fill: "#ffffff0d" }} />
         <Bar dataKey="sent" name="Envoyés" fill="#e5292f" radius={[4, 4, 0, 0]} isAnimationActive={false} />
         <Bar dataKey="received" name="Reçus" fill="#d9d9d9" radius={[4, 4, 0, 0]} isAnimationActive={false} />

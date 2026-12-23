@@ -33,7 +33,6 @@ mod media;
 mod memtrace;
 mod net;
 mod page;
-mod placeholder;
 mod render;
 #[doc(hidden)]
 pub mod testing;

@@ -1235,6 +1235,27 @@ impl ElementCx<'_, '_> {
                 };
             }
 
+            // rustx: an empty field shows its placeholder, in its colour at half
+            // opacity (the browsers' default `::placeholder`), in paint order.
+            if input_data.editor.raw_text().is_empty()
+                && let Some(layout) = input_data.placeholder.as_ref().and_then(|p| p.try_layout())
+            {
+                let color = self.style.clone_color().as_srgb_color();
+                let color = color.with_alpha(color.components[3] * 0.5);
+                crate::text::stroke_text(
+                    scene,
+                    layout.lines(),
+                    self.context.dom,
+                    transform,
+                    TextPaintOptions {
+                        scale: self.scale,
+                        brush_override: Some(color),
+                    },
+                    self.node.id,
+                    &mut self.context.draw_text_context.borrow_mut(),
+                );
+            }
+
             // Render text
             let mut draw_text_context = self.context.draw_text_context.borrow_mut();
             crate::text::stroke_text(
@@ -1311,6 +1332,58 @@ impl ElementCx<'_, '_> {
         }
     }
 
+    /// rustx: a hoisted (z-indexed) child is painted by its stacking-context root,
+    /// but the overflow clips of the boxes between them still apply: a positioned
+    /// event in a scroller that is no stacking context was painted outside it
+    /// (B-066). Pushes their intersection, in this root's space; true if pushed.
+    fn push_hoisted_clip(
+        &self,
+        scene: &mut impl PaintScene,
+        child_id: NodeId,
+        transform: Affine,
+    ) -> bool {
+        let tree = self.node.tree();
+        let mut clip: Option<Rect> = None;
+        let mut current = tree[child_id].containing_block();
+        while let Some(id) = current {
+            if id == self.node.id {
+                break;
+            }
+            let node = &tree[id];
+            if let Some(styles) = node.primary_styles() {
+                let axes = self.context.clipped_axes(node, &styles);
+                if axes.x || axes.y {
+                    let origin = blitz_dom::hoisted_child_position(tree, self.node.id, id);
+                    let layout = node.final_layout();
+                    let x0 = (origin.x + layout.location.x + layout.border.left) as f64;
+                    let y0 = (origin.y + layout.location.y + layout.border.top) as f64;
+                    let x1 = x0 + (layout.size.width - layout.border.left - layout.border.right) as f64;
+                    let y1 = y0 + (layout.size.height - layout.border.top - layout.border.bottom) as f64;
+                    let far = 1.0e7;
+                    let own = Rect::new(
+                        if axes.x { x0 } else { -far },
+                        if axes.y { y0 } else { -far },
+                        if axes.x { x1 } else { far },
+                        if axes.y { y1 } else { far },
+                    );
+                    clip = Some(clip.map_or(own, |c| c.intersect(own)));
+                }
+            }
+            current = node.containing_block();
+        }
+        let Some(clip) = clip else {
+            return false;
+        };
+        let scaled = Rect::new(
+            clip.x0 * self.scale,
+            clip.y0 * self.scale,
+            clip.x1 * self.scale,
+            clip.y1 * self.scale,
+        );
+        scene.push_clip_layer(Fill::NonZero, transform, &scaled);
+        true
+    }
+
     fn draw_children(
         &self,
         scene: &mut impl PaintScene,
@@ -1326,12 +1399,16 @@ impl ElementCx<'_, '_> {
                     x: position.x as f64 * self.scale,
                     y: position.y as f64 * self.scale,
                 };
+                let clipped = self.push_hoisted_clip(scene, hoisted_child.node_id, parent_style_transform);
                 self.render_node(
                     scene,
                     hoisted_child.node_id,
                     parent_style_transform.pre_translate(pos),
                     clip_rect,
                 );
+                if clipped {
+                    scene.pop_layer();
+                }
             }
         }
 
@@ -1371,12 +1448,16 @@ impl ElementCx<'_, '_> {
                     x: position.x as f64 * self.scale,
                     y: position.y as f64 * self.scale,
                 };
+                let clipped = self.push_hoisted_clip(scene, hoisted_child.node_id, parent_style_transform);
                 self.render_node(
                     scene,
                     hoisted_child.node_id,
                     parent_style_transform.pre_translate(pos),
                     clip_rect,
                 );
+                if clipped {
+                    scene.pop_layer();
+                }
             }
         }
     }

@@ -187,6 +187,19 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
                     }
                 })
                 .collect();
+        // A `fn` of `main.rs` named like one an opened module exports: the
+        // root's own, as `main.rs` itself would call it.
+        let from_root: Vec<TokenStream2> =
+            rustx_compiler::build::root_functions_also_in_modules(&manifest, &modules)
+                .into_iter()
+                .map(|name| {
+                    let function = proc_macro2::Ident::new(&name, proc_macro2::Span::call_site());
+                    quote! {
+                        #[allow(unused_imports)]
+                        use super::#function;
+                    }
+                })
+                .collect();
 
         let prelude = if routed {
             quote! {
@@ -221,6 +234,7 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
                     pub(crate) use super::*;
                     #(#opened)*
                     #(#ambiguous)*
+                    #(#from_root)*
                     pub(crate) use rustx::Element;
                     pub(crate) use rustx::state::with_key;
                     // Ce que le code engendré nomme. Importé ici, par la
