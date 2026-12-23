@@ -2,9 +2,9 @@
 // replace it: the steps are the state of this page, and rustx::setup does the
 // work (info, install, launch, quit).
 
-let mut step: u32 = 0;
-let mut percent: u32 = 0;
-let mut failed: String = String::new();
+let mut rx_install_step: u32 = 0;
+let mut rx_install_percent: u32 = 0;
+let mut rx_install_failed: String = String::new();
 
 fn Heading(title: String, line: String) -> Element {
     return <div>
@@ -31,7 +31,7 @@ fn Licence() -> Element {
 }
 
 fn Progress() -> Element {
-    let bar = format!("{}%", percent);
+    let bar = format!("{}%", rx_install_percent);
     return <div>
         {Heading("Installing…".to_string(), "This takes a moment.".to_string())}
         <div style={{ height: "8px", borderRadius: "4px", background: "var(--rx-border)", overflow: "hidden" }}>
@@ -46,7 +46,7 @@ fn Done() -> Element {
 }
 
 fn Failed() -> Element {
-    return Heading("The installation failed".to_string(), failed.clone());
+    return Heading("The installation failed".to_string(), rx_install_failed.clone());
 }
 
 
@@ -68,40 +68,40 @@ fn Page() -> Element {
     let has_license = !rustx::setup::info().license.is_empty();
     let button = "padding:8px 18px;border-radius:8px;border:1px solid var(--rx-border);background:transparent;color:var(--rx-fg);cursor:pointer;font-size:14px;";
     let primary = "padding:8px 18px;border-radius:8px;border:1px solid var(--rx-fg);background:var(--rx-fg);color:var(--rx-bg);cursor:pointer;font-size:14px;";
-    let body = if !failed.is_empty() {
+    let body = if !rx_install_failed.is_empty() {
         Failed()
-    } else if step == 0 {
+    } else if rx_install_step == 0 {
         Welcome()
-    } else if step == 1 {
+    } else if rx_install_step == 1 {
         Licence()
-    } else if step == 2 {
+    } else if rx_install_step == 2 {
         Progress()
     } else {
         Done()
     };
-    let over = step >= 3 || !failed.is_empty();
+    let over = rx_install_step >= 3 || !rx_install_failed.is_empty();
 
     return <div style={{ display: "flex", flexDirection: "column", position: "fixed", top: "0", left: "0", right: "0", bottom: "0", zIndex: "2147483000", fontFamily: "inherit", background: "var(--rx-bg)", color: "var(--rx-fg)" }}>
         {Chrome()}
         <main style={{ flex: "1", padding: "32px 36px 0", overflow: "auto" }}>{body}</main>
         <footer style={{ display: "flex", justifyContent: "flex-end", gap: "8px", padding: "16px 36px 24px" }}>
-            <button style={button} disabled={step == 2 && !over} onClick={move |_| { rustx::setup::quit(); }}>{if over { "Close" } else { "Cancel" }}</button>
-            <button style={primary} disabled={step == 2 && !over} onClick={move |_| {
+            <button style={button} disabled={rx_install_step == 2 && !over} onClick={move |_| { rustx::setup::quit(); }}>{if over { "Close" } else { "Cancel" }}</button>
+            <button style={primary} disabled={rx_install_step == 2 && !over} onClick={move |_| {
                 if over {
                     if rustx::setup::launch().is_ok() { rustx::setup::quit(); }
-                } else if step == 0 && has_license {
-                    step = 1;
-                } else if step < 2 {
-                    step = 2;
+                } else if rx_install_step == 0 && has_license {
+                    rx_install_step = 1;
+                } else if rx_install_step < 2 {
+                    rx_install_step = 2;
                     task(async move {
-                        let result = rustx::setup::install(|done| { percent = done as u32; });
+                        let result = rustx::setup::install(|done| { rx_install_percent = done as u32; });
                         match result {
-                            Ok(()) => step = 3,
-                            Err(why) => failed = why,
+                            Ok(()) => rx_install_step = 3,
+                            Err(why) => rx_install_failed = why,
                         }
                     });
                 }
-            }}>{if over { "Start" } else if step == 0 && has_license { "Next" } else if step == 1 { "Accept and install" } else { "Install" }}</button>
+            }}>{if over { "Start" } else if rx_install_step == 0 && has_license { "Next" } else if rx_install_step == 1 { "Accept and install" } else { "Install" }}</button>
         </footer>
     </div>;
 }

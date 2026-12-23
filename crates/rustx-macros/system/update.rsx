@@ -1,10 +1,10 @@
 // The default update wizard, shown when a different version is already
 // installed. Write system/update.rsx in your project to replace it.
 
-let mut percent: u32 = 0;
-let mut working: bool = false;
-let mut done: bool = false;
-let mut failed: String = String::new();
+let mut rx_update_percent: u32 = 0;
+let mut rx_update_working: bool = false;
+let mut rx_update_done: bool = false;
+let mut rx_update_failed: String = String::new();
 
 
 // A window without the system's frame gets a bar to move it and the three marks back.
@@ -22,14 +22,14 @@ fn Chrome() -> Element {
 }
 
 fn Page() -> Element {
-    let bar = format!("{}%", percent);
+    let bar = format!("{}%", rx_update_percent);
     let info = rustx::setup::info();
     let button = "padding:8px 18px;border-radius:8px;border:1px solid var(--rx-border);background:transparent;color:var(--rx-fg);cursor:pointer;font-size:14px;";
     let primary = "padding:8px 18px;border-radius:8px;border:1px solid var(--rx-fg);background:var(--rx-fg);color:var(--rx-bg);cursor:pointer;font-size:14px;";
-    let title = if done { "Updated".to_string() } else { format!("Update {}", info.name) };
-    let line = if !failed.is_empty() {
-        failed.clone()
-    } else if done {
+    let title = if rx_update_done { "Updated".to_string() } else { format!("Update {}", info.name) };
+    let line = if !rx_update_failed.is_empty() {
+        rx_update_failed.clone()
+    } else if rx_update_done {
         format!("{} {} is installed.", info.name, info.version)
     } else {
         rustx::setup::replacing(&info)
@@ -45,21 +45,21 @@ fn Page() -> Element {
             </div>
         </main>
         <footer style={{ display: "flex", justifyContent: "flex-end", gap: "8px", padding: "16px 36px 24px" }}>
-            <button style={button} disabled={working && !done} onClick={move |_| { rustx::setup::quit(); }}>{if done { "Close" } else { "Cancel" }}</button>
-            <button style={primary} disabled={working && !done} onClick={move |_| {
-                if done {
+            <button style={button} disabled={rx_update_working && !rx_update_done} onClick={move |_| { rustx::setup::quit(); }}>{if rx_update_done { "Close" } else { "Cancel" }}</button>
+            <button style={primary} disabled={rx_update_working && !rx_update_done} onClick={move |_| {
+                if rx_update_done {
                     if rustx::setup::launch().is_ok() { rustx::setup::quit(); }
                 } else {
-                    working = true;
+                    rx_update_working = true;
                     task(async move {
-                        let result = rustx::setup::install(|p| { percent = p as u32; });
+                        let result = rustx::setup::install(|p| { rx_update_percent = p as u32; });
                         match result {
-                            Ok(()) => done = true,
-                            Err(why) => { failed = why; working = false; }
+                            Ok(()) => rx_update_done = true,
+                            Err(why) => { rx_update_failed = why; rx_update_working = false; }
                         }
                     });
                 }
-            }}>{if done { "Start" } else { "Update" }}</button>
+            }}>{if rx_update_done { "Start" } else { "Update" }}</button>
         </footer>
     </div>;
 }

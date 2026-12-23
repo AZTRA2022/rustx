@@ -2,13 +2,13 @@
 // about. Write system/settings.rsx in your project to replace it. Open it with
 // rustx::setup::open("settings").
 
-let mut on_login: bool = false;
-let mut said: String = String::new();
-let mut news: String = String::new();
-let mut found: bool = false;
-let mut busy: bool = false;
-let mut percent: u32 = 0;
-let mut updated: bool = false;
+let mut rx_settings_on_login: bool = false;
+let mut rx_settings_said: String = String::new();
+let mut rx_settings_news: String = String::new();
+let mut rx_settings_found: bool = false;
+let mut rx_settings_busy: bool = false;
+let mut rx_settings_percent: u32 = 0;
+let mut rx_settings_updated: bool = false;
 
 
 // A window without the system's frame gets a bar to move it and the three marks back.
@@ -28,7 +28,7 @@ fn Chrome() -> Element {
 fn Page() -> Element {
     let name = rustx::window::about().name;
     let supported = rustx::autostart::supported();
-    let current = rustx::autostart::is_on(&name) || on_login;
+    let current = rustx::autostart::is_on(&name) || rx_settings_on_login;
     let button = "padding:8px 18px;border-radius:8px;border:1px solid var(--rx-border);background:transparent;color:var(--rx-fg);cursor:pointer;font-size:14px;";
     let label = if current { "On" } else { "Off" };
     let help = if supported { "Open this application when you sign in." } else { "This system cannot do it from here." };
@@ -45,8 +45,8 @@ fn Page() -> Element {
                     let name = rustx::window::about().name;
                     let next = !rustx::autostart::is_on(&name);
                     match rustx::autostart::set(next, &name) {
-                        Ok(()) => { on_login = next; said = String::new(); }
-                        Err(why) => said = why.to_string(),
+                        Ok(()) => { rx_settings_on_login = next; rx_settings_said = String::new(); }
+                        Err(why) => rx_settings_said = why.to_string(),
                     }
                 }}>{label}</button>
             </div>
@@ -54,42 +54,42 @@ fn Page() -> Element {
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 0", borderBottom: "1px solid var(--rx-border)" }}>
                     <div>
                         <div style={{ fontWeight: "600" }}>Updates</div>
-                        <div style={{ color: "var(--rx-muted)", fontSize: "13px" }}>{if news.is_empty() { "Look for a newer version.".to_string() } else { news.clone() }}</div>
+                        <div style={{ color: "var(--rx-muted)", fontSize: "13px" }}>{if rx_settings_news.is_empty() { "Look for a newer version.".to_string() } else { rx_settings_news.clone() }}</div>
                     </div>
-                    <button style={button} disabled={busy} onClick={move |_| {
-                        if updated {
+                    <button style={button} disabled={rx_settings_busy} onClick={move |_| {
+                        if rx_settings_updated {
                             // The new copy is started: this one leaves, or two run.
                             match rustx::setup::restart() {
                                 Ok(()) => rustx::setup::quit(),
-                                Err(why) => news = why,
+                                Err(why) => rx_settings_news = why,
                             }
-                        } else if found {
-                            busy = true;
+                        } else if rx_settings_found {
+                            rx_settings_busy = true;
                             task(async move {
-                                match rustx::setup::install_update(|done| { percent = done as u32; news = format!("Downloading… {}%", percent); }) {
-                                    Ok(()) => { updated = true; news = "Updated. Restart to use it.".to_string(); }
-                                    Err(why) => news = why,
+                                match rustx::setup::install_update(|done| { rx_settings_percent = done as u32; rx_settings_news = format!("Downloading… {}%", rx_settings_percent); }) {
+                                    Ok(()) => { rx_settings_updated = true; rx_settings_news = "Updated. Restart to use it.".to_string(); }
+                                    Err(why) => rx_settings_news = why,
                                 }
-                                busy = false;
+                                rx_settings_busy = false;
                             });
                         } else {
-                            busy = true;
-                            news = "Checking…".to_string();
+                            rx_settings_busy = true;
+                            rx_settings_news = "Checking…".to_string();
                             task(async move {
                                 match rustx::setup::check_for_update() {
-                                    Ok(Some(version)) => { found = true; news = format!("Version {} is available.", version); }
-                                    Ok(None) => news = "You have the latest version.".to_string(),
-                                    Err(why) => news = why,
+                                    Ok(Some(version)) => { rx_settings_found = true; rx_settings_news = format!("Version {} is available.", version); }
+                                    Ok(None) => rx_settings_news = "You have the latest version.".to_string(),
+                                    Err(why) => rx_settings_news = why,
                                 }
-                                busy = false;
+                                rx_settings_busy = false;
                             });
                         }
-                    }}>{if updated { "Restart" } else if found { "Install" } else { "Check" }}</button>
+                    }}>{if rx_settings_updated { "Restart" } else if rx_settings_found { "Install" } else { "Check" }}</button>
                 </div>
             } else {
                 <div></div>
             }}
-            <p style={{ color: "var(--rx-danger)", fontSize: "13px" }}>{said.clone()}</p>
+            <p style={{ color: "var(--rx-danger)", fontSize: "13px" }}>{rx_settings_said.clone()}</p>
         </main>
         <footer style={{ display: "flex", justifyContent: "flex-end", padding: "16px 36px 24px" }}>
             <button style={button} onClick={move |_| { rustx::setup::close(); }}>Close</button>
