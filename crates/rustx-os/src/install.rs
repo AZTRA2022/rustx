@@ -110,6 +110,19 @@ pub fn is_installed_here(app: &App) -> bool {
         .unwrap_or(false)
 }
 
+/// Was this binary put in place by the system's package manager? A `.deb`
+/// made by `rustx package` installs under `/opt/<slug>/` (and links it from
+/// `/usr/bin`): that copy is installed, and must not offer to install itself
+/// again into the user's folder.
+pub fn is_packaged(binary: &Path) -> bool {
+    cfg!(target_os = "linux")
+        && std::fs::canonicalize(binary).is_ok_and(|real| under_a_package_manager(&real))
+}
+
+fn under_a_package_manager(real: &Path) -> bool {
+    real.starts_with("/opt") || real.starts_with("/usr")
+}
+
 /// The version recorded by the install, if one exists.
 pub fn installed_version(name: &str) -> Option<String> {
     let place = destination(name).ok()?;
@@ -377,6 +390,20 @@ fn delete_when_this_ends(_: &Path) -> Result<(), OsError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_binary_under_opt_or_usr_was_installed_by_a_package() {
+        assert!(under_a_package_manager(Path::new(
+            "/opt/fichiers/remote-files"
+        )));
+        assert!(under_a_package_manager(Path::new("/usr/bin/fichiers")));
+        assert!(!under_a_package_manager(Path::new(
+            "/home/someone/Downloads/fichiers/remote-files"
+        )));
+        assert!(!under_a_package_manager(Path::new(
+            "/optional/remote-files"
+        )));
+    }
 
     #[test]
     fn a_copy_that_differs_from_its_source_is_refused_and_removed() {

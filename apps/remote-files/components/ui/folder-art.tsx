@@ -34,14 +34,3 @@ export function FolderArt({ label = "", className = "" }: { label?: string; clas
     </svg>
   );
 }
-
-// The mark of the app: three folded bands making a triangle.
-export function LogoMark({ className = "" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
-      <path d="M12 2.5 L22 20 H2 Z" />
-      <path d="M12 8.5 L17 17.5 H7 Z" />
-      <path d="M12 2.5 L7 17.5 M22 20 L12 8.5 M2 20 L17 17.5" strokeOpacity="0.85" />
-    </svg>
-  );
-}

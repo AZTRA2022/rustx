@@ -4,7 +4,8 @@ publish = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "A remote file explorer between PCs: browse the folder another machine shares, download from it, send files to one or several machines. Each copy serves its own shared folder over HTTP on the local network. shadcn/ui, lucide and recharts on Tailwind, assembled in Rust."
+authors = ["Remote Share contributors"]
+description = "Remote Share : explorateur de fichiers entre les PC du réseau local. Parcourir une autre machine, télécharger depuis elle, envoyer des fichiers à une ou plusieurs machines."
 
 [dependencies]
 rustx = { package = "rustx-app", path = "../../crates/rustx", features = ["js", "parallel-paint"] }

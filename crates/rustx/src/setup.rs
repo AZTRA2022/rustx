@@ -90,7 +90,7 @@ pub fn detect(portable: bool) -> Mode {
                 }
                 Some(stamp) => {
                     let app = app_of(stamp);
-                    if install::is_installed_here(&app) {
+                    if install::is_installed_here(&app) || install::is_packaged(&app.binary) {
                         Mode::Normal
                     } else {
                         match install::installed_version(&stamp.name) {

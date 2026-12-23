@@ -41,6 +41,15 @@
   --input: var(--chip);
   --ring: #5e5e5e;
   --radius: 0.75rem;
+
+  /* Les pages système de rustx (à propos, installation, mise à jour…)
+     lisent ces variables : elles prennent les couleurs de l'explorateur. */
+  --rx-bg: var(--stage);
+  --rx-fg: var(--text);
+  --rx-muted: var(--muted);
+  --rx-border: var(--rule);
+  --rx-accent: var(--text);
+  --rx-danger: var(--destructive);
 }
 
 @theme inline {
@@ -77,9 +86,11 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
+/* `@theme inline` ne pose pas `--font-sans` sur :root : la police est écrite
+   en clair, pour les pages système qui n'ont pas la classe `font-sans`. */
 @layer base {
   * { border-color: var(--rule); }
-  html, body { height: 100%; margin: 0; background: var(--stage); color: var(--text); font-family: var(--font-sans); }
+  html, body { height: 100%; margin: 0; background: var(--stage); color: var(--text); font-family: "Inter", "Noto Sans", sans-serif; }
   #app { height: 100%; }
   input, textarea { outline: none; }
   button { text-align: left; }

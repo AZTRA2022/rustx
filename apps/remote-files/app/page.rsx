@@ -17,7 +17,9 @@ let mut path: String = String::new();
 let mut tree: Vec<(String, String, Vec<Entry>)> = Vec::new();
 let mut opened: Vec<String> = Vec::new();
 let mut recent: Vec<Entry> = Vec::new();
-let mut found: Vec<Entry> = Vec::new();
+// `found`, `failed` et `busy` sont pris par les pages système de rustx
+// (paramètres, installation, mise à jour) : un même nom y est un même état.
+let mut results: Vec<Entry> = Vec::new();
 let mut query: String = String::new();
 let mut searched: String = String::new();
 let mut tab: String = "dirs".to_string();
@@ -33,7 +35,7 @@ let mut usage: Vec<Usage> = Vec::new();
 let mut usage_error: String = String::new();
 let mut activity: Vec<Transfer> = Vec::new();
 let mut heard: Vec<(String, String)> = Vec::new();
-let mut failed: Vec<(String, String)> = Vec::new();
+let mut unreachable: Vec<(String, String)> = Vec::new();
 let mut pair_open: bool = false;
 let mut pair_addr: String = String::new();
 let mut pair_code: String = String::new();
@@ -44,7 +46,7 @@ let mut send_entry: String = String::new();
 let mut send_targets: Vec<String> = Vec::new();
 let mut chooser: bool = false;
 let mut path_menu: bool = false;
-let mut busy: Vec<String> = Vec::new();
+let mut loading_files: Vec<String> = Vec::new();
 let mut toast: String = String::new();
 let mut toast_tick: u32 = 0;
 
@@ -72,11 +74,11 @@ fn Page() -> Element {
                     Done::Listed { device, path: at, entries } => match entries {
                         Ok(list) => {
                             tree = with_listing(&tree, &device, &at, list);
-                            failed = failed.iter().filter(|f| f.0 != device).cloned().collect();
+                            unreachable = unreachable.iter().filter(|f| f.0 != device).cloned().collect();
                         }
                         Err(problem) => {
                             if at.is_empty() {
-                                failed = failed.iter().filter(|f| f.0 != device).cloned().chain([(device.clone(), problem)]).collect();
+                                unreachable = unreachable.iter().filter(|f| f.0 != device).cloned().chain([(device.clone(), problem)]).collect();
                             }
                         }
                     },
@@ -87,7 +89,7 @@ fn Page() -> Element {
                     }
                     Done::Found { device, query: q, entries } => {
                         if device == current && q == searched {
-                            found = entries.unwrap_or_default();
+                            results = entries.unwrap_or_default();
                         }
                     }
                     Done::Used { device, usage: u } => {
@@ -102,7 +104,7 @@ fn Page() -> Element {
                         }
                     }
                     Done::Fetched { name, result } => {
-                        busy = busy.iter().filter(|b| **b != name).cloned().collect();
+                        loading_files = loading_files.iter().filter(|b| **b != name).cloned().collect();
                         toast = match result {
                             Ok(at) => format!("{name} est dans {}", at.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default()),
                             Err(problem) => format!("{name} : {problem}"),
@@ -111,7 +113,7 @@ fn Page() -> Element {
                         activity = load_activity();
                     }
                     Done::Sent { name, to, result } => {
-                        busy = busy.iter().filter(|b| **b != name).cloned().collect();
+                        loading_files = loading_files.iter().filter(|b| **b != name).cloned().collect();
                         toast = match result {
                             Ok(_) => format!("{name} envoyé à {to}."),
                             Err(problem) => format!("{name} n'a pas pu aller sur {to} : {problem}"),
@@ -195,7 +197,7 @@ fn Page() -> Element {
         }
     }}>
         <header className="flex h-[68px] shrink-0 items-center justify-between border-b border-rule px-[17px]">
-            <LogoMark className="h-[26px] w-[26px] text-[#e8e8e8]" />
+            <button className="text-[#e8e8e8] hover:text-white" title="À propos de Remote Share" onClick={move |_| { rustx::setup::open("about"); }}>{app_logo(26, "")}</button>
             <div className="h-full flex-1 self-stretch" onMouseDown={move |_| { rustx::window::drag(); }}></div>
             {Status()}
             <div className="ml-3">{WindowButtons()}</div>
@@ -322,7 +324,7 @@ fn Side() -> Element {
             <input className="min-w-0 flex-1 bg-transparent text-[17px] text-text" placeholder="Rechercher" value={query.clone()} onInput={move |event| {
                 query = event.value;
                 if query.trim().is_empty() {
-                    found = Vec::new();
+                    results = Vec::new();
                     searched = String::new();
                 } else {
                     // The index answers in milliseconds: search as one types.
@@ -336,7 +338,7 @@ fn Side() -> Element {
                 <button className="hover:text-text" title="Effacer" onClick={move |_| {
                     query = String::new();
                     searched = String::new();
-                    found = Vec::new();
+                    results = Vec::new();
                 }}>{icon("IconClose", 16, 2.0, "")}</button>
             }}
         </label>
@@ -377,7 +379,7 @@ fn Chooser() -> Element {
 
 fn MachineOption(d: Device, local: bool) -> Element {
     let on = d.addr == current;
-    let down = failed.iter().any(|f| f.0 == d.addr);
+    let down = unreachable.iter().any(|f| f.0 == d.addr);
     let note = if local { "cet ordinateur".to_string() } else { d.addr.clone() };
     let addr = d.addr.clone();
     let picked = d.clone();
@@ -388,7 +390,7 @@ fn MachineOption(d: Device, local: bool) -> Element {
         selected = String::new();
         card = String::new();
         recent = Vec::new();
-        found = Vec::new();
+        results = Vec::new();
         searched = String::new();
         query = String::new();
         chooser = false;
@@ -406,7 +408,7 @@ fn MachineOption(d: Device, local: bool) -> Element {
 
 fn Tree() -> Element {
     let top: Vec<Entry> = cached(&tree, &current, "").into_iter().filter(|e| e.dir).collect();
-    let down = failed.iter().find(|f| f.0 == current).map(|f| f.1.clone()).unwrap_or_default();
+    let down = unreachable.iter().find(|f| f.0 == current).map(|f| f.1.clone()).unwrap_or_default();
     if !down.is_empty() {
         return <div className="px-3 py-6 text-[13px] leading-relaxed text-muted">
             <p className="text-text">Machine injoignable</p>
@@ -483,12 +485,12 @@ fn Branch(e: Entry, depth: u32, last: bool) -> Element {
 }
 
 fn Found() -> Element {
-    if found.is_empty() {
+    if results.is_empty() {
         return <p className="px-3 py-6 text-[13px] text-muted">{format!("Rien ne s'appelle « {} » ici.", searched)}</p>;
     }
     return <div className="flex flex-col">
-        <p className="px-2 pb-2 text-[12px] text-faint">{format!("{} résultat(s)", found.len())}</p>
-        {found.iter().map(|e| FoundRow(e.clone())).collect::<Vec<_>>()}
+        <p className="px-2 pb-2 text-[12px] text-faint">{format!("{} résultat(s)", results.len())}</p>
+        {results.iter().map(|e| FoundRow(e.clone())).collect::<Vec<_>>()}
     </div>;
 }
 
@@ -504,7 +506,7 @@ fn FoundRow(e: Entry) -> Element {
         info_open = true;
         ask_list(&find(&machines(&me, &devices), &current), &folder);
     }}>
-        {icon(if e.dir { "IconFolder" } else { "IconFile" }, 17, 1.5, "shrink-0 text-[#8f8f8f]")}
+        {logo_of(&e, 18, "shrink-0")}
         <span className="min-w-0 flex-1">
             <span className="block truncate text-[14px] text-text">{e.name.clone()}</span>
             <span className="block truncate text-[11px] text-faint">{shown}</span>
@@ -545,7 +547,7 @@ fn Main() -> Element {
     let files: Vec<Entry> = entries.iter().filter(|e| !e.dir).cloned().collect();
     let title = if !tag_pick.is_empty() { format!("# {}", tag_pick) } else if path.is_empty() { "Ordinateur".to_string() } else { name_of(&path) };
     let at_root = path.is_empty();
-    let tagged_list: Vec<Entry> = tagged(&tags, &tag_pick).iter().filter(|(m, _)| *m == here.name).map(|(_, p)| entry_at(&tree, &recent, &found, &current, p).unwrap_or(Entry { name: name_of(p), path: p.clone(), ..Entry::default() })).collect();
+    let tagged_list: Vec<Entry> = tagged(&tags, &tag_pick).iter().filter(|(m, _)| *m == here.name).map(|(_, p)| entry_at(&tree, &recent, &results, &current, p).unwrap_or(Entry { name: name_of(p), path: p.clone(), ..Entry::default() })).collect();
     let body = if !tag_pick.is_empty() {
         Table(format!("Fichiers tagués « {} »", tag_pick), tagged_list, "Aucun fichier de cette machine ne porte ce tag.".to_string())
     } else {
@@ -686,7 +688,7 @@ fn Row(e: Entry) -> Element {
     let local = current == all[0].addr;
     let who = if e.by.is_empty() { if here.email.is_empty() { here.name.clone() } else { here.email.clone() } } else { e.by.clone() };
     let on = selected == e.path;
-    let loading = has(&busy, &e.name);
+    let loading = has(&loading_files, &e.name);
     let at = e.path.clone();
     let got = e.clone();
     let got2 = e.clone();
@@ -702,13 +704,13 @@ fn Row(e: Entry) -> Element {
                 toast_tick = 0;
             }
         } else {
-            busy = toggled(&busy, &got.name);
+            loading_files = toggled(&loading_files, &got.name);
             fetch(&from, &got);
         }
     }}>
         <div className={format!("grid h-[55px] {} items-center border-t border-rule", columns(info_open))}>
         <span className="flex min-w-0 items-center gap-[12px]">
-            {icon("IconFile", 19, 1.4, "shrink-0 text-[#9a9a9a]")}
+            {logo_of(&e, 20, "shrink-0")}
             <span className="truncate text-[15px] text-[#ececec]">{e.name.clone()}</span>
         </span>
         <span className="flex min-w-0 items-center gap-[10px] pl-[18px]">
@@ -729,7 +731,7 @@ fn Row(e: Entry) -> Element {
                 }}>{icon("IconOpen", 16, 2.0, "")}</button>
             } else {
                 <button className="rounded-md p-1.5 opacity-0 hover:bg-chip hover:text-text group-hover:opacity-100" title="Télécharger dans Téléchargements" onClick={move |_| {
-                    busy = toggled(&busy, &got2.name);
+                    loading_files = toggled(&loading_files, &got2.name);
                     fetch(&from2, &got2);
                 }}>{icon("IconDownload", 16, 2.0, "")}</button>
             }}
@@ -750,7 +752,7 @@ fn Info() -> Element {
     let all = machines(&me, &devices);
     let here = find(&all, &current);
     let local = current == all[0].addr;
-    let picked = entry_at(&tree, &recent, &found, &current, &selected);
+    let picked = entry_at(&tree, &recent, &results, &current, &selected);
     let Some(e) = picked else {
         return <aside className="flex w-[300px] shrink-0 flex-col border-l border-rule bg-pane px-5 py-6">
             <p className="text-[15px] text-text">Aucun fichier choisi</p>
@@ -766,10 +768,10 @@ fn Info() -> Element {
     let me_now = me.clone();
     let where_ = if parent_of(&e.path).is_empty() { "Ordinateur".to_string() } else { parent_of(&e.path) };
     let by = if e.by.is_empty() { "—".to_string() } else { e.by.clone() };
-    let loading = has(&busy, &e.name);
+    let loading = has(&loading_files, &e.name);
     return <aside className="thin-scroll flex w-[300px] shrink-0 flex-col overflow-y-auto border-l border-rule bg-pane px-5 py-6">
         <div className="flex items-start justify-between gap-3">
-            <div className="flex h-[52px] w-[52px] items-center justify-center rounded-xl bg-well text-[#9a9a9a]">{icon("IconFile", 24, 1.3, "")}</div>
+            <div className="flex h-[52px] w-[52px] items-center justify-center rounded-xl bg-well">{logo_of(&e, 28, "")}</div>
             <button className="text-muted hover:text-text" title="Fermer" onClick={move |_| { info_open = false; }}>{icon("IconClose", 17, 2.0, "")}</button>
         </div>
         <p className="mt-4 break-all text-[16px] font-medium text-text">{e.name.clone()}</p>
@@ -811,7 +813,7 @@ fn Info() -> Element {
                 }}>{icon("IconOpen", 16, 2.0, "")}Ouvrir</Button>
             } else {
                 <Button variant="secondary" className="h-10 justify-start gap-2 rounded-lg text-[13px]" disabled={loading} onClick={move |_| {
-                    busy = toggled(&busy, &got.name);
+                    loading_files = toggled(&loading_files, &got.name);
                     fetch(&from, &got);
                 }}>{icon("IconDownload", 16, 2.0, "")}{if loading { "Téléchargement…" } else { "Télécharger" }}</Button>
             }}
@@ -934,7 +936,7 @@ fn HeardRow(addr: String, name: String) -> Element {
 fn Paired(d: Device) -> Element {
     let addr = d.addr.clone();
     let addr2 = d.addr.clone();
-    let down = failed.iter().find(|f| f.0 == d.addr).map(|f| f.1.clone());
+    let down = unreachable.iter().find(|f| f.0 == d.addr).map(|f| f.1.clone());
     let picked = d.clone();
     return <div className="flex h-[55px] items-center gap-3 border-t border-rule px-5 first:border-t-0">
         {icon("IconMachine", 17, 2.0, "text-[#9a9a9a]")}
@@ -1092,12 +1094,13 @@ fn Pair() -> Element {
 fn Send() -> Element {
     let all = machines(&me, &devices);
     let from = find(&all, &current);
-    let entry = entry_at(&tree, &recent, &found, &current, &send_entry);
+    let entry = entry_at(&tree, &recent, &results, &current, &send_entry);
     let what = match &entry {
         Some(e) => format!("{} · depuis {}", e.name, from.name),
         None => if send_files.is_empty() { "Aucun fichier choisi".to_string() } else { format!("{} fichier(s) de cet ordinateur", send_files.len()) },
     };
     let relaying = entry.is_some();
+    let kind = entry.as_ref().map_or("file", |e| if e.dir { FOLDER } else { file_icon(&e.name) });
     let targets: Vec<Device> = all.iter().filter(|d| !(relaying && d.addr == current)).cloned().collect();
     let ready = (relaying || !send_files.is_empty()) && !send_targets.is_empty();
     let into = if path.is_empty() { "Téléchargements".to_string() } else { format!("« {} »", name_of(&path)) };
@@ -1107,7 +1110,7 @@ fn Send() -> Element {
             <DialogTitle className="text-[19px] font-medium">Envoyer</DialogTitle>
             <DialogDescription className="mt-1 text-[13px] text-muted">{where_note}</DialogDescription>
             <div className="mt-5 flex items-center gap-3 rounded-xl bg-well px-4 py-3">
-                {icon("IconFile", 18, 1.4, "text-[#9a9a9a]")}
+                {file_logo(kind, 20, "")}
                 <span className="min-w-0 flex-1 truncate text-[13px]">{what}</span>
                 {if relaying {
                     <span></span>
@@ -1129,13 +1132,13 @@ fn Send() -> Element {
                 <Button className="h-10 rounded-lg text-[13px]" disabled={!ready} onClick={move |_| {
                     let all = machines(&me, &devices);
                     let source = find(&all, &current);
-                    let picked = entry_at(&tree, &recent, &found, &current, &send_entry);
+                    let picked = entry_at(&tree, &recent, &results, &current, &send_entry);
                     for addr in send_targets.iter() {
                         let to = find(&all, addr);
                         let dir = if *addr == current { path.clone() } else { String::new() };
                         match &picked {
                             Some(e) => {
-                                busy = toggled(&busy, &e.name);
+                                loading_files = toggled(&loading_files, &e.name);
                                 relay(&source, e, &to, &sender(&me));
                             }
                             None => send(&to, &dir, &send_files, &sender(&me)),
@@ -1311,3 +1314,328 @@ fn icon_arrow_left(size: u32, stroke: f64, class: String, fill: String, color: S
     return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></svg>;
 }
 
+// La marque de Remote Share (assets/logo.svg) : deux écrans et un échange.
+fn app_logo(size: u32, class: &str) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className={class.to_string()} aria-hidden="true"><rect x="2.75" y="3" width="9" height="6.5" rx="1.5" /><rect x="12.25" y="14.5" width="9" height="6.5" rx="1.5" /><path d="M14.5 6.25h3.25a2 2 0 0 1 2 2v3.25" /><path d="m17.5 9.5 2.25 2.25 2.25-2.25" /><path d="M9.5 17.75H6.25a2 2 0 0 1-2-2V12.5" /><path d="m2 14.75 2.25-2.25 2.25 2.25" /></svg>;
+}
+
+/// Le logo d'une entrée : un dossier, ou le type du fichier d'après son nom.
+fn logo_of(e: &Entry, size: u32, class: &str) -> Element {
+    return file_logo(if e.dir { FOLDER } else { file_icon(&e.name) }, size, class);
+}
+
+// ---- logos des types de fichiers -----------------------------------------------
+// material-icon-theme 5.41.0 (MIT, voir assets/file-icons/LICENSE), en SVG natif
+// comme les icônes lucide ci-dessus. Générés : `file_icon` (src/icons.rs) choisit
+// le logo d'un nom, `file_logo` le dessine ; un nom inconnu reçoit `file`.
+
+fn file_logo(kind: &str, size: u32, class: &str) -> Element {
+    let class = class.to_string();
+    return match kind {
+        "adobe-illustrator" => logo_adobe_illustrator(size, class),
+        "adobe-photoshop" => logo_adobe_photoshop(size, class),
+        "android" => logo_android(size, class),
+        "audio" => logo_audio(size, class),
+        "blender" => logo_blender(size, class),
+        "c" => logo_c(size, class),
+        "console" => logo_console(size, class),
+        "cpp" => logo_cpp(size, class),
+        "csharp" => logo_csharp(size, class),
+        "css" => logo_css(size, class),
+        "dart" => logo_dart(size, class),
+        "database" => logo_database(size, class),
+        "disc" => logo_disc(size, class),
+        "document" => logo_document(size, class),
+        "epub" => logo_epub(size, class),
+        "exe" => logo_exe(size, class),
+        "figma" => logo_figma(size, class),
+        "folder" => logo_folder(size, class),
+        "font" => logo_font(size, class),
+        "go" => logo_go(size, class),
+        "h" => logo_h(size, class),
+        "hpp" => logo_hpp(size, class),
+        "html" => logo_html(size, class),
+        "image" => logo_image(size, class),
+        "jar" => logo_jar(size, class),
+        "java" => logo_java(size, class),
+        "javascript" => logo_javascript(size, class),
+        "json" => logo_json(size, class),
+        "jupyter" => logo_jupyter(size, class),
+        "key" => logo_key(size, class),
+        "kotlin" => logo_kotlin(size, class),
+        "lock" => logo_lock(size, class),
+        "log" => logo_log(size, class),
+        "lua" => logo_lua(size, class),
+        "markdown" => logo_markdown(size, class),
+        "pdf" => logo_pdf(size, class),
+        "php" => logo_php(size, class),
+        "powerpoint" => logo_powerpoint(size, class),
+        "powershell" => logo_powershell(size, class),
+        "python" => logo_python(size, class),
+        "r" => logo_r(size, class),
+        "react" => logo_react(size, class),
+        "react_ts" => logo_react_ts(size, class),
+        "ruby" => logo_ruby(size, class),
+        "rust" => logo_rust(size, class),
+        "sass" => logo_sass(size, class),
+        "settings" => logo_settings(size, class),
+        "svelte" => logo_svelte(size, class),
+        "svg" => logo_svg(size, class),
+        "swift" => logo_swift(size, class),
+        "table" => logo_table(size, class),
+        "toml" => logo_toml(size, class),
+        "tune" => logo_tune(size, class),
+        "typescript" => logo_typescript(size, class),
+        "video" => logo_video(size, class),
+        "vue" => logo_vue(size, class),
+        "word" => logo_word(size, class),
+        "xml" => logo_xml(size, class),
+        "yaml" => logo_yaml(size, class),
+        "zip" => logo_zip(size, class),
+        _ => logo_file(size, class),
+    };
+}
+
+fn logo_adobe_illustrator(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><rect width="28" height="28" x="2" y="2" fill="#5d4037" rx="4" /><path fill="#ffb74d" d="M20.988 9.999a.96.96 0 0 1-.687-.269 1 1 0 0 1-.263-.704.9.9 0 0 1 .278-.681 1 1 0 0 1 .687-.268.93.93 0 0 1 .703.268 1.046 1.046 0 0 1-.015 1.385.9.9 0 0 1-.703.268M20 12h2v10h-2zm-5.63-1.98-.01-.02h-2.08a.12.12 0 0 0-.1.13 4.5 4.5 0 0 1-.06.74c-.05.13-.08.26-.12.37l-.27.78L8 22h2.14l.75-2h5.24l.79 2h2.16zM11.64 18l1.8-4.84.01.04.02.04L14.95 17l.39 1z" /></svg>;
+}
+
+fn logo_adobe_photoshop(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><rect width="28" height="28" x="2" y="2" fill="#37474f" rx="4" /><path fill="#64b5f6" d="M23.744 14.716a3.7 3.7 0 0 0-1.066-.408 5.4 5.4 0 0 0-1.245-.157 2.1 2.1 0 0 0-.666.085.57.57 0 0 0-.345.24.7.7 0 0 0-.089.324.56.56 0 0 0 .111.313 1.3 1.3 0 0 0 .378.324q.386.217.79.397a7.8 7.8 0 0 1 1.71.877 2.7 2.7 0 0 1 .878.998 2.8 2.8 0 0 1 .256 1.238 2.96 2.96 0 0 1-.434 1.599 2.83 2.83 0 0 1-1.244 1.07 4.75 4.75 0 0 1-2.011.384 7 7 0 0 1-1.511-.156 4.2 4.2 0 0 1-1.134-.385.24.24 0 0 1-.122-.228v-2.092a.14.14 0 0 1 .044-.108c.034-.024.067-.012.1.012a4.6 4.6 0 0 0 1.378.59 4.8 4.8 0 0 0 1.311.18 2 2 0 0 0 .923-.169.56.56 0 0 0 .3-.505.65.65 0 0 0-.267-.48 4.6 4.6 0 0 0-1.089-.565 6.6 6.6 0 0 1-1.578-.866 3 3 0 0 1-.844-1.021 2.76 2.76 0 0 1-.256-1.226 3 3 0 0 1 .378-1.455 2.8 2.8 0 0 1 1.167-1.105A4 4 0 0 1 21.533 12a9 9 0 0 1 1.378.108 3.7 3.7 0 0 1 .956.277.2.2 0 0 1 .11.108.7.7 0 0 1 .023.144v1.96a.15.15 0 0 1-.056.12.28.28 0 0 1-.2 0M12.38 10H9.99v-.03h-2v12h2V18h2.39A3.62 3.62 0 0 0 16 14.38v-.76A3.62 3.62 0 0 0 12.38 10M14 14.38A1.626 1.626 0 0 1 12.38 16H9.99v-4h2.39A1.626 1.626 0 0 1 14 13.62Z" /></svg>;
+}
+
+fn logo_android(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><rect width="4" height="10" x="2" y="12" fill="#8bc34a" rx="2" /><rect width="4" height="10" x="26" y="12" fill="#8bc34a" rx="2" /><path fill="#8bc34a" d="M8 12h16v12H8zm2 12h4v4a2 2 0 0 1-2 2 2 2 0 0 1-2-2zm8 0h4v4a2 2 0 0 1-2 2 2 2 0 0 1-2-2zm3.545-19.759 2.12-2.12A1 1 0 0 0 22.251.707l-2.326 2.326a7.97 7.97 0 0 0-7.85 0L9.75.707a1 1 0 1 0-1.414 1.414l2.12 2.12A7.97 7.97 0 0 0 8 10h16a7.97 7.97 0 0 0-2.455-5.759M14 8h-2V6h2Zm6 0h-2V6h2Z" /></svg>;
+}
+
+fn logo_audio(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#ef5350" d="M16 2a14 14 0 1 0 14 14A14 14 0 0 0 16 2m6 10h-4v8a4 4 0 1 1-4-4 3.96 3.96 0 0 1 2 .555V8h6Z" /></svg>;
+}
+
+fn logo_blender(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#ff9800" d="m26.726 12.017.013-.016-9.773-7.584a1.987 1.987 0 0 0-2.788.352l-.016.02a1.987 1.987 0 0 0 .352 2.788l3.02 2.344q-.168.037-.334.079H8.013a2 2 0 1 0 0 4h3.493l-.067.101-8.64 6.595a2 2 0 1 0 2.427 3.18l4.902-3.742C10.827 24.58 14.98 28 20.013 28c5.522 0 10-4.114 10-9.188a8.84 8.84 0 0 0-3.287-6.795M20.013 24a6 6 0 1 1 6-6 6 6 0 0 1-6 6" /><circle cx="20.012" cy="18" r="4" fill="#ff9800" /></svg>;
+}
+
+fn logo_c(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#0288d1" d="M19.563 22A5.57 5.57 0 0 1 14 16.437v-2.873A5.57 5.57 0 0 1 19.563 8H24V2h-4.437A11.563 11.563 0 0 0 8 13.563v2.873A11.564 11.564 0 0 0 19.563 28H24v-6Z" /></svg>;
+}
+
+fn logo_console(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 16 16" className={class} aria-hidden="true"><path fill="#ff7043" d="M2 2a1 1 0 0 0-1 1v10c0 .554.446 1 1 1h12c.554 0 1-.446 1-1V3a1 1 0 0 0-1-1zm0 3h12v8H2zm1 2 2 2-2 2 1 1 3-3-3-3zm5 3.5V12h5v-1.5z" /></svg>;
+}
+
+fn logo_cpp(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#0288d1" d="M28 14v-4h-2v4h-6v-4h-2v4h-4v2h4v4h2v-4h6v4h2v-4h4v-2z" /><path fill="#0288d1" d="M13.563 22A5.57 5.57 0 0 1 8 16.437v-2.873A5.57 5.57 0 0 1 13.563 8H18V2h-4.437A11.563 11.563 0 0 0 2 13.563v2.873A11.564 11.564 0 0 0 13.563 28H18v-6Z" /></svg>;
+}
+
+fn logo_csharp(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#0288d1" d="M30 14v-2h-2V8h-2v4h-2V8h-2v4h-2v2h2v2h-2v2h2v4h2v-4h2v4h2v-4h2v-2h-2v-2Zm-4 2h-2v-2h2Zm-12.437 6A5.57 5.57 0 0 1 8 16.437v-2.873A5.57 5.57 0 0 1 13.563 8H18V2h-4.437A11.563 11.563 0 0 0 2 13.563v2.873A11.564 11.564 0 0 0 13.563 28H18v-6Z" /></svg>;
+}
+
+fn logo_css(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#7e57c2" d="M20 18h-2v-2h-2v2c0 .193 0 .703 1.254 1.033A3.345 3.345 0 0 1 20 22h2v2h2v-2c0-.388-.562-.851-1.254-1.034C20.356 20.34 20 18.84 20 18m-3.254 2.966C14.356 20.34 14 18.84 14 18h-2v-2h-2v8h2v-2h4v2h2v-2c0-.388-.562-.851-1.254-1.034" /><path fill="#7e57c2" d="M24 4H4v20a4 4 0 0 0 4 4h16.16A3.84 3.84 0 0 0 28 24.16V8a4 4 0 0 0-4-4m2 14h-2v-2h-2v2c0 .193 0 .703 1.254 1.033A3.345 3.345 0 0 1 26 22v2a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2 2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2 2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2 2 2 0 0 1 2-2h2a2 2 0 0 1 2 2 2 2 0 0 1 2-2h2a2 2 0 0 1 2 2Z" /></svg>;
+}
+
+fn logo_dart(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#4fc3f7" d="M16.83 2a1.3 1.3 0 0 0-.916.377l-.013.01L7.323 7.34l8.556 8.55v.005l10.283 10.277 1.96-3.529-7.068-16.96-3.299-3.297A1.3 1.3 0 0 0 16.828 2Z" /><path fill="#01579b" d="m7.343 7.32-4.955 8.565-.01.013a1.297 1.297 0 0 0 .004 1.835l.005.005 4.106 4.107 16.064 6.314 3.632-2.015-.098-.098-.025.002L15.995 15.97h-.012z" /><path fill="#01579b" d="m7.321 7.324 8.753 8.755h.013L26.16 26.156l3.835-.73L30 14.089l-4.049-3.965a6.5 6.5 0 0 0-3.618-1.612l.002-.043L7.323 7.325Z" /><path fill="#64b5f6" d="m7.332 7.335 8.758 8.75v.013l10.079 10.071L25.436 30H14.09l-3.967-4.048a6.5 6.5 0 0 1-1.611-3.618l-.045.004Z" /></svg>;
+}
+
+fn logo_database(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#ffca28" d="M16 24c-5.525 0-10-.9-10-2v4c0 1.1 4.475 2 10 2s10-.9 10-2v-4c0 1.1-4.475 2-10 2m0-8c-5.525 0-10-.9-10-2v4c0 1.1 4.475 2 10 2s10-.9 10-2v-4c0 1.1-4.475 2-10 2m0-12C10.477 4 6 4.895 6 6v4c0 1.1 4.475 2 10 2s10-.9 10-2V6c0-1.105-4.477-2-10-2" /></svg>;
+}
+
+fn logo_disc(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#b0bec5" d="M16 12a4 4 0 1 1-4 4 4.005 4.005 0 0 1 4-4m0-10a14 14 0 1 0 14 14A14 14 0 0 0 16 2" /></svg>;
+}
+
+fn logo_document(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" className={class} aria-hidden="true"><path d="M0 0h24v24H0z" /><path fill="#42a5f5" d="M8 16h8v2H8zm0-4h8v2H8zm6-10H6c-1.1 0-2 .9-2 2v16c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8zm4 18H6V4h7v5h5z" /></svg>;
+}
+
+fn logo_epub(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 16 16" className={class} aria-hidden="true"><path fill="#8bc34a" d="M8 12.401 3.601 8 8 3.601l1.468 1.466L6.534 8 8 9.467l4.4-4.4-3.833-3.832a.8.8 0 0 0-1.133 0L1.235 7.434a.8.8 0 0 0 0 1.133l6.199 6.199a.8.8 0 0 0 1.133 0l6.199-6.199a.803.803 0 0 0 0-1.133l-.9-.899z" /></svg>;
+}
+
+fn logo_exe(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#e64a19" d="M28 4H4a2 2 0 0 0-2 2v20a2 2 0 0 0 2 2h24a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2m0 22H4V10h24Z" /></svg>;
+}
+
+fn logo_figma(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#f4511e" d="M12 4h4v8h-4a4 4 0 0 1-4-4 4 4 0 0 1 4-4" /><path fill="#ff8a65" d="M20 12h-4V4h4a4 4 0 0 1 4 4 4 4 0 0 1-4 4" /><rect width="8" height="8" x="16" y="12" fill="#29b6f6" rx="4" transform="rotate(180 20 16)" /><path fill="#7c4dff" d="M12 12h4v8h-4a4 4 0 0 1-4-4 4 4 0 0 1 4-4" /><path fill="#00e676" d="M12 20h4v4a4 4 0 0 1-4 4 4 4 0 0 1-4-4 4 4 0 0 1 4-4" /></svg>;
+}
+
+fn logo_file(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 16 16" className={class} aria-hidden="true"><path d="m8.668 6h3.6641l-3.6641-3.668v3.668m-4.668-4.668h5.332l4 4v8c0 0.73828-0.59375 1.3359-1.332 1.3359h-8c-0.73828 0-1.332-0.59766-1.332-1.3359v-10.664c0-0.74219 0.59375-1.3359 1.332-1.3359m3.332 1.3359h-3.332v10.664h8v-6h-4.668z" fill="#90a4ae" /></svg>;
+}
+
+fn logo_folder(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 16 16" className={class} aria-hidden="true"><path d="m6.922 3.768-.644-.536A1 1 0 0 0 5.638 3H2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H7.562a1 1 0 0 1-.64-.232" fill="#90a4ae" /></svg>;
+}
+
+fn logo_font(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#f44336" d="M24 28h4L18 4h-4L4 28h4l8-19.422" /><path fill="#f44336" d="M8 20h16v4H8z" /></svg>;
+}
+
+fn logo_go(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#00acc1" d="M2 12h4v2H2zm-2 4h6v2H0zm4 4h2v2H4zm16.954-5H14v3h3.239a4.42 4.42 0 0 1-3.531 2 2.65 2.65 0 0 1-2.053-.858 2.86 2.86 0 0 1-.628-2.28A4.515 4.515 0 0 1 15.292 13a2.73 2.73 0 0 1 1.749.584l2.962-1.185A5.6 5.6 0 0 0 15.292 10a7.526 7.526 0 0 0-7.243 6.5 5.614 5.614 0 0 0 5.659 6.5 7.526 7.526 0 0 0 7.243-6.5 6.4 6.4 0 0 0 .003-1.5" /><path fill="#00acc1" d="M26.292 10a7.526 7.526 0 0 0-7.243 6.5 5.614 5.614 0 0 0 5.659 6.5 7.526 7.526 0 0 0 7.243-6.5 5.614 5.614 0 0 0-5.659-6.5m2.681 6.137A4.515 4.515 0 0 1 24.708 20a2.65 2.65 0 0 1-2.053-.858 2.86 2.86 0 0 1-.628-2.28A4.515 4.515 0 0 1 26.292 13a2.65 2.65 0 0 1 2.053.858 2.86 2.86 0 0 1 .628 2.28Z" /></svg>;
+}
+
+fn logo_h(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#0288d1" d="M18.5 11a5.49 5.49 0 0 0-4.5 2.344V4H8v24h6V17a2 2 0 0 1 4 0v11h6V16.5a5.5 5.5 0 0 0-5.5-5.5" /></svg>;
+}
+
+fn logo_hpp(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#0288d1" d="M28 6V2h-2v4h-6V2h-2v4h-4v2h4v4h2V8h6v4h2V8h4V6zm-15.5 5A5.49 5.49 0 0 0 8 13.344V4H2v24h6V17a2 2 0 0 1 4 0v11h6V16.5a5.5 5.5 0 0 0-5.5-5.5" /></svg>;
+}
+
+fn logo_html(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#e65100" d="m4 4 2 22 10 2 10-2 2-22Zm19.72 7H11.28l.29 3h11.86l-.802 9.335L15.99 25l-6.635-1.646L8.93 19h3.02l.19 2 3.86.77 3.84-.77.29-4H8.84L8 8h16Z" /></svg>;
+}
+
+fn logo_image(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 16 16" className={class} aria-hidden="true"><path fill="#26a69a" d="M8.5 6h4l-4-4zM3.875 1H9.5l4 4v8.6c0 .773-.616 1.4-1.375 1.4h-8.25c-.76 0-1.375-.627-1.375-1.4V2.4c0-.777.612-1.4 1.375-1.4M4 13.6h8V8l-2.625 2.8L8 9.4zm1.25-7.7c-.76 0-1.375.627-1.375 1.4s.616 1.4 1.375 1.4c.76 0 1.375-.627 1.375-1.4S6.009 5.9 5.25 5.9" /></svg>;
+}
+
+fn logo_jar(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#f44336" d="M22 10h2v4h-2z" /><path fill="#f44336" d="M28 2H4a2 2 0 0 0-2 2v24a2 2 0 0 0 2 2h24a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2m-2 12a2 2 0 0 1-2 2h-2v4a4 4 0 0 1-4 4h-8a4 4 0 0 1-4-4V8h18a2 2 0 0 1 2 2Z" /></svg>;
+}
+
+fn logo_java(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#f44336" d="M4 26h24v2H4zM28 4H7a1 1 0 0 0-1 1v13a4 4 0 0 0 4 4h10a4 4 0 0 0 4-4v-4h4a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2m0 8h-4V6h4Z" /></svg>;
+}
+
+fn logo_javascript(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 16 16" className={class} aria-hidden="true"><path fill="#ffca28" d="M2 2v12h12V2zm6 6h1v4a1.003 1.003 0 0 1-1 1H7a1.003 1.003 0 0 1-1-1v-1h1v1h1zm3 0h2v1h-2v1h1a1.003 1.003 0 0 1 1 1v1a1.003 1.003 0 0 1-1 1h-2v-1h2v-1h-1a1.003 1.003 0 0 1-1-1V9a1.003 1.003 0 0 1 1-1" /></svg>;
+}
+
+fn logo_json(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 -960 960 960" className={class} aria-hidden="true"><path fill="#f9a825" d="M560-160v-80h120q17 0 28.5-11.5T720-280v-80q0-38 22-69t58-44v-14q-36-13-58-44t-22-69v-80q0-17-11.5-28.5T680-720H560v-80h120q50 0 85 35t35 85v80q0 17 11.5 28.5T840-560h40v160h-40q-17 0-28.5 11.5T800-360v80q0 50-35 85t-85 35zm-280 0q-50 0-85-35t-35-85v-80q0-17-11.5-28.5T120-400H80v-160h40q17 0 28.5-11.5T160-600v-80q0-50 35-85t85-35h120v80H280q-17 0-28.5 11.5T240-680v80q0 38-22 69t-58 44v14q36 13 58 44t22 69v80q0 17 11.5 28.5T280-240h120v80z" /></svg>;
+}
+
+fn logo_jupyter(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#f57c00" d="M6.2 18a22.7 22.7 0 0 0 9.8 2 22.7 22.7 0 0 0 9.8-2 10.002 10.002 0 0 1-19.6 0m19.6-4a22.7 22.7 0 0 0-9.8-2 22.7 22.7 0 0 0-9.8 2 10.002 10.002 0 0 1 19.6 0" /><circle cx="27" cy="5" r="3" fill="#757575" /><circle cx="5" cy="27" r="3" fill="#9e9e9e" /><circle cx="5" cy="5" r="3" fill="#616161" /></svg>;
+}
+
+fn logo_key(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#26a69a" d="M30 14H17.738a8 8 0 1 0 0 4H24v4h4v-4h2Zm-20 5a3 3 0 1 1 3-3 3.003 3.003 0 0 1-3 3" /></svg>;
+}
+
+fn logo_kotlin(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" className={class} aria-hidden="true"><path fill="#d500f9" d="M2.975 2.976v18.048h18.05v-.03l-4.478-4.511-4.48-4.515 4.48-4.515 4.443-4.477z" /></svg>;
+}
+
+fn logo_lock(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#ffd54f" d="M25 12h-3V8a6 6 0 0 0-12 0v4H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1V13a1 1 0 0 0-1-1M14 8a2 2 0 0 1 4 0v4h-4Zm2 17a4 4 0 1 1 4-4 4 4 0 0 1-4 4" /></svg>;
+}
+
+fn logo_log(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" className={class} aria-hidden="true"><path d="M0 0h24v24H0z" /><path fill="#afb42b" d="M19 5v9h-5v5H5V5zm0-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h10l6-6V5c0-1.1-.9-2-2-2m-7 11H7v-2h5zm5-4H7V8h10z" /></svg>;
+}
+
+fn logo_lua(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#42a5f5" d="M30 6a3.86 3.86 0 0 1-1.167 2.833 4.024 4.024 0 0 1-5.666 0A3.86 3.86 0 0 1 22 6a3.86 3.86 0 0 1 1.167-2.833 4.024 4.024 0 0 1 5.666 0A3.86 3.86 0 0 1 30 6m-9.208 5.208A10.6 10.6 0 0 0 13 8a10.6 10.6 0 0 0-7.792 3.208A10.6 10.6 0 0 0 2 19a10.6 10.6 0 0 0 3.208 7.792A10.6 10.6 0 0 0 13 30a10.6 10.6 0 0 0 7.792-3.208A10.6 10.6 0 0 0 24 19a10.6 10.6 0 0 0-3.208-7.792m-1.959 7.625a4.024 4.024 0 0 1-5.666 0 4.024 4.024 0 0 1 0-5.666 4.024 4.024 0 0 1 5.666 0 4.024 4.024 0 0 1 0 5.666" /></svg>;
+}
+
+fn logo_markdown(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#42a5f5" d="m14 10-4 3.5L6 10H4v12h4v-6l2 2 2-2v6h4V10zm12 6v-6h-4v6h-4l6 8 6-8z" /></svg>;
+}
+
+fn logo_pdf(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" className={class} aria-hidden="true"><path fill="#ef5350" d="M13 9h5.5L13 3.5zM6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m4.93 10.44c.41.9.93 1.64 1.53 2.15l.41.32c-.87.16-2.07.44-3.34.93l-.11.04.5-1.04c.45-.87.78-1.66 1.01-2.4m6.48 3.81c.18-.18.27-.41.28-.66.03-.2-.02-.39-.12-.55-.29-.47-1.04-.69-2.28-.69l-1.29.07-.87-.58c-.63-.52-1.2-1.43-1.6-2.56l.04-.14c.33-1.33.64-2.94-.02-3.6a.85.85 0 0 0-.61-.24h-.24c-.37 0-.7.39-.79.77-.37 1.33-.15 2.06.22 3.27v.01c-.25.88-.57 1.9-1.08 2.93l-.96 1.8-.89.49c-1.2.75-1.77 1.59-1.88 2.12-.04.19-.02.36.05.54l.03.05.48.31.44.11c.81 0 1.73-.95 2.97-3.07l.18-.07c1.03-.33 2.31-.56 4.03-.75 1.03.51 2.24.74 3 .74.44 0 .74-.11.91-.3m-.41-.71.09.11c-.01.1-.04.11-.09.13h-.04l-.19.02c-.46 0-1.17-.19-1.9-.51.09-.1.13-.1.23-.1 1.4 0 1.8.25 1.9.35M7.83 17c-.65 1.19-1.24 1.85-1.69 2 .05-.38.5-1.04 1.21-1.69zm3.02-6.91c-.23-.9-.24-1.63-.07-2.05l.07-.12.15.05c.17.24.19.56.09 1.1l-.03.16-.16.82z" /></svg>;
+}
+
+fn logo_php(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" className={class} aria-hidden="true"><path fill="#1e88e5" d="M12 18.08c-6.63 0-12-2.72-12-6.08s5.37-6.08 12-6.08S24 8.64 24 12s-5.37 6.08-12 6.08m-5.19-7.95c.54 0 .91.1 1.09.31.18.2.22.56.13 1.03-.1.53-.29.87-.58 1.09q-.42.33-1.29.33h-.87l.53-2.76zm-3.5 5.55h1.44l.34-1.75h1.23c.54 0 .98-.06 1.33-.17.35-.12.67-.31.96-.58.24-.22.43-.46.58-.73.15-.26.26-.56.31-.88.16-.78.05-1.39-.33-1.82-.39-.44-.99-.65-1.82-.65H4.59zm7.25-8.33-1.28 6.58h1.42l.74-3.77h1.14c.36 0 .6.06.71.18s.13.34.07.66l-.57 2.93h1.45l.59-3.07c.13-.62.03-1.07-.27-1.36-.3-.27-.85-.4-1.65-.4h-1.27L12 7.35zM18 10.13c.55 0 .91.1 1.09.31.18.2.22.56.13 1.03-.1.53-.29.87-.57 1.09-.29.22-.72.33-1.3.33h-.85l.5-2.76zm-3.5 5.55h1.44l.34-1.75h1.22c.55 0 1-.06 1.35-.17.35-.12.65-.31.95-.58.24-.22.44-.46.58-.73.15-.26.26-.56.32-.88.15-.78.04-1.39-.34-1.82-.36-.44-.99-.65-1.82-.65h-2.75z" /></svg>;
+}
+
+fn logo_powerpoint(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" className={class} aria-hidden="true"><path fill="#e64a19" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5zM8 11v2h1v6H8v1h4v-1h-1v-2h2a3 3 0 0 0 3-3 3 3 0 0 0-3-3zm5 2a1 1 0 0 1 1 1 1 1 0 0 1-1 1h-2v-2z" /></svg>;
+}
+
+fn logo_powershell(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#03a9f4" d="M29.07 6H7.677A1.535 1.535 0 0 0 6.24 7.113l-4.2 17.774A.852.852 0 0 0 2.93 26h21.393a1.535 1.535 0 0 0 1.436-1.113L29.96 7.112A.852.852 0 0 0 29.07 6M8.626 23.797a1.4 1.4 0 0 1-1.814-.31l-.007-.009a1.075 1.075 0 0 1 .315-1.599l9.6-6.061-6.102-5.852-.01-.01a1.068 1.068 0 0 1 .084-1.625l.037-.03a1.38 1.38 0 0 1 1.8.07l7.233 6.957a1.1 1.1 0 0 1 .236.739 1.08 1.08 0 0 1-.412.79c-.074.04-.146.119-10.951 6.935ZM24 22.94A1.135 1.135 0 0 1 22.803 24h-5.634a1.061 1.061 0 1 1 .001-2.112h5.633A1.134 1.134 0 0 1 24 22.938Z" /></svg>;
+}
+
+fn logo_python(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" className={class} aria-hidden="true"><path fill="#0288d1" d="M9.86 2A2.86 2.86 0 0 0 7 4.86v1.68h4.29c.39 0 .71.57.71.96H4.86A2.86 2.86 0 0 0 2 10.36v3.781a2.86 2.86 0 0 0 2.86 2.86h1.18v-2.68a2.85 2.85 0 0 1 2.85-2.86h5.25c1.58 0 2.86-1.271 2.86-2.851V4.86A2.86 2.86 0 0 0 14.14 2zm-.72 1.61c.4 0 .72.12.72.71s-.32.891-.72.891c-.39 0-.71-.3-.71-.89s.32-.711.71-.711" /><path fill="#fdd835" d="M17.959 7v2.68a2.85 2.85 0 0 1-2.85 2.859H9.86A2.85 2.85 0 0 0 7 15.389v3.75a2.86 2.86 0 0 0 2.86 2.86h4.28A2.86 2.86 0 0 0 17 19.14v-1.68h-4.291c-.39 0-.709-.57-.709-.96h7.14A2.86 2.86 0 0 0 22 13.64V9.86A2.86 2.86 0 0 0 19.14 7zM8.32 11.513l-.004.004.038-.004zm6.54 7.276c.39 0 .71.3.71.89a.71.71 0 0 1-.71.71c-.4 0-.72-.12-.72-.71s.32-.89.72-.89" /></svg>;
+}
+
+fn logo_r(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" className={class} aria-hidden="true"><path fill="#1976d2" d="M11.956 4.05c-5.694 0-10.354 3.106-10.354 6.947 0 3.396 3.686 6.212 8.531 6.813v2.205h3.53V17.82c.88-.093 1.699-.259 2.475-.497l1.43 2.692h3.996l-2.402-4.048c1.936-1.263 3.147-3.034 3.147-4.97 0-3.841-4.659-6.947-10.354-6.947m1.584 2.712c4.349 0 7.558 1.45 7.558 4.753 0 1.77-.952 3.013-2.505 3.779a1 1 0 0 1-.228-.156c-.373-.165-.994-.352-.994-.352s3.085-.227 3.085-3.302-3.23-3.127-3.23-3.127h-7.092v7.413c-2.64-.766-4.462-2.392-4.462-4.255 0-2.63 3.52-4.753 7.868-4.753m.156 4.12h2.143s.983-.05.983.974c0 1.004-.983 1.004-.983 1.004h-2.143v-1.977m-.031 4.566h.952c.186 0 .28.052.445.207.135.103.28.3.404.476-.57.073-1.17.104-1.801.104z" /></svg>;
+}
+
+fn logo_react(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#00bcd4" d="M16 12c7.444 0 12 2.59 12 4s-4.556 4-12 4-12-2.59-12-4 4.556-4 12-4m0-2c-7.732 0-14 2.686-14 6s6.268 6 14 6 14-2.686 14-6-6.268-6-14-6" /><path fill="#00bcd4" d="M16 14a2 2 0 1 0 2 2 2 2 0 0 0-2-2" /><path fill="#00bcd4" d="M10.458 5.507c2.017 0 5.937 3.177 9.006 8.493 3.722 6.447 3.757 11.687 2.536 12.392a.9.9 0 0 1-.457.1c-2.017 0-5.938-3.176-9.007-8.492C8.814 11.553 8.779 6.313 10 5.608a.9.9 0 0 1 .458-.1m-.001-2A2.87 2.87 0 0 0 9 3.875C6.13 5.532 6.938 12.304 10.804 19c3.284 5.69 7.72 9.493 10.74 9.493A2.87 2.87 0 0 0 23 28.124c2.87-1.656 2.062-8.428-1.804-15.124-3.284-5.69-7.72-9.493-10.74-9.493Z" /><path fill="#00bcd4" d="M21.543 5.507a.9.9 0 0 1 .457.1c1.221.706 1.186 5.946-2.536 12.393-3.07 5.316-6.99 8.493-9.007 8.493a.9.9 0 0 1-.457-.1C8.779 25.686 8.814 20.446 12.536 14c3.07-5.316 6.99-8.493 9.007-8.493m0-2c-3.02 0-7.455 3.804-10.74 9.493C6.939 19.696 6.13 26.468 9 28.124a2.87 2.87 0 0 0 1.457.369c3.02 0 7.455-3.804 10.74-9.493C25.061 12.304 25.87 5.532 23 3.876a2.87 2.87 0 0 0-1.457-.369" /></svg>;
+}
+
+fn logo_react_ts(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#0288d1" d="M16 12c7.444 0 12 2.59 12 4s-4.556 4-12 4-12-2.59-12-4 4.556-4 12-4m0-2c-7.732 0-14 2.686-14 6s6.268 6 14 6 14-2.686 14-6-6.268-6-14-6" /><path fill="#0288d1" d="M16 14a2 2 0 1 0 2 2 2 2 0 0 0-2-2" /><path fill="#0288d1" d="M10.458 5.507c2.017 0 5.937 3.177 9.006 8.493 3.722 6.447 3.757 11.687 2.536 12.392a.9.9 0 0 1-.457.1c-2.017 0-5.938-3.176-9.007-8.492C8.814 11.553 8.779 6.313 10 5.608a.9.9 0 0 1 .458-.1m-.001-2A2.87 2.87 0 0 0 9 3.875C6.13 5.532 6.938 12.304 10.804 19c3.284 5.69 7.72 9.493 10.74 9.493A2.87 2.87 0 0 0 23 28.124c2.87-1.656 2.062-8.428-1.804-15.124-3.284-5.69-7.72-9.493-10.74-9.493Z" /><path fill="#0288d1" d="M21.543 5.507a.9.9 0 0 1 .457.1c1.221.706 1.186 5.946-2.536 12.393-3.07 5.316-6.99 8.493-9.007 8.493a.9.9 0 0 1-.457-.1C8.779 25.686 8.814 20.446 12.536 14c3.07-5.316 6.99-8.493 9.007-8.493m0-2c-3.02 0-7.455 3.804-10.74 9.493C6.939 19.696 6.13 26.468 9 28.124a2.87 2.87 0 0 0 1.457.369c3.02 0 7.455-3.804 10.74-9.493C25.061 12.304 25.87 5.532 23 3.876a2.87 2.87 0 0 0-1.457-.369" /></svg>;
+}
+
+fn logo_ruby(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" className={class} aria-hidden="true"><path fill="#f44336" d="M18.041 3.177c2.24.382 2.879 1.919 2.843 3.527V6.67l-1.013 13.266-13.132.897h.008c-1.093-.044-3.518-.151-3.634-3.545l1.217-2.222 2.462 5.74 2.097-6.77-.045.009.018-.018 6.85 2.186L13.945 9.3l6.53-.409-5.144-4.212 2.71-1.51v.009M3.113 17.252v.017zM6.916 6.874c2.63-2.622 6.033-4.168 7.34-2.844 1.297 1.306-.072 4.523-2.702 7.135-2.666 2.613-6.015 4.248-7.322 2.933-1.306-1.324.036-4.612 2.675-7.224z" /></svg>;
+}
+
+fn logo_rust(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#ff7043" d="m30 12-4-2V6h-4l-2-4-4 2-4-2-2 4H6v4l-4 2 2 4-2 4 4 2v4h4l2 4 4-2 4 2 2-4h4v-4l4-2-2-4ZM6 16a9.9 9.9 0 0 1 .842-4H10v8H6.842A9.9 9.9 0 0 1 6 16m10 10a9.98 9.98 0 0 1-7.978-4H16v-2h-2v-2h4c.819.819.297 2.308 1.179 3.37a1.89 1.89 0 0 0 1.46.63h3.34A9.98 9.98 0 0 1 16 26m-2-12v-2h4a1 1 0 0 1 0 2Zm11.158 6H24a2.006 2.006 0 0 1-2-2 2 2 0 0 0-2-2 3 3 0 0 0 3-3q0-.08-.004-.161A3.115 3.115 0 0 0 19.83 10H8.022a9.986 9.986 0 0 1 17.136 10" /></svg>;
+}
+
+fn logo_sass(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#ec407a" d="M27.837 5.673a4.33 4.33 0 0 0-2.293-2.701c-2.362-1.261-6.11-1.298-9.548-.092a26.3 26.3 0 0 0-8.76 4.966c-2.752 2.542-3.438 4.925-3.189 6.194.523 2.668 3.274 4.539 5.485 6.042.418.284.822.559 1.175.816-1.429.76-4.261 2.444-5.088 4.248a3.88 3.88 0 0 0-.118 3.332A2.37 2.37 0 0 0 6.869 29.8a5.6 5.6 0 0 0 1.49.2 6.35 6.35 0 0 0 5.19-2.856 6.74 6.74 0 0 0 .864-5.382 7.3 7.3 0 0 1 2.044-.03 3.92 3.92 0 0 1 2.816 1.311 1.82 1.82 0 0 1 .423 1.262 1.55 1.55 0 0 1-.772 1.05c-.234.14-.586.355-.504.803.036.194.198.633.894.512a2.93 2.93 0 0 0 2.145-2.651 4 4 0 0 0-1.197-2.904 5.94 5.94 0 0 0-4.396-1.626 10.6 10.6 0 0 0-2.672.304 20 20 0 0 0-2.203-1.846c-1.712-1.3-3.33-2.529-3.235-4.26.125-2.263 2.468-4.532 6.964-6.744 4.016-1.976 7.254-2.037 8.944-1.438a2 2 0 0 1 1.204.883 2.77 2.77 0 0 1-.36 2.47 9.71 9.71 0 0 1-7.425 4.304 3.86 3.86 0 0 1-3.238-.757c-.278-.302-.593-.645-1.074-.383q-.565.31-.225 1.189a3.9 3.9 0 0 0 2.407 1.92 11.7 11.7 0 0 0 7.128-.671c3.527-1.35 6.681-5.202 5.756-8.787M11.895 24.475a4 4 0 0 1-.192.468 4.5 4.5 0 0 1-.753 1.081 2.83 2.83 0 0 1-2.533 1.107c-.056-.032-.078-.146-.085-.193a3.28 3.28 0 0 1 1.076-2.284 11.3 11.3 0 0 1 2.644-1.933 3.85 3.85 0 0 1-.157 1.754" /></svg>;
+}
+
+fn logo_settings(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" className={class} aria-hidden="true"><path d="M0 0h24v24H0z" /><path fill="#42a5f5" d="M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.07-.98l2.11-1.65c.19-.15.24-.42.12-.64l-2-3.46a.5.5 0 0 0-.61-.22l-2.49 1c-.52-.4-1.08-.73-1.69-.98l-.38-2.65A.49.49 0 0 0 14 2h-4c-.25 0-.46.18-.49.42l-.38 2.65c-.61.25-1.17.59-1.69.98l-2.49-1a.6.6 0 0 0-.18-.03c-.17 0-.34.09-.43.25l-2 3.46c-.13.22-.07.49.12.64l2.11 1.65c-.04.32-.07.65-.07.98s.03.66.07.98l-2.11 1.65c-.19.15-.24.42-.12.64l2 3.46a.5.5 0 0 0 .61.22l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.03.24.24.42.49.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.59 1.69-.98l2.49 1q.09.03.18.03c.17 0 .34-.09.43-.25l2-3.46c.12-.22.07-.49-.12-.64zm-1.98-1.71c.04.31.05.52.05.73s-.02.43-.05.73l-.14 1.13.89.7 1.08.84-.7 1.21-1.27-.51-1.04-.42-.9.68c-.43.32-.84.56-1.25.73l-1.06.43-.16 1.13-.2 1.35h-1.4l-.19-1.35-.16-1.13-1.06-.43c-.43-.18-.83-.41-1.23-.71l-.91-.7-1.06.43-1.27.51-.7-1.21 1.08-.84.89-.7-.14-1.13c-.03-.31-.05-.54-.05-.74s.02-.43.05-.73l.14-1.13-.89-.7-1.08-.84.7-1.21 1.27.51 1.04.42.9-.68c.43-.32.84-.56 1.25-.73l1.06-.43.16-1.13.2-1.35h1.39l.19 1.35.16 1.13 1.06.43c.43.18.83.41 1.23.71l.91.7 1.06-.43 1.27-.51.7 1.21-1.07.85-.89.7zM12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4m0 6c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2" /></svg>;
+}
+
+fn logo_svelte(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 300 300" className={class} aria-hidden="true"><path fill="#ff5722" d="M175.94 24.328c-13.037.252-26.009 3.872-37.471 11.174L79.912 72.818a67.13 67.13 0 0 0-30.355 44.906 70.8 70.8 0 0 0 6.959 45.445 67.2 67.2 0 0 0-10.035 25.102 71.54 71.54 0 0 0 12.236 54.156c23.351 33.41 69.468 43.311 102.81 22.07l58.559-37.158a67.36 67.36 0 0 0 30.355-44.906 70.77 70.77 0 0 0-6.982-45.422 67.65 67.65 0 0 0 10.059-25.102 71.63 71.63 0 0 0-12.236-54.156v-.18c-15.324-21.925-40.453-33.727-65.342-33.246zm5.137 28.68a46.5 46.5 0 0 1 36.09 19.969 42.98 42.98 0 0 1 7.365 32.557 45 45 0 0 1-1.393 5.455l-1.123 3.37-2.986-2.247a75.9 75.9 0 0 0-22.902-11.45l-2.244-.651.201-2.246a13.16 13.16 0 0 0-2.379-8.711 13.99 13.99 0 0 0-14.953-5.412 12.8 12.8 0 0 0-3.594 1.572l-58.578 37.25a12.24 12.24 0 0 0-5.502 8.15 13.1 13.1 0 0 0 2.246 9.834 14.03 14.03 0 0 0 14.93 5.569 13.5 13.5 0 0 0 3.594-1.573l22.453-14.234a41.8 41.8 0 0 1 11.898-5.232 46.48 46.48 0 0 1 49.914 18.502 43.02 43.02 0 0 1 7.363 32.557 40.42 40.42 0 0 1-18.254 27.078l-58.58 37.316a43 43 0 0 1-11.898 5.23A46.545 46.545 0 0 1 82.81 227.14a42.98 42.98 0 0 1-7.341-32.557 38 38 0 0 1 1.39-5.41l1.102-3.37 3.008 2.246a75.9 75.9 0 0 0 22.836 11.361l2.244.65-.201 2.247a13.25 13.25 0 0 0 2.447 8.644 14.03 14.03 0 0 0 15.043 5.569 13.1 13.1 0 0 0 3.592-1.573l58.467-37.316a12.17 12.17 0 0 0 5.502-8.173 12.96 12.96 0 0 0-2.246-9.811 14.03 14.03 0 0 0-15.043-5.568 12.8 12.8 0 0 0-3.592 1.57l-22.453 14.258a42.9 42.9 0 0 1-11.877 5.209 46.52 46.52 0 0 1-49.846-18.5 43.02 43.02 0 0 1-7.297-32.557A40.42 40.42 0 0 1 96.798 96.98l58.646-37.316a42.8 42.8 0 0 1 11.811-5.21 46.5 46.5 0 0 1 13.822-1.444z" /></svg>;
+}
+
+fn logo_svg(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#ffb300" d="M29.168 14.03a2.7 2.7 0 0 0-1.968-.83 2.51 2.51 0 0 0-1.929.8h-4.443l3.078-3.078a2.835 2.835 0 0 0 2.857-2.842 2.6 2.6 0 0 0-.831-1.969 2.82 2.82 0 0 0-2.014-.788 2.67 2.67 0 0 0-1.968.788 2.36 2.36 0 0 0-.812 1.922L18 11.17V6.726a2.51 2.51 0 0 0 .8-1.929 2.7 2.7 0 0 0-.832-1.968 2.745 2.745 0 0 0-3.936 0 2.7 2.7 0 0 0-.832 1.968 2.51 2.51 0 0 0 .8 1.93v4.443l-3.138-3.138a2.36 2.36 0 0 0-.812-1.922 2.66 2.66 0 0 0-1.968-.788 2.83 2.83 0 0 0-2.014.788 2.6 2.6 0 0 0-.831 1.969 2.74 2.74 0 0 0 .831 2.013 2.8 2.8 0 0 0 2.026.829l3.078 3.078H6.729a2.51 2.51 0 0 0-1.929-.8 2.7 2.7 0 0 0-1.968.831 2.745 2.745 0 0 0 0 3.937 2.7 2.7 0 0 0 1.968.832 2.51 2.51 0 0 0 1.929-.8h4.443l-3.078 3.077a2.835 2.835 0 0 0-2.857 2.842 2.6 2.6 0 0 0 .831 1.969 2.82 2.82 0 0 0 2.014.788 2.67 2.67 0 0 0 1.968-.788 2.36 2.36 0 0 0 .812-1.922L14 20.827v4.444a2.51 2.51 0 0 0-.8 1.929 2.784 2.784 0 0 0 4.768 1.968A2.7 2.7 0 0 0 18.8 27.2a2.51 2.51 0 0 0-.8-1.929v-4.444l3.138 3.138a2.36 2.36 0 0 0 .812 1.922 2.66 2.66 0 0 0 1.968.788 2.83 2.83 0 0 0 2.014-.788 2.6 2.6 0 0 0 .831-1.969 2.74 2.74 0 0 0-.831-2.013 2.8 2.8 0 0 0-2.026-.829L20.828 18h4.443a2.51 2.51 0 0 0 1.93.8 2.784 2.784 0 0 0 1.967-4.769Z" /></svg>;
+}
+
+fn logo_swift(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" className={class} aria-hidden="true"><path fill="#ff6e40" d="M17.087 19.721c-2.36 1.36-5.59 1.5-8.86.1a13.8 13.8 0 0 1-6.23-5.32c.67.55 1.46 1 2.3 1.4 3.37 1.57 6.73 1.46 9.1 0-3.37-2.59-6.24-5.96-8.37-8.71-.45-.45-.78-1.01-1.12-1.51 8.28 6.05 7.92 7.59 2.41-1.01 4.89 4.94 9.43 7.74 9.43 7.74.16.09.25.16.36.22.1-.25.19-.51.26-.78.79-2.85-.11-6.12-2.08-8.81 4.55 2.75 7.25 7.91 6.12 12.24-.03.11-.06.22-.05.39 2.24 2.83 1.64 5.78 1.35 5.22-1.21-2.39-3.48-1.65-4.62-1.17" /></svg>;
+}
+
+fn logo_table(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" className={class} aria-hidden="true"><path fill="#8bc34a" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5zm4 7.5h-4v2h1l-2 1.67L10 13h1v-2H7v2h1l3 2.5L8 18H7v2h4v-2h-1l2-1.67L14 18h-1v2h4v-2h-1l-3-2.5 3-2.5h1z" /></svg>;
+}
+
+fn logo_toml(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 16 16" className={class} aria-hidden="true"><path fill="#cfd8dc" d="M4 6V4h8v2H9v7H7V6z" /><path fill="#ef5350" d="M4 1v1H2v12h2v1H1V1zm8 0v1h2v12h-2v1h3V1z" /></svg>;
+}
+
+fn logo_tune(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#fbc02d" d="M12 10h10v2H12z" /><path fill="#fbc02d" d="M16 4h2v8h-2zm4 18h10v2H20zm4 2h2v4h-2zm0-20h2v14h-2zM2 18h10v2H2z" /><path fill="#fbc02d" d="M6 18h2v10H6zM6 4h2v10H6zm10 12h2v12h-2z" /></svg>;
+}
+
+fn logo_typescript(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 16 16" className={class} aria-hidden="true"><path fill="#0288d1" d="M2 2v12h12V2zm4 6h3v1H8v4H7V9H6zm5 0h2v1h-2v1h1a1.003 1.003 0 0 1 1 1v1a1.003 1.003 0 0 1-1 1h-2v-1h2v-1h-1a1.003 1.003 0 0 1-1-1V9a1.003 1.003 0 0 1 1-1" /></svg>;
+}
+
+fn logo_video(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 32 32" className={class} aria-hidden="true"><path fill="#ff9800" d="m24 6 2 6h-4l-2-6h-3l2 6h-4l-2-6h-3l2 6H8L6 6H5a3 3 0 0 0-3 3v14a3 3 0 0 0 3 3h22a3 3 0 0 0 3-3V6Z" /></svg>;
+}
+
+fn logo_vue(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" className={class} aria-hidden="true"><path fill="#41b883" d="M1.791 3.851 12 21.471 22.209 3.936V3.85H18.24l-6.18 10.616L5.906 3.851z" /><path fill="#35495e" d="m5.907 3.851 6.152 10.617L18.24 3.851h-3.723L12.084 8.03 9.66 3.85z" /></svg>;
+}
+
+fn logo_word(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" className={class} aria-hidden="true"><path fill="#01579b" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5zM7 13l1.5 7h2l1.5-3 1.5 3h2l1.5-7h1v-2h-4v2h1l-.9 4.2L13 15h-2l-1.1 2.2L9 13h1v-2H6v2z" /></svg>;
+}
+
+fn logo_xml(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" className={class} aria-hidden="true"><path fill="#8bc34a" d="M13 9h5.5L13 3.5zM6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4c0-1.11.89-2 2-2m.12 13.5 3.74 3.74 1.42-1.41-2.33-2.33 2.33-2.33-1.42-1.41zm11.16 0-3.74-3.74-1.42 1.41 2.33 2.33-2.33 2.33 1.42 1.41z" /></svg>;
+}
+
+fn logo_yaml(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" className={class} aria-hidden="true"><path fill="#ff5252" d="M13 9h5.5L13 3.5zM6 2h8l6 6v12c0 1.1-.9 2-2 2H6c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2m12 16v-2H9v2zm-4-4v-2H6v2z" /></svg>;
+}
+
+fn logo_zip(size: u32, class: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" className={class} aria-hidden="true"><path fill="#afb42b" d="M14 17h-2v-2h-2v-2h2v2h2m0-6h-2v2h2v2h-2v-2h-2V9h2V7h-2V5h2v2h2m5-4H5c-1.11 0-2 .89-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2" /></svg>;
+}

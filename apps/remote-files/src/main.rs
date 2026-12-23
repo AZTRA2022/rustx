@@ -5,12 +5,14 @@
 //!
 //! The page is `app/page.rsx`; this file holds what it computes.
 
+mod icons;
 mod index;
 mod net;
 mod store;
 
 use std::sync::OnceLock;
 
+pub use icons::{file_icon, FOLDER};
 pub use net::{Done, Entry, Hello, Usage};
 use rustx::{App, Config, ToValue};
 pub use store::{Device, Me, Transfer};
@@ -333,7 +335,17 @@ pub fn tag_counts(tags: &[(String, String, String)]) -> Vec<(String, usize)> {
 
 #[rustx::main]
 fn main() -> Result<(), rustx::Error> {
-    let app = App::new(Config::new("Fichiers").size(1440, 900).zoom(0.8).frameless())?;
+    // Le nom reste « Fichiers » : le dossier des données (codes, machines
+    // appairées) porte le nom de la fenêtre. « Remote Share » est la marque.
+    // Version, description et auteur viennent de Cargo.toml.
+    let app = App::new(
+        Config::new("Fichiers")
+            .size(1440, 900)
+            .zoom(0.8)
+            .frameless()
+            .icon("assets/icon.ico")
+            .permissions(&["network", "files"]),
+    )?;
     let me = store::load_me();
     share(&me);
     let wanted = std::env::var("RXFILES_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(7878);
