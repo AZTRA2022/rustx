@@ -11,9 +11,10 @@ rustx = { package = "rustx-app", path = "../../crates/rustx", default-features =
 
 [features]
 default = ["native"]
-# Drawn by rustx itself (Blitz + Vello), no webview linked. No npm
-# component here, so no JavaScript engine either.
-native = ["rustx/native-core"]
+# Drawn by rustx itself (Blitz + Vello). No npm component here, but
+# assets/index.html carries the script CI's install and update scenarios
+# run (`--scenario=`), and a page script needs QuickJS.
+native = ["rustx/native-core", "rustx/js"]
 # `cargo run --no-default-features --features view`: rustx's own engine
 # (no Blitz, no Stylo), the prototype of the pure-Rust plan.
 view = ["rustx/view"]

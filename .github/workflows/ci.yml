@@ -363,7 +363,7 @@ jobs:
             ;;
           macOS)
             export HOME="$home/home"
-            exe=$(ls -d dist/counter-*-macos-*/Counter.app)/Contents/MacOS/counter
+            exe=$(ls -d dist/counter-*-macos-*/Counter.app | grep -v pkgroot | head -1)/Contents/MacOS/counter
             installed="$HOME/Applications/Counter.app/Contents/MacOS/counter"
             runner=""
             ;;
