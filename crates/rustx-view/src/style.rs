@@ -37,7 +37,7 @@ pub struct Inherited {
     pub font_size: f32,
     pub font_weight: f32,
     pub font_family: String,
-    pub line_height: Option<f32>,
+    pub line_height: LineHeight,
     pub letter_spacing: f32,
     pub monospace: bool,
     pub italic: bool,
@@ -48,7 +48,33 @@ pub struct Inherited {
     pub underline: bool,
     pub strike: bool,
     pub upper: bool,
+    /// White space kept as written (`pre`, `pre-wrap`).
+    pub pre: bool,
+    /// `pointer-events: none`, which children inherit.
+    pub no_pointer: bool,
+    /// `font-variant-numeric: tabular-nums`.
+    pub tabular: bool,
+    pub text_shadow: Option<Shadow>,
+    pub accent: Option<Color>,
     pub vars: Rc<HashMap<String, String>>,
+}
+
+/// `line-height`: a number inherits as a number, a length as a length.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LineHeight {
+    Normal,
+    Px(f32),
+    Factor(f32),
+}
+
+impl Inherited {
+    pub fn line_px(&self) -> f32 {
+        match self.line_height {
+            LineHeight::Normal => self.font_size * 1.2,
+            LineHeight::Px(p) => p,
+            LineHeight::Factor(f) => f * self.font_size,
+        }
+    }
 }
 
 impl Default for Inherited {
@@ -58,7 +84,7 @@ impl Default for Inherited {
             font_size: 16.0,
             font_weight: 400.0,
             font_family: "Inter, system-ui, sans-serif".into(),
-            line_height: None,
+            line_height: LineHeight::Normal,
             letter_spacing: 0.0,
             monospace: false,
             italic: false,
@@ -69,6 +95,11 @@ impl Default for Inherited {
             underline: false,
             strike: false,
             upper: false,
+            pre: false,
+            no_pointer: false,
+            tabular: false,
+            text_shadow: None,
+            accent: None,
             vars: Rc::new(HashMap::new()),
         }
     }
@@ -76,6 +107,7 @@ impl Default for Inherited {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shadow {
+    pub inset: bool,
     pub x: f64,
     pub y: f64,
     pub blur: f64,
@@ -101,11 +133,18 @@ pub struct Computed {
     pub gradient: Option<Gradient>,
     /// Top, right, bottom, left.
     pub border_colors: [Color; 4],
-    pub radius: f64,
+    /// Corner radii: top left, top right, bottom right, bottom left.
+    pub radii: [f64; 4],
     pub opacity: f32,
     pub z_index: i32,
     pub fixed: bool,
-    pub shadow: Option<Shadow>,
+    pub shadows: Vec<Shadow>,
+    pub border_style: BorderStyle,
+    pub transform: Vec<Transform>,
+    pub outline_offset: f64,
+    /// `display: contents`: its children are its parent's.
+    pub contents: bool,
+    pub order: i32,
     pub outline: Option<(f64, Color)>,
     pub scroll: (bool, bool),
     pub clip: bool,
@@ -115,6 +154,73 @@ pub struct Computed {
     pub backdrop_blur: bool,
     pub fill: Option<String>,
     pub stroke: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BorderStyle {
+    Solid,
+    Dashed,
+    Dotted,
+    Double,
+}
+
+/// One `transform` function; percentages are of the element's own box.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Transform {
+    Translate { x: f64, y: f64, x_pct: f64, y_pct: f64 },
+    Scale(f64, f64),
+    Rotate(f64),
+}
+
+/// `transform: translate(-50%, 4px) scale(1.05) rotate(45deg)`.
+pub fn transforms(value: &str, fs: f32, vp: (f32, f32)) -> Vec<Transform> {
+    let mut out = Vec::new();
+    for f in split_values(value) {
+        let Some(open) = f.find('(') else { continue };
+        let name = &f[..open];
+        let args: Vec<String> = f[open + 1..].trim_end_matches(')').split(',').map(|a| a.trim().to_string()).collect();
+        let len = |a: &str| -> (f64, f64) {
+            match a.strip_suffix('%') {
+                Some(p) => (0.0, p.parse::<f64>().unwrap_or(0.0) / 100.0),
+                None => (px(a, fs, vp).unwrap_or(0.0) as f64, 0.0),
+            }
+        };
+        let num = |a: &str| a.trim_end_matches('%').parse::<f64>().map(|n| if a.ends_with('%') { n / 100.0 } else { n }).unwrap_or(1.0);
+        let angle = |a: &str| -> f64 {
+            if let Some(d) = a.strip_suffix("deg") {
+                d.parse::<f64>().unwrap_or(0.0).to_radians()
+            } else if let Some(t) = a.strip_suffix("turn") {
+                t.parse::<f64>().unwrap_or(0.0) * std::f64::consts::TAU
+            } else {
+                a.trim_end_matches("rad").parse().unwrap_or(0.0)
+            }
+        };
+        let a0 = args.first().map(String::as_str).unwrap_or("0");
+        match name {
+            "translate" | "translate3d" => {
+                let (x, xp) = len(a0);
+                let (y, yp) = args.get(1).map_or((0.0, 0.0), |a| len(a));
+                out.push(Transform::Translate { x, y, x_pct: xp, y_pct: yp });
+            }
+            "translateX" => {
+                let (x, xp) = len(a0);
+                out.push(Transform::Translate { x, y: 0.0, x_pct: xp, y_pct: 0.0 });
+            }
+            "translateY" => {
+                let (y, yp) = len(a0);
+                out.push(Transform::Translate { x: 0.0, y, x_pct: 0.0, y_pct: yp });
+            }
+            "scale" => {
+                let x = num(a0);
+                out.push(Transform::Scale(x, args.get(1).map_or(x, |a| num(a))));
+            }
+            "scaleX" => out.push(Transform::Scale(num(a0), 1.0)),
+            "scaleY" => out.push(Transform::Scale(1.0, num(a0))),
+            "rotate" | "rotateZ" => out.push(Transform::Rotate(angle(a0))),
+            _ => {}
+        }
+    }
+    out
 }
 
 impl Computed {
@@ -164,33 +270,68 @@ pub fn substitute(value: &str, vars: &HashMap<String, String>) -> String {
     out
 }
 
+/// CSS's named colors.
+const NAMED: &str = "aliceblue f0f8ff antiquewhite faebd7 aqua 00ffff aquamarine 7fffd4 azure f0ffff beige f5f5dc bisque ffe4c4 black 000000 blanchedalmond ffebcd blue 0000ff blueviolet 8a2be2 brown a52a2a burlywood deb887 cadetblue 5f9ea0 chartreuse 7fff00 chocolate d2691e coral ff7f50 cornflowerblue 6495ed cornsilk fff8dc crimson dc143c cyan 00ffff darkblue 00008b darkcyan 008b8b darkgoldenrod b8860b darkgray a9a9a9 darkgreen 006400 darkgrey a9a9a9 darkkhaki bdb76b darkmagenta 8b008b darkolivegreen 556b2f darkorange ff8c00 darkorchid 9932cc darkred 8b0000 darksalmon e9967a darkseagreen 8fbc8f darkslateblue 483d8b darkslategray 2f4f4f darkslategrey 2f4f4f darkturquoise 00ced1 darkviolet 9400d3 deeppink ff1493 deepskyblue 00bfff dimgray 696969 dimgrey 696969 dodgerblue 1e90ff firebrick b22222 floralwhite fffaf0 forestgreen 228b22 fuchsia ff00ff gainsboro dcdcdc ghostwhite f8f8ff gold ffd700 goldenrod daa520 gray 808080 green 008000 greenyellow adff2f grey 808080 honeydew f0fff0 hotpink ff69b4 indianred cd5c5c indigo 4b0082 ivory fffff0 khaki f0e68c lavender e6e6fa lavenderblush fff0f5 lawngreen 7cfc00 lemonchiffon fffacd lightblue add8e6 lightcoral f08080 lightcyan e0ffff lightgoldenrodyellow fafad2 lightgray d3d3d3 lightgreen 90ee90 lightgrey d3d3d3 lightpink ffb6c1 lightsalmon ffa07a lightseagreen 20b2aa lightskyblue 87cefa lightslategray 778899 lightslategrey 778899 lightsteelblue b0c4de lightyellow ffffe0 lime 00ff00 limegreen 32cd32 linen faf0e6 magenta ff00ff maroon 800000 mediumaquamarine 66cdaa mediumblue 0000cd mediumorchid ba55d3 mediumpurple 9370db mediumseagreen 3cb371 mediumslateblue 7b68ee mediumspringgreen 00fa9a mediumturquoise 48d1cc mediumvioletred c71585 midnightblue 191970 mintcream f5fffa mistyrose ffe4e1 moccasin ffe4b5 navajowhite ffdead navy 000080 oldlace fdf5e6 olive 808000 olivedrab 6b8e23 orange ffa500 orangered ff4500 orchid da70d6 palegoldenrod eee8aa palegreen 98fb98 paleturquoise afeeee palevioletred db7093 papayawhip ffefd5 peachpuff ffdab9 peru cd853f pink ffc0cb plum dda0dd powderblue b0e0e6 purple 800080 rebeccapurple 663399 red ff0000 rosybrown bc8f8f royalblue 4169e1 saddlebrown 8b4513 salmon fa8072 sandybrown f4a460 seagreen 2e8b57 seashell fff5ee sienna a0522d silver c0c0c0 skyblue 87ceeb slateblue 6a5acd slategray 708090 slategrey 708090 snow fffafa springgreen 00ff7f steelblue 4682b4 tan d2b48c teal 008080 thistle d8bfd8 tomato ff6347 turquoise 40e0d0 violet ee82ee wheat f5deb3 white ffffff whitesmoke f5f5f5 yellow ffff00 yellowgreen 9acd32";
+
 fn named(v: &str) -> Option<Color> {
-    let rgb = Color::from_rgb8;
-    Some(match v {
-        "black" => Color::BLACK,
-        "white" => Color::WHITE,
-        "red" => rgb(255, 0, 0),
-        "green" => rgb(0, 128, 0),
-        "blue" => rgb(0, 0, 255),
-        "gray" | "grey" => rgb(128, 128, 128),
-        "silver" => rgb(192, 192, 192),
-        "orange" => rgb(255, 165, 0),
-        "yellow" => rgb(255, 255, 0),
-        "purple" => rgb(128, 0, 128),
-        "pink" => rgb(255, 192, 203),
-        "navy" => rgb(0, 0, 128),
-        "teal" => rgb(0, 128, 128),
-        "crimson" => rgb(220, 20, 60),
-        "gold" => rgb(255, 215, 0),
-        "tomato" => rgb(255, 99, 71),
-        "dodgerblue" => rgb(30, 144, 255),
-        "limegreen" => rgb(50, 205, 50),
-        "whitesmoke" => rgb(245, 245, 245),
-        "dimgray" | "dimgrey" => rgb(105, 105, 105),
-        "darkgray" | "darkgrey" => rgb(169, 169, 169),
-        "lightgray" | "lightgrey" => rgb(211, 211, 211),
+    let mut words = NAMED.split(' ');
+    while let (Some(name), Some(hex)) = (words.next(), words.next()) {
+        if name == v {
+            let n = u32::from_str_radix(hex, 16).ok()?;
+            return Some(Color::from_rgb8((n >> 16) as u8, (n >> 8) as u8, n as u8));
+        }
+    }
+    None
+}
+
+/// Oklab to sRGB, as CSS Color 4 converts it.
+fn oklab(l: f32, a: f32, b: f32, alpha: f32) -> Color {
+    let l_ = l + 0.396_337_78 * a + 0.215_803_76 * b;
+    let m_ = l - 0.105_561_346 * a - 0.063_854_17 * b;
+    let s_ = l - 0.089_484_18 * a - 1.291_485_5 * b;
+    let (l3, m3, s3) = (l_ * l_ * l_, m_ * m_ * m_, s_ * s_ * s_);
+    let r = 4.076_741_7 * l3 - 3.307_711_6 * m3 + 0.230_969_94 * s3;
+    let g = -1.268_438 * l3 + 2.609_757_4 * m3 - 0.341_319_38 * s3;
+    let bl = -0.004_196_086_3 * l3 - 0.703_418_6 * m3 + 1.707_614_7 * s3;
+    let gamma = |x: f32| {
+        let x = x.clamp(0.0, 1.0);
+        if x <= 0.003_130_8 { 12.92 * x } else { 1.055 * x.powf(1.0 / 2.4) - 0.055 }
+    };
+    let c = |x: f32| (gamma(x) * 255.0).round() as u8;
+    Color::from_rgba8(c(r), c(g), c(bl), (alpha.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
+/// `color-mix(in oklab, red 40%, transparent)`: mixed in premultiplied sRGB.
+fn color_mix(args: &str, current: Color) -> Option<Color> {
+    let parts: Vec<&str> = split_commas(args);
+    let (_space, one, two) = match parts.as_slice() {
+        [s, a, b] => (s.trim(), a.trim(), b.trim()),
         _ => return None,
-    })
+    };
+    let read = |p: &str| -> Option<(Color, Option<f32>)> {
+        let vals = split_values(p);
+        let col = color(vals.first()?, current)?;
+        let pct = vals.get(1).and_then(|v| v.strip_suffix('%')).and_then(|v| v.parse::<f32>().ok()).map(|v| v / 100.0);
+        Some((col, pct))
+    };
+    let (c1, p1) = read(one)?;
+    let (c2, p2) = read(two)?;
+    let (w1, w2) = match (p1, p2) {
+        (Some(a), Some(b)) => (a, b),
+        (Some(a), None) => (a, 1.0 - a),
+        (None, Some(b)) => (1.0 - b, b),
+        (None, None) => (0.5, 0.5),
+    };
+    let total = (w1 + w2).max(1e-6);
+    let (w1, w2) = (w1 / total, w2 / total);
+    let [r1, g1, b1, a1] = c1.components;
+    let [r2, g2, b2, a2] = c2.components;
+    let a = a1 * w1 + a2 * w2;
+    if a <= 0.0 {
+        return Some(Color::TRANSPARENT);
+    }
+    let mix = |x1: f32, x2: f32| (x1 * a1 * w1 + x2 * a2 * w2) / a;
+    Some(Color::new([mix(r1, r2), mix(g1, g2), mix(b1, b2), a * (w1 + w2).min(1.0)]))
 }
 
 pub fn color(value: &str, current: Color) -> Option<Color> {
@@ -230,6 +371,21 @@ pub fn color(value: &str, current: Color) -> Option<Color> {
         let ch = |i: usize| p.get(i).map(|(n, pct)| if *pct { n * 2.55 } else { *n });
         return Some(Color::from_rgba8(ch(0)?.clamp(0.0, 255.0) as u8, ch(1)?.clamp(0.0, 255.0) as u8, ch(2)?.clamp(0.0, 255.0) as u8, (alpha(p.get(3)) * 255.0).round() as u8));
     }
+    if let Some(inner) = v.strip_prefix("color-mix(").and_then(|x| x.strip_suffix(')')) {
+        return color_mix(inner, current);
+    }
+    if let Some(a) = v.strip_prefix("oklch(").or_else(|| v.strip_prefix("oklab(")) {
+        let p = args(a);
+        let l = p.first().map(|(n, pct)| if *pct { n / 100.0 } else { *n })?;
+        let alpha = alpha(p.get(3));
+        if v.starts_with("oklab(") {
+            let pick = |i: usize| p.get(i).map(|(n, pct)| if *pct { n / 100.0 * 0.4 } else { *n });
+            return Some(oklab(l, pick(1)?, pick(2)?, alpha));
+        }
+        let c = p.get(1).map(|(n, pct)| if *pct { n / 100.0 * 0.4 } else { *n })?;
+        let h = p.get(2).map_or(0.0, |(n, _)| *n).to_radians();
+        return Some(oklab(l, c * h.cos(), c * h.sin(), alpha));
+    }
     if let Some(a) = v.strip_prefix("hsla(").or_else(|| v.strip_prefix("hsl(")) {
         let p = args(a);
         let (h, s, l) = (p.first()?.0 / 360.0, p.get(1)?.0 / 100.0, p.get(2)?.0 / 100.0);
@@ -258,13 +414,24 @@ pub fn px(value: &str, font_size: f32, viewport: (f32, f32)) -> Option<f32> {
     let v = value.trim();
     let num = |s: &str| s.trim().parse::<f32>().ok();
     if let Some(inner) = v.strip_prefix("calc(").and_then(|s| s.strip_suffix(')')) {
-        return calc(inner, font_size, viewport);
+        return calc(inner.trim(), font_size, viewport);
+    }
+    for (name, pick) in [("min(", 0), ("max(", 1), ("clamp(", 2)] {
+        if let Some(inner) = v.strip_prefix(name).and_then(|s| s.strip_suffix(')')) {
+            let vals: Vec<f32> = split_commas(inner).iter().map(|a| px(a, font_size, viewport)).collect::<Option<_>>()?;
+            return match (pick, vals.as_slice()) {
+                (0, _) => vals.iter().copied().reduce(f32::min),
+                (1, _) => vals.iter().copied().reduce(f32::max),
+                (_, [lo, mid, hi]) => Some(mid.max(*lo).min(*hi)),
+                _ => None,
+            };
+        }
+    }
+    if let Some(n) = v.strip_suffix("rem") {
+        return num(n).map(|n| n * ROOT_FONT.with(std::cell::Cell::get));
     }
     if let Some(n) = v.strip_suffix("px") {
         return num(n);
-    }
-    if let Some(n) = v.strip_suffix("rem") {
-        return num(n).map(|n| n * 16.0);
     }
     if let Some(n) = v.strip_suffix("em") {
         return num(n).map(|n| n * font_size);
@@ -281,16 +448,27 @@ pub fn px(value: &str, font_size: f32, viewport: (f32, f32)) -> Option<f32> {
     num(v)
 }
 
+thread_local! {
+    /// The root element's font size: what `rem` is.
+    pub static ROOT_FONT: std::cell::Cell<f32> = const { std::cell::Cell::new(16.0) };
+}
+
 /// `a + b - c`, `a * n`, `a / n` of absolute lengths.
 fn calc(inner: &str, fs: f32, vp: (f32, f32)) -> Option<f32> {
-    let tokens: Vec<&str> = inner.split_whitespace().collect();
-    let mut total = px(tokens.first()?, fs, vp)?;
+    let tokens = split_values(inner);
+    let one = |t: &str| -> Option<f32> {
+        match t.strip_prefix('(').and_then(|x| x.strip_suffix(')')) {
+            Some(group) => calc(group, fs, vp),
+            None => px(t, fs, vp),
+        }
+    };
+    let mut total = one(tokens.first()?)?;
     let mut i = 1;
     while i + 1 < tokens.len() {
-        let rhs = tokens[i + 1];
-        match tokens[i] {
-            "+" => total += px(rhs, fs, vp)?,
-            "-" => total -= px(rhs, fs, vp)?,
+        let rhs = tokens[i + 1].as_str();
+        match tokens[i].as_str() {
+            "+" => total += one(rhs)?,
+            "-" => total -= one(rhs)?,
             "*" => total *= rhs.parse::<f32>().ok()?,
             "/" => total /= rhs.parse::<f32>().ok()?,
             _ => return None,
@@ -514,22 +692,27 @@ fn gradient(value: &str, current: Color) -> Option<Gradient> {
     Some(Gradient { angle, stops })
 }
 
-fn shadow(value: &str, current: Color, fs: f32, vp: (f32, f32)) -> Option<Shadow> {
-    // The first shadow of a list; `inset` ones are not drawn.
-    let first = split_commas(value).into_iter().find(|s| !s.contains("inset"))?;
-    let mut lens = Vec::new();
-    let mut col = Color::from_rgba8(0, 0, 0, 64);
-    for v in split_values(first) {
-        if let Some(l) = px(&v, fs, vp) {
-            lens.push(l as f64);
-        } else if let Some(c) = color(&v, current) {
-            col = c;
+/// A `box-shadow` or `text-shadow` list, inset ones included.
+fn shadows(value: &str, current: Color, fs: f32, vp: (f32, f32)) -> Vec<Shadow> {
+    let mut out = Vec::new();
+    for one in split_commas(value) {
+        let mut lens = Vec::new();
+        let mut col = Color::from_rgba8(0, 0, 0, 64);
+        let mut inset = false;
+        for v in split_values(one) {
+            if v == "inset" {
+                inset = true;
+            } else if let Some(l) = px(&v, fs, vp) {
+                lens.push(l as f64);
+            } else if let Some(c) = color(&v, current) {
+                col = c;
+            }
+        }
+        if lens.len() >= 2 && col.components[3] > 0.0 {
+            out.push(Shadow { inset, x: lens[0], y: lens[1], blur: *lens.get(2).unwrap_or(&0.0), spread: *lens.get(3).unwrap_or(&0.0), color: col });
         }
     }
-    if lens.len() < 2 {
-        return None;
-    }
-    Some(Shadow { x: lens[0], y: lens[1], blur: *lens.get(2).unwrap_or(&0.0), spread: *lens.get(3).unwrap_or(&0.0), color: col })
+    out
 }
 
 /// The elements whose content flows as text.
@@ -547,11 +730,16 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
         background: None,
         gradient: None,
         border_colors: [parent.color; 4],
-        radius: 0.0,
+        radii: [0.0; 4],
         opacity: 1.0,
         z_index: 0,
         fixed: false,
-        shadow: None,
+        shadows: Vec::new(),
+        border_style: BorderStyle::Solid,
+        transform: Vec::new(),
+        outline_offset: 0.0,
+        contents: false,
+        order: 0,
         outline: None,
         scroll: (false, false),
         clip: false,
@@ -591,7 +779,13 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
         "u" => text.underline = true,
         "s" | "del" => text.strike = true,
         "small" => text.font_size = parent.font_size * 0.83,
-        "code" | "pre" | "kbd" | "samp" => text.monospace = true,
+        "code" | "kbd" | "samp" => text.monospace = true,
+        "pre" => {
+            text.monospace = true;
+            text.pre = true;
+            text.nowrap = true;
+            c.layout.margin = edge(text.font_size);
+        }
         "a" => text.cursor = Cursor::Pointer,
         "button" | "select" => {
             c.layout.padding = Rect { left: length(6.0), right: length(6.0), top: px1, bottom: px1 };
@@ -654,8 +848,11 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
     let vars = text.vars.clone();
     let mut border_width: [Option<f32>; 4] = [None; 4];
     let mut list_style_none = false;
-    for decls in declarations {
-        for decl in decls.split(';') {
+    // Font size first: an `em` beside it, in the same rule, is of it.
+    let size_first = declarations.iter().flat_map(|d| d.split(';')).filter(|d| d.split_once(':').is_some_and(|(n, _)| matches!(n.trim(), "font-size" | "font")));
+    let rest = declarations.iter().flat_map(|d| d.split(';')).filter(|d| !d.split_once(':').is_some_and(|(n, _)| matches!(n.trim(), "font-size" | "font")));
+    for decl in size_first.chain(rest) {
+        {
             let Some((name, value)) = decl.split_once(':') else { continue };
             let name = name.trim().to_ascii_lowercase();
             if name.starts_with("--") {
@@ -663,6 +860,42 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
             }
             let value = substitute(value.trim(), &vars);
             let value = value.trim_end_matches("!important").trim();
+            // `inherit`, `initial`, `unset`: the parent's value or the default.
+            if matches!(value, "inherit" | "initial" | "unset" | "revert" | "revert-layer") {
+                let from = if value == "initial" { Inherited::default() } else { parent.clone() };
+                let inherits = value == "inherit" || (value != "initial" && !matches!(name.as_str(), "background" | "background-color" | "border" | "margin" | "padding"));
+                if inherits {
+                    match name.as_str() {
+                        "font" => {
+                            text.font_size = from.font_size;
+                            text.font_weight = from.font_weight;
+                            text.font_family = from.font_family.clone();
+                            text.line_height = from.line_height;
+                            text.italic = from.italic;
+                            text.monospace = from.monospace;
+                        }
+                        "font-size" => text.font_size = from.font_size,
+                        "font-weight" => text.font_weight = from.font_weight,
+                        "font-family" => {
+                            text.font_family = from.font_family.clone();
+                            text.monospace = from.monospace;
+                        }
+                        "font-style" => text.italic = from.italic,
+                        "line-height" => text.line_height = from.line_height,
+                        "letter-spacing" => text.letter_spacing = from.letter_spacing,
+                        "color" => text.color = from.color,
+                        "text-align" => text.align = from.align,
+                        "white-space" => {
+                            text.nowrap = from.nowrap;
+                            text.pre = from.pre;
+                        }
+                        "cursor" => text.cursor = from.cursor,
+                        "text-transform" => text.upper = from.upper,
+                        _ => {}
+                    }
+                }
+                continue;
+            }
             let fs = text.font_size;
             let l = &mut c.layout;
             match name.as_str() {
@@ -687,10 +920,14 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
                         c.inline = true;
                         c.hidden = false;
                     }
+                    "contents" => {
+                        c.contents = true;
+                        c.hidden = false;
+                    }
                     _ => {}
                 },
                 "visibility" => text.invisible = value == "hidden" || value == "collapse",
-                "pointer-events" => c.no_pointer = value == "none",
+                "pointer-events" => text.no_pointer = value == "none",
                 "flex-direction" => {
                     l.flex_direction = match value {
                         "column" => FlexDirection::Column,
@@ -930,6 +1167,12 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
                             col = cc;
                         } else if part == "thin" {
                             w = Some(1.0);
+                        } else if part == "dashed" {
+                            c.border_style = BorderStyle::Dashed;
+                        } else if part == "dotted" {
+                            c.border_style = BorderStyle::Dotted;
+                        } else if part == "double" {
+                            c.border_style = BorderStyle::Double;
                         }
                     }
                     for &s in which {
@@ -955,13 +1198,46 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
                 "border-right-color" => c.border_colors[1] = color(value, text.color).unwrap_or(c.border_colors[1]),
                 "border-bottom-color" => c.border_colors[2] = color(value, text.color).unwrap_or(c.border_colors[2]),
                 "border-left-color" => c.border_colors[3] = color(value, text.color).unwrap_or(c.border_colors[3]),
-                "border-style" if value == "none" => border_width = [Some(0.0); 4],
+                "border-style" => {
+                    match value.split_whitespace().next().unwrap_or("") {
+                        "none" | "hidden" => border_width = [Some(0.0); 4],
+                        "dashed" => c.border_style = BorderStyle::Dashed,
+                        "dotted" => c.border_style = BorderStyle::Dotted,
+                        "double" => c.border_style = BorderStyle::Double,
+                        _ => c.border_style = BorderStyle::Solid,
+                    }
+                }
                 "border-radius" => {
+                    let radius = |v: &str| -> f64 {
+                        match v.strip_suffix('%') {
+                            Some(p) => p.parse::<f64>().map(|p| if p >= 50.0 { 1e5 } else { p }).unwrap_or(0.0),
+                            None => px(v, fs, viewport).unwrap_or(0.0) as f64,
+                        }
+                    };
+                    // `a b c d / e f`: the horizontal radii; elliptical corners are drawn round.
+                    let horizontal = value.split('/').next().unwrap_or("");
+                    let v: Vec<f64> = split_values(horizontal).iter().map(|x| radius(x)).collect();
+                    c.radii = match v.as_slice() {
+                        [a] => [*a; 4],
+                        [a, b] => [*a, *b, *a, *b],
+                        [a, b, cc] => [*a, *b, *cc, *b],
+                        [a, b, cc, d, ..] => [*a, *b, *cc, *d],
+                        _ => c.radii,
+                    };
+                }
+                "border-top-left-radius" | "border-top-right-radius" | "border-bottom-right-radius" | "border-bottom-left-radius" => {
                     let first = split_values(value).into_iter().next().unwrap_or_default();
-                    c.radius = match first.strip_suffix('%') {
+                    let r = match first.strip_suffix('%') {
                         Some(p) => p.parse::<f64>().map(|p| if p >= 50.0 { 1e5 } else { p }).unwrap_or(0.0),
                         None => px(&first, fs, viewport).unwrap_or(0.0) as f64,
-                    }
+                    };
+                    let i = match name.as_str() {
+                        "border-top-left-radius" => 0,
+                        "border-top-right-radius" => 1,
+                        "border-bottom-right-radius" => 2,
+                        _ => 3,
+                    };
+                    c.radii[i] = r;
                 }
                 "background" | "background-color" | "background-image" => {
                     if let Some(at) = value.find("linear-gradient(") {
@@ -980,7 +1256,24 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
                         }
                     }
                 }
-                "box-shadow" => c.shadow = if value == "none" { None } else { shadow(value, text.color, fs, viewport) },
+                "box-shadow" => c.shadows = shadows(value, text.color, fs, viewport),
+                "text-shadow" => text.text_shadow = shadows(value, text.color, fs, viewport).into_iter().next(),
+                "transform" => c.transform = if value == "none" { Vec::new() } else { transforms(value, fs, viewport) },
+                "translate" => {
+                    let parts = split_values(value);
+                    let t = format!("translate({}, {})", parts.first().map_or("0", String::as_str), parts.get(1).map_or("0", String::as_str));
+                    c.transform.splice(0..0, transforms(&t, fs, viewport));
+                }
+                "scale" => {
+                    let parts = split_values(value);
+                    let t = format!("scale({}, {})", parts.first().map_or("1", String::as_str), parts.get(1).or(parts.first()).map_or("1", String::as_str));
+                    c.transform.extend(transforms(&t, fs, viewport));
+                }
+                "rotate" => c.transform.extend(transforms(&format!("rotate({value})"), fs, viewport)),
+                "outline-offset" => c.outline_offset = px(value, fs, viewport).unwrap_or(0.0) as f64,
+                "order" => c.order = value.parse().unwrap_or(0),
+                "font-variant-numeric" => text.tabular = value.contains("tabular-nums"),
+                "accent-color" => text.accent = color(value, text.color),
                 "outline" => {
                     let parts = split_values(value);
                     let w = parts.iter().find_map(|p| px(p, fs, viewport)).unwrap_or(0.0) as f64;
@@ -1011,9 +1304,10 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
                 }
                 "font-weight" => {
                     text.font_weight = match value {
-                        "bold" | "bolder" => 700.0,
+                        "bold" => 700.0,
                         "normal" => 400.0,
-                        "lighter" => 300.0,
+                        "bolder" => if parent.font_weight < 350.0 { 400.0 } else if parent.font_weight < 550.0 { 700.0 } else { 900.0 },
+                        "lighter" => if parent.font_weight < 550.0 { 100.0 } else if parent.font_weight < 750.0 { 400.0 } else { 700.0 },
                         v => v.parse().unwrap_or(text.font_weight),
                     }
                 }
@@ -1035,7 +1329,10 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
                             text.italic = true;
                         } else if let Some((s, lh)) = part.split_once('/') {
                             text.font_size = px(s, parent.font_size, viewport).unwrap_or(text.font_size);
-                            text.line_height = lh.parse::<f32>().ok().map(|n| n * text.font_size).or_else(|| px(lh, text.font_size, viewport));
+                            text.line_height = match lh.parse::<f32>() {
+                                Ok(n) => LineHeight::Factor(n),
+                                Err(_) => px(lh, text.font_size, viewport).map_or(LineHeight::Normal, LineHeight::Px),
+                            };
                         } else if let Some(s) = px(&part, parent.font_size, viewport) {
                             text.font_size = s;
                         }
@@ -1043,11 +1340,12 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
                 }
                 "line-height" => {
                     text.line_height = match value.parse::<f32>() {
-                        Ok(n) => Some(n * text.font_size),
-                        Err(_) if value == "normal" => None,
+                        Ok(n) => LineHeight::Factor(n),
+                        Err(_) if value == "normal" => LineHeight::Normal,
+                        // A percentage or a length is fixed here, and inherits as a length.
                         Err(_) => match value.strip_suffix('%') {
-                            Some(p) => p.parse::<f32>().ok().map(|p| p / 100.0 * text.font_size),
-                            None => px(value, text.font_size, viewport),
+                            Some(p) => p.parse::<f32>().map_or(LineHeight::Normal, |p| LineHeight::Px(p / 100.0 * text.font_size)),
+                            None => px(value, text.font_size, viewport).map_or(text.line_height, LineHeight::Px),
                         },
                     }
                 }
@@ -1064,7 +1362,11 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
                         _ => Align::Start,
                     }
                 }
-                "white-space" | "text-wrap" | "text-wrap-mode" => text.nowrap = matches!(value, "nowrap" | "pre"),
+                "white-space" | "text-wrap-mode" => {
+                    text.nowrap = matches!(value, "nowrap" | "pre");
+                    text.pre = matches!(value, "pre" | "pre-wrap" | "pre-line" | "break-spaces");
+                }
+                "text-wrap" => text.nowrap = value == "nowrap",
                 "text-overflow" => c.ellipsis = value == "ellipsis",
                 "text-decoration" | "text-decoration-line" => {
                     text.underline = value.contains("underline");
@@ -1162,6 +1464,36 @@ mod tests {
         assert_eq!(color("rgb(0 0 0 / 50%)", Color::BLACK), Some(Color::from_rgba8(0, 0, 0, 128)));
         assert_eq!(color("hsl(0, 100%, 50%)", Color::BLACK), Some(Color::from_rgb8(255, 0, 0)));
         assert_eq!(color("currentColor", Color::WHITE), Some(Color::WHITE));
+    }
+
+    #[test]
+    fn modern_colors_and_length_functions_read() {
+        let black = Color::BLACK;
+        assert_eq!(color("oklch(0.628 0.2577 29.23)", black).map(|c| c.to_rgba8().to_u8_array()), Some([255, 0, 0, 255]));
+        assert_eq!(color("oklch(100% 0 0)", black).map(|c| c.to_rgba8().to_u8_array()), Some([255, 255, 255, 255]));
+        let half = color("color-mix(in oklab, #000 50%, transparent)", black).unwrap();
+        assert_eq!(half.to_rgba8().to_u8_array(), [0, 0, 0, 128]);
+        assert_eq!(color("rebeccapurple", black), Some(Color::from_rgb8(0x66, 0x33, 0x99)));
+        assert_eq!(px("clamp(10px, 50vw, 300px)", 16.0, (1000.0, 0.0)), Some(300.0));
+        assert_eq!(px("min(2rem, 40px)", 16.0, (0.0, 0.0)), Some(32.0));
+        assert_eq!(px("calc((100px - 20px) / 2)", 16.0, (0.0, 0.0)), Some(40.0));
+    }
+
+    #[test]
+    fn keywords_inheritance_and_order_of_em() {
+        let parent = Inherited { font_size: 20.0, line_height: LineHeight::Factor(1.5), ..Inherited::default() };
+        // `padding: 1em` before `font-size` in the same rule is of the new size.
+        let c = compute("button", &["padding: 1em; font: inherit; font-size: 10px; color: inherit"], &parent, (0.0, 0.0));
+        assert_eq!(c.layout.padding.left, length(10.0));
+        assert_eq!(c.text.line_px(), 15.0);
+        assert_eq!(c.text.font_weight, parent.font_weight);
+        let h = compute("h1", &["border-radius: 0 0 8px 8px; transform: translateY(-1px) scale(1.1); box-shadow: 0 1px 2px #000, inset 0 0 0 1px red"], &parent, (0.0, 0.0));
+        assert_eq!(h.radii, [0.0, 0.0, 8.0, 8.0]);
+        assert_eq!(h.transform.len(), 2);
+        assert_eq!(h.shadows.len(), 2);
+        assert!(h.shadows[1].inset);
+        let child = compute("div", &["pointer-events: none"], &parent, (0.0, 0.0));
+        assert!(compute("span", &[], &child.text, (0.0, 0.0)).text.no_pointer);
     }
 
     #[test]
