@@ -19,11 +19,52 @@ A `.rsx` file is Rust with markup: without the extension, it is a file without c
 calls them.
 </Callout>
 
+Three pieces: <Brand name="rust-analyzer" />, the `rustx-lsp` server, and the extension.
+
+The server, from crates.io or from a clone of the repository:
+
 ```sh
 rustup component add rust-analyzer
-cargo install rustx-lsp
-code --install-extension editors/vscode/rustx-framework-extension-0.4.0.vsix
+cargo install rustx-lsp                              # from crates.io, into ~/.cargo/bin
+cargo install --path crates/rustx-lsp --force        # or: from the clone, the same version as your rustx
+rustx-lsp < /dev/null; echo $?                       # prints nothing and 0: it is on the PATH
 ```
+
+The extension is built from the clone into a `.vsix`, then installed:
+
+```sh
+cd editors/vscode
+npm ci
+npm run package                    # esbuild, minified, into dist/
+npx @vscode/vsce package           # writes rustx-framework-extension-0.5.0.vsix
+code --install-extension rustx-framework-extension-0.5.0.vsix
+```
+
+Then open a project and a `.rsx` file. What you should see:
+
+1. the file has colours, and the language in the status bar reads **rustx**;
+2. **View → Output → rustx** exists: that is the server's channel;
+3. write `<button onClick={move |_| count += 1}>` with no `count` declared:
+   the red underline is on `count`, in the `.rsx`, not in a generated file.
+
+<Mermaid chart={`
+sequenceDiagram
+  participant E as VS Code (extension)
+  participant L as rustx-lsp
+  participant C as rustx compiler (in rustx-lsp)
+  participant R as rust-analyzer
+  E->>L: start over stdio, env RUSTX_RUST_ANALYZER
+  E->>L: initialize (workspace folder)
+  L->>R: start, initialize with the same folder
+  E->>L: didOpen / didChange page.rsx
+  L->>C: compile the page to Rust, keep a map back
+  C-->>L: diagnostics at .rsx coordinates
+  L-->>E: publishDiagnostics (page.rsx)
+  E->>L: completion inside { … }
+  L->>R: completion in the generated Rust
+  R-->>L: items
+  L-->>E: items, positions mapped back to the .rsx
+`} caption="Who answers what: the server compiles the page itself, and forwards the Rust questions to rust-analyzer." />
 
 The extension asks for <Brand name="rust-analyzer">rust-lang.rust-analyzer</Brand> — it is what answers inside the braces — and <Brand name="vscode" /> suggests it along with it.
 
@@ -111,11 +152,54 @@ so the editor stops waiting instead of showing a spinner.
 | | |
 |---|---|
 | `rustx.server.path` | where `rustx-lsp` is. Empty: on the `PATH` |
-| `rustx.rustAnalyzer.path` | where `rust-analyzer` is, if it is not on the `PATH` |
+| `rustx.rustAnalyzer.path` | where `rust-analyzer` is. Empty: the binary of the rust-analyzer extension if it is installed, then the `PATH` |
 | `rustx.closeTags` | close a tag when its `>` is typed. `true` by default |
+
+In `.vscode/settings.json` (or the user settings), for a server you built
+yourself:
+
+```json
+{
+  "rustx.server.path": "/home/me/src/rustx/target/release/rustx-lsp",
+  "rustx.rustAnalyzer.path": "",
+  "rustx.closeTags": true
+}
+```
+
+The extension also sets, for `.rsx`, Tailwind IntelliSense's
+`includeLanguages` and `classAttributes` (`class`, `className`) and
+Emmet's `includeLanguages`, so class completion and Emmet work without a
+setting of yours.
 
 And one command, in the palette: **rustx: Restart the language
 server**. This is what to run after a `cargo install rustx-lsp`, because the server that is running is the earlier one.
+
+### Seeing what the server says
+
+`RUSTX_LSP_TRACE=1` in the server's environment writes every message it
+exchanges with <Brand name="rust-analyzer" /> (the first 400 characters of
+each) to its error stream, which VS Code shows in **Output → rustx**. The
+extension passes its own environment on, so start the editor with it:
+
+```sh
+RUSTX_LSP_TRACE=1 code .
+```
+
+```text
+rustx-lsp: → {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":"file:///home/me/my-app",…
+rustx-lsp: initialize #1 → {"jsonrpc":"2.0","id":1,"result":{"capabilities":…
+rustx-lsp: textDocument/completion #4 got nothing (timed out waiting on channel)
+```
+
+A line `→` is what was sent to <Brand name="rust-analyzer" />; `#id →` is its
+answer; `got nothing` is a question it left unanswered in time (the first
+ones, while it loads the project, are normal).
+
+A session where `initialize` itself got nothing is a
+<Brand name="rust-analyzer" /> that did not start: check
+`rustx.rustAnalyzer.path`, or run `rust-analyzer --version` in a terminal.
+`RUSTX_RUST_ANALYZER=/path/to/rust-analyzer` is the variable the setting
+becomes; any other client can set it too.
 
 ## `#[rustx::main]` underlined in red
 
@@ -159,12 +243,70 @@ It writes the libraries found, the components of each, and the props it managed 
 
 ## Other editors
 
-`rustx-lsp` is an ordinary language server, started on a `.rsx` file;
-the VS Code extension is only a client and a grammar. An editor that can speak LSP can start it — the highlighting grammar is in `editors/vscode/syntaxes`, and it is reusable. No client has been written for Neovim, Zed or JetBrains, and that would be a welcome contribution: see [contributing](/docs/tooling/contributing).
+`rustx-lsp` is an ordinary language server: no argument, JSON-RPC on
+standard input and output. The VS Code extension is only a client, a
+grammar and some snippets. Any editor that speaks LSP can start it; it
+needs two things from the editor: a file type for `.rsx`, and the
+project's root (the folder with `Cargo.toml`).
+
+### Neovim (0.11 or later)
+
+```lua
+-- ~/.config/nvim/init.lua
+vim.filetype.add({ extension = { rsx = "rsx" } })
+
+-- No tree-sitter grammar for .rsx: Rust's highlighting is close enough.
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = "rsx",
+  callback = function() vim.bo.syntax = "rust" end,
+})
+
+vim.lsp.config("rustx", {
+  cmd = { "rustx-lsp" },
+  filetypes = { "rsx" },
+  root_markers = { "Cargo.toml" },
+  cmd_env = {
+    -- Optional: a rust-analyzer that is not on the PATH, and the trace.
+    -- RUSTX_RUST_ANALYZER = vim.fn.expand("~/.cargo/bin/rust-analyzer"),
+    -- RUSTX_LSP_TRACE = "1",
+  },
+})
+vim.lsp.enable("rustx")
+```
+
+Open `app/page.rsx` and run `:checkhealth vim.lsp`: a client named
+`rustx` is attached to the buffer. The trace lines go to
+`:lua vim.cmd.edit(vim.lsp.get_log_path())`.
+
+### Helix
+
+```toml
+# ~/.config/helix/languages.toml
+[language-server.rustx-lsp]
+command = "rustx-lsp"
+
+[[language]]
+name = "rsx"
+scope = "source.rsx"
+file-types = ["rsx"]
+roots = ["Cargo.toml"]
+language-servers = ["rustx-lsp"]
+grammar = "rust"
+```
+
+`hx --health rsx` says whether the server is found.
+
+These two configurations follow each editor's documented format; they
+are not tested in CI. The TextMate grammar in `editors/vscode/syntaxes`
+is reusable by any editor that reads one (Sublime Text, Zed through an
+extension). No client has been written for Zed or JetBrains, and that
+would be a welcome contribution: see [contributing](/docs/tooling/contributing).
 
 ## References
 
 - [Language Server Protocol 3.17](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/) — the messages the server speaks
 - [rust-analyzer manual](https://rust-analyzer.github.io/book/) — what answers inside the braces
+- [Neovim LSP (`vim.lsp.config`)](https://neovim.io/doc/user/lsp.html) and [Helix language configuration](https://docs.helix-editor.com/languages.html)
+- [`vsce`, packaging an extension](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#packaging-extensions)
 - [VS Code language extensions](https://code.visualstudio.com/api/language-extensions/overview) — grammar, snippets and client
 - [Source Map v3](https://tc39.es/ecma426/) — the idea behind a page's map back to its `.rsx`
