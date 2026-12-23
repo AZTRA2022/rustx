@@ -57,16 +57,35 @@ Other places set a font too, and they are all ordinary CSS you can override:
 
 ## What the engine finds
 
-<Mermaid chart={`
-flowchart TD
-  F["font-family: Inter, system-ui, sans-serif"] --> A{"an @font-face<br/>for Inter?"}
-  A -->|"yes"| U["the declared file"]
-  A -->|"no"| E{"RUSTX_FONTS set?"}
-  E -->|"yes"| L["only the listed files:<br/>the first is sans-serif, system-ui"]
-  E -->|"no"| I{"Inter installed?<br/>(or RUSTX_INTER set)"}
-  I -->|"yes"| IN["Inter"]
-  I -->|"no"| S["system-ui: the system's<br/>interface font (fontconfig)"]
-`} caption="How the native engine resolves the framework's default list." />
+<BeamFlow
+  direction="TB"
+  columns={[
+    [{ id: "F", label: "font-family: Inter, system-ui, sans-serif" }],
+    [{ id: "A", label: "an @font-face\nfor Inter?" }],
+    [
+      { id: "U", label: "the declared file" },
+      { id: "E", label: "RUSTX_FONTS set?" },
+    ],
+    [
+      { id: "L", label: "only the listed files:\nthe first is sans-serif, system-ui" },
+      { id: "I", label: "Inter installed?\n(or RUSTX_INTER set)" },
+    ],
+    [
+      { id: "IN", label: "Inter" },
+      { id: "S", label: "system-ui: the system's\ninterface font (fontconfig)" },
+    ],
+  ]}
+  edges={[
+    ["F", "A"],
+    ["A", "U", "yes"],
+    ["A", "E", "no"],
+    ["E", "L", "yes"],
+    ["E", "I", "no"],
+    ["I", "IN", "yes"],
+    ["I", "S", "no"],
+  ]}
+  caption="How the native engine resolves the framework's default list."
+/>
 
 ### Installed fonts and `@font-face`
 
@@ -207,15 +226,32 @@ has Japanese, or in any installed font that has them.
 The fallback is the installed fonts. With `RUSTX_FONTS`, it is only the listed
 files: a character none of them has is not drawn.
 
-<Mermaid chart={`
-flowchart LR
-  T["text: Hello 日本"] --> H["H e l l o"]
-  T --> J["日 本"]
-  H -->|"Inter has them"| I["drawn in Inter"]
-  J -->|"Inter does not"| S{"system-ui<br/>has Japanese?"}
-  S -->|"yes"| SY["drawn in system-ui"]
-  S -->|"no"| AN["any installed font that has them,<br/>or nothing with RUSTX_FONTS"]
-`} caption="Fallback is per character, not per element." />
+<BeamFlow
+  columns={[
+    [{ id: "T", label: "text: Hello 日本" }],
+    [
+      { id: "H", label: "H e l l o" },
+      { id: "J", label: "日 本" },
+    ],
+    [
+      { id: "I", label: "drawn in Inter" },
+      { id: "S", label: "system-ui\nhas Japanese?" },
+    ],
+    [
+      { id: "SY", label: "drawn in system-ui" },
+      { id: "AN", label: "any installed font that has them,\nor nothing with RUSTX_FONTS" },
+    ],
+  ]}
+  edges={[
+    ["T", "H"],
+    ["T", "J"],
+    ["H", "I", "Inter has them"],
+    ["J", "S", "Inter does not"],
+    ["S", "SY", "yes"],
+    ["S", "AN", "no"],
+  ]}
+  caption="Fallback is per character, not per element."
+/>
 
 If a script matters to your users, ship a font that covers it, or test on a
 machine set up like theirs.

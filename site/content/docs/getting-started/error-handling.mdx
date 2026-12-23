@@ -222,16 +222,37 @@ and [`Result`](https://doc.rust-lang.org/book/ch09-02-recoverable-errors-with-re
 | handler panics | contained by the engine | nothing. The terminal has the message |
 | task panics | contained by the engine | nothing. The terminal has the message |
 
-<Mermaid chart={`
-flowchart TD
-  F["something fails"] --> X{"expected?"}
-  X -->|"yes: a Result"| D["match it, keep it in state,<br/>draw a message"]
-  X -->|"no: a panic"| W{"where?"}
-  W -->|"while drawing a page"| E{"an error.rsx above?"}
-  E -->|"yes"| ES["its screen, layouts stay"]
-  E -->|"no"| FB["printed at the frame boundary"]
-  W -->|"in a handler"| H["printed, window stays"]
-  W -->|"in a task"| T["printed, the task ends silently"]
-  W -->|"in a native"| N["thrown in the page:<br/>internal error in 'name'"]
-  W -->|"in main, or an abort"| P["the process ends"]
-`} caption="Only error.rsx turns a panic into something the user sees; everything else is for you to draw." />
+<BeamFlow
+  columns={[
+    [{ id: "F", label: "something fails" }],
+    [{ id: "X", label: "expected?" }],
+    [
+      { id: "D", label: "match it, keep it in state,\ndraw a message" },
+      { id: "W", label: "where?" },
+    ],
+    [
+      { id: "E", label: "an error.rsx above?" },
+      { id: "H", label: "printed, window stays" },
+      { id: "T", label: "printed, the task ends silently" },
+      { id: "N", label: "thrown in the page:\ninternal error in 'name'" },
+      { id: "P", label: "the process ends" },
+    ],
+    [
+      { id: "ES", label: "its screen, layouts stay" },
+      { id: "FB", label: "printed at the frame boundary" },
+    ],
+  ]}
+  edges={[
+    ["F", "X"],
+    ["X", "D", "yes: a Result"],
+    ["X", "W", "no: a panic"],
+    ["W", "E", "while drawing a page"],
+    ["E", "ES", "yes"],
+    ["E", "FB", "no"],
+    ["W", "H", "in a handler"],
+    ["W", "T", "in a task"],
+    ["W", "N", "in a native"],
+    ["W", "P", "in main, or an abort"],
+  ]}
+  caption="Only error.rsx turns a panic into something the user sees; everything else is for you to draw."
+/>

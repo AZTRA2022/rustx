@@ -109,15 +109,28 @@ fn Page() -> Element {
 }
 ```
 
-<Mermaid chart={`
-flowchart LR
-  W1["written = 1"] --> Q[("frame queue")]
-  W2["written = 2"] --> Q
-  W3["…"] --> Q
-  W4["written = 1000"] --> Q
-  Q -->|"drained at the start of the frame"| D["written is marked once"]
-  D --> R["one render: 1000 writes"]
-`} caption="The page draws 0 writes, then 1000 writes: nothing in between, no debounce to tune." />
+<BeamFlow
+  columns={[
+    [
+      { id: "w1", label: "written = 1" },
+      { id: "w2", label: "written = 2" },
+      { id: "w3", label: "…" },
+      { id: "w4", label: "written = 1000" },
+    ],
+    [{ id: "q", label: "frame queue" }],
+    [{ id: "d", label: "written is marked once" }],
+    [{ id: "r", label: "one render: 1000 writes" }],
+  ]}
+  edges={[
+    ["w1", "q"],
+    ["w2", "q"],
+    ["w3", "q"],
+    ["w4", "q"],
+    ["q", "d", "drained at the start of the frame"],
+    ["d", "r"],
+  ]}
+  caption="The page draws 0 writes, then 1000 writes: nothing in between, no debounce to tune."
+/>
 
 ## Two limits
 
@@ -184,9 +197,17 @@ fn Page() -> Element {
 }
 ```
 
-<Mermaid chart={`
-flowchart LR
-  R1["let wanted = filter.clone()<br/>window thread: a cell"] --> AW([".await"])
-  AW --> CH[".unwrap_or_default()…<br/>the chain, in the future:<br/>no cell, a page read is refused"]
-  CH --> B["let repos = …<br/>bound: back in the component,<br/>filter can be read again"]
-`} caption="Only the rest of the awaited expression leaves with the future; the next statement is drawn on the window thread." />
+<BeamFlow
+  columns={[
+    [{ id: "r1", label: "let wanted = filter.clone()\nwindow thread: a cell" }],
+    [{ id: "aw", label: ".await" }],
+    [{ id: "ch", label: ".unwrap_or_default()…\nthe chain, in the future:\nno cell, a page read is refused" }],
+    [{ id: "b", label: "let repos = …\nbound: back in the component,\nfilter can be read again" }],
+  ]}
+  edges={[
+    ["r1", "aw"],
+    ["aw", "ch"],
+    ["ch", "b"],
+  ]}
+  caption="Only the rest of the awaited expression leaves with the future; the next statement is drawn on the window thread."
+/>

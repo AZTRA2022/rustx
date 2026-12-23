@@ -106,15 +106,30 @@ framework what `Cargo.toml` says (`version`, `description`, the first of `author
 
 Any other argument is a compile error that says so.
 
-<Mermaid chart={`
-flowchart LR
-  M["#[rustx::main]<br/>fn main"] --> C["app/**/*.rsx<br/>compiled to Rust"]
-  M --> RT["route table<br/>+ router mounted"]
-  M --> AS["assets/ carried<br/>in the binary"]
-  M --> B["package.json?<br/>esbuild bundle, Tailwind"]
-  MP["#[rustx::main(pages)]"] --> C
-  MP --> MO["no router:<br/>Config::mount(id, component)"]
-`} caption="What the attribute does, with and without routing." />
+<BeamFlow
+  columns={[
+    [
+      { id: "M", label: "#[rustx::main]\nfn main" },
+      { id: "MP", label: "#[rustx::main(pages)]" },
+    ],
+    [
+      { id: "RT", label: "route table\n+ router mounted" },
+      { id: "AS", label: "assets/ carried\nin the binary" },
+      { id: "B", label: "package.json?\nesbuild bundle, Tailwind" },
+      { id: "C", label: "app/**/*.rsx\ncompiled to Rust" },
+      { id: "MO", label: "no router:\nConfig::mount(id, component)" },
+    ],
+  ]}
+  edges={[
+    ["M", "C"],
+    ["M", "RT"],
+    ["M", "AS"],
+    ["M", "B"],
+    ["MP", "C"],
+    ["MP", "MO"],
+  ]}
+  caption="What the attribute does, with and without routing."
+/>
 
 ## `Cargo.toml`
 

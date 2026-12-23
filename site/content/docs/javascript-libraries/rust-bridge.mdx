@@ -172,15 +172,26 @@ executable.
   [a rustx component in React](/docs/javascript-libraries/a-rustx-component-in-react).
 - It runs only in a page that is local. See [security](/docs/the-system/security).
 
-<Mermaid chart={`
-flowchart LR
-  subgraph Pull["what a native is: the page pulls"]
-    J1["page JS: word_count(text)"] -->|"call"| N["your closure"] -->|"return value"| J1
-  end
-  subgraph Push["what replaces a push: state, then props"]
-    T["a task or handler<br/>writes state"] --> RE["the page re-renders"] --> PR["new props to the<br/>library component"]
-  end
-`} caption="Rust never calls into the page; it changes state, and the props carry it." />
+<BeamFlow
+  columns={[
+    [
+      { id: "j1", label: "page JS: word_count(text)", note: "what a native is: the page pulls" },
+      { id: "t", label: "a task or handler\nwrites state", note: "what replaces a push: state, then props" },
+    ],
+    [
+      { id: "n", label: "your closure", note: "what a native is: the page pulls" },
+      { id: "re", label: "the page re-renders", note: "what replaces a push: state, then props" },
+    ],
+    [{ id: "pr", label: "new props to the\nlibrary component", note: "what replaces a push: state, then props" }],
+  ]}
+  edges={[
+    ["j1", "n", "call"],
+    ["n", "j1", "return value"],
+    ["t", "re"],
+    ["re", "pr"],
+  ]}
+  caption="Rust never calls into the page; it changes state, and the props carry it."
+/>
 
 ## The natives the framework installs
 

@@ -10,15 +10,26 @@ and restarts when you say so. This page walks the full cycle, from version
 `0.1.0` to `0.2.0`, with the code and the commands. The reference for each
 piece is in [packaging](/docs/tooling/packaging#updating-from-a-release-page).
 
-<Mermaid chart={`
-flowchart LR
-  A["Config::updates('owner/my-app')"] --> B["rustx package<br/>0.1.0"]
-  B --> C["install 0.1.0<br/>(the user runs it once)"]
-  C --> D["bump to 0.2.0<br/>rustx package"]
-  D --> E["gh release create v0.2.0<br/>.zip + .zip.sha256"]
-  E --> F["0.1.0: Settings → Check<br/>→ Install → Restart"]
-  F --> G["0.2.0 runs<br/>*.rustx-old deleted"]
-`} caption="The cycle this page follows." />
+<BeamFlow
+  columns={[
+    [{ id: "a", label: "Config::updates('owner/my-app')" }],
+    [{ id: "b", label: "rustx package\n0.1.0" }],
+    [{ id: "c", label: "install 0.1.0\n(the user runs it once)" }],
+    [{ id: "d", label: "bump to 0.2.0\nrustx package" }],
+    [{ id: "e", label: "gh release create v0.2.0\n.zip + .zip.sha256" }],
+    [{ id: "f", label: "0.1.0: Settings → Check\n→ Install → Restart" }],
+    [{ id: "g", label: "0.2.0 runs\n*.rustx-old deleted" }],
+  ]}
+  edges={[
+    ["a", "b"],
+    ["b", "c"],
+    ["c", "d"],
+    ["d", "e"],
+    ["e", "f"],
+    ["f", "g"],
+  ]}
+  caption="The cycle this page follows."
+/>
 
 ## 1. Say where the releases are
 

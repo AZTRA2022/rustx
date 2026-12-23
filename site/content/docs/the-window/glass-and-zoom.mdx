@@ -32,15 +32,28 @@ fn Page() -> Element {
 }
 ```
 
-<Mermaid chart={`
-flowchart LR
-  P[Page: rgba colours] --> V[vello_cpu: premultiplied RGBA]
-  V --> W["Word ARGB (alpha on top)"]
-  W --> S[softbuffer: 32-bit visual]
-  S --> C{Compositor?}
-  C -- yes --> D[Blended over the desktop]
-  C -- no --> B[Transparent parts drawn black]
-`} caption="Where the alpha goes, from the page to the screen." />
+<BeamFlow
+  columns={[
+    [{ id: "p", label: "Page: rgba colours" }],
+    [{ id: "v", label: "vello_cpu: premultiplied RGBA" }],
+    [{ id: "w", label: "Word ARGB (alpha on top)" }],
+    [{ id: "s", label: "softbuffer: 32-bit visual" }],
+    [{ id: "c", label: "Compositor?" }],
+    [
+      { id: "d", label: "Blended over the desktop" },
+      { id: "b", label: "Transparent parts drawn black" },
+    ],
+  ]}
+  edges={[
+    ["p", "v"],
+    ["v", "w"],
+    ["w", "s"],
+    ["s", "c"],
+    ["c", "d", "yes"],
+    ["c", "b", "no"],
+  ]}
+  caption="Where the alpha goes, from the page to the screen."
+/>
 
 A compositor must be running: on X11 that is Xfwm with compositing on, KWin, Mutter, picom… Without one, the see-through parts are black. With XFCE, turn it on in *Window Manager Tweaks → Compositor*.
 

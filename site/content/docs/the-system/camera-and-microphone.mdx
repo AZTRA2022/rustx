@@ -15,17 +15,36 @@ is shown at its full 30 frames a second.
   <figcaption className="text-muted-foreground text-sm">`apps/camera-demo` showing the synthetic camera (`TEST_PATTERN`): no real camera is ever filmed for this documentation.</figcaption>
 </figure>
 
-<Mermaid chart={`
-flowchart LR
-  C["camera<br/>V4L2 · Media Foundation · AVFoundation"] -->|"YUYV / MJPEG / RGB32 / BGRA"| T["capture thread<br/>(rustx-camera)"]
-  T -->|"latest Frame only (RGBA)"| K["Camera::frame()"]
-  K --> P["task in the page"]
-  P -->|"rustx::frame::publish(name, &frame)<br/>the pixels, shared, not copied"| R["latest picture per name"]
-  R -->|"next frame: new image,<br/>same size = no restyle, no relayout"| UI["&lt;img src=rustx-frame://name&gt;<br/>painted where it changed"]
-  M["microphone<br/>cpal: ALSA · WASAPI · CoreAudio"] -->|"f32, mixed to mono"| B["bounded buffer<br/>(10 s)"]
-  B -->|"level() · take()"| P
-  P -->|"alive.post(...), 10 a second"| MT["the meter<br/>(interface thread)"]
-`} caption="One thread per device. The page's task publishes each frame's pixels under a name; the window shows the latest of them in the img that names it, and paints only its box again. Only the meter goes through the page's state." />
+<BeamFlow
+  columns={[
+    [{ id: "c", label: "camera\nV4L2 · Media Foundation · AVFoundation" }],
+    [
+      { id: "t", label: "capture thread\n(rustx-camera)" },
+      { id: "m", label: "microphone\ncpal: ALSA · WASAPI · CoreAudio" },
+    ],
+    [
+      { id: "k", label: "Camera::frame()" },
+      { id: "b", label: "bounded buffer\n(10 s)" },
+    ],
+    [{ id: "p", label: "task in the page" }],
+    [
+      { id: "r", label: "latest picture per name" },
+      { id: "mt", label: "the meter\n(interface thread)" },
+    ],
+    [{ id: "ui", label: "<img src=rustx-frame://name>\npainted where it changed" }],
+  ]}
+  edges={[
+    ["c", "t", "YUYV / MJPEG / RGB32 / BGRA"],
+    ["t", "k", "latest Frame only (RGBA)"],
+    ["k", "p"],
+    ["p", "r", "rustx::frame::publish(name, &frame)\nthe pixels, shared, not copied"],
+    ["r", "ui", "next frame: new image,\nsame size = no restyle, no relayout"],
+    ["m", "b", "f32, mixed to mono"],
+    ["b", "p", "level() · take()"],
+    ["p", "mt", "alive.post(...), 10 a second"],
+  ]}
+  caption="One thread per device. The page's task publishes each frame's pixels under a name; the window shows the latest of them in the img that names it, and paints only its box again. Only the meter goes through the page's state."
+/>
 
 ## The whole example
 

@@ -80,13 +80,27 @@ A second window, however, opens on the route it is given —
 `What::new("tool").at("/tool")` — and not on `start`. See
 [several windows](/docs/the-window/several-windows).
 
-<Mermaid chart={`
-flowchart LR
-  A["first window"] -->|"RUSTX_START set?"| B{" "}
-  B -->|"yes"| R1["that route<br/>(for looking at one screen)"]
-  B -->|"no"| R2["Config::start, or /"]
-  W2["window::open(What::new(…).at(#quot;/tool#quot;))"] --> R3["/tool, whatever start says"]
-`} caption="Where each window opens." />
+<BeamFlow
+  columns={[
+    [
+      { id: "a", label: "first window" },
+      { id: "w2", label: 'window::open(What::new(…).at("/tool"))' },
+    ],
+    [{ id: "b", label: "?" }],
+    [
+      { id: "r1", label: "that route\n(for looking at one screen)" },
+      { id: "r2", label: "Config::start, or /" },
+      { id: "r3", label: "/tool, whatever start says" },
+    ],
+  ]}
+  edges={[
+    ["a", "b", "RUSTX_START set?"],
+    ["b", "r1", "yes"],
+    ["b", "r2", "no"],
+    ["w2", "r3"],
+  ]}
+  caption="Where each window opens."
+/>
 
 ```sh
 RUSTX_START=/settings/audio cargo run   # open on one screen, without changing main.rs

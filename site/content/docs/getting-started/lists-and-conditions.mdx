@@ -84,24 +84,26 @@ Without a key, the diff compares by position, which is right for a list
 that only grows at the end. With a key, a row inserted in the middle
 costs one insertion and not a thousand corrections.
 
-<Mermaid chart={`
-flowchart LR
-  subgraph B["before: a, b, c"]
-    direction TB
-    A1["key a · count 3"]
-    B1["key b · count 0"]
-    C1["key c · count 7"]
-  end
-  subgraph AF["after rotate_right: c, a, b"]
-    direction TB
-    C2["key c · count 7"]
-    A2["key a · count 3"]
-    B2["key b · count 0"]
-  end
-  C1 -->|"moved, state kept"| C2
-  A1 --> A2
-  B1 --> B2
-`} caption="With keys, a reorder moves rows and their state; without them, row 1 would keep count 3 and show c." />
+<BeamFlow
+  columns={[
+    [
+      { id: "A1", label: "key a · count 3", note: "before: a, b, c" },
+      { id: "B1", label: "key b · count 0", note: "before: a, b, c" },
+      { id: "C1", label: "key c · count 7", note: "before: a, b, c" },
+    ],
+    [
+      { id: "C2", label: "key c · count 7", note: "after rotate_right: c, a, b" },
+      { id: "A2", label: "key a · count 3", note: "after rotate_right: c, a, b" },
+      { id: "B2", label: "key b · count 0", note: "after rotate_right: c, a, b" },
+    ],
+  ]}
+  edges={[
+    ["C1", "C2", "moved, state kept"],
+    ["A1", "A2"],
+    ["B1", "B2"],
+  ]}
+  caption="With keys, a reorder moves rows and their state; without them, row 1 would keep count 3 and show c."
+/>
 
 `apps/counter` shows it: each row of its keyed list holds its own count, and
 the *rotate* button moves the rows with their counts.

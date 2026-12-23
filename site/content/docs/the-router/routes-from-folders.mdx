@@ -48,13 +48,24 @@ app/tasks/[...rest]/page.rsx  →  /tasks/a/b/c     (catch-all)
 `/tasks/running` always goes to the static file: there is no declaration
 order to watch, because there is no declaration.
 
-<Mermaid chart={`
-flowchart LR
-  U["/tasks/…"] --> S{"second segment<br/>is running?"}
-  S -->|"yes, and nothing after"| ST["tasks/running/page.rsx"]
-  S -->|"no, one segment"| NA["tasks/[id]/page.rsx<br/>id = 42, running-late…"]
-  S -->|"two or more segments"| CA["tasks/[...rest]/page.rsx<br/>rest = a/b/c"]
-`} caption="Static beats named beats catch-all, whatever the order the folders were made in." />
+<BeamFlow
+  columns={[
+    [{ id: "u", label: "/tasks/…" }],
+    [{ id: "s", label: "second segment\nis running?" }],
+    [
+      { id: "st", label: "tasks/running/page.rsx" },
+      { id: "na", label: "tasks/[id]/page.rsx\nid = 42, running-late…" },
+      { id: "ca", label: "tasks/[...rest]/page.rsx\nrest = a/b/c" },
+    ],
+  ]}
+  edges={[
+    ["u", "s"],
+    ["s", "st", "yes, and nothing after"],
+    ["s", "na", "no, one segment"],
+    ["s", "ca", "two or more segments"],
+  ]}
+  caption="Static beats named beats catch-all, whatever the order the folders were made in."
+/>
 
 And what **looks like** the static segment without being one —
 `/tasks/running-late` — goes to the parameter, as it should.

@@ -18,20 +18,36 @@ An application imports one crate, `rustx`, and these modules are on it.
 | `Config::new(title: impl Into<String>) -> Config` | 1024 by 768. The other methods are in [configuration](/docs/getting-started/configuration) |
 | `#[rustx::main]`, `#[rustx::main(pages)]` | the attribute on `main` |
 
-<Mermaid chart={`
-flowchart LR
-  R(("rustx"))
-  R --> S["App, Config, #[main]"]
-  R --> RO["router"]
-  R --> W["window"]
-  R --> T["task, poster, on_frame"]
-  R --> B["register_native, foreign,<br/>on_context_created"]
-  R --> SY["clipboard, dialog, notify, tray,<br/>shortcut, instance, autostart,<br/>devices, terminal, dropped"]
-  R --> OS["os: audio, capture, screen,<br/>secret, system, window…"]
-  R --> V["Value, Element, Event, record"]
-  R --> TK["tokio, time"]
-  R --> D["data, update, screens"]
-`} caption="One crate, rustx; every module of this page hangs from it." />
+<BeamFlow
+  columns={[
+    [{ id: "r", label: "rustx" }],
+    [
+      { id: "s", label: "App, Config, #[main]" },
+      { id: "ro", label: "router" },
+      { id: "w", label: "window" },
+      { id: "t", label: "task, poster, on_frame" },
+      { id: "b", label: "register_native, foreign,\non_context_created" },
+      { id: "sy", label: "clipboard, dialog, notify, tray,\nshortcut, instance, autostart,\ndevices, terminal, dropped" },
+      { id: "os", label: "os: audio, capture, screen,\nsecret, system, window…" },
+      { id: "v", label: "Value, Element, Event, record" },
+      { id: "tk", label: "tokio, time" },
+      { id: "d", label: "data, update, screens" },
+    ],
+  ]}
+  edges={[
+    ["r", "s"],
+    ["r", "ro"],
+    ["r", "w"],
+    ["r", "t"],
+    ["r", "b"],
+    ["r", "sy"],
+    ["r", "os"],
+    ["r", "v"],
+    ["r", "tk"],
+    ["r", "d"],
+  ]}
+  caption="One crate, rustx; every module of this page hangs from it."
+/>
 
 `rustx::Error` has four variants and is `#[non_exhaustive]`:
 

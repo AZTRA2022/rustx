@@ -99,21 +99,35 @@ style sheet if there is a `package.json`, finds or writes
 `assets/index.html`, and opens the window. None of these lines varies from one
 application to another, so none of them has to be written.
 
-<Mermaid chart={`
-flowchart LR
-  subgraph Build["cargo build: #[rustx::main] expands"]
-    A["app/**/*.rsx"] -->|"rustx-compiler"| B["Rust functions"]
-    A --> T["route table"]
-    PJ["package.json?"] -->|"esbuild"| JS["assets/rustx-bundle.js"]
-    PJ --> CSS["Tailwind stylesheet"]
-    IX["assets/index.html<br/>(found or written)"]
-  end
-  B --> EXE[["one executable"]]
-  T --> EXE
-  JS --> EXE
-  CSS --> EXE
-  IX --> EXE
-  EXE -->|"run"| W["the window"]
-`} caption="Everything a build.rs would do elsewhere happens inside the attribute." />
+<BeamFlow
+  columns={[
+    [
+      { id: "A", label: "app/**/*.rsx", note: "cargo build: #[rustx::main] expands" },
+      { id: "PJ", label: "package.json?", note: "cargo build: #[rustx::main] expands" },
+      { id: "IX", label: "assets/index.html\n(found or written)", note: "cargo build: #[rustx::main] expands" },
+    ],
+    [
+      { id: "B", label: "Rust functions", note: "cargo build: #[rustx::main] expands" },
+      { id: "T", label: "route table", note: "cargo build: #[rustx::main] expands" },
+      { id: "JS", label: "assets/rustx-bundle.js", note: "cargo build: #[rustx::main] expands" },
+      { id: "CSS", label: "Tailwind stylesheet", note: "cargo build: #[rustx::main] expands" },
+    ],
+    [{ id: "EXE", label: "one executable" }],
+    [{ id: "W", label: "the window" }],
+  ]}
+  edges={[
+    ["A", "B", "rustx-compiler"],
+    ["A", "T"],
+    ["PJ", "JS", "esbuild"],
+    ["PJ", "CSS"],
+    ["B", "EXE"],
+    ["T", "EXE"],
+    ["JS", "EXE"],
+    ["CSS", "EXE"],
+    ["IX", "EXE"],
+    ["EXE", "W", "run"],
+  ]}
+  caption="Everything a build.rs would do elsewhere happens inside the attribute."
+/>
 
 There is **no `build.rs`**, and nothing to configure.

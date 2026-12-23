@@ -85,16 +85,35 @@ So, in practice:
 
 Each row is detailed on [engines](/docs/getting-started/engines).
 
-<Mermaid chart={`
-flowchart TD
-  L["a library you want"] --> B{"does esbuild<br/>bundle it?"}
-  B -->|"no"| X["imports next/*, Node APIs…:<br/>replace the import"]
-  B -->|"yes"| N{"does it reach the network,<br/>XMLHttpRequest, WebSocket,<br/>a Worker or indexedDB?"}
-  N -->|"yes"| R["move that part to Rust:<br/>a native or a task"]
-  N -->|"no"| O{"does it need a real<br/>MutationObserver or history?"}
-  O -->|"yes"| W["works partly: test it headless"]
-  O -->|"no"| OK["the kind that works:<br/>React, Radix, icons, SVG charts"]
-`} caption="Read from the surface table above." />
+<BeamFlow
+  direction="TB"
+  columns={[
+    [{ id: "l", label: "a library you want" }],
+    [{ id: "b", label: "does esbuild\nbundle it?" }],
+    [
+      { id: "x", label: "imports next/*, Node APIs…:\nreplace the import" },
+      { id: "n", label: "does it reach the network,\nXMLHttpRequest, WebSocket,\na Worker or indexedDB?" },
+    ],
+    [
+      { id: "r", label: "move that part to Rust:\na native or a task" },
+      { id: "o", label: "does it need a real\nMutationObserver or history?" },
+    ],
+    [
+      { id: "w", label: "works partly: test it headless" },
+      { id: "ok", label: "the kind that works:\nReact, Radix, icons, SVG charts" },
+    ],
+  ]}
+  edges={[
+    ["l", "b"],
+    ["b", "x", "no"],
+    ["b", "n", "yes"],
+    ["n", "r", "yes"],
+    ["n", "o", "no"],
+    ["o", "w", "yes"],
+    ["o", "ok", "no"],
+  ]}
+  caption="Read from the surface table above."
+/>
 
 ## Supported by the code, not measured
 
@@ -131,23 +150,31 @@ RUSTX_HEADLESS="click button; expect body 'Saved'; shot /tmp/toast.png" cargo ru
 
 Three limits come from the boundary and not from a library:
 
-<Mermaid chart={`
-flowchart LR
-  subgraph RS[".rsx page"]
-    V["values: null, bool, number,<br/>string, list, object"]
-    CB["closures, as callbacks"]
-    EL["Element children"]
-  end
-  subgraph JS["library component"]
-    RP["render props, refs"]
-    DT["Date, Map, DOM nodes"]
-  end
-  V -->|"cross"| JS
-  CB -->|"cross: called with the library's arguments"| JS
-  EL -->|"cross"| JS
-  RP -.-x|"cannot be given from .rsx"| RS
-  DT -.-x|"stay on the TypeScript side"| RS
-`} caption="What crosses is a value; what is not stays in TypeScript." />
+<BeamFlow
+  columns={[
+    [
+      { id: "v", label: "values: null, bool, number,\nstring, list, object", note: ".rsx page" },
+      { id: "cb", label: "closures, as callbacks", note: ".rsx page" },
+      { id: "el", label: "Element children", note: ".rsx page" },
+    ],
+    [
+      { id: "js", label: "the library component" },
+      { id: "rs", label: "the .rsx page" },
+    ],
+    [
+      { id: "rp", label: "render props, refs", note: "library component" },
+      { id: "dt", label: "Date, Map, DOM nodes", note: "library component" },
+    ],
+  ]}
+  edges={[
+    ["v", "js", "cross"],
+    ["cb", "js", "cross: called with the library's arguments"],
+    ["el", "js", "cross"],
+    ["rp", "rs", "✗ cannot be given from .rsx"],
+    ["dt", "rs", "✗ stay on the TypeScript side"],
+  ]}
+  caption="What crosses is a value; what is not stays in TypeScript."
+/>
 
 - a component that takes a **render prop** (a function as a child) or a `ref`
   cannot be given one from a `.rsx` page;

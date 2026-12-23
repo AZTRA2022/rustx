@@ -58,13 +58,23 @@ Because the framework's rules sit in a layer and yours do not, a rule of yours
 wins over a framework default **even when it is less specific**. Inside your
 own CSS, the ordinary rules of specificity and order apply.
 
-<Mermaid chart={`
-flowchart BT
-  UA["1. Blitz user-agent sheet"] --> BASE["2. @layer rustx-base<br/>font on html, --rx-* variables"]
-  BASE --> YOURS["3. your stylesheets, document order<br/>index.html, then compiled Tailwind"]
-  YOURS --> INLINE["4. style attributes"]
-  INLINE --> SB["5. without_scrollbars()<br/>!important, last"]
-`} caption="Weakest at the bottom. A layered rule loses to any unlayered one, whatever its specificity." />
+<BeamFlow
+  direction="TB"
+  columns={[
+    [{ id: "SB", label: "5. without_scrollbars()\n!important, last" }],
+    [{ id: "INLINE", label: "4. style attributes" }],
+    [{ id: "YOURS", label: "3. your stylesheets, document order\nindex.html, then compiled Tailwind" }],
+    [{ id: "BASE", label: "2. @layer rustx-base\nfont on html, --rx-* variables" }],
+    [{ id: "UA", label: "1. Blitz user-agent sheet" }],
+  ]}
+  edges={[
+    ["UA", "BASE"],
+    ["BASE", "YOURS"],
+    ["YOURS", "INLINE"],
+    ["INLINE", "SB"],
+  ]}
+  caption="Weakest at the bottom. A layered rule loses to any unlayered one, whatever its specificity."
+/>
 
 ```css
 /* assets/index.html: a bare type selector, outside every layer */
@@ -90,16 +100,29 @@ The native engine reads `assets/index.html` itself, before the window opens:
 - `<script>` elements are taken out, to be run by the JavaScript engine when
   it starts.
 
-<Mermaid chart={`
-flowchart LR
-  IX["assets/index.html"] --> R{"links a stylesheet?"}
-  R -->|"yes"| L["each local link<br/>read from assets/,<br/>inlined as a style element"]
-  R -->|"no"| A["every top-level assets/*.css<br/>inlined, tailwind.css first"]
-  L --> D["the document"]
-  A --> D
-  B["rustx-base"] -->|"first in head"| D
-  D --> ST["Stylo"]
-`} caption="Everything is inlined before the window opens; nothing is fetched." />
+<BeamFlow
+  columns={[
+    [{ id: "IX", label: "assets/index.html" }],
+    [{ id: "R", label: "links a stylesheet?" }],
+    [
+      { id: "L", label: "each local link\nread from assets/,\ninlined as a style element" },
+      { id: "A", label: "every top-level assets/*.css\ninlined, tailwind.css first" },
+      { id: "B", label: "rustx-base" },
+    ],
+    [{ id: "D", label: "the document" }],
+    [{ id: "ST", label: "Stylo" }],
+  ]}
+  edges={[
+    ["IX", "R"],
+    ["R", "L", "yes"],
+    ["R", "A", "no"],
+    ["L", "D"],
+    ["A", "D"],
+    ["B", "D", "first in head"],
+    ["D", "ST"],
+  ]}
+  caption="Everything is inlined before the window opens; nothing is fetched."
+/>
 
 <Callout type="warn" title="Tailwind in the native engine, today">
 The **compiled** Tailwind stylesheet is put in the page by a script, and the

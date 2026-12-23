@@ -153,13 +153,33 @@ button's centre, and both windows read 200 at the end.
 Comparing the two found three costs in rustx, fixed since. Each sat at a
 different step of the frame:
 
-<Mermaid chart={`
-flowchart LR
-  E["events, timers,<br/>page scripts"] --> S["style (Stylo)"] --> L["layout (Taffy)"] --> R["raster (Vello CPU)"] --> P["present"]
-  F2["removed nodes kept in the node table:<br/>every frame walked them"] -.-> E
-  F3["a tooltip's ~150 geometry reads<br/>each re-ran layout"] -.-> L
-  F1["glyph atlas: one 64 MiB page<br/>at the first glyph"] -.-> R
-`} caption="Where the three costs were." />
+<BeamFlow
+  direction="TB"
+  columns={[
+    [
+      { id: "F2", label: "removed nodes kept in the node table:\nevery frame walked them" },
+      { id: "F3", label: "a tooltip's ~150 geometry reads\neach re-ran layout" },
+      { id: "F1", label: "glyph atlas: one 64 MiB page\nat the first glyph" },
+    ],
+    [
+      { id: "E", label: "events, timers,\npage scripts" },
+      { id: "S", label: "style (Stylo)" },
+      { id: "L", label: "layout (Taffy)" },
+      { id: "R", label: "raster (Vello CPU)" },
+      { id: "P", label: "present" },
+    ],
+  ]}
+  edges={[
+    ["E", "S"],
+    ["S", "L"],
+    ["L", "R"],
+    ["R", "P"],
+    ["F2", "E"],
+    ["F3", "L"],
+    ["F1", "R"],
+  ]}
+  caption="Where the three costs were."
+/>
 
 
 - Vello CPU's glyph atlas allocated a 4096×4096 page (64 MiB) at the first

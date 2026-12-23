@@ -83,11 +83,25 @@ means; the rest is read from `package.json`.
 
 A build error is written to the terminal console with the file and the line, as esbuild reports them, and the window does not open on a half-working package.
 
-<Mermaid chart={`
-flowchart LR
-  C["components/**<br/>lib/**, hooks/**<br/>.ts .tsx .js .jsx"] --> E["esbuild<br/>(@/ from tsconfig.json)"]
-  PJ["package.json<br/>dependencies"] --> E
-  E -->|"ok"| B["assets/rustx-bundle.js<br/>carried in the binary"]
-  E -->|"error: file and line"| T["terminal, no window"]
-  B --> R["a capitalized tag in .rsx<br/>resolves to the export"]
-`} caption="One bundle, built by #[rustx::main]; a broken one stops the build instead of the window." />
+<BeamFlow
+  columns={[
+    [
+      { id: "c", label: "components/**\nlib/**, hooks/**\n.ts .tsx .js .jsx" },
+      { id: "pj", label: "package.json\ndependencies" },
+    ],
+    [{ id: "e", label: "esbuild\n(@/ from tsconfig.json)" }],
+    [
+      { id: "b", label: "assets/rustx-bundle.js\ncarried in the binary" },
+      { id: "t", label: "terminal, no window" },
+    ],
+    [{ id: "r", label: "a capitalized tag in .rsx\nresolves to the export" }],
+  ]}
+  edges={[
+    ["c", "e"],
+    ["pj", "e"],
+    ["e", "b", "ok"],
+    ["e", "t", "error: file and line"],
+    ["b", "r"],
+  ]}
+  caption="One bundle, built by #[rustx::main]; a broken one stops the build instead of the window."
+/>

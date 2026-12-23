@@ -21,21 +21,26 @@ to guess: look in [what's left](/docs/whats-left).
 The last row is the one that changes how you design. There is no backend to
 call. See [where your code runs](/docs/getting-started/where-code-runs).
 
-<Mermaid chart={`
-flowchart LR
-  subgraph E["Electron"]
-    direction TB
-    EM["main process (Node)"] <-->|"IPC"| ER["renderer (Chromium)"]
-  end
-  subgraph T["Tauri"]
-    direction TB
-    TC["Rust core"] <-->|"invoke / emit"| TW["system web view"]
-  end
-  subgraph R["rustx"]
-    direction TB
-    RP["one process: your .rsx pages,<br/>state and system calls,<br/>drawn by Blitz + Vello"]
-  end
-`} caption="Two processes and a message channel, against one process and a function call." />
+<BeamFlow
+  columns={[
+    [
+      { id: "EM", label: "main process (Node)", note: "Electron" },
+      { id: "TC", label: "Rust core", note: "Tauri" },
+      { id: "RP", label: "one process: your .rsx pages,\nstate and system calls,\ndrawn by Blitz + Vello", note: "rustx" },
+    ],
+    [
+      { id: "ER", label: "renderer (Chromium)", note: "Electron" },
+      { id: "TW", label: "system web view", note: "Tauri" },
+    ],
+  ]}
+  edges={[
+    ["EM", "ER", "IPC"],
+    ["ER", "EM"],
+    ["TC", "TW", "invoke / emit"],
+    ["TW", "TC"],
+  ]}
+  caption="Two processes and a message channel, against one process and a function call."
+/>
 
 ## Talking to the backend
 
@@ -231,16 +236,30 @@ A rustx component is not a React component. React draws inside rustx, and
 rustx can draw inside a node React owns. See
 [a rustx component in React](/docs/javascript-libraries/a-rustx-component-in-react).
 
-<Mermaid chart={`
-flowchart TD
-  A["rustx new"] --> B["components/ ← your React components, as they are"]
-  B --> C["package.json deps, npm install,<br/>assets/tailwind.css"]
-  C --> D["drop next/* imports"]
-  D --> E["each route → a folder of app/<br/>a thin page.rsx drawing the React page"]
-  E --> F["fetching and system calls → Rust"]
-  F --> G["state → let mut, one screen at a time"]
-  G -.->|"until nothing is left in React"| E
-`} caption="The two trees share one frame loop, so the port can go one screen at a time." />
+<BeamFlow
+  direction="TB"
+  columns={[
+    [{ id: "A", label: "rustx new" }],
+    [{ id: "B", label: "components/ ← your React components, as they are" }],
+    [{ id: "C", label: "package.json deps, npm install,\nassets/tailwind.css" }],
+    [{ id: "D", label: "drop next/* imports" }],
+    [{ id: "E", label: "each route → a folder of app/\na thin page.rsx drawing the React page" }],
+    [
+      { id: "F", label: "fetching and system calls → Rust" },
+      { id: "G", label: "state → let mut, one screen at a time" },
+    ],
+  ]}
+  edges={[
+    ["A", "B"],
+    ["B", "C"],
+    ["C", "D"],
+    ["D", "E"],
+    ["E", "F"],
+    ["F", "G"],
+    ["G", "E", "until nothing is left in React"],
+  ]}
+  caption="The two trees share one frame loop, so the port can go one screen at a time."
+/>
 
 Nothing here has been done to a large existing application. Expect to hit things
 that are not documented, and report them.

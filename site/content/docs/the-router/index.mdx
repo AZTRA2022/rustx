@@ -34,18 +34,39 @@ app/repos/error.rsx               →  what is shown if the page fails
 What happens between a path and the screen, in the order the pages above
 describe it:
 
-<Mermaid chart={`
-flowchart TD
-  P["router::navigate(#quot;/repos/rust-lang/rust?tab=issues#quot;)"] --> Q["the query string is set aside:<br/>router::query(#quot;tab#quot;) = issues"]
-  Q --> M{"match the path<br/>static, then named, then catch-all"}
-  M -->|"no route"| NF["Config::not_found screen"]
-  M -->|"app/repos/[owner]/[name]"| L["layouts, outermost first:<br/>app/layout.rsx, app/repos/layout.rsx"]
-  L --> E{"the page panics?"}
-  E -->|"yes"| ER["nearest error.rsx: Error(why)"]
-  E -->|"no"| D{"drew nothing yet?"}
-  D -->|"yes"| LO["nearest loading.rsx"]
-  D -->|"no"| PG["Page(owner, name)"]
-`} caption="One navigation, from the path to what is drawn." />
+<BeamFlow
+  direction="TB"
+  columns={[
+    [{ id: "p", label: 'router::navigate("/repos/rust-lang/rust?tab=issues")' }],
+    [{ id: "q", label: 'the query string is set aside:\nrouter::query("tab") = issues' }],
+    [{ id: "m", label: "match the path\nstatic, then named, then catch-all" }],
+    [
+      { id: "nf", label: "Config::not_found screen" },
+      { id: "l", label: "layouts, outermost first:\napp/layout.rsx, app/repos/layout.rsx" },
+    ],
+    [{ id: "e", label: "the page panics?" }],
+    [
+      { id: "er", label: "nearest error.rsx: Error(why)" },
+      { id: "d", label: "drew nothing yet?" },
+    ],
+    [
+      { id: "lo", label: "nearest loading.rsx" },
+      { id: "pg", label: "Page(owner, name)" },
+    ],
+  ]}
+  edges={[
+    ["p", "q"],
+    ["q", "m"],
+    ["m", "nf", "no route"],
+    ["m", "l", "app/repos/[owner]/[name]"],
+    ["l", "e"],
+    ["e", "er", "yes"],
+    ["e", "d", "no"],
+    ["d", "lo", "yes"],
+    ["d", "pg", "no"],
+  ]}
+  caption="One navigation, from the path to what is drawn."
+/>
 
 ## On one page
 

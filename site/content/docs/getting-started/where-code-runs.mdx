@@ -16,18 +16,24 @@ process runs your code, owns the state **and** draws the window: the document
 (Blitz), the pixels (Vello), all on the window's thread. There is no web view
 and no second process. See [engines](/docs/getting-started/engines).
 
-<Mermaid chart={`
-flowchart TB
-  subgraph Next["Next.js"]
-    direction LR
-    SV["server: Server Components,<br/>Route Handlers"] -->|"HTML + JSON over HTTP"| CL["browser: client components,<br/>hydration"]
-  end
-  subgraph RX["rustx: one executable"]
-    direction LR
-    PG["your pages (compiled Rust)<br/>state, router, handlers"] -->|"commands, once per frame"| EN["native engine<br/>Blitz + Vello"]
-    EN -->|"events"| PG
-  end
-`} caption="Next.js has two sides joined by the network; rustx has one process and a function call." />
+<BeamFlow
+  columns={[
+    [
+      { id: "SV", label: "server: Server Components,\nRoute Handlers", note: "Next.js" },
+      { id: "PG", label: "your pages (compiled Rust)\nstate, router, handlers", note: "rustx: one executable" },
+    ],
+    [
+      { id: "CL", label: "browser: client components,\nhydration", note: "Next.js" },
+      { id: "EN", label: "native engine\nBlitz + Vello", note: "rustx: one executable" },
+    ],
+  ]}
+  edges={[
+    ["SV", "CL", "HTML + JSON over HTTP"],
+    ["PG", "EN", "commands, once per frame"],
+    ["EN", "PG", "events"],
+  ]}
+  caption="Next.js has two sides joined by the network; rustx has one process and a function call."
+/>
 
 `App::new` opens the window and runs until it closes. A second window is the
 same executable started again, with its own state: see
@@ -79,21 +85,21 @@ that does not end freezes the window, and after five seconds the engine prints
 which component has been drawing since. Work that waits goes in a task. See
 [keep, effect, task](/docs/getting-started/keep-effect-task) and [async](/docs/async).
 
-<Mermaid chart={`
-flowchart LR
-  subgraph WT["window thread"]
-    H["handlers, renders,<br/>all state"]
-  end
-  subgraph TT["task(move |alive| …)"]
-    X["your thread:<br/>computes"]
-  end
-  subgraph AW["rustx-async workers (tokio)"]
-    Y["async blocks:<br/>wait"]
-  end
-  X -->|"alive.post(job)"| H
-  Y -->|"writes, posted"| H
-  H -.->|"reads"| Y
-`} caption="Only the window thread writes state; the others post to it." />
+<BeamFlow
+  columns={[
+    [
+      { id: "X", label: "your thread:\ncomputes", note: "task(move |alive| …)" },
+      { id: "Y", label: "async blocks:\nwait", note: "rustx-async workers (tokio)" },
+    ],
+    [{ id: "H", label: "handlers, renders,\nall state", note: "window thread" }],
+  ]}
+  edges={[
+    ["X", "H", "alive.post(job)"],
+    ["Y", "H", "writes, posted"],
+    ["H", "Y", "reads"],
+  ]}
+  caption="Only the window thread writes state; the others post to it."
+/>
 
 ## Where the JavaScript libraries are
 

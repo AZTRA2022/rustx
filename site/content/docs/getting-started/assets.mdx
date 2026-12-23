@@ -50,15 +50,30 @@ return <img src="/icons/save.svg" alt="Save" />;               // assets/icons/s
 A path that climbs out of `assets/` (`../secret.txt`) is refused with a 403, and
 a file that is not there is a 404.
 
-<Mermaid chart={`
-flowchart LR
-  S["src=logo.png<br/>src=/icons/save.svg"] --> R["resolved against rustx://app/"]
-  R --> C{"inside assets/?"}
-  C -->|"no: ../secret.txt"| F["403"]
-  C -->|"yes"| E{"file exists?"}
-  E -->|"no"| N["404"]
-  E -->|"yes"| OK["the bytes, as they are"]
-`} caption="One root for every path; nothing outside it is served." />
+<BeamFlow
+  columns={[
+    [{ id: "S", label: "src=logo.png\nsrc=/icons/save.svg" }],
+    [{ id: "R", label: "resolved against rustx://app/" }],
+    [{ id: "C", label: "inside assets/?" }],
+    [
+      { id: "F", label: "403" },
+      { id: "E", label: "file exists?" },
+    ],
+    [
+      { id: "N", label: "404" },
+      { id: "OK", label: "the bytes, as they are" },
+    ],
+  ]}
+  edges={[
+    ["S", "R"],
+    ["R", "C"],
+    ["C", "F", "no: ../secret.txt"],
+    ["C", "E", "yes"],
+    ["E", "N", "no"],
+    ["E", "OK", "yes"],
+  ]}
+  caption="One root for every path; nothing outside it is served."
+/>
 
 An application with **no** `assets/index.html` is given a generated document,
 served from memory with the same root, so `logo.png` above still works. Its
@@ -175,14 +190,29 @@ At run time the framework looks in this order:
    where `LOCALAPPDATA` is not set) and rewritten only when the bytes differ;
 3. the project folder, which is the `rustx dev` case.
 
-<Mermaid chart={`
-flowchart TD
-  S["the application starts"] --> A{"assets/ beside<br/>the executable?"}
-  A -->|"yes"| U1["use it<br/>(rustx package copies it there)"]
-  A -->|"no"| B{"copy inside the binary?"}
-  B -->|"yes"| U2["unpack once to<br/>%LOCALAPPDATA%\\rustx\\title\\assets<br/>(rewritten when the bytes differ)"]
-  B -->|"no"| U3["the project folder<br/>(rustx dev)"]
-`} caption="The first folder found wins." />
+<BeamFlow
+  direction="TB"
+  columns={[
+    [{ id: "S", label: "the application starts" }],
+    [{ id: "A", label: "assets/ beside\nthe executable?" }],
+    [
+      { id: "U1", label: "use it\n(rustx package copies it there)" },
+      { id: "B", label: "copy inside the binary?" },
+    ],
+    [
+      { id: "U2", label: "unpack once to\n%LOCALAPPDATA%\\rustx\\title\\assets\n(rewritten when the bytes differ)" },
+      { id: "U3", label: "the project folder\n(rustx dev)" },
+    ],
+  ]}
+  edges={[
+    ["S", "A"],
+    ["A", "U1", "yes"],
+    ["A", "B", "no"],
+    ["B", "U2", "yes"],
+    ["B", "U3", "no"],
+  ]}
+  caption="The first folder found wins."
+/>
 
 This used to be the third line only, and it was the worst defect this page
 had: a release folder copied to a machine where the project did not exist

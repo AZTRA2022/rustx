@@ -14,17 +14,27 @@ const shineColors: Record<"default" | "info" | "warning", string[]> = {
   warning: ["#F59E0B", "#F97316", "#FACC15"],
 }
 
+function calloutVariant(type?: string): "default" | "info" | "warning" {
+  if (type === "warn" || type === "warning") return "warning"
+  if (type === "info") return "info"
+  return "default"
+}
+
 export function Callout({
   title,
   children,
   icon,
   className,
-  variant = "default",
+  variant: variantProp,
+  type,
   ...props
 }: React.ComponentProps<typeof Alert> & {
   icon?: React.ReactNode
   variant?: "default" | "info" | "warning"
+  /** Alias of `variant`, as MDX content writes it: warn/warning, info, else default. */
+  type?: string
 }) {
+  const variant = variantProp ?? calloutVariant(type)
   return (
     <Alert
       data-variant={variant}

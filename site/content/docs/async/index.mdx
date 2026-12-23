@@ -113,17 +113,35 @@ and [tokio's tutorial](https://tokio.rs/tokio/tutorial) for the runtime itself.
 
 Which form to write depends on what the work does while it takes time:
 
-<Mermaid chart={`
-flowchart TD
-  Q{"What does the work do<br/>while it takes time?"}
-  Q -->|"waits: network, disk, timer"| W{"Does the component<br/>need its result to draw?"}
-  W -->|"yes, one value"| A["let x = work().await;<br/>in the body"]
-  W -->|"no, it writes state"| B["async move { … };<br/>a statement"]
-  Q -->|"computes: decode, scan, camera"| T["task(move |alive| { … })<br/>a real thread"]
-  A --> P1["awaiting a value"]
-  B --> P2["reading and writing state"]
-  T --> P3["worker threads"]
-`} caption="Waiting goes on the runtime, computing goes on a thread." />
+<BeamFlow
+  direction="TB"
+  columns={[
+    [{ id: "q", label: "What does the work do\nwhile it takes time?" }],
+    [
+      { id: "w", label: "Does the component\nneed its result to draw?" },
+      { id: "t", label: "task(move |alive| { … })\na real thread" },
+    ],
+    [
+      { id: "a", label: "let x = work().await;\nin the body" },
+      { id: "b", label: "async move { … };\na statement" },
+    ],
+    [
+      { id: "p1", label: "awaiting a value" },
+      { id: "p2", label: "reading and writing state" },
+      { id: "p3", label: "worker threads" },
+    ],
+  ]}
+  edges={[
+    ["q", "w", "waits: network, disk, timer"],
+    ["w", "a", "yes, one value"],
+    ["w", "b", "no, it writes state"],
+    ["q", "t", "computes: decode, scan, camera"],
+    ["a", "p1"],
+    ["b", "p2"],
+    ["t", "p3"],
+  ]}
+  caption="Waiting goes on the runtime, computing goes on a thread."
+/>
 
 | | |
 |---|---|
