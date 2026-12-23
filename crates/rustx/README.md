@@ -13,7 +13,7 @@ application, and no `build.rs` in your project.
 
 ```toml
 [dependencies]
-rustx = { package = "rustx-app", version = "0.6.1" }
+rustx = { package = "rustx-app", version = "0.7.0" }
 ```
 
 ## The whole of a `main.rs`

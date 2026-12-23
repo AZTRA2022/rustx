@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
 ### Changed
 
+- **The system screens' values are named `rx_<screen>_<name>`** (`rx_install_step`, `rx_settings_found`, ...): they share the application's store by name, and a page's own `step` or `found` no longer collides with them.
+- `Config` loses `scheme`, `allow`, `data_dir` and `devtools`, which the native engine never read.
 - **`rustx-webview` is renamed `rustx-runtime`**: the crate the engines share no longer holds a web view. `rustx::` is unchanged; a direct dependency renames it (see upgrading).
 - **Scrolling by copy on the processor**: a pure scroll over a backdrop of one colour moves the last frame's pixels and paints only the strip that appears (900×700 list, 40 px: 2.21 to 0.63 ms). `RUSTX_SCROLL_COPY=0` turns it off.
 - **An animation no longer lays out or constructs the page**: a spinner over 1,500 cards resolves in 0.45 ms a frame instead of 4.07 ms.
@@ -14,6 +16,11 @@
 
 ### Added
 
+- **`rustx::frame`**: an RGBA image published by name and shown by `<img src="rustx-frame://name">`, swapped in place without encoding (a 1280×720 camera at 30 frames a second, 7.5 ms a frame on the processor).
+- **The camera on macOS** (AVFoundation, with the permission request), beside Linux (V4L2) and Windows (Media Foundation).
+- **A value declared at the top of two pages with two types is a build error** naming both pages, instead of a type error in generated code.
+- `rustx-view` and `rustx-ui` are published (the `view` feature needs them). The forks changed since their last release are `rustx-blitz-*` 0.3.0-beta.8 and `rustx-anyrender-vello` 0.17.1; `rustx-softbuffer` 0.4.8 is published for the first time.
+- A disabled `<button>` is drawn at half opacity by the base sheet.
 - `RUSTX_LATENCY_LOG=1`: from each input to the screen, in milliseconds, and where they went.
 - Event handlers and timers that run longer than the long-task limit (10 s, `RUSTX_LONG_TASK_MS`) are stopped and reported; the page carries on.
 
