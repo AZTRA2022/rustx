@@ -16,7 +16,7 @@ fn Heading(title: String, line: String) -> Element {
 fn Welcome() -> Element {
     let info = rustx::setup::info();
     return <div>
-        {Heading(format!("Install {}", info.name), format!("Version {} · {}", info.version, info.publisher))}
+        {Heading(format!("Install {}", info.name), rustx::setup::version_line(&info))}
         <p style={{ color: "var(--rx-muted)", fontSize: "13px", margin: "0 0 6px" }}>Install in</p>
         <div style={{ padding: "8px 12px", border: "1px solid var(--rx-border)", borderRadius: "8px", wordBreak: "break-all" }}>{info.destination.clone()}</div>
     </div>;

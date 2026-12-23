@@ -175,6 +175,32 @@ fn license_text() -> String {
     String::new()
 }
 
+/// "Version 1.0 · Publisher" under the install page's title, without a
+/// dangling "·" when the project names no publisher.
+pub fn version_line(info: &Info) -> String {
+    if info.publisher.trim().is_empty() {
+        format!("Version {}", info.version)
+    } else {
+        format!("Version {} · {}", info.version, info.publisher)
+    }
+}
+
+/// What the update page says before it starts: which version replaces which.
+/// With no version recorded (an install older than the record, a record
+/// removed by hand) it does not say "replaces version ." with nothing after.
+pub fn replacing(info: &Info) -> String {
+    match info.installed_version.as_deref().map(str::trim) {
+        Some(was) if !was.is_empty() => format!(
+            "Version {} replaces version {}. Close {} first if it is running.",
+            info.version, was, info.name
+        ),
+        _ => format!(
+            "Version {} replaces the installed copy. Close {} first if it is running.",
+            info.version, info.name
+        ),
+    }
+}
+
 /// Copy this application into place and register it. Blocks: call it in a
 /// `task`. `progress` gets 0 to 100.
 pub fn install(mut progress: impl FnMut(u8)) -> Result<(), String> {
@@ -402,6 +428,32 @@ pub fn open_permission_settings(name: &str) -> Result<(), String> {
 #[cfg(test)]
 mod permission_tests {
     use super::*;
+
+    #[test]
+    fn the_update_page_names_the_version_it_replaces_or_none() {
+        let mut info = Info {
+            mode: Mode::Update,
+            name: "Mon App".into(),
+            version: "2.0.0".into(),
+            publisher: String::new(),
+            destination: String::new(),
+            installed_version: Some("1.0.0".into()),
+            license: String::new(),
+        };
+        assert_eq!(
+            replacing(&info),
+            "Version 2.0.0 replaces version 1.0.0. Close Mon App first if it is running."
+        );
+        assert_eq!(version_line(&info), "Version 2.0.0");
+        info.publisher = "Aztra".into();
+        assert_eq!(version_line(&info), "Version 2.0.0 · Aztra");
+        for unknown in [None, Some(String::new()), Some("  \n".into())] {
+            info.installed_version = unknown;
+            let said = replacing(&info);
+            assert!(!said.contains("version ."), "{said}");
+            assert!(said.starts_with("Version 2.0.0 replaces the installed copy."), "{said}");
+        }
+    }
 
     #[test]
     fn the_consent_store_is_read() {

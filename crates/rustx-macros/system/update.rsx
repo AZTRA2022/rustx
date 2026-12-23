@@ -24,7 +24,6 @@ fn Chrome() -> Element {
 fn Page() -> Element {
     let bar = format!("{}%", percent);
     let info = rustx::setup::info();
-    let was = info.installed_version.clone().unwrap_or_default();
     let button = "padding:8px 18px;border-radius:8px;border:1px solid var(--rx-border);background:transparent;color:var(--rx-fg);cursor:pointer;font-size:14px;";
     let primary = "padding:8px 18px;border-radius:8px;border:1px solid var(--rx-fg);background:var(--rx-fg);color:var(--rx-bg);cursor:pointer;font-size:14px;";
     let title = if done { "Updated".to_string() } else { format!("Update {}", info.name) };
@@ -33,7 +32,7 @@ fn Page() -> Element {
     } else if done {
         format!("{} {} is installed.", info.name, info.version)
     } else {
-        format!("Version {} replaces version {}. Close {} first if it is running.", info.version, was, info.name)
+        rustx::setup::replacing(&info)
     };
 
     return <div style={{ display: "flex", flexDirection: "column", position: "fixed", top: "0", left: "0", right: "0", bottom: "0", zIndex: "2147483000", fontFamily: "inherit", background: "var(--rx-bg)", color: "var(--rx-fg)" }}>

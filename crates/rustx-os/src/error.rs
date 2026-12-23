@@ -41,8 +41,7 @@ impl std::fmt::Display for OsError {
             ),
             Self::Unsupported(what) => write!(
                 out,
-                "{what} is not available on this platform ({}). The capture layer is \
-                 Windows for now, and says so rather than pretending.",
+                "{what} is not available on this platform ({}).",
                 std::env::consts::OS
             ),
             Self::Platform(said) => write!(out, "the system refused: {said}"),
@@ -64,5 +63,17 @@ mod tests {
         assert_eq!(ours.to_string(), "the download stopped early");
         let theirs = OsError::Platform("access denied".into());
         assert_eq!(theirs.to_string(), "the system refused: access denied");
+    }
+
+    /// What is unsupported is named, with the platform, and nothing about
+    /// a capture layer when it was a notification that was refused.
+    #[test]
+    fn an_unsupported_feature_is_named_with_the_platform_and_nothing_else() {
+        let said = OsError::Unsupported("notifications").to_string();
+        assert_eq!(
+            said,
+            format!("notifications is not available on this platform ({}).", std::env::consts::OS)
+        );
+        assert!(!said.contains("capture"), "{said}");
     }
 }
