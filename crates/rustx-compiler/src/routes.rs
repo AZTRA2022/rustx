@@ -49,6 +49,18 @@ pub fn table_for(from: &Path) -> Result<String, CompileError> {
     // hands the entries over in: §7.3 asks for a deterministic
     // transpilation and a route table is part of it.
     sources.sort();
+    let texts: Vec<(PathBuf, String)> = sources
+        .iter()
+        .map(|path| {
+            (
+                path.clone(),
+                std::fs::read_to_string(path).unwrap_or_default(),
+            )
+        })
+        .collect();
+    if let Some(conflict) = shared_type_conflict(&texts) {
+        return Err(conflict);
+    }
 
     // Outermost first, by how deep the folder is — not by name. Sorted
     // alphabetically, `device/layout.rsx` comes before `layout.rsx`,
@@ -590,6 +602,91 @@ fn flag(path: &Path, message: String) -> CompileError {
     }
 }
 
+/// A value declared at the top of two files is one value (the store finds
+/// it by name), so both must be of one type. Where both types can be read
+/// from what was written (an annotation, or a plain literal) and they
+/// differ, the build stops here instead of the application at its start.
+fn shared_type_conflict(files: &[(PathBuf, String)]) -> Option<CompileError> {
+    let mut seen: std::collections::HashMap<String, (String, &Path)> = Default::default();
+    for (path, text) in files {
+        for declaration in crate::promote::shared_of(text) {
+            let written = match declaration.annotation {
+                Some(span) => text[span.start..span.end].split_whitespace().collect(),
+                None => match literal_type(
+                    &text[declaration.initializer.start..declaration.initializer.end],
+                ) {
+                    Some(kind) => kind.to_string(),
+                    None => continue,
+                },
+            };
+            match seen.get(&declaration.name) {
+                Some((first, other)) if *first != written => {
+                    return Some(
+                        CompileError::at(
+                            text,
+                            declaration.declaration.start,
+                            format!(
+                                "`{name}` is a `{written}` here and a `{first}` in {other}. A value \
+                                 declared at the top of two pages is the same value, so it has one \
+                                 type: write the same type in both (`let mut {name}: {first} = …`), \
+                                 or rename one.",
+                                name = declaration.name,
+                                other = other.display(),
+                            ),
+                        )
+                        .in_file(path),
+                    );
+                }
+                Some(_) => {}
+                None => {
+                    seen.insert(declaration.name, (written, path));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The type Rust gives a literal written alone, when it is one.
+fn literal_type(initializer: &str) -> Option<&str> {
+    let written = initializer.trim();
+    let number = written.strip_prefix('-').unwrap_or(written);
+    if let Some(at) = number.find(|c: char| c.is_ascii_alphabetic()) {
+        let (digits, suffix) = number.split_at(at);
+        let known = [
+            "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize",
+            "f32", "f64",
+        ];
+        if !digits.is_empty()
+            && digits
+                .chars()
+                .all(|c| c.is_ascii_digit() || c == '_' || c == '.')
+            && known.contains(&suffix)
+        {
+            return known.iter().copied().find(|k| *k == suffix);
+        }
+    } else if !number.is_empty() && number.chars().all(|c| c.is_ascii_digit() || c == '_') {
+        return Some("i32");
+    } else if !number.is_empty()
+        && number
+            .chars()
+            .all(|c| c.is_ascii_digit() || c == '_' || c == '.')
+        && number.matches('.').count() == 1
+    {
+        return Some("f64");
+    }
+    match written {
+        "true" | "false" => Some("bool"),
+        "String::new()" => Some("String"),
+        _ if written.starts_with('"') && written.ends_with(".to_string()") => Some("String"),
+        _ if written.starts_with("String::from(") => Some("String"),
+        _ if written.len() >= 2 && written.starts_with('"') && written.ends_with('"') => {
+            Some("&str")
+        }
+        _ => None,
+    }
+}
+
 fn collect(directory: &Path, into: &mut Vec<PathBuf>) -> Result<(), CompileError> {
     let entries =
         std::fs::read_dir(directory).map_err(|error| flag(directory, error.to_string()))?;
@@ -619,4 +716,62 @@ fn showable(initializer: &str) -> bool {
         || written == "false"
         || (written.starts_with('"') && written.ends_with('"'))
         || written.ends_with(".to_string()")
+}
+
+#[cfg(test)]
+mod shared_type_tests {
+    use super::*;
+
+    fn conflict(a: &str, b: &str) -> Option<String> {
+        shared_type_conflict(&[
+            (PathBuf::from("app/a/page.rsx"), a.to_string()),
+            (PathBuf::from("app/b/page.rsx"), b.to_string()),
+        ])
+        .map(|error| error.message)
+    }
+
+    #[test]
+    fn a_literal_and_another_annotation_is_a_build_error() {
+        let message = conflict("let mut seen = 0;\n", "let mut seen: usize = 0;\n").unwrap();
+        assert!(
+            message.contains("`seen` is a `usize` here and a `i32`"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn the_same_type_written_two_ways_is_fine() {
+        assert_eq!(
+            conflict("let mut n: usize = 0;\n", "let mut n = 0usize;\n"),
+            None
+        );
+        assert_eq!(
+            conflict(
+                "let mut s = String::new();\n",
+                "let mut s: String = \"x\".to_string();\n"
+            ),
+            None
+        );
+        assert_eq!(
+            conflict(
+                "let mut v: Vec<u8> = Vec::new();\n",
+                "let mut v = Vec::new();\n"
+            ),
+            None
+        );
+        assert_eq!(conflict("let mut a = 1;\n", "let mut b: u8 = 1;\n"), None);
+    }
+
+    #[test]
+    fn literals_have_the_type_rust_gives_them() {
+        assert_eq!(literal_type(" 42 "), Some("i32"));
+        assert_eq!(literal_type("-1_000"), Some("i32"));
+        assert_eq!(literal_type("0.5"), Some("f64"));
+        assert_eq!(literal_type("3u8"), Some("u8"));
+        assert_eq!(literal_type("1.5f32"), Some("f32"));
+        assert_eq!(literal_type("\"hi\""), Some("&str"));
+        assert_eq!(literal_type("true"), Some("bool"));
+        assert_eq!(literal_type("compute()"), None);
+        assert_eq!(literal_type("1e3"), None);
+    }
 }
