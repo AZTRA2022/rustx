@@ -74,18 +74,27 @@ Two forms get a sentence instead of a compilation:
 
 ## Writing state from an `await`
 
-As from an `onClick`, and nothing more to write:
+Not in the component's body: there, `let repos = ….await;` is asked for once and
+what follows it is the render, and a write during a render is refused
+("`seen` is written while `Counter` is being drawn"). The write goes in a
+`task(async { … })`, as from an `onClick`, and nothing more to write:
 
 ```rust
-let mut seen = 0;
+let mut seen: usize = 0;
 
 fn Counter() -> Element {
-    let repos = api::search("rust".to_string()).await.unwrap_or_default();
-    seen = repos.len();
+    task(async move {
+        let repos = api::search("rust".to_string()).await.unwrap_or_default();
+        seen = repos.len();
+    });
 
     return <p>{seen} repositories</p>;
 }
 ```
+
+Give the value its type when the block writes another one than the literal
+says: `0` is an `i32`, `repos.len()` a `usize`, and the two would be two
+values of the same name.
 
 What happens underneath: the state belongs to the thread that draws, so the
 future does not touch it. It holds a **handle** that says where the value is, the
