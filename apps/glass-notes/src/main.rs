@@ -10,6 +10,11 @@ use rustx::{App, Config};
 
 #[rustx::main]
 fn main() -> Result<(), rustx::Error> {
-    let app = App::new(Config::new("Notes").size(760, 600).frameless().blur_behind())?;
+    let app = App::new(
+        Config::new("Notes")
+            .size(760, 600)
+            .frameless()
+            .blur_behind(),
+    )?;
     app.run()
 }

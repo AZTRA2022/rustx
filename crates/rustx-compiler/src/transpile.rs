@@ -132,7 +132,11 @@ pub fn transpile(source: &str) -> Result<Transpiled, CompileError> {
         let node = parse_jsx(source, span).map_err(placed)?;
         let code = emit(&node, &context).map_err(placed)?;
         let (code, origins) = crate::emit::pieces::expand(&code);
-        copied.extend(origins.into_iter().map(|(at, from, length)| (rust.len() + at, from, length)));
+        copied.extend(
+            origins
+                .into_iter()
+                .map(|(at, from, length)| (rust.len() + at, from, length)),
+        );
         // A region is one Rust expression however many lines it took to
         // write, so the newlines it swallowed are put back after it. That
         // keeps every later line of the generated file on the number it
@@ -174,6 +178,8 @@ pub fn transpile(source: &str) -> Result<Transpiled, CompileError> {
     let segments = crate::map::segments(&rust, source, written, &copied, &rewritten);
     Ok(Transpiled {
         rust,
-        map: PositionMap::new(points).with_shape(regions, rewritten).with_segments(segments),
+        map: PositionMap::new(points)
+            .with_shape(regions, rewritten)
+            .with_segments(segments),
     })
 }

@@ -52,12 +52,20 @@ fn inside_a_jsx_region_only_the_braced_rust_has_an_equivalent() {
 fn every_run_is_the_same_text_in_both_files() {
     // What makes a hover land on the word under the cursor.
     let out = transpile(PAGE).expect("transpilable");
-    let line = |text: &str, n: usize| text.lines().nth(n - 1).unwrap_or("").chars().collect::<Vec<char>>();
+    let line = |text: &str, n: usize| {
+        text.lines()
+            .nth(n - 1)
+            .unwrap_or("")
+            .chars()
+            .collect::<Vec<char>>()
+    };
     assert!(out.map.segments().len() >= 3, "{:?}", out.map.segments());
     for s in out.map.segments() {
         let (a, b) = (line(PAGE, s.rsx.0), line(&out.rust, s.generated.0));
         let written: String = a[s.rsx.1 - 1..s.rsx.1 - 1 + s.length].iter().collect();
-        let generated: String = b[s.generated.1 - 1..s.generated.1 - 1 + s.length].iter().collect();
+        let generated: String = b[s.generated.1 - 1..s.generated.1 - 1 + s.length]
+            .iter()
+            .collect();
         assert_eq!(written, generated, "{s:?}");
     }
     // `n += 1` in the handler, a line promotion rebuilt: the `n` and the

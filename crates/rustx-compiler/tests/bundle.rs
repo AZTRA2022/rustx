@@ -540,7 +540,11 @@ fn the_names_a_component_file_exports_are_read_from_its_source() {
 #[test]
 fn a_stylesheet_in_sass_goes_through_the_applications_sass() {
     // The Sass path runs esbuild's JavaScript API under node.
-    if std::process::Command::new("node").arg("--version").output().is_err() {
+    if std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
         return;
     }
     let app = somewhere("sass");
@@ -551,7 +555,11 @@ fn a_stylesheet_in_sass_goes_through_the_applications_sass() {
     std::fs::write(binaries.join("esbuild"), "").expect("a file");
     // An esbuild that loads one `.scss` through the plugin and writes what
     // the plugin gave it, and a Sass that says which file it compiled.
-    install(&app, "esbuild", "{\"name\": \"esbuild\", \"main\": \"index.js\"}");
+    install(
+        &app,
+        "esbuild",
+        "{\"name\": \"esbuild\", \"main\": \"index.js\"}",
+    );
     std::fs::write(
         app.join("node_modules/esbuild/index.js"),
         "const fs = require('fs'), path = require('path');\n\

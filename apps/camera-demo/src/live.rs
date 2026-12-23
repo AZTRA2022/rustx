@@ -31,17 +31,32 @@ impl Live {
             Some(id) => (camera::open(id, request), None),
             None => match camera::open_default(request) {
                 Ok(camera) => (Ok(camera), None),
-                Err(error) => (camera::open(camera::TEST_PATTERN, request), Some(error.to_string())),
+                Err(error) => (
+                    camera::open(camera::TEST_PATTERN, request),
+                    Some(error.to_string()),
+                ),
             },
         };
-        let camera = camera.unwrap_or_else(|error| {
-            panic!("not even the test pattern opened: {error}")
-        });
+        let camera =
+            camera.unwrap_or_else(|error| panic!("not even the test pattern opened: {error}"));
         let format = camera.format();
         let mut describe = if camera.id() == camera::TEST_PATTERN {
-            format!("Test pattern {}×{}{}", format.width, format.height, why.map(|w| format!(" — no camera: {w}")).unwrap_or_default())
+            format!(
+                "Test pattern {}×{}{}",
+                format.width,
+                format.height,
+                why.map(|w| format!(" — no camera: {w}"))
+                    .unwrap_or_default()
+            )
         } else {
-            format!("{} — {}×{} {:?} at {:.0} fps", camera.id(), format.width, format.height, format.source, format.fps)
+            format!(
+                "{} — {}×{} {:?} at {:.0} fps",
+                camera.id(),
+                format.width,
+                format.height,
+                format.source,
+                format.fps
+            )
         };
         // `RUSTX_MICROPHONE=none`: no microphone (a screenshot, a test).
         let wanted = std::env::var("RUSTX_MICROPHONE").map_or(true, |v| v != "none");
@@ -52,7 +67,11 @@ impl Live {
         };
         let microphone = match opened {
             Ok(mic) => {
-                describe.push_str(&format!(" · mic: {} ({} Hz)", mic.name(), mic.sample_rate()));
+                describe.push_str(&format!(
+                    " · mic: {} ({} Hz)",
+                    mic.name(),
+                    mic.sample_rate()
+                ));
                 Some(mic)
             }
             Err(error) => {
@@ -60,7 +79,11 @@ impl Live {
                 None
             }
         };
-        Live { camera, microphone, describe }
+        Live {
+            camera,
+            microphone,
+            describe,
+        }
     }
 
     /// Wait for the next frame and hand its pixels to the window, under
@@ -79,7 +102,9 @@ impl Live {
 
     /// The microphone's level, 0 to 1, on a dB scale (-60 dBFS is 0).
     pub fn level(&self) -> f32 {
-        let Some(mic) = &self.microphone else { return 0.0 };
+        let Some(mic) = &self.microphone else {
+            return 0.0;
+        };
         // Nobody reads the samples here: drop them so they do not pile up.
         let _ = mic.take();
         ((microphone::decibels(mic.level()) + 60.0) / 60.0).clamp(0.0, 1.0)

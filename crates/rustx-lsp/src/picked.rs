@@ -283,7 +283,11 @@ pub fn shifted(answer: &str, line: usize, by: isize) -> String {
 /// that names no file — a hover, a completion — put back in the page by
 /// `to_page` (one-based both ways). A position with no place in the page
 /// stays on `line`, which a run's line keeps when the region is one line.
-pub fn remapped(answer: &str, line: usize, to_page: impl Fn(usize, usize) -> Option<(usize, usize)>) -> String {
+pub fn remapped(
+    answer: &str,
+    line: usize,
+    to_page: impl Fn(usize, usize) -> Option<(usize, usize)>,
+) -> String {
     let needle = format!("\"line\":{line},\"character\":");
     let mut out = String::with_capacity(answer.len());
     let mut rest = answer;
@@ -291,9 +295,17 @@ pub fn remapped(answer: &str, line: usize, to_page: impl Fn(usize, usize) -> Opt
         out.push_str(&rest[..at]);
         rest = &rest[at + needle.len()..];
         let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-        match rest[..digits].parse::<usize>().ok().and_then(|c| to_page(line + 1, c + 1)) {
+        match rest[..digits]
+            .parse::<usize>()
+            .ok()
+            .and_then(|c| to_page(line + 1, c + 1))
+        {
             Some((page_line, page_character)) => {
-                out.push_str(&format!("\"line\":{},\"character\":{}", page_line - 1, page_character - 1));
+                out.push_str(&format!(
+                    "\"line\":{},\"character\":{}",
+                    page_line - 1,
+                    page_character - 1
+                ));
                 rest = &rest[digits..];
             }
             None => out.push_str(&needle),
@@ -310,8 +322,13 @@ mod tests {
     #[test]
     fn a_hover_range_on_the_generated_line_comes_back_to_the_page() {
         let answer = "{\"range\":{\"start\":{\"line\":607,\"character\":812},\"end\":{\"line\":607,\"character\":822}}}";
-        let back = remapped(answer, 607, |line, column| (line == 608).then(|| (610, column - 740)));
-        assert_eq!(back, "{\"range\":{\"start\":{\"line\":609,\"character\":72},\"end\":{\"line\":609,\"character\":82}}}");
+        let back = remapped(answer, 607, |line, column| {
+            (line == 608).then(|| (610, column - 740))
+        });
+        assert_eq!(
+            back,
+            "{\"range\":{\"start\":{\"line\":609,\"character\":72},\"end\":{\"line\":609,\"character\":82}}}"
+        );
     }
 
     #[test]

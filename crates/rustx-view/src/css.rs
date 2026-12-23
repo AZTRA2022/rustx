@@ -37,7 +37,12 @@ enum Simple {
     Tag(String),
     Id(String),
     Class(String),
-    Attr { name: String, op: AttrOp, value: String, fold: bool },
+    Attr {
+        name: String,
+        op: AttrOp,
+        value: String,
+        fold: bool,
+    },
     Hover,
     Focus,
     /// Focus the keyboard gave, or a text field's.
@@ -52,7 +57,12 @@ enum Simple {
     Empty,
     Root,
     /// `an+b` among siblings; of the same type; counted from the end.
-    Nth { a: i32, b: i32, of_type: bool, from_end: bool },
+    Nth {
+        a: i32,
+        b: i32,
+        of_type: bool,
+        from_end: bool,
+    },
     OnlyChild,
     Is(Vec<Selector>),
     Not(Vec<Selector>),
@@ -107,7 +117,12 @@ fn length_px(v: &str) -> Option<f32> {
     let v = v.trim();
     v.strip_suffix("px")
         .and_then(|n| n.trim().parse::<f32>().ok())
-        .or_else(|| v.strip_suffix("rem").or_else(|| v.strip_suffix("em")).and_then(|n| n.trim().parse::<f32>().ok()).map(|n| n * 16.0))
+        .or_else(|| {
+            v.strip_suffix("rem")
+                .or_else(|| v.strip_suffix("em"))
+                .and_then(|n| n.trim().parse::<f32>().ok())
+                .map(|n| n * 16.0)
+        })
         .or_else(|| v.parse::<f32>().ok())
 }
 
@@ -159,13 +174,17 @@ impl Query {
                 }
                 continue;
             }
-            let Some((name, value)) = p.split_once(':') else { continue };
+            let Some((name, value)) = p.split_once(':') else {
+                continue;
+            };
             let v = value.trim();
             match name.trim() {
                 "min-width" => q.min_width = length_px(v),
                 "max-width" => q.max_width = length_px(v),
                 "prefers-color-scheme" => q.dark = Some(v == "dark"),
-                "hover" | "pointer" | "any-hover" | "any-pointer" => q.never = v == "none" || v == "coarse",
+                "hover" | "pointer" | "any-hover" | "any-pointer" => {
+                    q.never = v == "none" || v == "coarse"
+                }
                 "prefers-reduced-motion" => q.never = v == "reduce",
                 "orientation" => {}
                 _ => q.never = true,
@@ -185,7 +204,9 @@ impl Query {
 
 impl Media {
     fn parse(text: &str) -> Self {
-        Media { queries: split_top(text, ',').into_iter().map(Query::parse).collect() }
+        Media {
+            queries: split_top(text, ',').into_iter().map(Query::parse).collect(),
+        }
     }
 
     /// Inside another `@media`: both must apply.
@@ -250,7 +271,9 @@ fn strip_comments(css: &str) -> String {
     let mut rest = css;
     while let Some(at) = rest.find("/*") {
         out.push_str(&rest[..at]);
-        rest = rest[at + 2..].find("*/").map_or("", |e| &rest[at + 2 + e + 2..]);
+        rest = rest[at + 2..]
+            .find("*/")
+            .map_or("", |e| &rest[at + 2 + e + 2..]);
     }
     out.push_str(rest);
     out
@@ -287,7 +310,10 @@ fn split_important(body: &str) -> (String, String) {
         if d.is_empty() {
             continue;
         }
-        if let Some(stripped) = d.strip_suffix("!important").or_else(|| d.strip_suffix("! important")) {
+        if let Some(stripped) = d
+            .strip_suffix("!important")
+            .or_else(|| d.strip_suffix("! important"))
+        {
             important.push_str(stripped.trim());
             important.push(';');
         } else {
@@ -320,10 +346,37 @@ impl Sheet {
         self.read(&css, None);
         self.stateful = self.rules.iter().any(|r| r.selector.stateful);
         for i in from..self.rules.len() {
-            let subject = self.rules[i].selector.parts.first().map(|(c, _)| c.as_slice()).unwrap_or(&[]);
-            let key = subject.iter().find_map(|s| if let Simple::Id(v) = s { Some((0, v.clone())) } else { None });
-            let key = key.or_else(|| subject.iter().find_map(|s| if let Simple::Class(v) = s { Some((1, v.clone())) } else { None }));
-            let key = key.or_else(|| subject.iter().find_map(|s| if let Simple::Tag(v) = s { Some((2, v.clone())) } else { None }));
+            let subject = self.rules[i]
+                .selector
+                .parts
+                .first()
+                .map(|(c, _)| c.as_slice())
+                .unwrap_or(&[]);
+            let key = subject.iter().find_map(|s| {
+                if let Simple::Id(v) = s {
+                    Some((0, v.clone()))
+                } else {
+                    None
+                }
+            });
+            let key = key.or_else(|| {
+                subject.iter().find_map(|s| {
+                    if let Simple::Class(v) = s {
+                        Some((1, v.clone()))
+                    } else {
+                        None
+                    }
+                })
+            });
+            let key = key.or_else(|| {
+                subject.iter().find_map(|s| {
+                    if let Simple::Tag(v) = s {
+                        Some((2, v.clone()))
+                    } else {
+                        None
+                    }
+                })
+            });
             match key {
                 Some((0, k)) => self.by_id.entry(k).or_default().push(i),
                 Some((1, k)) => self.by_class.entry(k).or_default().push(i),
@@ -359,13 +412,22 @@ impl Sheet {
                     }
                     "container" => {
                         // Measured against the window: no container sizes here.
-                        let query = prelude.trim().trim_start_matches(|c: char| c.is_alphanumeric() || c == '-' || c == '_').trim();
+                        let query = prelude
+                            .trim()
+                            .trim_start_matches(|c: char| {
+                                c.is_alphanumeric() || c == '-' || c == '_'
+                            })
+                            .trim();
                         let m = Media::parse(query).and(media);
                         self.read(body, Some(&m));
                     }
                     "layer" | "supports" | "scope" => self.read(body, media),
                     "property" => {
-                        let initial = body.split(';').find_map(|d| d.split_once(':').filter(|(n, _)| n.trim() == "initial-value").map(|(_, v)| v.trim().to_string()));
+                        let initial = body.split(';').find_map(|d| {
+                            d.split_once(':')
+                                .filter(|(n, _)| n.trim() == "initial-value")
+                                .map(|(_, v)| v.trim().to_string())
+                        });
                         if let Some(v) = initial {
                             self.initial.push_str(&format!("{}:{v};", prelude.trim()));
                         }
@@ -378,7 +440,13 @@ impl Sheet {
             for one in split_top(head, ',') {
                 if let Some(selector) = parse_selector(one.trim()) {
                     let order = self.rules.len();
-                    self.rules.push(Rule { selector, declarations: declarations.clone(), important: important.clone(), media: media.cloned(), order });
+                    self.rules.push(Rule {
+                        selector,
+                        declarations: declarations.clone(),
+                        important: important.clone(),
+                        media: media.cloned(),
+                        order,
+                    });
                 }
             }
         }
@@ -387,7 +455,16 @@ impl Sheet {
     /// The declarations that apply to `id`, in cascade order: the normal
     /// ones into `out`, the `!important` ones into `important`.
     #[allow(clippy::too_many_arguments)]
-    pub fn matching<'a>(&'a self, tree: &Tree, id: Id, state: &State, width: f32, dark: bool, out: &mut Vec<&'a str>, important: &mut Vec<&'a str>) {
+    pub fn matching<'a>(
+        &'a self,
+        tree: &Tree,
+        id: Id,
+        state: &State,
+        width: f32,
+        dark: bool,
+        out: &mut Vec<&'a str>,
+        important: &mut Vec<&'a str>,
+    ) {
         let n = tree.get(id);
         let mut candidates: Vec<usize> = self.universal.clone();
         if let Some(v) = n.attr("id").and_then(|i| self.by_id.get(i)) {
@@ -505,7 +582,11 @@ fn parse_selector(text: &str) -> Option<Selector> {
     for (compound, joiner) in compounds.iter().rev() {
         parts.push((parse_compound(compound, &mut spec, &mut stateful)?, *joiner));
     }
-    Some(Selector { parts, specificity: spec, stateful })
+    Some(Selector {
+        parts,
+        specificity: spec,
+        stateful,
+    })
 }
 
 /// The end of a name: the next `.`, `#`, `[` or `:` that is not escaped
@@ -542,7 +623,11 @@ fn parenthesised(s: &str) -> Option<(&str, &str)> {
 
 /// `odd`, `even`, `3`, `2n+1`, `-n+3`.
 fn nth(arg: &str) -> Option<(i32, i32)> {
-    let a = arg.split(" of ").next()?.replace(' ', "").to_ascii_lowercase();
+    let a = arg
+        .split(" of ")
+        .next()?
+        .replace(' ', "")
+        .to_ascii_lowercase();
     match a.as_str() {
         "odd" => return Some((2, 1)),
         "even" => return Some((2, 0)),
@@ -556,7 +641,11 @@ fn nth(arg: &str) -> Option<(i32, i32)> {
                 "-" => -1,
                 c => c.parse().ok()?,
             };
-            let b = if rest.is_empty() { 0 } else { rest.parse().ok()? };
+            let b = if rest.is_empty() {
+                0
+            } else {
+                rest.parse().ok()?
+            };
             Some((coef, b))
         }
     }
@@ -581,7 +670,11 @@ pub fn query(tree: &Tree, selectors: &str) -> Vec<Id> {
         .collect()
 }
 
-fn parse_compound(text: &str, spec: &mut (u16, u16, u16), stateful: &mut bool) -> Option<Vec<Simple>> {
+fn parse_compound(
+    text: &str,
+    spec: &mut (u16, u16, u16),
+    stateful: &mut bool,
+) -> Option<Vec<Simple>> {
     let mut out = Vec::new();
     let mut rest = text.trim();
     if !rest.starts_with(['.', '#', '[', ':']) {
@@ -618,7 +711,11 @@ fn parse_compound(text: &str, spec: &mut (u16, u16, u16), stateful: &mut bool) -
             b':' => {
                 let end = rest.find(['(', '.', '#', '[', ':']).unwrap_or(rest.len());
                 let name = rest[..end].to_ascii_lowercase();
-                let (arg, after) = if rest[end..].starts_with('(') { parenthesised(&rest[end..])? } else { ("", &rest[end..]) };
+                let (arg, after) = if rest[end..].starts_with('(') {
+                    parenthesised(&rest[end..])?
+                } else {
+                    ("", &rest[end..])
+                };
                 rest = after;
                 let simple = match name.as_str() {
                     "hover" => Simple::Hover,
@@ -633,20 +730,46 @@ fn parse_compound(text: &str, spec: &mut (u16, u16, u16), stateful: &mut bool) -
                     "placeholder-shown" => Simple::PlaceholderShown,
                     "empty" => Simple::Empty,
                     "root" => Simple::Root,
-                    "first-child" => Simple::Nth { a: 0, b: 1, of_type: false, from_end: false },
-                    "last-child" => Simple::Nth { a: 0, b: 1, of_type: false, from_end: true },
-                    "first-of-type" => Simple::Nth { a: 0, b: 1, of_type: true, from_end: false },
-                    "last-of-type" => Simple::Nth { a: 0, b: 1, of_type: true, from_end: true },
+                    "first-child" => Simple::Nth {
+                        a: 0,
+                        b: 1,
+                        of_type: false,
+                        from_end: false,
+                    },
+                    "last-child" => Simple::Nth {
+                        a: 0,
+                        b: 1,
+                        of_type: false,
+                        from_end: true,
+                    },
+                    "first-of-type" => Simple::Nth {
+                        a: 0,
+                        b: 1,
+                        of_type: true,
+                        from_end: false,
+                    },
+                    "last-of-type" => Simple::Nth {
+                        a: 0,
+                        b: 1,
+                        of_type: true,
+                        from_end: true,
+                    },
                     "only-child" => Simple::OnlyChild,
                     "nth-child" | "nth-last-child" | "nth-of-type" | "nth-last-of-type" => {
                         let (a, b) = nth(arg)?;
-                        Simple::Nth { a, b, of_type: name.ends_with("of-type"), from_end: name.contains("last") }
+                        Simple::Nth {
+                            a,
+                            b,
+                            of_type: name.ends_with("of-type"),
+                            from_end: name.contains("last"),
+                        }
                     }
                     "is" | "matches" | "any" | "where" => {
                         let list = selector_list(arg, stateful);
                         // `:where()` weighs nothing; `:is()` its heaviest argument.
                         if name != "where" {
-                            let heaviest = list.iter().map(|s| s.specificity).max().unwrap_or_default();
+                            let heaviest =
+                                list.iter().map(|s| s.specificity).max().unwrap_or_default();
                             spec.0 += heaviest.0;
                             spec.1 += heaviest.1;
                             spec.2 += heaviest.2;
@@ -662,15 +785,28 @@ fn parse_compound(text: &str, spec: &mut (u16, u16, u16), stateful: &mut bool) -
                         Simple::Not(list)
                     }
                     // Links are never visited here; `:link` and `:any-link` are every `a[href]`.
-                    "link" | "any-link" => Simple::Attr { name: "href".into(), op: AttrOp::Exists, value: String::new(), fold: false },
-                    "visited" | "target" | "indeterminate" | "invalid" | "user-invalid" | "autofill" | "has" => Simple::Never,
+                    "link" | "any-link" => Simple::Attr {
+                        name: "href".into(),
+                        op: AttrOp::Exists,
+                        value: String::new(),
+                        fold: false,
+                    },
+                    "visited" | "target" | "indeterminate" | "invalid" | "user-invalid"
+                    | "autofill" | "has" => Simple::Never,
                     "valid" | "defined" | "scope" | "read-write" => Simple::Is(Vec::new()),
                     _ => Simple::Never,
                 };
                 if !matches!(simple, Simple::Is(_) | Simple::Not(_)) {
                     spec.1 += 1;
                 }
-                *stateful |= matches!(simple, Simple::Hover | Simple::Focus | Simple::FocusVisible | Simple::FocusWithin | Simple::Active);
+                *stateful |= matches!(
+                    simple,
+                    Simple::Hover
+                        | Simple::Focus
+                        | Simple::FocusVisible
+                        | Simple::FocusWithin
+                        | Simple::Active
+                );
                 out.push(simple);
             }
             _ => return None,
@@ -680,7 +816,14 @@ fn parse_compound(text: &str, spec: &mut (u16, u16, u16), stateful: &mut bool) -
 }
 
 fn attribute(inner: &str) -> Simple {
-    let ops = [("~=", AttrOp::Word), ("|=", AttrOp::Dash), ("^=", AttrOp::Prefix), ("$=", AttrOp::Suffix), ("*=", AttrOp::Contains), ("=", AttrOp::Equals)];
+    let ops = [
+        ("~=", AttrOp::Word),
+        ("|=", AttrOp::Dash),
+        ("^=", AttrOp::Prefix),
+        ("$=", AttrOp::Suffix),
+        ("*=", AttrOp::Contains),
+        ("=", AttrOp::Equals),
+    ];
     for (token, op) in ops {
         if let Some((n, v)) = inner.split_once(token) {
             let v = v.trim();
@@ -688,10 +831,20 @@ fn attribute(inner: &str) -> Simple {
                 Some(v) => (v.trim(), true),
                 None => (v.strip_suffix(" s").unwrap_or(v).trim(), false),
             };
-            return Simple::Attr { name: n.trim().to_ascii_lowercase(), op, value: v.trim_matches(['"', '\'']).to_string(), fold };
+            return Simple::Attr {
+                name: n.trim().to_ascii_lowercase(),
+                op,
+                value: v.trim_matches(['"', '\'']).to_string(),
+                fold,
+            };
         }
     }
-    Simple::Attr { name: inner.trim().to_ascii_lowercase(), op: AttrOp::Exists, value: String::new(), fold: false }
+    Simple::Attr {
+        name: inner.trim().to_ascii_lowercase(),
+        op: AttrOp::Exists,
+        value: String::new(),
+        fold: false,
+    }
 }
 
 /// `\:` and the like, as Tailwind writes class names (`hover\:bg-x`).
@@ -713,7 +866,13 @@ fn unescape(s: &str) -> String {
 /// The element siblings of `id`, itself included, in order.
 fn element_siblings(tree: &Tree, id: Id) -> Vec<Id> {
     match tree.get(id).parent {
-        Some(p) => tree.get(p).children.iter().copied().filter(|&c| !tree.get(c).is_text()).collect(),
+        Some(p) => tree
+            .get(p)
+            .children
+            .iter()
+            .copied()
+            .filter(|&c| !tree.get(c).is_text())
+            .collect(),
         None => vec![id],
     }
 }
@@ -723,10 +882,23 @@ fn simple_matches(s: &Simple, tree: &Tree, id: Id, state: &State) -> bool {
     match s {
         Simple::Tag(t) => n.tag == *t,
         Simple::Id(i) => n.attr("id") == Some(i.as_str()),
-        Simple::Class(c) => n.attr("class").is_some_and(|cl| cl.split_whitespace().any(|x| x == c)),
-        Simple::Attr { name, op, value, fold } => {
-            let Some(have) = n.attr(name) else { return false };
-            let (have, value) = if *fold { (have.to_lowercase(), value.to_lowercase()) } else { (have.to_string(), value.clone()) };
+        Simple::Class(c) => n
+            .attr("class")
+            .is_some_and(|cl| cl.split_whitespace().any(|x| x == c)),
+        Simple::Attr {
+            name,
+            op,
+            value,
+            fold,
+        } => {
+            let Some(have) = n.attr(name) else {
+                return false;
+            };
+            let (have, value) = if *fold {
+                (have.to_lowercase(), value.to_lowercase())
+            } else {
+                (have.to_string(), value.clone())
+            };
             match op {
                 AttrOp::Exists => true,
                 AttrOp::Equals => have == value,
@@ -740,7 +912,12 @@ fn simple_matches(s: &Simple, tree: &Tree, id: Id, state: &State) -> bool {
         Simple::Hover => state.hover.contains(&id),
         Simple::Active => state.active.contains(&id),
         Simple::Focus => state.focus == Some(id),
-        Simple::FocusVisible => state.focus == Some(id) && (state.focus_visible || matches!(n.tag.as_str(), "input" | "textarea" | "select") || n.attr("contenteditable").is_some()),
+        Simple::FocusVisible => {
+            state.focus == Some(id)
+                && (state.focus_visible
+                    || matches!(n.tag.as_str(), "input" | "textarea" | "select")
+                    || n.attr("contenteditable").is_some())
+        }
         Simple::FocusWithin => {
             let mut at = state.focus;
             while let Some(f) = at {
@@ -751,15 +928,32 @@ fn simple_matches(s: &Simple, tree: &Tree, id: Id, state: &State) -> bool {
             }
             false
         }
-        Simple::Checked => n.attr("checked").is_some() || (n.tag == "option" && n.attr("selected").is_some()),
+        Simple::Checked => {
+            n.attr("checked").is_some() || (n.tag == "option" && n.attr("selected").is_some())
+        }
         Simple::Disabled => n.attr("disabled").is_some(),
-        Simple::Enabled => matches!(n.tag.as_str(), "input" | "button" | "select" | "textarea" | "option") && n.attr("disabled").is_none(),
+        Simple::Enabled => {
+            matches!(
+                n.tag.as_str(),
+                "input" | "button" | "select" | "textarea" | "option"
+            ) && n.attr("disabled").is_none()
+        }
         Simple::Required => n.attr("required").is_some(),
-        Simple::PlaceholderShown => n.attr("placeholder").is_some() && n.attr("value").is_none_or(str::is_empty),
-        Simple::Empty => n.children.iter().all(|&c| tree.get(c).is_text() && tree.get(c).text.is_empty()),
+        Simple::PlaceholderShown => {
+            n.attr("placeholder").is_some() && n.attr("value").is_none_or(str::is_empty)
+        }
+        Simple::Empty => n
+            .children
+            .iter()
+            .all(|&c| tree.get(c).is_text() && tree.get(c).text.is_empty()),
         Simple::Root => id == tree.root,
         Simple::OnlyChild => element_siblings(tree, id).len() == 1,
-        Simple::Nth { a, b, of_type, from_end } => {
+        Simple::Nth {
+            a,
+            b,
+            of_type,
+            from_end,
+        } => {
             let mut sibs = element_siblings(tree, id);
             if *of_type {
                 sibs.retain(|&c| tree.get(c).tag == n.tag);
@@ -767,7 +961,9 @@ fn simple_matches(s: &Simple, tree: &Tree, id: Id, state: &State) -> bool {
             if *from_end {
                 sibs.reverse();
             }
-            let Some(pos) = sibs.iter().position(|&c| c == id) else { return false };
+            let Some(pos) = sibs.iter().position(|&c| c == id) else {
+                return false;
+            };
             let index = pos as i32 + 1;
             if *a == 0 {
                 index == *b
@@ -794,7 +990,9 @@ fn previous_element(tree: &Tree, id: Id) -> Option<Id> {
 
 fn matches(sel: &Selector, tree: &Tree, id: Id, state: &State) -> bool {
     fn from(parts: &[(Vec<Simple>, Combinator)], tree: &Tree, id: Id, state: &State) -> bool {
-        let Some(((compound, joiner), rest)) = parts.split_first() else { return true };
+        let Some(((compound, joiner), rest)) = parts.split_first() else {
+            return true;
+        };
         if !compound_matches(compound, tree, id, state) {
             return false;
         }
@@ -802,7 +1000,10 @@ fn matches(sel: &Selector, tree: &Tree, id: Id, state: &State) -> bool {
             return true;
         }
         match joiner {
-            Combinator::Child => tree.get(id).parent.is_some_and(|p| from(rest, tree, p, state)),
+            Combinator::Child => tree
+                .get(id)
+                .parent
+                .is_some_and(|p| from(rest, tree, p, state)),
             Combinator::Descendant => {
                 let mut up = tree.get(id).parent;
                 while let Some(p) = up {
@@ -813,7 +1014,9 @@ fn matches(sel: &Selector, tree: &Tree, id: Id, state: &State) -> bool {
                 }
                 false
             }
-            Combinator::Adjacent => previous_element(tree, id).is_some_and(|p| from(rest, tree, p, state)),
+            Combinator::Adjacent => {
+                previous_element(tree, id).is_some_and(|p| from(rest, tree, p, state))
+            }
             Combinator::Sibling => {
                 let mut at = previous_element(tree, id);
                 while let Some(p) = at {
@@ -870,24 +1073,61 @@ mod tests {
              @media (min-width: 600px) { .item { left: 1px } }
              .item:hover { color: blue } .hover\\:bg:hover { background: #000 } a::before { x: y }",
         );
-        assert_eq!(matched(&sheet, &t, a, &State::default(), 800.0), ["gap: 1px;", "left: 1px;", "color: red;"]);
-        let hovered = State { hover: vec![a], ..Default::default() };
-        assert_eq!(matched(&sheet, &t, a, &hovered, 500.0), ["gap: 1px;", "color: red;", "color: blue;", "background: #000;"]);
+        assert_eq!(
+            matched(&sheet, &t, a, &State::default(), 800.0),
+            ["gap: 1px;", "left: 1px;", "color: red;"]
+        );
+        let hovered = State {
+            hover: vec![a],
+            ..Default::default()
+        };
+        assert_eq!(
+            matched(&sheet, &t, a, &hovered, 500.0),
+            [
+                "gap: 1px;",
+                "color: red;",
+                "color: blue;",
+                "background: #000;"
+            ]
+        );
         assert!(sheet.stateful);
     }
 
     #[test]
     fn siblings_positions_and_lists_match() {
         let t = tree();
-        let (a, b, c) = (t.of_runtime(3).unwrap(), t.of_runtime(4).unwrap(), t.of_runtime(5).unwrap());
+        let (a, b, c) = (
+            t.of_runtime(3).unwrap(),
+            t.of_runtime(4).unwrap(),
+            t.of_runtime(5).unwrap(),
+        );
         let sheet = Sheet::parse(
             ".item + .item { k: adjacent } .item ~ a { k: sibling } a:nth-child(2n+1) { k: odd } a:last-child { k: last }
              :is(nav, ul) > a:first-of-type { k: first } a:not(.item, .x) { k: never } a[href^='/docs' i] { k: prefix }
              a:where(.item) { k: weightless } .item { color: red !important } .side .item { color: blue }",
         );
         let none = State::default();
-        assert_eq!(matched(&sheet, &t, a, &none, 800.0), ["k: weightless;", "k: odd;", "k: prefix;", "k: first;", "color: blue;", "color: red;"]);
-        assert_eq!(matched(&sheet, &t, b, &none, 800.0), ["k: weightless;", "k: sibling;", "k: adjacent;", "color: blue;", "color: red;"]);
+        assert_eq!(
+            matched(&sheet, &t, a, &none, 800.0),
+            [
+                "k: weightless;",
+                "k: odd;",
+                "k: prefix;",
+                "k: first;",
+                "color: blue;",
+                "color: red;"
+            ]
+        );
+        assert_eq!(
+            matched(&sheet, &t, b, &none, 800.0),
+            [
+                "k: weightless;",
+                "k: sibling;",
+                "k: adjacent;",
+                "color: blue;",
+                "color: red;"
+            ]
+        );
         assert!(matched(&sheet, &t, c, &none, 800.0).contains(&"k: last;".to_string()));
     }
 
@@ -900,8 +1140,14 @@ mod tests {
              @media not print { a { k: screen } } @property --tw-shadow { syntax: '*'; inherits: false; initial-value: 0 0 #0000 }
              @media (min-width: 100px) { @media (max-width: 200px) { a { k: both } } }",
         );
-        assert_eq!(matched(&sheet, &t, a, &State::default(), 700.0), ["k: wide;", "k: screen;"]);
-        assert_eq!(matched(&sheet, &t, a, &State::default(), 150.0), ["k: narrow;", "k: screen;", "k: both;"]);
+        assert_eq!(
+            matched(&sheet, &t, a, &State::default(), 700.0),
+            ["k: wide;", "k: screen;"]
+        );
+        assert_eq!(
+            matched(&sheet, &t, a, &State::default(), 150.0),
+            ["k: narrow;", "k: screen;", "k: both;"]
+        );
         assert_eq!(sheet.initial, "--tw-shadow:0 0 #0000;");
     }
 

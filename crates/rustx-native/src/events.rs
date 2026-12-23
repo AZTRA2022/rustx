@@ -211,7 +211,9 @@ pub(crate) fn given_file(p: &std::path::Path) -> Json {
 /// The extensions an `accept` attribute lets through: `.png`, `image/png`
 /// and `image/*`. Empty: every file.
 pub(crate) fn accepted_extensions(accept: &str) -> Vec<String> {
-    const IMAGES: [&str; 9] = ["png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "bmp", "ico"];
+    const IMAGES: [&str; 9] = [
+        "png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "bmp", "ico",
+    ];
     let mut out = Vec::new();
     for part in accept.split(',').map(|p| p.trim().to_ascii_lowercase()) {
         if let Some(ext) = part.strip_prefix('.') {
@@ -219,7 +221,13 @@ pub(crate) fn accepted_extensions(accept: &str) -> Vec<String> {
         } else if part == "image/*" {
             out.extend(IMAGES.iter().map(|e| e.to_string()));
         } else if let Some(sub) = part.strip_prefix("image/") {
-            out.push(if sub == "jpeg" { "jpg".into() } else if sub == "svg+xml" { "svg".into() } else { sub.to_string() });
+            out.push(if sub == "jpeg" {
+                "jpg".into()
+            } else if sub == "svg+xml" {
+                "svg".into()
+            } else {
+                sub.to_string()
+            });
         } else {
             // `video/*`, a MIME type with no known extension: refuse nothing.
             return Vec::new();
@@ -565,7 +573,11 @@ mod tests {
             json!(["sp", 2, "value", "first line\nsecond", 0]),
             json!(["ap", 1, 2]),
         ]);
-        doc.html.inner_mut().resolve_frame(blitz_traits::time::Timestamp::from_duration(std::time::Duration::ZERO));
+        doc.html
+            .inner_mut()
+            .resolve_frame(blitz_traits::time::Timestamp::from_duration(
+                std::time::Duration::ZERO,
+            ));
         let field = doc.ids[&2];
         assert_eq!(
             crate::apply::field_value(&doc.html.inner(), field).as_deref(),

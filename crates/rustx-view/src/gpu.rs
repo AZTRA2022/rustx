@@ -34,8 +34,13 @@ fn hardware_adapter() -> bool {
     if backends.contains(wgpu::Backends::GL) {
         return true;
     }
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends, ..wgpu::InstanceDescriptor::new_without_display_handle() });
-    pollster::block_on(instance.enumerate_adapters(backends)).iter().any(|a| a.get_info().device_type != wgpu::DeviceType::Cpu)
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    pollster::block_on(instance.enumerate_adapters(backends))
+        .iter()
+        .any(|a| a.get_info().device_type != wgpu::DeviceType::Cpu)
 }
 
 /// wgpu's set-up panics when it finds no device: caught, it means "no GPU".
@@ -45,7 +50,9 @@ fn quietly<T>(loud: bool, f: impl FnOnce() -> Option<T>) -> Option<T> {
         std::panic::set_hook(Box::new(|_| {}));
         before
     });
-    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok().flatten();
+    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+        .ok()
+        .flatten();
     if let Some(before) = before {
         std::panic::set_hook(before);
     }
@@ -61,7 +68,11 @@ impl Gpu {
         }
         let renderer = quietly(wanted == Some(true), || {
             // Area antialiasing, as the processor's painter: the same picture.
-            let mut r = VelloWindowRenderer::with_options(VelloRendererOptions::new().antialiasing_method(AaConfig::Area).low_latency_present(true));
+            let mut r = VelloWindowRenderer::with_options(
+                VelloRendererOptions::new()
+                    .antialiasing_method(AaConfig::Area)
+                    .low_latency_present(true),
+            );
             r.resume(window, width.max(1), height.max(1), || {});
             r.complete_resume().then_some(r)
         });
@@ -70,11 +81,19 @@ impl Gpu {
             return None;
         };
         if std::env::var_os("RUSTX_FRAME_LOG").is_some()
-            && let Some(i) = renderer.current_device_handle().map(|d| d.adapter.get_info())
+            && let Some(i) = renderer
+                .current_device_handle()
+                .map(|d| d.adapter.get_info())
         {
-            eprintln!("rustx-view: painting on {} ({:?}, {:?})", i.name, i.device_type, i.backend);
+            eprintln!(
+                "rustx-view: painting on {} ({:?}, {:?})",
+                i.name, i.device_type, i.backend
+            );
         }
-        Some(Gpu { renderer, last: None })
+        Some(Gpu {
+            renderer,
+            last: None,
+        })
     }
 
     pub(crate) fn resize(&mut self, width: u32, height: u32) {
@@ -89,7 +108,8 @@ impl Gpu {
         {
             return false;
         }
-        self.renderer.render(|painter| scene.replay(painter, Affine::IDENTITY));
+        self.renderer
+            .render(|painter| scene.replay(painter, Affine::IDENTITY));
         self.last = Some(scene);
         true
     }

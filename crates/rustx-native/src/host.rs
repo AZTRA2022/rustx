@@ -550,12 +550,10 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
         size: (w, h),
         saved,
     });
-    app.add_window(WindowConfig::with_attributes(
-        Box::new(native),
-        LeanRenderer::new(),
-        attributes,
-    )
-    .with_zoom(zoom));
+    app.add_window(
+        WindowConfig::with_attributes(Box::new(native), LeanRenderer::new(), attributes)
+            .with_zoom(zoom),
+    );
     let shell = Shell {
         app,
         ready: Some(ids),

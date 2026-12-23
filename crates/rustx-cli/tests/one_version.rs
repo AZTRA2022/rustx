@@ -45,7 +45,11 @@ fn truth() -> String {
     let manifest = read("Cargo.toml");
     section(&manifest, "workspace.package")
         .into_iter()
-        .find_map(|line| line.starts_with("version").then(|| quoted(line, "version")).flatten())
+        .find_map(|line| {
+            line.starts_with("version")
+                .then(|| quoted(line, "version"))
+                .flatten()
+        })
         .expect("version in [workspace.package]")
         .to_string()
 }
@@ -102,7 +106,9 @@ fn every_framework_crate_reads_the_workspace_version() {
     for manifest in manifests {
         let text = fs::read_to_string(&manifest).expect("a manifest");
         assert!(
-            section(&text, "package").iter().any(|l| l.trim() == "version.workspace = true"),
+            section(&text, "package")
+                .iter()
+                .any(|l| l.trim() == "version.workspace = true"),
             "{} writes its own version instead of `version.workspace = true`",
             manifest.display()
         );
@@ -126,7 +132,10 @@ fn the_internal_dependencies_ask_for_the_workspace_version() {
         .into_iter()
         .filter(|line| line.starts_with("rustx-"))
         .collect();
-    assert!(internal.len() >= 7, "rustx-* in [workspace.dependencies]: {internal:?}");
+    assert!(
+        internal.len() >= 7,
+        "rustx-* in [workspace.dependencies]: {internal:?}"
+    );
     for line in internal {
         assert_eq!(quoted(line, "version"), Some(version.as_str()), "{line}");
     }
@@ -135,7 +144,10 @@ fn the_internal_dependencies_ask_for_the_workspace_version() {
 #[test]
 fn the_editor_extension_has_the_workspace_version() {
     let version = truth();
-    for file in ["editors/vscode/package.json", "editors/vscode/package-lock.json"] {
+    for file in [
+        "editors/vscode/package.json",
+        "editors/vscode/package-lock.json",
+    ] {
         let text = read(file);
         let first = text
             .lines()
@@ -154,14 +166,25 @@ fn the_readmes_name_the_workspace_version() {
         format!("all published at `{version}`"),
         format!("rustx-framework-extension-{version}.vsix"),
     ] {
-        assert!(readme.contains(&wanted), "README.md does not say {wanted:?}");
+        assert!(
+            readme.contains(&wanted),
+            "README.md does not say {wanted:?}"
+        );
     }
     let mut readmes = Vec::new();
     files_under(&root().join("crates"), "md", &mut readmes);
     for path in readmes {
         let text = fs::read_to_string(&path).expect("a readme");
-        for line in text.lines().filter(|l| l.contains("package = \"rustx-app\"")) {
-            assert_eq!(quoted(line, "version"), Some(version.as_str()), "{}: {line}", path.display());
+        for line in text
+            .lines()
+            .filter(|l| l.contains("package = \"rustx-app\""))
+        {
+            assert_eq!(
+                quoted(line, "version"),
+                Some(version.as_str()),
+                "{}: {line}",
+                path.display()
+            );
         }
     }
 }
@@ -174,9 +197,14 @@ fn the_changelog_ends_with_the_workspace_version() {
         .filter_map(|line| line.strip_prefix("## "))
         .find_map(|rest| {
             let word = rest.split_whitespace().next()?;
-            word.starts_with(|c: char| c.is_ascii_digit()).then_some(word)
+            word.starts_with(|c: char| c.is_ascii_digit())
+                .then_some(word)
         });
-    assert_eq!(newest, Some(truth().as_str()), "the newest `## x.y.z` of CHANGELOG.md");
+    assert_eq!(
+        newest,
+        Some(truth().as_str()),
+        "the newest `## x.y.z` of CHANGELOG.md"
+    );
 }
 
 /// The site reads the version at build time (site/lib/rustx-version.ts),
@@ -185,12 +213,21 @@ fn the_changelog_ends_with_the_workspace_version() {
 fn the_site_writes_no_version_of_its_own() {
     for page in ["site/app/page.tsx", "site/app/faq/page.tsx"] {
         let text = read(page);
-        assert!(text.contains("RUSTX_VERSION"), "{page} does not read RUSTX_VERSION");
+        assert!(
+            text.contains("RUSTX_VERSION"),
+            "{page} does not read RUSTX_VERSION"
+        );
         let literals = version_literals(&text);
-        assert!(literals.is_empty(), "{page} writes a version out: {literals:?}");
+        assert!(
+            literals.is_empty(),
+            "{page} writes a version out: {literals:?}"
+        );
     }
     let changelog = read("site/app/changelog/page.tsx");
-    assert!(changelog.contains("readChangelog()"), "the changelog page reads CHANGELOG.md");
+    assert!(
+        changelog.contains("readChangelog()"),
+        "the changelog page reads CHANGELOG.md"
+    );
 
     let mut pages = Vec::new();
     files_under(&root().join("site/content/docs"), "mdx", &mut pages);

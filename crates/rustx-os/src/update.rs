@@ -816,8 +816,10 @@ mod tests {
     #[test]
     fn githubs_own_asset_digest_is_the_expected_hash() {
         let hash = "ab".repeat(32);
-        let answer = format!(r#"{{"tag_name":"2.0.0","assets":[
-            {{"name":"mon-app.zip","size":5,"digest":"sha256:{hash}","browser_download_url":"https://example.test/a.zip"}}]}}"#);
+        let answer = format!(
+            r#"{{"tag_name":"2.0.0","assets":[
+            {{"name":"mon-app.zip","size":5,"digest":"sha256:{hash}","browser_download_url":"https://example.test/a.zip"}}]}}"#
+        );
         assert_eq!(release_in(&answer).expect("a release").sha256, Some(hash));
     }
 
@@ -857,7 +859,10 @@ mod tests {
         assert_eq!(super::choose(&only, linux, "aarch64"), None);
         let windows: &[&str] = &["windows", "win64", "win32", "win"];
         let apple_and_windows = ["app-1.0-darwin-x86_64.zip", "app-1.0-win-x86_64.zip"];
-        assert_eq!(super::choose(&apple_and_windows, windows, "x86_64"), Some(1));
+        assert_eq!(
+            super::choose(&apple_and_windows, windows, "x86_64"),
+            Some(1)
+        );
         assert_eq!(super::choose(&only, linux, "x86_64"), Some(0));
         // The names written before the processor was: still taken, after
         // the one that names this processor.

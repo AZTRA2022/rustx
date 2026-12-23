@@ -29,7 +29,14 @@ use crate::error::OsError;
 
 unsafe extern "C" {
     fn ioctl(fd: c_int, request: c_ulong, ...) -> c_int;
-    fn mmap(addr: *mut c_void, len: usize, prot: c_int, flags: c_int, fd: c_int, offset: i64) -> *mut c_void;
+    fn mmap(
+        addr: *mut c_void,
+        len: usize,
+        prot: c_int,
+        flags: c_int,
+        fd: c_int,
+        offset: i64,
+    ) -> *mut c_void;
     fn munmap(addr: *mut c_void, len: usize) -> c_int;
     fn poll(fds: *mut PollFd, count: c_ulong, timeout: c_int) -> c_int;
 }
@@ -191,7 +198,10 @@ fn call<T>(fd: c_int, request: c_ulong, name: &str, arg: &mut T) -> Result<(), s
         }
         let error = std::io::Error::last_os_error();
         if error.raw_os_error() != Some(EINTR) {
-            return Err(std::io::Error::new(error.kind(), format!("{name}: {error}")));
+            return Err(std::io::Error::new(
+                error.kind(),
+                format!("{name}: {error}"),
+            ));
         }
     }
 }
@@ -205,14 +215,30 @@ fn refused(id: &str, error: std::io::Error) -> OsError {
 
 fn device_caps(file: &File) -> Option<u32> {
     let mut caps: Capability = zeroed();
-    call(file.as_raw_fd(), VIDIOC_QUERYCAP, "VIDIOC_QUERYCAP", &mut caps).ok()?;
-    Some(if caps.capabilities & CAP_DEVICE_CAPS != 0 { caps.device_caps } else { caps.capabilities })
+    call(
+        file.as_raw_fd(),
+        VIDIOC_QUERYCAP,
+        "VIDIOC_QUERYCAP",
+        &mut caps,
+    )
+    .ok()?;
+    Some(if caps.capabilities & CAP_DEVICE_CAPS != 0 {
+        caps.device_caps
+    } else {
+        caps.capabilities
+    })
 }
 
 /// A v4l2loopback device: a virtual camera that some other program fills.
 fn is_loopback(file: &File) -> bool {
     let mut caps: Capability = zeroed();
-    call(file.as_raw_fd(), VIDIOC_QUERYCAP, "VIDIOC_QUERYCAP", &mut caps).is_ok()
+    call(
+        file.as_raw_fd(),
+        VIDIOC_QUERYCAP,
+        "VIDIOC_QUERYCAP",
+        &mut caps,
+    )
+    .is_ok()
         && caps.driver.starts_with(b"v4l2 loopback")
 }
 
@@ -238,7 +264,8 @@ pub fn can_capture(id: &str) -> bool {
     let Ok(file) = open_node(id) else {
         return false;
     };
-    device_caps(&file).is_some_and(|caps| caps & CAP_VIDEO_CAPTURE != 0 && caps & CAP_STREAMING != 0)
+    device_caps(&file)
+        .is_some_and(|caps| caps & CAP_VIDEO_CAPTURE != 0 && caps & CAP_STREAMING != 0)
 }
 
 /// The pixel formats this camera offers.
@@ -372,7 +399,10 @@ pub fn open(id: &str, request: Request) -> Result<Box<dyn Capture>, OsError> {
         if at as isize == -1 {
             return Err(refused(id, std::io::Error::last_os_error()));
         }
-        capture.buffers.push(Mapped { at, length: buffer.length as usize });
+        capture.buffers.push(Mapped {
+            at,
+            length: buffer.length as usize,
+        });
         call(fd, VIDIOC_QBUF, "VIDIOC_QBUF", &mut buffer).map_err(|e| refused(id, e))?;
     }
     let mut kind = BUF_TYPE_VIDEO_CAPTURE as c_int;
@@ -387,14 +417,28 @@ impl Capture for V4l2 {
 
     fn next(&mut self, timeout: Duration) -> Result<Option<(u32, u32, Pixels)>, OsError> {
         let fd = self.file.as_raw_fd();
-        let mut wait = PollFd { fd, events: POLLIN, revents: 0 };
-        let ready = unsafe { poll(&mut wait, 1, timeout.as_millis().min(i32::MAX as u128) as c_int) };
+        let mut wait = PollFd {
+            fd,
+            events: POLLIN,
+            revents: 0,
+        };
+        let ready = unsafe {
+            poll(
+                &mut wait,
+                1,
+                timeout.as_millis().min(i32::MAX as u128) as c_int,
+            )
+        };
         if ready == 0 {
             return Ok(None);
         }
         if ready < 0 {
             let error = std::io::Error::last_os_error();
-            return if error.raw_os_error() == Some(EINTR) { Ok(None) } else { Err(refused(&self.id, error)) };
+            return if error.raw_os_error() == Some(EINTR) {
+                Ok(None)
+            } else {
+                Err(refused(&self.id, error))
+            };
         }
         let mut buffer: Buffer = zeroed();
         buffer.kind = BUF_TYPE_VIDEO_CAPTURE;
@@ -415,9 +459,13 @@ impl Capture for V4l2 {
         let data = unsafe { std::slice::from_raw_parts(mapped.at as *const u8, used) };
         let (width, height) = (self.format.width, self.format.height);
         let converted = match self.pixelformat {
-            YUYV => convert::yuyv_to_rgba(data, width, height, self.stride).map(|p| Pixels::Rgba(Arc::new(p))),
-            RGB3 => convert::rgb_to_rgba(data, width, height, self.stride).map(|p| Pixels::Rgba(Arc::new(p))),
-            _ => Ok(Pixels::Jpeg(Arc::new(convert::complete_jpeg(data).into_owned()))),
+            YUYV => convert::yuyv_to_rgba(data, width, height, self.stride)
+                .map(|p| Pixels::Rgba(Arc::new(p))),
+            RGB3 => convert::rgb_to_rgba(data, width, height, self.stride)
+                .map(|p| Pixels::Rgba(Arc::new(p))),
+            _ => Ok(Pixels::Jpeg(Arc::new(
+                convert::complete_jpeg(data).into_owned(),
+            ))),
         };
         // Back to the driver before anything can fail.
         let requeued = call(fd, VIDIOC_QBUF, "VIDIOC_QBUF", &mut buffer);
@@ -440,7 +488,12 @@ impl Capture for V4l2 {
 impl Drop for V4l2 {
     fn drop(&mut self) {
         let mut kind = BUF_TYPE_VIDEO_CAPTURE as c_int;
-        let _ = call(self.file.as_raw_fd(), VIDIOC_STREAMOFF, "VIDIOC_STREAMOFF", &mut kind);
+        let _ = call(
+            self.file.as_raw_fd(),
+            VIDIOC_STREAMOFF,
+            "VIDIOC_STREAMOFF",
+            &mut kind,
+        );
         for mapped in &self.buffers {
             unsafe {
                 munmap(mapped.at, mapped.length);

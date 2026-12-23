@@ -23,10 +23,7 @@ fn the_declaration_becomes_a_cell_identified_by_its_place_in_the_code() {
 fn a_compound_mutation_in_a_handler_becomes_an_update() {
     let rust = rewrite_one(COUNTER);
     assert!(has(&rust, "update"), "got {rust}");
-    assert!(
-        !has(&rust, "n += 1"),
-        "the raw mutation survived: {rust}"
-    );
+    assert!(!has(&rust, "n += 1"), "the raw mutation survived: {rust}");
 }
 
 #[test]
@@ -151,10 +148,7 @@ fn an_assignment_whose_value_is_a_match_keeps_its_arms() {
 fn a_mutation_inside_a_nested_closure_keeps_its_punctuation() {
     let source = "fn C() -> Element {\n    let mut n = 0;\n    return <p onClick={|| { [1].iter().for_each(|x| n += x); }}>{n}</p>;\n}";
     let rust = rewrite_one(source);
-    assert!(
-        !has(&rust, "; })"),
-        "the `)` and `;` were swapped: {rust}"
-    );
+    assert!(!has(&rust, "; })"), "the `)` and `;` were swapped: {rust}");
     assert!(has(&rust, "* __v += x)"), "got {rust}");
 }
 
@@ -165,11 +159,7 @@ fn a_field_assignment_is_recognised_or_refused_but_never_ignored() {
     // against code they never wrote.
     let source = "fn C() -> Element {\n    let mut p = Point::new();\n    return <p onClick={|| p.x = 1}>{p.x}</p>;\n}";
     match transpile(source) {
-        Ok(out) => assert!(
-            has(&out.rust, "update"),
-            "silently ignored: {}",
-            out.rust
-        ),
+        Ok(out) => assert!(has(&out.rust, "update"), "silently ignored: {}", out.rust),
         Err(error) => assert!(
             error.message.contains("field"),
             "an unhelpful refusal: {}",
@@ -188,10 +178,7 @@ fn a_method_mutation_that_is_the_whole_handler_still_goes_through_update() {
     let source = "fn C() -> Element {\n    let mut items: Vec<u8> = Vec::new();\n    return <button onClick={move |_| items.push(1)}>{items.len()}</button>;\n}";
     let rust = rewrite_one(source);
     assert!(has(&rust, "update"), "got {rust}");
-    assert!(
-        !has(&rust, "get().push"),
-        "the push went to a copy: {rust}"
-    );
+    assert!(!has(&rust, "get().push"), "the push went to a copy: {rust}");
     assert!(
         !has(&rust, "get () . push"),
         "the push went to a copy: {rust}"
@@ -268,7 +255,10 @@ fn a_shared_value_written_in_an_async_block_is_bound_before_the_block() {
         "let mut rows = 0;\n\nfn C() -> Element {\n    task(async move { rows += 1; });\n    return <p>{rows}</p>;\n}",
     );
     assert!(
-        has(&rust, "rustx_dom::store::shared(\"rows\", || 0).remote_until(&__cancel)"),
+        has(
+            &rust,
+            "rustx_dom::store::shared(\"rows\", || 0).remote_until(&__cancel)"
+        ),
         "got {rust}"
     );
     assert!(has(&rust, "rows.update("), "got {rust}");
@@ -361,10 +351,7 @@ fn a_macro_with_a_brace_body_inside_an_async_block_is_left_alone() {
     // and not a closure, inside an argument the compiler rewrites.
     let source = "let mut n = 0;\n\nfn C() -> Element {\n    task(async move {\n        rustx::tokio::select! {\n            _ = tick() => { n += 1; }\n            _ = stop() => {}\n        }\n    });\n    return <p>{n}</p>;\n}";
     let rust = rewrite_one(source);
-    assert!(
-        has(&rust, "select!"),
-        "the macro call was mangled: {rust}"
-    );
+    assert!(has(&rust, "select!"), "the macro call was mangled: {rust}");
     assert!(
         has(&rust, "n.update("),
         "the write inside an arm was missed: {rust}"
@@ -490,10 +477,7 @@ fn an_await_before_the_return_does_not_block_the_render() {
         "the await was left on the render thread: {rust}"
     );
     assert!(has(&rust, "let Some(greeting)"), "got {rust}");
-    assert!(
-        has(&rust, "else { return Element::Empty; }"),
-        "got {rust}"
-    );
+    assert!(has(&rust, "else { return Element::Empty; }"), "got {rust}");
     assert!(has(&rust, "fetch()"), "the expression was lost: {rust}");
     // The future is built on the render thread and handed over to be
     // awaited elsewhere; the component itself stayed synchronous. With
@@ -530,10 +514,7 @@ fn an_awaited_value_keeps_the_type_it_was_written_with() {
     let source =
         "fn C() -> Element {\n    let name: String = ask().await;\n    return <p>{name}</p>;\n}";
     let rust = rewrite_one(source);
-    assert!(
-        has(&rust, "let Some(name): Option<String>"),
-        "got {rust}"
-    );
+    assert!(has(&rust, "let Some(name): Option<String>"), "got {rust}");
 }
 
 #[test]
@@ -542,10 +523,7 @@ fn an_awaited_expression_can_read_state() {
     // was written, so the read in it is rewritten like any other.
     let source = "let mut id = 0;\n\nfn C() -> Element {\n    let got = fetch(id).await;\n    return <p onClick={move |_| id += 1}>{got}</p>;\n}";
     let rust = rewrite_one(source);
-    assert!(
-        has(&rust, "fetch(id.get())"),
-        "the read was missed: {rust}"
-    );
+    assert!(has(&rust, "fetch(id.get())"), "the read was missed: {rust}");
     assert!(has(&rust, "rustx_engine::task::awaited("), "got {rust}");
 }
 
@@ -1101,10 +1079,7 @@ fn a_comment_before_a_read_leaves_it_a_read() {
     let rust = rewrite_one(&in_an_async_block(
         "        // how many are there\n        let how_many = rows.len();\n        seconds = how_many as u32;",
     ));
-    assert!(
-        !has(&rust, "rows.update"),
-        "a read became a write: {rust}"
-    );
+    assert!(!has(&rust, "rows.update"), "a read became a write: {rust}");
 }
 
 /// A cell read in the component's own body, between the declaration and
@@ -1237,11 +1212,7 @@ fn a_page_value_read_in_a_handler_and_on_the_screen_is_read_once_in_each() {
     let source = "let mut n: usize = 0;\n\nfn C() -> Element {\n    return <button onClick={move |_| { show(n); }}>{n}</button>;\n}\n\nfn show(_n: usize) {}\n";
     let rust = rewrite_one(source);
     assert_eq!(count(&rust, "n . get ()"), 2, "got {rust}");
-    assert_eq!(
-        count(&rust, "let n = n . clone ()"),
-        1,
-        "got {rust}"
-    );
+    assert_eq!(count(&rust, "let n = n . clone ()"), 1, "got {rust}");
 }
 
 #[test]
@@ -1402,12 +1373,20 @@ fn an_assignment_that_reads_the_value_it_writes_reads_a_snapshot_taken_before() 
 /// Whether `piece` is in `rust`, spacing aside: Rust between braces is
 /// copied as written, and what the compiler adds prints as tokens.
 fn has(rust: &str, piece: &str) -> bool {
-    let squash = |text: &str| text.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let squash = |text: &str| {
+        text.chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+    };
     squash(rust).contains(&squash(piece))
 }
 
 /// How many times `piece` is in `rust`, spacing aside.
 fn count(rust: &str, piece: &str) -> usize {
-    let squash = |text: &str| text.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let squash = |text: &str| {
+        text.chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+    };
     squash(rust).matches(&squash(piece)).count()
 }

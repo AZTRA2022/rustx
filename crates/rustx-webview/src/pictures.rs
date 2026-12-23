@@ -68,7 +68,12 @@ pub fn name_of(src: &str) -> Option<&str> {
 
 /// Show these pixels wherever `name` is shown, from any thread. Returns
 /// the publication's generation. `rgba` is four bytes a pixel.
-pub fn publish_rgba(name: &str, width: u32, height: u32, rgba: Arc<Vec<u8>>) -> Result<u64, OsError> {
+pub fn publish_rgba(
+    name: &str,
+    width: u32,
+    height: u32,
+    rgba: Arc<Vec<u8>>,
+) -> Result<u64, OsError> {
     let wanted = width as usize * height as usize * 4;
     if width == 0 || height == 0 || rgba.len() != wanted {
         return Err(OsError::Failed(format!(
@@ -79,7 +84,12 @@ pub fn publish_rgba(name: &str, width: u32, height: u32, rgba: Arc<Vec<u8>>) -> 
     let generation = with(|slots| {
         let slot = slots.entry(name.to_string()).or_default();
         slot.generation += 1;
-        slot.latest = Some(Picture { width, height, rgba, generation: slot.generation });
+        slot.latest = Some(Picture {
+            width,
+            height,
+            rgba,
+            generation: slot.generation,
+        });
         slot.generation
     });
     crate::host::wake();

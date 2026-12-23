@@ -163,7 +163,9 @@ const MAX_EDITS: usize = 400;
 /// the whole window changed.
 #[cfg(test)]
 pub(crate) fn changed(old: &Scene, new: &Scene, width: f64, height: f64) -> Option<Rect> {
-    changed_parts(old, new, width, height)?.into_iter().reduce(|x, y| x.union(y))
+    changed_parts(old, new, width, height)?
+        .into_iter()
+        .reduce(|x, y| x.union(y))
 }
 
 /// Most parts a frame paints apart: each costs a cull and a raster call.
@@ -172,7 +174,12 @@ const MAX_PARTS: usize = 6;
 /// What [`changed`] says, as up to [`MAX_PARTS`] rectangles: a change in the
 /// sidebar and one in the middle of the window are painted apart, not as the
 /// one rectangle that spans both (which was past [`FULL_SHARE`]).
-pub(crate) fn changed_parts(old: &Scene, new: &Scene, width: f64, height: f64) -> Option<Vec<Rect>> {
+pub(crate) fn changed_parts(
+    old: &Scene,
+    new: &Scene,
+    width: f64,
+    height: f64,
+) -> Option<Vec<Rect>> {
     let (a, b) = (&old.commands, &new.commands);
     let mut start = 0;
     while start < a.len() && start < b.len() && a[start] == b[start] {
@@ -198,7 +205,11 @@ pub(crate) fn changed_parts(old: &Scene, new: &Scene, width: f64, height: f64) -
     if crate::render::frame_log() {
         log_large(ma, mb, a.len(), b.len(), width * height);
     }
-    let reach = if a.iter().chain(b).any(has_filter) { FILTER_REACH } else { 0.0 };
+    let reach = if a.iter().chain(b).any(has_filter) {
+        FILTER_REACH
+    } else {
+        0.0
+    };
     let mut parts: Vec<Rect> = area?
         .into_iter()
         .map(|r| r.inflate(reach, reach).intersect(window))
@@ -1009,7 +1020,9 @@ impl Painter {
             Some(previous) => changed_parts(previous, &scene, w, h),
             None => Some(vec![window]),
         };
-        let changed = parts.as_ref().and_then(|p| p.iter().copied().reduce(|x, y| x.union(y)));
+        let changed = parts
+            .as_ref()
+            .and_then(|p| p.iter().copied().reduce(|x, y| x.union(y)));
         // A buffer two frames old also lacks what changed the frame before.
         let area = match (age, parts, self.last) {
             (_, None, _) if age == 1 => {
@@ -1026,9 +1039,8 @@ impl Painter {
             _ => None,
         };
         self.last = changed;
-        let part = area.filter(|p| {
-            p.iter().map(Rect::area).sum::<f64>() < window.area() * FULL_SHARE
-        });
+        let part =
+            area.filter(|p| p.iter().map(Rect::area).sum::<f64>() < window.area() * FULL_SHARE);
         match part {
             Some(parts) => {
                 self.region.clear();
@@ -1052,7 +1064,8 @@ impl Painter {
 
 /// Whether the window is see-through (`Config::transparent`): no white
 /// is laid under the page.
-pub(crate) static SEE_THROUGH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(crate) static SEE_THROUGH: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// A recording to paint into: the window's white, then the page.
 pub(crate) fn record(width: u32, height: u32, draw: impl FnOnce(&mut Scene)) -> Scene {
@@ -1275,7 +1288,9 @@ mod tests {
     fn anchored_pairs_are_equal_and_in_order() {
         let mut seed = 7u64;
         let mut next = |n: u64| {
-            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             (seed >> 33) % n
         };
         let list = |next: &mut dyn FnMut(u64) -> u64| {
@@ -1293,7 +1308,8 @@ mod tests {
             let at = next(b.commands.len() as u64) as usize;
             b.commands.remove(at);
         }
-        b.commands.extend(list(&mut next).commands.into_iter().take(500));
+        b.commands
+            .extend(list(&mut next).commands.into_iter().take(500));
         let pairs = anchored_pairs(&a.commands, &b.commands, 0);
         assert!(pairs.len() > 500, "anchors found: {}", pairs.len());
         for w in pairs.windows(2) {
@@ -1319,7 +1335,11 @@ mod tests {
     fn two_far_changes_are_painted_apart() {
         let scene = |dark: bool| {
             record(400, 300, |s| {
-                let c = if dark { peniko::Color::BLACK } else { peniko::Color::WHITE };
+                let c = if dark {
+                    peniko::Color::BLACK
+                } else {
+                    peniko::Color::WHITE
+                };
                 fill(s, Rect::new(0.0, 0.0, 100.0, 300.0), c);
                 fill(s, Rect::new(300.0, 0.0, 400.0, 300.0), c);
             })
@@ -1330,7 +1350,10 @@ mod tests {
         let mut whole = vec![0u8; 400 * 300 * 4];
         painter.paint(scene(false), 400, 300, 0, &mut whole);
         let painted = painter.paint(scene(true), 400, 300, 1, &mut whole);
-        assert!(matches!(&painted, Painted::Part(p) if p.len() == 2), "half the window, apart");
+        assert!(
+            matches!(&painted, Painted::Part(p) if p.len() == 2),
+            "half the window, apart"
+        );
         for (r, pixels) in painter.parts(&painted) {
             let (x0, y0, rw) = (r.x0 as usize, r.y0 as usize, r.width() as usize);
             for (row, line) in pixels.chunks_exact(rw * 4).enumerate() {
@@ -1347,7 +1370,11 @@ mod tests {
     fn many_changes_inside_a_wide_clip_damage_only_what_they_draw() {
         let scene = |shift: f64| {
             record(400, 300, |s| {
-                s.push_clip_layer(peniko::Fill::NonZero, Affine::IDENTITY, &Rect::new(-1e5, 0.0, 200.0, 1e5));
+                s.push_clip_layer(
+                    peniko::Fill::NonZero,
+                    Affine::IDENTITY,
+                    &Rect::new(-1e5, 0.0, 200.0, 1e5),
+                );
                 for i in 0..(MAX_EDITS + 50) {
                     let x = 10.0 + (i % 50) as f64 + shift;
                     fill(s, Rect::new(x, 10.0, x + 1.0, 20.0), peniko::Color::BLACK);
@@ -1502,7 +1529,9 @@ mod tests {
             for y in 0..64 {
                 for x in 0..64 {
                     let inside = area.as_ref().is_some_and(|parts| {
-                        parts.iter().any(|r| r.contains(kurbo::Point::new(x as f64 + 0.5, y as f64 + 0.5)))
+                        parts
+                            .iter()
+                            .any(|r| r.contains(kurbo::Point::new(x as f64 + 0.5, y as f64 + 0.5)))
                     });
                     let at = (y * 64 + x) * 4;
                     assert!(

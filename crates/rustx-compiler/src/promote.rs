@@ -1714,7 +1714,8 @@ fn code_spans(source: &str, body: Span, regions: &[Span]) -> Vec<Span> {
         // its tag and attribute names are not the page's names, so that
         // markup is skipped the same way, down to its own braces.
         for braced in braced_spans(source, *region) {
-            let inner = crate::scan::find_jsx_range(source, braced.start, braced.end).unwrap_or_default();
+            let inner =
+                crate::scan::find_jsx_range(source, braced.start, braced.end).unwrap_or_default();
             spans.extend(code_spans(source, braced, &inner));
         }
         cursor = region.end;

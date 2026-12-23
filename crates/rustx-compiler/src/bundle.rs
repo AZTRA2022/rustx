@@ -786,10 +786,16 @@ fn bundle_is_current(app: &Path, bundle: &Path) -> bool {
         let Ok(about) = std::fs::metadata(path) else {
             return;
         };
-        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or("");
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("");
         if about.is_dir() {
             // What esbuild never reads, and what is too large to walk.
-            if matches!(name, "node_modules" | "target" | ".rustx" | ".git" | "assets") {
+            if matches!(
+                name,
+                "node_modules" | "target" | ".rustx" | ".git" | "assets"
+            ) {
                 return;
             }
             if let Ok(entries) = std::fs::read_dir(path) {
@@ -816,7 +822,8 @@ fn bundle_is_current(app: &Path, bundle: &Path) -> bool {
         for input in metafile_inputs(&meta) {
             if input.starts_with("node_modules/") {
                 if let Ok(when) = std::fs::metadata(app.join(&input)).and_then(|a| a.modified()) {
-                    latest = Some(latest.map_or(when, |seen: std::time::SystemTime| seen.max(when)));
+                    latest =
+                        Some(latest.map_or(when, |seen: std::time::SystemTime| seen.max(when)));
                 }
             }
         }
@@ -834,7 +841,9 @@ fn bundle_is_current(app: &Path, bundle: &Path) -> bool {
 /// Only identical versions are merged; two versions are two libraries.
 fn duplicate_packages(app: &Path) -> Vec<(String, String)> {
     fn walk(dir: &Path, relative: &str, depth: usize, into: &mut Vec<(String, String, String)>) {
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
             if name.starts_with('.') {
@@ -860,7 +869,12 @@ fn duplicate_packages(app: &Path) -> Vec<(String, String)> {
             }
             // A copy npm could not hoist sits in its dependent's own folder.
             if depth < 4 && path.join("node_modules").is_dir() {
-                walk(&path.join("node_modules"), &format!("{here}/node_modules"), depth + 1, into);
+                walk(
+                    &path.join("node_modules"),
+                    &format!("{here}/node_modules"),
+                    depth + 1,
+                    into,
+                );
             }
         }
     }
@@ -870,7 +884,9 @@ fn duplicate_packages(app: &Path) -> Vec<(String, String)> {
     found.sort_by_key(|(_, _, path)| (path.matches("/node_modules").count(), path.len()));
     let mut aliases: Vec<(String, String)> = Vec::new();
     for (i, (name, version, path)) in found.iter().enumerate() {
-        let twin = found[i + 1..].iter().any(|(n, v, _)| n == name && v == version);
+        let twin = found[i + 1..]
+            .iter()
+            .any(|(n, v, _)| n == name && v == version);
         let first = !found[..i].iter().any(|(n, _, _)| n == name);
         if twin && first {
             aliases.push((name.clone(), path.clone()));
@@ -881,7 +897,10 @@ fn duplicate_packages(app: &Path) -> Vec<(String, String)> {
 
 fn aliases_json(aliases: &[(String, String)]) -> String {
     let quoted = |text: &str| format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""));
-    let pairs: Vec<String> = aliases.iter().map(|(n, p)| format!("{}:{}", quoted(n), quoted(p))).collect();
+    let pairs: Vec<String> = aliases
+        .iter()
+        .map(|(n, p)| format!("{}:{}", quoted(n), quoted(p)))
+        .collect();
     format!("{{{}}}", pairs.join(","))
 }
 
@@ -963,7 +982,12 @@ esbuild
 "#;
 
 fn run_esbuild(esbuild: &Path, entry: &Path, bundle: &Path, app: &Path) -> Result<(), String> {
-    if app.join("node_modules").join("sass").join("package.json").exists() {
+    if app
+        .join("node_modules")
+        .join("sass")
+        .join("package.json")
+        .exists()
+    {
         let script = entry.with_file_name("esbuild-sass.cjs");
         std::fs::write(&script, ESBUILD_WITH_SASS)
             .map_err(|error| format!("rustx could not write {}: {error}", script.display()))?;
@@ -1011,7 +1035,10 @@ fn run_esbuild(esbuild: &Path, entry: &Path, bundle: &Path, app: &Path) -> Resul
         // Every error: the default six hid the rest of a refused build.
         .arg("--log-limit=0")
         .arg(format!("--outfile={}", bundle.display()))
-        .arg(format!("--metafile={}", bundle.with_file_name("meta.json").display()))
+        .arg(format!(
+            "--metafile={}",
+            bundle.with_file_name("meta.json").display()
+        ))
         .args(
             duplicate_packages(app)
                 .into_iter()
@@ -1484,9 +1511,21 @@ mod tests {
             .unwrap();
         };
         package("node_modules/radix-ui", "radix-ui", "1.0.0");
-        package("node_modules/radix-ui/node_modules/@radix-ui/react-focus-scope", "@radix-ui/react-focus-scope", "1.3.5");
-        package("node_modules/@radix-ui/react-select", "@radix-ui/react-select", "2.0.0");
-        package("node_modules/@radix-ui/react-select/node_modules/@radix-ui/react-focus-scope", "@radix-ui/react-focus-scope", "1.3.5");
+        package(
+            "node_modules/radix-ui/node_modules/@radix-ui/react-focus-scope",
+            "@radix-ui/react-focus-scope",
+            "1.3.5",
+        );
+        package(
+            "node_modules/@radix-ui/react-select",
+            "@radix-ui/react-select",
+            "2.0.0",
+        );
+        package(
+            "node_modules/@radix-ui/react-select/node_modules/@radix-ui/react-focus-scope",
+            "@radix-ui/react-focus-scope",
+            "1.3.5",
+        );
         package("node_modules/a/node_modules/b", "b", "1.0.0");
         package("node_modules/c/node_modules/b", "b", "2.0.0");
         let found = duplicate_packages(&app);

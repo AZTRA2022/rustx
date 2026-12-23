@@ -9,7 +9,10 @@ use std::collections::HashMap;
 
 use anyrender::{AntiAliasing, NonUniformRoundedRect, NonUniformRoundedRectRadii, PaintScene};
 use kurbo::{Affine, BezPath, Rect, RoundedRect, Stroke, Vec2};
-use parley::{Alignment, AlignmentOptions, FontContext, FontFamily, FontStyle, FontWeight, LayoutContext, LineHeight, PositionedLayoutItem, StyleProperty};
+use parley::{
+    Alignment, AlignmentOptions, FontContext, FontFamily, FontStyle, FontWeight, LayoutContext,
+    LineHeight, PositionedLayoutItem, StyleProperty,
+};
 use peniko::{Color, Fill};
 use taffy::prelude::*;
 
@@ -26,7 +29,10 @@ pub struct Ink {
 
 impl Default for Ink {
     fn default() -> Self {
-        Self { color: Color::BLACK, node: 0 }
+        Self {
+            color: Color::BLACK,
+            node: 0,
+        }
     }
 }
 
@@ -40,14 +46,24 @@ struct Run {
 
 /// What a Taffy leaf holds.
 enum Leaf {
-    Text { runs: Vec<Run>, align: Align, nowrap: bool },
-    Field { runs: Vec<Run>, multiline: bool },
+    Text {
+        runs: Vec<Run>,
+        align: Align,
+        nowrap: bool,
+    },
+    Field {
+        runs: Vec<Run>,
+        multiline: bool,
+    },
     Svg,
     Check,
     /// An image, with its size in pixels when it could be read.
     Image(Option<(f32, f32)>),
     /// A rich text editor (`<rx-editor>`), its document in `View::rich`.
-    Rich { node: Id, base: Inherited },
+    Rich {
+        node: Id,
+        base: Inherited,
+    },
 }
 
 /// The field being typed in, and where its caret is.
@@ -183,15 +199,25 @@ pub fn decode_image(bytes: &[u8]) -> Option<peniko::ImageData> {
         buf.truncate(info.buffer_size());
         let rgba: Vec<u8> = match info.color_type {
             png::ColorType::Rgba => buf,
-            png::ColorType::Rgb => buf.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
-            png::ColorType::GrayscaleAlpha => buf.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+            png::ColorType::Rgb => buf
+                .chunks_exact(3)
+                .flat_map(|p| [p[0], p[1], p[2], 255])
+                .collect(),
+            png::ColorType::GrayscaleAlpha => buf
+                .chunks_exact(2)
+                .flat_map(|p| [p[0], p[0], p[0], p[1]])
+                .collect(),
             png::ColorType::Grayscale => buf.iter().flat_map(|&g| [g, g, g, 255]).collect(),
             png::ColorType::Indexed => return None,
         };
         (info.width, info.height, rgba)
     } else if bytes.starts_with(&[0xFF, 0xD8]) {
-        let options = zune_core::options::DecoderOptions::default().jpeg_set_out_colorspace(zune_core::colorspace::ColorSpace::RGBA);
-        let mut decoder = zune_jpeg::JpegDecoder::new_with_options(zune_core::bytestream::ZCursor::new(bytes), options);
+        let options = zune_core::options::DecoderOptions::default()
+            .jpeg_set_out_colorspace(zune_core::colorspace::ColorSpace::RGBA);
+        let mut decoder = zune_jpeg::JpegDecoder::new_with_options(
+            zune_core::bytestream::ZCursor::new(bytes),
+            options,
+        );
         let rgba = decoder.decode().ok()?;
         let (w, h) = decoder.dimensions()?;
         (w as u32, h as u32, rgba)
@@ -216,7 +242,13 @@ impl Default for View {
 /// The user-agent sheet's rules that are not element defaults in `style`.
 const UA: &str = "body{margin:8px} html{color:var(--rx-fg,#000)}";
 
-fn text_layout(fonts: &mut FontContext, layouts: &mut LayoutContext<Ink>, runs: &[Run], width: Option<f32>, align: Align) -> parley::Layout<Ink> {
+fn text_layout(
+    fonts: &mut FontContext,
+    layouts: &mut LayoutContext<Ink>,
+    runs: &[Run],
+    width: Option<f32>,
+    align: Align,
+) -> parley::Layout<Ink> {
     let text: String = runs.iter().map(|r| r.text.as_str()).collect();
     let mut b = layouts.ranged_builder(fonts, &text, 1.0, true);
     if let Some(r) = runs.first() {
@@ -243,7 +275,21 @@ fn shape_key(runs: &[Run]) -> String {
         let _ = write!(
             k,
             "{}\u{1}{}|{:?}|{}|{}|{}|{:?}|{}|{}|{}|{}|{}|{}|{}|{}\u{2}",
-            r.text, r.node, s.color, s.font_size, s.font_weight, s.font_family, s.line_height, s.letter_spacing, s.monospace, s.italic, s.underline, s.strike, s.invisible, s.tabular, s.upper
+            r.text,
+            r.node,
+            s.color,
+            s.font_size,
+            s.font_weight,
+            s.font_family,
+            s.line_height,
+            s.letter_spacing,
+            s.monospace,
+            s.italic,
+            s.underline,
+            s.strike,
+            s.invisible,
+            s.tabular,
+            s.upper
         );
     }
     k
@@ -257,13 +303,26 @@ fn to_parley(align: Align) -> Alignment {
     }
 }
 
-fn push_style(b: &mut parley::RangedBuilder<'_, Ink>, s: &Inherited, node: Id, range: Option<std::ops::Range<usize>>) {
-    let family = if s.monospace { "ui-monospace, \"DejaVu Sans Mono\", monospace".to_string() } else { s.font_family.clone() };
+fn push_style(
+    b: &mut parley::RangedBuilder<'_, Ink>,
+    s: &Inherited,
+    node: Id,
+    range: Option<std::ops::Range<usize>>,
+) {
+    let family = if s.monospace {
+        "ui-monospace, \"DejaVu Sans Mono\", monospace".to_string()
+    } else {
+        s.font_family.clone()
+    };
     let props: [StyleProperty<'static, Ink>; 9] = [
         StyleProperty::FontFamily(FontFamily::Source(Cow::Owned(family))),
         StyleProperty::FontSize(s.font_size),
         StyleProperty::FontWeight(FontWeight::new(s.font_weight)),
-        StyleProperty::FontStyle(if s.italic { FontStyle::Italic } else { FontStyle::Normal }),
+        StyleProperty::FontStyle(if s.italic {
+            FontStyle::Italic
+        } else {
+            FontStyle::Normal
+        }),
         StyleProperty::LetterSpacing(s.letter_spacing),
         StyleProperty::LineHeight(match s.line_height {
             Lh::Px(h) => LineHeight::Absolute(h),
@@ -272,9 +331,20 @@ fn push_style(b: &mut parley::RangedBuilder<'_, Ink>, s: &Inherited, node: Id, r
         }),
         StyleProperty::Underline(s.underline),
         StyleProperty::Strikethrough(s.strike),
-        StyleProperty::Brush(Ink { color: if s.invisible { Color::TRANSPARENT } else { s.color }, node }),
+        StyleProperty::Brush(Ink {
+            color: if s.invisible {
+                Color::TRANSPARENT
+            } else {
+                s.color
+            },
+            node,
+        }),
     ];
-    let numerals: StyleProperty<'static, Ink> = StyleProperty::FontFeatures(if s.tabular { "\"tnum\" on".into() } else { "".into() });
+    let numerals: StyleProperty<'static, Ink> = StyleProperty::FontFeatures(if s.tabular {
+        "\"tnum\" on".into()
+    } else {
+        "".into()
+    });
     for p in props.into_iter().chain([numerals]) {
         match &range {
             Some(r) => b.push(p, r.clone()),
@@ -294,7 +364,9 @@ pub fn focusable(tree: &Tree, id: Id) -> bool {
         "textarea" | "select" | "button" | "rx-editor" => true,
         "a" => n.attr("href").is_some() || n.attr("tabindex").is_some(),
         // `tabindex="-1"` takes focus from a click or a script, not from Tab.
-        _ => n.attr("tabindex").is_some() || n.attr("contenteditable").is_some_and(|c| c != "false"),
+        _ => {
+            n.attr("tabindex").is_some() || n.attr("contenteditable").is_some_and(|c| c != "false")
+        }
     }
 }
 
@@ -306,7 +378,19 @@ pub fn editable(tree: &Tree, id: Id) -> bool {
     }
     match n.tag.as_str() {
         "textarea" => true,
-        "input" => !matches!(n.attr("type").unwrap_or("text"), "checkbox" | "radio" | "button" | "submit" | "reset" | "hidden" | "range" | "color" | "file" | "image"),
+        "input" => !matches!(
+            n.attr("type").unwrap_or("text"),
+            "checkbox"
+                | "radio"
+                | "button"
+                | "submit"
+                | "reset"
+                | "hidden"
+                | "range"
+                | "color"
+                | "file"
+                | "image"
+        ),
         _ => false,
     }
 }
@@ -398,7 +482,11 @@ impl View {
             let path = src.strip_prefix("file://").unwrap_or(src);
             let path = std::path::Path::new(path);
             // shortcut: no `data:` URLs and no network images; add both when an app needs them.
-            let file = if path.is_absolute() && path.exists() { path.to_path_buf() } else { self.root_dir.join(src.trim_start_matches('/')) };
+            let file = if path.is_absolute() && path.exists() {
+                path.to_path_buf()
+            } else {
+                self.root_dir.join(src.trim_start_matches('/'))
+            };
             let decoded = std::fs::read(file).ok().and_then(|b| decode_image(&b));
             self.images.insert(src.to_string(), decoded);
         }
@@ -415,7 +503,8 @@ impl View {
         let old = std::mem::take(&mut self.styles);
         self.restyle(tree);
         // The root's window size is the layout's, not the sheets'.
-        if let (Some(Some(o)), Some(Some(n))) = (old.get(tree.root), self.styles.get_mut(tree.root)) {
+        if let (Some(Some(o)), Some(Some(n))) = (old.get(tree.root), self.styles.get_mut(tree.root))
+        {
             n.layout = o.layout.clone();
             n.clip = o.clip;
             n.scroll = o.scroll;
@@ -454,20 +543,37 @@ impl View {
             if id == tree.root && !self.sheet.initial.is_empty() {
                 decls.push(&self.sheet.initial);
             }
-            self.sheet.matching(tree, id, &self.state, self.viewport.0, self.dark, &mut decls, &mut important);
+            self.sheet.matching(
+                tree,
+                id,
+                &self.state,
+                self.viewport.0,
+                self.dark,
+                &mut decls,
+                &mut important,
+            );
             if let Some(inline) = n.attr("style") {
                 decls.push(inline);
             }
             decls.append(&mut important);
             let mut c = style::compute(&n.tag, &decls, &parent, self.viewport);
-            if n.attr("hidden").is_some() || (n.tag == "input" && n.attr("type") == Some("hidden")) {
+            if n.attr("hidden").is_some() || (n.tag == "input" && n.attr("type") == Some("hidden"))
+            {
                 c.hidden = true;
             }
             if is_check(tree, id) {
-                c.layout.size = Size { width: length(13.0), height: length(13.0) };
+                c.layout.size = Size {
+                    width: length(13.0),
+                    height: length(13.0),
+                };
                 c.layout.padding = taffy::Rect::zero();
                 c.layout.border = taffy::Rect::zero();
-                c.layout.margin = taffy::Rect { left: length(4.0), right: length(3.0), top: length(3.0), bottom: length(3.0) };
+                c.layout.margin = taffy::Rect {
+                    left: length(4.0),
+                    right: length(3.0),
+                    top: length(3.0),
+                    bottom: length(3.0),
+                };
                 c.text.cursor = style::Cursor::Default;
                 c.background = None;
             }
@@ -503,9 +609,17 @@ impl View {
         }
         self.leaves.clear();
         self.fixed.clear();
-        let mut root_style = self.styles[tree.root].clone().unwrap_or_else(|| style::compute("html", &[], &Inherited::default(), size));
-        root_style.layout.size = Size { width: length(size.0), height: length(size.1) };
-        root_style.layout.overflow = taffy::Point { x: taffy::Overflow::Hidden, y: taffy::Overflow::Scroll };
+        let mut root_style = self.styles[tree.root]
+            .clone()
+            .unwrap_or_else(|| style::compute("html", &[], &Inherited::default(), size));
+        root_style.layout.size = Size {
+            width: length(size.0),
+            height: length(size.1),
+        };
+        root_style.layout.overflow = taffy::Point {
+            x: taffy::Overflow::Hidden,
+            y: taffy::Overflow::Scroll,
+        };
         root_style.layout.scrollbar_width = 0.0;
         root_style.clip = true;
         root_style.scroll = (false, true);
@@ -521,12 +635,29 @@ impl View {
             .style(tree.root)
             .and_then(|s| s.background)
             .or_else(|| self.style(body).and_then(|s| s.background))
-            .unwrap_or(if self.dark { Color::BLACK } else { Color::WHITE });
+            .unwrap_or(if self.dark {
+                Color::BLACK
+            } else {
+                Color::WHITE
+            });
         let t_build = t0.elapsed();
         self.texts.clear();
         self.texts.resize_with(self.leaves.len(), || None);
-        let (fonts, layouts, leaves, texts, keys, shaped, rich) = (&mut self.fonts, &mut self.layouts, &self.leaves, &mut self.texts, &self.keys, &mut self.shaped, &mut self.rich);
-        let mut shape = |fonts: &mut FontContext, layouts: &mut LayoutContext<Ink>, i: usize, runs: &[Run], width: Option<f32>, align: Align| match shaped.remove(&keys[i]) {
+        let (fonts, layouts, leaves, texts, keys, shaped, rich) = (
+            &mut self.fonts,
+            &mut self.layouts,
+            &self.leaves,
+            &mut self.texts,
+            &self.keys,
+            &mut self.shaped,
+            &mut self.rich,
+        );
+        let mut shape = |fonts: &mut FontContext,
+                         layouts: &mut LayoutContext<Ink>,
+                         i: usize,
+                         runs: &[Run],
+                         width: Option<f32>,
+                         align: Align| match shaped.remove(&keys[i]) {
             Some(mut l) => {
                 l.set_alignment(to_parley(align), AlignmentOptions::default());
                 l.break_all_lines(width);
@@ -536,74 +667,155 @@ impl View {
         };
         let _ = self.taffy.compute_layout_with_measure(
             root,
-            Size { width: AvailableSpace::Definite(size.0), height: AvailableSpace::Definite(size.1) },
+            Size {
+                width: AvailableSpace::Definite(size.0),
+                height: AvailableSpace::Definite(size.1),
+            },
             |input, _node, ctx, style| {
                 // Taffy's own leaf layout (padding, borders, min and max
                 // sizes, box-sizing); the measure is of the content alone.
-                let Some(&mut i) = ctx else { return taffy::compute_leaf_layout(input, style, |_, _| 0.0, |_, _| Size::ZERO) };
-                taffy::compute_leaf_layout(input, style, |_, _| 0.0, |known, available_space| {
-                let available = |a: AvailableSpace| match a {
-                    AvailableSpace::Definite(w) => Some(w),
-                    AvailableSpace::MinContent => Some(0.0),
-                    AvailableSpace::MaxContent => None,
+                let Some(&mut i) = ctx else {
+                    return taffy::compute_leaf_layout(input, style, |_, _| 0.0, |_, _| Size::ZERO);
                 };
-                let content = match &leaves[i] {
-                    // Taffy measures a leaf several times (min, max, the final
-                    // width): the text is shaped once, then only broken again.
-                    Leaf::Text { runs, align, nowrap } => {
-                        let width = if *nowrap { None } else { known.width.or(available(available_space.width)) };
-                        let l = match &mut texts[i] {
-                            Some((w, l)) => {
-                                if *w != width.unwrap_or(f32::INFINITY) {
-                                    l.set_alignment(to_parley(*align), AlignmentOptions::default());
-                                    l.break_all_lines(width);
-                                }
-                                l
-                            }
-                            None => &mut texts[i].insert((f32::NAN, shape(fonts, layouts, i, runs, width, *align))).1,
+                taffy::compute_leaf_layout(
+                    input,
+                    style,
+                    |_, _| 0.0,
+                    |known, available_space| {
+                        let available = |a: AvailableSpace| match a {
+                            AvailableSpace::Definite(w) => Some(w),
+                            AvailableSpace::MinContent => Some(0.0),
+                            AvailableSpace::MaxContent => None,
                         };
-                        let s = Size { width: l.width().ceil(), height: l.height().ceil() };
-                        texts[i].as_mut().unwrap().0 = width.unwrap_or(f32::INFINITY);
-                        s
-                    }
-                    Leaf::Field { runs, multiline } => {
-                        let line = runs.first().map_or(16.0, |r| r.style.line_px());
-                        let width = if *multiline { known.width } else { None };
-                        let l = match &mut texts[i] {
-                            Some((_, l)) => {
-                                l.set_alignment(to_parley(Align::Start), AlignmentOptions::default());
-                                l.break_all_lines(width);
-                                l
+                        let content = match &leaves[i] {
+                            // Taffy measures a leaf several times (min, max, the final
+                            // width): the text is shaped once, then only broken again.
+                            Leaf::Text {
+                                runs,
+                                align,
+                                nowrap,
+                            } => {
+                                let width = if *nowrap {
+                                    None
+                                } else {
+                                    known.width.or(available(available_space.width))
+                                };
+                                let l = match &mut texts[i] {
+                                    Some((w, l)) => {
+                                        if *w != width.unwrap_or(f32::INFINITY) {
+                                            l.set_alignment(
+                                                to_parley(*align),
+                                                AlignmentOptions::default(),
+                                            );
+                                            l.break_all_lines(width);
+                                        }
+                                        l
+                                    }
+                                    None => {
+                                        &mut texts[i]
+                                            .insert((
+                                                f32::NAN,
+                                                shape(fonts, layouts, i, runs, width, *align),
+                                            ))
+                                            .1
+                                    }
+                                };
+                                let s = Size {
+                                    width: l.width().ceil(),
+                                    height: l.height().ceil(),
+                                };
+                                texts[i].as_mut().unwrap().0 = width.unwrap_or(f32::INFINITY);
+                                s
                             }
-                            None => &mut texts[i].insert((f32::NAN, shape(fonts, layouts, i, runs, width, Align::Start))).1,
+                            Leaf::Field { runs, multiline } => {
+                                let line = runs.first().map_or(16.0, |r| r.style.line_px());
+                                let width = if *multiline { known.width } else { None };
+                                let l = match &mut texts[i] {
+                                    Some((_, l)) => {
+                                        l.set_alignment(
+                                            to_parley(Align::Start),
+                                            AlignmentOptions::default(),
+                                        );
+                                        l.break_all_lines(width);
+                                        l
+                                    }
+                                    None => {
+                                        &mut texts[i]
+                                            .insert((
+                                                f32::NAN,
+                                                shape(fonts, layouts, i, runs, width, Align::Start),
+                                            ))
+                                            .1
+                                    }
+                                };
+                                let s = Size {
+                                    width: 150.0,
+                                    height: if *multiline {
+                                        l.height().max(line * 2.0)
+                                    } else {
+                                        line.ceil()
+                                    },
+                                };
+                                s
+                            }
+                            Leaf::Svg => Size {
+                                width: 16.0,
+                                height: 16.0,
+                            },
+                            // One side given: the other keeps the image's proportions.
+                            Leaf::Image(Some((w, h))) => match (known.width, known.height) {
+                                (Some(kw), None) => Size {
+                                    width: kw,
+                                    height: kw * h / w.max(1.0),
+                                },
+                                (None, Some(kh)) => Size {
+                                    width: kh * w / h.max(1.0),
+                                    height: kh,
+                                },
+                                _ => Size {
+                                    width: *w,
+                                    height: *h,
+                                },
+                            },
+                            Leaf::Image(None) => Size {
+                                width: 0.0,
+                                height: 0.0,
+                            },
+                            Leaf::Check => Size {
+                                width: 13.0,
+                                height: 13.0,
+                            },
+                            Leaf::Rich { node, base } => {
+                                let width = known
+                                    .width
+                                    .or(available(available_space.width).filter(|w| *w > 0.0))
+                                    .unwrap_or(400.0);
+                                let height = rich
+                                    .get_mut(node)
+                                    .map_or(0.0, |r| r.layout(fonts, layouts, base, width))
+                                    as f32;
+                                Size { width, height }
+                            }
                         };
-                        let s = Size { width: 150.0, height: if *multiline { l.height().max(line * 2.0) } else { line.ceil() } };
-                        s
-                    }
-                    Leaf::Svg => Size { width: 16.0, height: 16.0 },
-                    // One side given: the other keeps the image's proportions.
-                    Leaf::Image(Some((w, h))) => match (known.width, known.height) {
-                        (Some(kw), None) => Size { width: kw, height: kw * h / w.max(1.0) },
-                        (None, Some(kh)) => Size { width: kh * w / h.max(1.0), height: kh },
-                        _ => Size { width: *w, height: *h },
+                        Size {
+                            width: known.width.unwrap_or(content.width),
+                            height: known.height.unwrap_or(content.height),
+                        }
                     },
-                    Leaf::Image(None) => Size { width: 0.0, height: 0.0 },
-                    Leaf::Check => Size { width: 13.0, height: 13.0 },
-                    Leaf::Rich { node, base } => {
-                        let width = known.width.or(available(available_space.width).filter(|w| *w > 0.0)).unwrap_or(400.0);
-                        let height = rich.get_mut(node).map_or(0.0, |r| r.layout(fonts, layouts, base, width)) as f32;
-                        Size { width, height }
-                    }
-                };
-                Size { width: known.width.unwrap_or(content.width), height: known.height.unwrap_or(content.height) }
-                })
+                )
             },
         );
         let t_flow = t0.elapsed();
         self.place(tree);
         if std::env::var_os("RUSTX_FRAME_LOG").is_some() {
             let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
-            eprintln!("rustx-view layout: style {:.2} build {:.2} flow {:.2} place {:.2} ms", ms(t_style), ms(t_build - t_style), ms(t_flow - t_build), ms(t0.elapsed() - t_flow));
+            eprintln!(
+                "rustx-view layout: style {:.2} build {:.2} flow {:.2} place {:.2} ms",
+                ms(t_style),
+                ms(t_build - t_style),
+                ms(t_flow - t_build),
+                ms(t0.elapsed() - t_flow)
+            );
         }
     }
 
@@ -613,7 +825,10 @@ impl View {
             _ => String::new(),
         });
         self.leaves.push(leaf);
-        let t = self.taffy.new_leaf_with_context(style, self.leaves.len() - 1).expect("taffy");
+        let t = self
+            .taffy
+            .new_leaf_with_context(style, self.leaves.len() - 1)
+            .expect("taffy");
         self.owners.insert(t, (node, anonymous));
         t
     }
@@ -626,7 +841,10 @@ impl View {
         match n.tag.as_str() {
             "svg" => return self.leaf(Leaf::Svg, with_attr_size(layout, n), node, false),
             "img" | "canvas" | "video" => {
-                let size = n.attr("src").map(str::to_string).and_then(|src| self.image(&src).map(|d| (d.width as f32, d.height as f32)));
+                let size = n
+                    .attr("src")
+                    .map(str::to_string)
+                    .and_then(|src| self.image(&src).map(|d| (d.width as f32, d.height as f32)));
                 return self.leaf(Leaf::Image(size), with_attr_size(layout, n), node, false);
             }
             "input" if is_check(tree, node) => return self.leaf(Leaf::Check, layout, node, false),
@@ -634,7 +852,10 @@ impl View {
                 // The page's `value`, read again only when the page changed
                 // it to something other than what the editor last sent.
                 let value = n.attr("value").unwrap_or("");
-                let r = self.rich.entry(node).or_insert_with(|| crate::rich::Rich::new(value));
+                let r = self
+                    .rich
+                    .entry(node)
+                    .or_insert_with(|| crate::rich::Rich::new(value));
                 if r.seen != value {
                     if r.html != value {
                         *r = crate::rich::Rich::new(value);
@@ -645,7 +866,13 @@ impl View {
                 return self.leaf(Leaf::Rich { node, base }, layout, node, false);
             }
             "input" | "textarea" => {
-                let value = n.attr("value").map(str::to_string).unwrap_or_else(|| if n.tag == "textarea" { tree.text_of(node) } else { String::new() });
+                let value = n.attr("value").map(str::to_string).unwrap_or_else(|| {
+                    if n.tag == "textarea" {
+                        tree.text_of(node)
+                    } else {
+                        String::new()
+                    }
+                });
                 let st = computed.text.clone();
                 let shown = if value.is_empty() {
                     n.attr("placeholder").unwrap_or("").to_string()
@@ -654,23 +881,53 @@ impl View {
                 } else {
                     value
                 };
-                let runs = vec![Run { text: shown, style: st, node }];
+                let runs = vec![Run {
+                    text: shown,
+                    style: st,
+                    node,
+                }];
                 let multiline = n.tag == "textarea";
                 return self.leaf(Leaf::Field { runs, multiline }, layout, node, false);
             }
             "select" => {
                 // The chosen option's label, and an arrow.
                 let value = n.attr("value").map(str::to_string);
-                let options: Vec<Id> = tree.descendants(node).into_iter().filter(|&o| tree.get(o).tag == "option").collect();
-                let value_of = |o: Id| tree.get(o).attr("value").map(str::to_string).unwrap_or_else(|| tree.text_of(o));
+                let options: Vec<Id> = tree
+                    .descendants(node)
+                    .into_iter()
+                    .filter(|&o| tree.get(o).tag == "option")
+                    .collect();
+                let value_of = |o: Id| {
+                    tree.get(o)
+                        .attr("value")
+                        .map(str::to_string)
+                        .unwrap_or_else(|| tree.text_of(o))
+                };
                 let chosen = options
                     .iter()
                     .find(|&&o| value.as_deref().is_some_and(|v| value_of(o) == v))
-                    .or_else(|| options.iter().find(|&&o| tree.get(o).attr("selected").is_some()))
+                    .or_else(|| {
+                        options
+                            .iter()
+                            .find(|&&o| tree.get(o).attr("selected").is_some())
+                    })
                     .or(options.first());
                 let label = chosen.map(|&o| tree.text_of(o)).unwrap_or_default();
-                let runs = vec![Run { text: format!("{label}  ▾"), style: computed.text.clone(), node }];
-                return self.leaf(Leaf::Text { runs, align: Align::Start, nowrap: true }, layout, node, false);
+                let runs = vec![Run {
+                    text: format!("{label}  ▾"),
+                    style: computed.text.clone(),
+                    node,
+                }];
+                return self.leaf(
+                    Leaf::Text {
+                        runs,
+                        align: Align::Start,
+                        nowrap: true,
+                    },
+                    layout,
+                    node,
+                    false,
+                );
             }
             _ => {}
         }
@@ -687,7 +944,16 @@ impl View {
                 self.owners.insert(t, (node, false));
                 return t;
             }
-            return self.leaf(Leaf::Text { runs, align, nowrap }, layout, node, false);
+            return self.leaf(
+                Leaf::Text {
+                    runs,
+                    align,
+                    nowrap,
+                },
+                layout,
+                node,
+                false,
+            );
         }
         let mut kids = Vec::new();
         let mut pending: Vec<Run> = Vec::new();
@@ -704,13 +970,20 @@ impl View {
             // In a flex or grid container every element is an item of its own.
             if is_text || (!container && self.flows(tree, c)) {
                 if is_text {
-                    pending.push(Run { text: tree.get(c).text.clone(), style: text.clone(), node });
+                    pending.push(Run {
+                        text: tree.get(c).text.clone(),
+                        style: text.clone(),
+                        node,
+                    });
                 } else {
                     self.collect_runs(tree, c, &mut pending);
                 }
                 continue;
             }
-            let atomic = !container && self.styles[c].as_ref().is_some_and(|s| s.atomic && !s.fixed && s.layout.position != Position::Absolute);
+            let atomic = !container
+                && self.styles[c].as_ref().is_some_and(|s| {
+                    s.atomic && !s.fixed && s.layout.position != Position::Absolute
+                });
             self.flush(&mut pending, &mut line, node, &text);
             if atomic {
                 let t = self.build(tree, c);
@@ -731,7 +1004,13 @@ impl View {
         self.close_line(&mut line, &mut line_has_box, &mut kids, node, &text);
         // `order` moves an item, keeping the others in document order.
         if container {
-            let order_of = |k: &NodeId| self.owners.get(k).filter(|(_, anon)| !anon).and_then(|(n, _)| self.styles[*n].as_ref()).map_or(0, |s| s.order);
+            let order_of = |k: &NodeId| {
+                self.owners
+                    .get(k)
+                    .filter(|(_, anon)| !anon)
+                    .and_then(|(n, _)| self.styles[*n].as_ref())
+                    .map_or(0, |s| s.order)
+            };
             if kids.iter().any(|k| order_of(k) != 0) {
                 kids.sort_by_key(order_of);
             }
@@ -755,7 +1034,14 @@ impl View {
 
     /// End a line: text alone stays one leaf; with inline blocks in it, the
     /// line is an anonymous row that wraps, its items on their baseline.
-    fn close_line(&mut self, line: &mut Vec<NodeId>, has_box: &mut bool, kids: &mut Vec<NodeId>, node: Id, text: &Inherited) {
+    fn close_line(
+        &mut self,
+        line: &mut Vec<NodeId>,
+        has_box: &mut bool,
+        kids: &mut Vec<NodeId>,
+        node: Id,
+        text: &Inherited,
+    ) {
         if !std::mem::take(has_box) {
             kids.append(line);
             return;
@@ -777,14 +1063,29 @@ impl View {
         kids.push(t);
     }
 
-    fn flush(&mut self, pending: &mut Vec<Run>, kids: &mut Vec<NodeId>, node: Id, text: &Inherited) {
+    fn flush(
+        &mut self,
+        pending: &mut Vec<Run>,
+        kids: &mut Vec<NodeId>,
+        node: Id,
+        text: &Inherited,
+    ) {
         collapse(pending);
         if pending.iter().all(|r| r.text.trim().is_empty()) {
             pending.clear();
             return;
         }
         let runs = std::mem::take(pending);
-        let t = self.leaf(Leaf::Text { runs, align: text.align, nowrap: text.nowrap }, Style::default(), node, true);
+        let t = self.leaf(
+            Leaf::Text {
+                runs,
+                align: text.align,
+                nowrap: text.nowrap,
+            },
+            Style::default(),
+            node,
+            true,
+        );
         kids.push(t);
     }
 
@@ -799,7 +1100,10 @@ impl View {
         s.inline
             && !s.fixed
             && s.layout.position != Position::Absolute
-            && !matches!(n.tag.as_str(), "svg" | "img" | "input" | "textarea" | "select" | "button")
+            && !matches!(
+                n.tag.as_str(),
+                "svg" | "img" | "input" | "textarea" | "select" | "button"
+            )
             && n.children.iter().all(|&c| self.flows(tree, c))
     }
 
@@ -807,13 +1111,21 @@ impl View {
         let n = tree.get(id);
         let Some(s) = self.style(id) else { return };
         if n.tag == "br" {
-            runs.push(Run { text: "\n".into(), style: s.text.clone(), node: id });
+            runs.push(Run {
+                text: "\n".into(),
+                style: s.text.clone(),
+                node: id,
+            });
             return;
         }
         for &c in &n.children {
             let child = tree.get(c);
             if child.is_text() {
-                runs.push(Run { text: child.text.clone(), style: s.text.clone(), node: id });
+                runs.push(Run {
+                    text: child.text.clone(),
+                    style: s.text.clone(),
+                    node: id,
+                });
             } else {
                 self.collect_runs(tree, c, runs);
             }
@@ -834,15 +1146,42 @@ impl View {
         let fixed: std::collections::HashSet<NodeId> = self.fixed.iter().copied().collect();
         // (taffy node, parent origin, clip, alpha, stacking order, transform, clip's transform)
         // (…, scroll chain, clip outside the scroll box, clip inside)
-        type Item = (NodeId, Vec2, f32, (i32, u8), Affine, Affine, usize, Option<Rect>, Option<Rect>);
+        type Item = (
+            NodeId,
+            Vec2,
+            f32,
+            (i32, u8),
+            Affine,
+            Affine,
+            usize,
+            Option<Rect>,
+            Option<Rect>,
+        );
         self.chains.clear();
-        let mut stack: Vec<Item> = vec![(root, Vec2::ZERO, 1.0, (0, 0), Affine::IDENTITY, Affine::IDENTITY, NO_CHAIN, None, None)];
+        let mut stack: Vec<Item> = vec![(
+            root,
+            Vec2::ZERO,
+            1.0,
+            (0, 0),
+            Affine::IDENTITY,
+            Affine::IDENTITY,
+            NO_CHAIN,
+            None,
+            None,
+        )];
         while let Some((t, origin, alpha, order, xf, clip_xf, chain, outer, inner)) = stack.pop() {
-            let Some(&(node, anonymous)) = self.owners.get(&t) else { continue };
-            let Some(s) = self.styles[node].as_ref() else { continue };
+            let Some(&(node, anonymous)) = self.owners.get(&t) else {
+                continue;
+            };
+            let Some(s) = self.styles[node].as_ref() else {
+                continue;
+            };
             let l = *self.taffy.layout(t).expect("laid out");
-            let (origin, xf, chain, outer, inner) =
-                if fixed.contains(&t) { (Vec2::ZERO, Affine::IDENTITY, NO_CHAIN, None, None) } else { (origin, xf, chain, outer, inner) };
+            let (origin, xf, chain, outer, inner) = if fixed.contains(&t) {
+                (Vec2::ZERO, Affine::IDENTITY, NO_CHAIN, None, None)
+            } else {
+                (origin, xf, chain, outer, inner)
+            };
             let x = origin.x + l.location.x as f64;
             let y = origin.y + l.location.y as f64;
             let rect = Rect::new(x, y, x + l.size.width as f64, y + l.size.height as f64);
@@ -855,14 +1194,17 @@ impl View {
                 let mut local = Affine::translate((c.x, c.y));
                 for op in &s.transform {
                     local *= match *op {
-                        Transform::Translate { x, y, x_pct, y_pct } => Affine::translate((x + x_pct * rect.width(), y + y_pct * rect.height())),
+                        Transform::Translate { x, y, x_pct, y_pct } => {
+                            Affine::translate((x + x_pct * rect.width(), y + y_pct * rect.height()))
+                        }
                         Transform::Scale(sx, sy) => Affine::scale_non_uniform(sx, sy),
                         Transform::Rotate(a) => Affine::rotate(a),
                     };
                 }
                 xf * local * Affine::translate((-c.x, -c.y))
             };
-            let positioned = s.fixed || s.layout.position == Position::Absolute || !s.transform.is_empty();
+            let positioned =
+                s.fixed || s.layout.position == Position::Absolute || !s.transform.is_empty();
             let order = if anonymous {
                 order
             } else if s.z_index != 0 {
@@ -880,19 +1222,39 @@ impl View {
             );
             let content = match self.taffy.get_node_context(t).copied() {
                 Some(i) => match &self.leaves[i] {
-                    Leaf::Text { runs, align, nowrap } => {
+                    Leaf::Text {
+                        runs,
+                        align,
+                        nowrap,
+                    } => {
                         let w = content_box.width() as f32;
-                        let fresh = self.texts[i].as_ref().is_some_and(|(at, _)| (*at - w).abs() <= 0.5 || (*nowrap && at.is_infinite()));
+                        let fresh = self.texts[i].as_ref().is_some_and(|(at, _)| {
+                            (*at - w).abs() <= 0.5 || (*nowrap && at.is_infinite())
+                        });
                         if !fresh {
                             let width = if *nowrap { None } else { Some(w + 0.5) };
                             match self.texts[i].as_mut() {
                                 // Shaped already: only broken again at this width.
                                 Some((at, layout)) => {
-                                    layout.set_alignment(to_parley(*align), AlignmentOptions::default());
+                                    layout.set_alignment(
+                                        to_parley(*align),
+                                        AlignmentOptions::default(),
+                                    );
                                     layout.break_all_lines(width);
                                     *at = w;
                                 }
-                                None => self.texts[i] = Some((w, text_layout(&mut self.fonts, &mut self.layouts, runs, width, *align))),
+                                None => {
+                                    self.texts[i] = Some((
+                                        w,
+                                        text_layout(
+                                            &mut self.fonts,
+                                            &mut self.layouts,
+                                            runs,
+                                            width,
+                                            *align,
+                                        ),
+                                    ))
+                                }
                             }
                         }
                         // Centered or right-aligned text is aligned in its box, not its widest line.
@@ -923,7 +1285,18 @@ impl View {
                                     layout.break_all_lines(Some(w));
                                     *at = w;
                                 }
-                                None => self.texts[i] = Some((w, text_layout(&mut self.fonts, &mut self.layouts, runs, Some(w), Align::Start))),
+                                None => {
+                                    self.texts[i] = Some((
+                                        w,
+                                        text_layout(
+                                            &mut self.fonts,
+                                            &mut self.layouts,
+                                            runs,
+                                            Some(w),
+                                            Align::Start,
+                                        ),
+                                    ))
+                                }
                             }
                         }
                         Content::Field(i, content_box)
@@ -950,7 +1323,12 @@ impl View {
                 let p = tree.get(parent);
                 let label = if p.tag == "ol" {
                     if !li_index.contains_key(&node) {
-                        for (i, &c) in p.children.iter().filter(|&&c| tree.get(c).tag == "li").enumerate() {
+                        for (i, &c) in p
+                            .children
+                            .iter()
+                            .filter(|&&c| tree.get(c).tag == "li")
+                            .enumerate()
+                        {
                             li_index.insert(c, i);
                         }
                     }
@@ -960,12 +1338,29 @@ impl View {
                 };
                 // The brush's node is the list's, so one `•` serves every item.
                 let t = &s.text;
-                let key = (label, parent, t.color.to_rgba8().to_u8_array(), t.font_size.to_bits(), t.font_weight.to_bits(), t.monospace);
+                let key = (
+                    label,
+                    parent,
+                    t.color.to_rgba8().to_u8_array(),
+                    t.font_size.to_bits(),
+                    t.font_weight.to_bits(),
+                    t.monospace,
+                );
                 let at = match self.marker_keys.get(&key) {
                     Some(&at) => at,
                     None => {
-                        let run = Run { text: key.0.clone(), style: s.text.clone(), node: parent };
-                        self.markers.push(text_layout(&mut self.fonts, &mut self.layouts, &[run], None, Align::Start));
+                        let run = Run {
+                            text: key.0.clone(),
+                            style: s.text.clone(),
+                            node: parent,
+                        };
+                        self.markers.push(text_layout(
+                            &mut self.fonts,
+                            &mut self.layouts,
+                            &[run],
+                            None,
+                            Align::Start,
+                        ));
                         self.marker_keys.insert(key, self.markers.len() - 1);
                         self.markers.len() - 1
                     }
@@ -976,26 +1371,54 @@ impl View {
             if let Content::Text(i, at) = content
                 && s.ellipsis
                 && s.text.nowrap
-                && self.texts[i].as_ref().is_some_and(|(_, l)| l.width() as f64 > at.width() + 0.5)
+                && self.texts[i]
+                    .as_ref()
+                    .is_some_and(|(_, l)| l.width() as f64 > at.width() + 0.5)
             {
                 self.ellipsize(i, at.width() as f32);
             }
-            let Some(s) = self.styles[node].as_ref() else { continue };
+            let Some(s) = self.styles[node].as_ref() else {
+                continue;
+            };
             // `overflow: hidden` on a box that is its own text clips that text too.
             let own_inner = if !anonymous && s.clip && matches!(content, Content::Text(..)) {
-                let own = Rect::new(x + l.border.left as f64, y + l.border.top as f64, rect.x1 - l.border.right as f64, rect.y1 - l.border.bottom as f64);
+                let own = Rect::new(
+                    x + l.border.left as f64,
+                    y + l.border.top as f64,
+                    rect.x1 - l.border.right as f64,
+                    rect.y1 - l.border.bottom as f64,
+                );
                 meet(inner, Some(own))
             } else {
                 inner
             };
             let clip = meet(outer, own_inner);
-            self.placed.push(Placed { node, rect, clip, alpha, content, anonymous, marker, xf, clip_xf, order, chain, clip_outer: outer, clip_inner: own_inner });
+            self.placed.push(Placed {
+                node,
+                rect,
+                clip,
+                alpha,
+                content,
+                anonymous,
+                marker,
+                xf,
+                clip_xf,
+                order,
+                chain,
+                clip_outer: outer,
+                clip_inner: own_inner,
+            });
             // What the children see: this box's clip and its scroll.
             let mut child_clip_xf = clip_xf;
             let mut child_origin = Vec2::new(x, y);
             let (mut child_chain, mut child_outer, mut child_inner) = (chain, outer, inner);
             if !anonymous && s.clip {
-                let pad = Rect::new(x + l.border.left as f64, y + l.border.top as f64, rect.x1 - l.border.right as f64, rect.y1 - l.border.bottom as f64);
+                let pad = Rect::new(
+                    x + l.border.left as f64,
+                    y + l.border.top as f64,
+                    rect.x1 - l.border.right as f64,
+                    rect.y1 - l.border.bottom as f64,
+                );
                 // Clips in two different transforms: the inner one is kept.
                 if clip_xf == xf {
                     child_inner = meet(inner, Some(pad));
@@ -1005,10 +1428,27 @@ impl View {
                 child_clip_xf = xf;
                 let (sx, sy) = s.scroll;
                 if sx || sy {
-                    let inner = Vec2::new((l.size.width - l.border.left - l.border.right) as f64, (l.size.height - l.border.top - l.border.bottom) as f64);
+                    let inner = Vec2::new(
+                        (l.size.width - l.border.left - l.border.right) as f64,
+                        (l.size.height - l.border.top - l.border.bottom) as f64,
+                    );
                     let max = Vec2::new(
-                        if sx { (l.scrollable_overflow_rect.right() as f64 + l.padding.right as f64 - inner.x - l.border.left as f64).max(0.0) } else { 0.0 },
-                        if sy { (l.scrollable_overflow_rect.bottom() as f64 + l.padding.bottom as f64 - inner.y - l.border.top as f64).max(0.0) } else { 0.0 },
+                        if sx {
+                            (l.scrollable_overflow_rect.right() as f64 + l.padding.right as f64
+                                - inner.x
+                                - l.border.left as f64)
+                                .max(0.0)
+                        } else {
+                            0.0
+                        },
+                        if sy {
+                            (l.scrollable_overflow_rect.bottom() as f64 + l.padding.bottom as f64
+                                - inner.y
+                                - l.border.top as f64)
+                                .max(0.0)
+                        } else {
+                            0.0
+                        },
                     );
                     self.scroll_max.insert(node, max);
                     let off = self.scroll.entry(node).or_insert(Vec2::ZERO);
@@ -1023,7 +1463,17 @@ impl View {
             }
             for i in (0..self.taffy.child_count(t)).rev() {
                 if let Ok(c) = self.taffy.child_at_index(t, i) {
-                    stack.push((c, child_origin, alpha, order, xf, child_clip_xf, child_chain, child_outer, child_inner));
+                    stack.push((
+                        c,
+                        child_origin,
+                        alpha,
+                        order,
+                        xf,
+                        child_clip_xf,
+                        child_chain,
+                        child_outer,
+                        child_inner,
+                    ));
                 }
             }
         }
@@ -1036,10 +1486,16 @@ impl View {
         let window = kurbo::Point::new(x, y);
         for placed in self.placed.iter().rev() {
             let p = placed.xf.inverse() * window;
-            if !placed.rect.contains(p) || placed.clip.is_some_and(|c| !c.contains(placed.clip_xf.inverse() * window)) {
+            if !placed.rect.contains(p)
+                || placed
+                    .clip
+                    .is_some_and(|c| !c.contains(placed.clip_xf.inverse() * window))
+            {
                 continue;
             }
-            let Some(s) = self.style(placed.node) else { continue };
+            let Some(s) = self.style(placed.node) else {
+                continue;
+            };
             if s.text.no_pointer || s.text.invisible {
                 continue;
             }
@@ -1051,9 +1507,15 @@ impl View {
                     let m = line.metrics();
                     for item in line.items() {
                         if let PositionedLayoutItem::GlyphRun(g) = item {
-                            let r = Rect::new(at.x0 + g.offset() as f64, at.y0 + m.block_min_coord as f64, at.x0 + (g.offset() + g.advance()) as f64, at.y0 + m.block_max_coord as f64);
+                            let r = Rect::new(
+                                at.x0 + g.offset() as f64,
+                                at.y0 + m.block_min_coord as f64,
+                                at.x0 + (g.offset() + g.advance()) as f64,
+                                at.y0 + m.block_max_coord as f64,
+                            );
                             let node = g.style().brush.node;
-                            if r.contains(p) && self.style(node).is_some_and(|s| !s.text.no_pointer) {
+                            if r.contains(p) && self.style(node).is_some_and(|s| !s.text.no_pointer)
+                            {
                                 return Some(node);
                             }
                         }
@@ -1067,11 +1529,26 @@ impl View {
 
     /// Cut leaf `i`'s single line to fit `width`, with an ellipsis.
     fn ellipsize(&mut self, i: usize, width: f32) {
-        let Leaf::Text { runs, align, .. } = &self.leaves[i] else { return };
+        let Leaf::Text { runs, align, .. } = &self.leaves[i] else {
+            return;
+        };
         let (mut runs, align) = (runs.clone(), *align);
-        let Some((_, layout)) = &self.texts[i] else { return };
-        let mark = Run { text: "…".into(), style: runs.last().map(|r| r.style.clone()).unwrap_or_default(), node: runs.last().map_or(0, |r| r.node) };
-        let mark_width = text_layout(&mut self.fonts, &mut self.layouts, std::slice::from_ref(&mark), None, Align::Start).width();
+        let Some((_, layout)) = &self.texts[i] else {
+            return;
+        };
+        let mark = Run {
+            text: "…".into(),
+            style: runs.last().map(|r| r.style.clone()).unwrap_or_default(),
+            node: runs.last().map_or(0, |r| r.node),
+        };
+        let mark_width = text_layout(
+            &mut self.fonts,
+            &mut self.layouts,
+            std::slice::from_ref(&mark),
+            None,
+            Align::Start,
+        )
+        .width();
         let cut = parley::Cursor::from_point(layout, (width - mark_width).max(0.0), 1.0).index();
         let mut at = 0;
         for r in runs.iter_mut() {
@@ -1103,18 +1580,26 @@ impl View {
 
     /// The element's border box, as last placed.
     pub fn rect_of(&self, id: Id) -> Option<Rect> {
-        self.placed.iter().find(|p| p.node == id && !p.anonymous).map(|p| p.rect)
+        self.placed
+            .iter()
+            .find(|p| p.node == id && !p.anonymous)
+            .map(|p| p.rect)
     }
 
     /// Where `id` is drawn in the window: its box through its transforms.
     pub fn window_rect_of(&self, id: Id) -> Option<Rect> {
-        self.placed.iter().find(|p| p.node == id && !p.anonymous).map(|p| p.xf.transform_rect_bbox(p.rect))
+        self.placed
+            .iter()
+            .find(|p| p.node == id && !p.anonymous)
+            .map(|p| p.xf.transform_rect_bbox(p.rect))
     }
 
     /// The text field's layout, if `id` is one: for the caret's position.
     fn field_layout(&self, id: Id) -> Option<(&parley::Layout<Ink>, Rect)> {
         let placed = self.placed.iter().find(|p| p.node == id)?;
-        let Content::Field(i, at) = placed.content else { return None };
+        let Content::Field(i, at) = placed.content else {
+            return None;
+        };
         self.texts[i].as_ref().map(|(_, l)| (l, at))
     }
 
@@ -1129,17 +1614,24 @@ impl View {
 
     /// Where `<rx-editor>` `id`'s content box starts, in the window.
     pub fn rich_origin(&self, id: Id) -> Option<(f64, f64)> {
-        self.placed.iter().find(|p| p.node == id).and_then(|p| match p.content {
-            Content::Rich(at) => Some((at.x0, at.y0)),
-            _ => None,
-        })
+        self.placed
+            .iter()
+            .find(|p| p.node == id)
+            .and_then(|p| match p.content {
+                Content::Rich(at) => Some((at.x0, at.y0)),
+                _ => None,
+            })
     }
 
     /// Lay `<rx-editor>` `id` out again after an edit; whether its height
     /// changed (the page around it then moves).
     pub fn rich_changed(&mut self, id: Id) -> bool {
-        let Some(base) = self.style(id).map(|s| s.text.clone()) else { return true };
-        let Some(r) = self.rich.get_mut(&id) else { return true };
+        let Some(base) = self.style(id).map(|s| s.text.clone()) else {
+            return true;
+        };
+        let Some(r) = self.rich.get_mut(&id) else {
+            return true;
+        };
         let before = r.height;
         let width = r.width();
         r.layout(&mut self.fonts, &mut self.layouts, &base, width);
@@ -1152,7 +1644,11 @@ impl View {
             return Some(0);
         }
         let (layout, at) = self.field_layout(id)?;
-        let shift = self.edit.as_ref().filter(|e| e.node == id).map_or(0.0, |e| e.shift);
+        let shift = self
+            .edit
+            .as_ref()
+            .filter(|e| e.node == id)
+            .map_or(0.0, |e| e.shift);
         let (ox, oy) = field_origin(layout, at);
         let c = parley::Cursor::from_point(layout, (x - ox + shift) as f32, (y - oy) as f32);
         Some(c.index().min(value.len()))
@@ -1160,12 +1656,18 @@ impl View {
 
     /// Keep the caret of the field being edited inside its box.
     pub fn follow_caret(&mut self, tree: &Tree) {
-        let Some(edit) = self.edit.clone() else { return };
+        let Some(edit) = self.edit.clone() else {
+            return;
+        };
         if tree.get(edit.node).attr("type") == Some("password") {
             return;
         }
-        let Some((layout, at)) = self.field_layout(edit.node) else { return };
-        let caret = parley::Cursor::from_byte_index(layout, edit.caret, parley::Affinity::Downstream).geometry(layout, 1.0);
+        let Some((layout, at)) = self.field_layout(edit.node) else {
+            return;
+        };
+        let caret =
+            parley::Cursor::from_byte_index(layout, edit.caret, parley::Affinity::Downstream)
+                .geometry(layout, 1.0);
         let width = at.width();
         let mut shift = edit.shift;
         if caret.x0 - shift > width - 2.0 {
@@ -1202,7 +1704,10 @@ impl View {
             if !self.in_chain(p.chain, scroller) {
                 continue;
             }
-            if self.chains[p.chain].0 != scroller || p.xf != Affine::IDENTITY || p.clip_xf != Affine::IDENTITY {
+            if self.chains[p.chain].0 != scroller
+                || p.xf != Affine::IDENTITY
+                || p.clip_xf != Affine::IDENTITY
+            {
                 return false;
             }
             moving.push(i);
@@ -1225,7 +1730,10 @@ impl View {
         loop {
             if let Some(max) = self.scroll_max.get(&id).copied() {
                 let off = self.scroll.entry(id).or_insert(Vec2::ZERO);
-                let next = Vec2::new((off.x + delta.x).clamp(0.0, max.x), (off.y + delta.y).clamp(0.0, max.y));
+                let next = Vec2::new(
+                    (off.x + delta.x).clamp(0.0, max.x),
+                    (off.y + delta.y).clamp(0.0, max.y),
+                );
                 if next != *off {
                     let moved = *off - next;
                     *off = next;
@@ -1246,7 +1754,9 @@ impl View {
         let e = self.edit.as_ref()?;
         let len = tree.get(e.node).attr("value").map_or(0, str::len);
         let (layout, _) = self.field_layout(e.node)?;
-        let g = parley::Cursor::from_byte_index(layout, e.caret.min(len), parley::Affinity::Downstream).geometry(layout, 1.0);
+        let g =
+            parley::Cursor::from_byte_index(layout, e.caret.min(len), parley::Affinity::Downstream)
+                .geometry(layout, 1.0);
         let y = (g.y0 + g.y1) / 2.0 + dir * g.height().max(1.0);
         if y < 0.0 {
             return Some(0);
@@ -1254,28 +1764,57 @@ impl View {
         if y > layout.height() as f64 {
             return Some(len);
         }
-        Some(parley::Cursor::from_point(layout, g.x0 as f32, y as f32).index().min(len))
+        Some(
+            parley::Cursor::from_point(layout, g.x0 as f32, y as f32)
+                .index()
+                .min(len),
+        )
     }
 
     /// Open `select`'s list under it (above it when there is no room).
     pub fn open_menu(&mut self, tree: &Tree, select: Id) -> bool {
-        let (Some(r), Some(s)) = (self.rect_of(select), self.style(select).cloned()) else { return false };
-        let options: Vec<Id> = tree.descendants(select).into_iter().filter(|&o| tree.get(o).tag == "option").collect();
+        let (Some(r), Some(s)) = (self.rect_of(select), self.style(select).cloned()) else {
+            return false;
+        };
+        let options: Vec<Id> = tree
+            .descendants(select)
+            .into_iter()
+            .filter(|&o| tree.get(o).tag == "option")
+            .collect();
         if options.is_empty() {
             return false;
         }
-        let value_of = |o: Id| tree.get(o).attr("value").map(str::to_string).unwrap_or_else(|| tree.text_of(o).trim().to_string());
+        let value_of = |o: Id| {
+            tree.get(o)
+                .attr("value")
+                .map(str::to_string)
+                .unwrap_or_else(|| tree.text_of(o).trim().to_string())
+        };
         let current = tree.get(select).attr("value").map(str::to_string);
         let chosen = options
             .iter()
             .position(|&o| current.as_deref().is_some_and(|v| value_of(o) == v))
-            .or_else(|| options.iter().position(|&o| tree.get(o).attr("selected").is_some()))
+            .or_else(|| {
+                options
+                    .iter()
+                    .position(|&o| tree.get(o).attr("selected").is_some())
+            })
             .or(Some(0));
         let labels: Vec<parley::Layout<Ink>> = options
             .iter()
             .map(|&o| {
-                let run = Run { text: tree.text_of(o).trim().to_string(), style: s.text.clone(), node: select };
-                text_layout(&mut self.fonts, &mut self.layouts, std::slice::from_ref(&run), None, Align::Start)
+                let run = Run {
+                    text: tree.text_of(o).trim().to_string(),
+                    style: s.text.clone(),
+                    node: select,
+                };
+                text_layout(
+                    &mut self.fonts,
+                    &mut self.layouts,
+                    std::slice::from_ref(&run),
+                    None,
+                    Align::Start,
+                )
             })
             .collect();
         let row = (s.text.line_px() as f64 + 10.0).max(26.0);
@@ -1283,10 +1822,26 @@ impl View {
         let (vw, vh) = (self.viewport.0 as f64, self.viewport.1 as f64);
         let width = r.width().max(widest + 36.0).min(vw - 8.0);
         let height = (row * options.len() as f64 + 8.0).min(vh - 16.0);
-        let y = if r.y1 + 2.0 + height <= vh { r.y1 + 2.0 } else { (r.y0 - 2.0 - height).max(8.0) };
+        let y = if r.y1 + 2.0 + height <= vh {
+            r.y1 + 2.0
+        } else {
+            (r.y0 - 2.0 - height).max(8.0)
+        };
         let x = r.x0.min(vw - width - 4.0).max(4.0);
-        let options = options.iter().map(|&o| (value_of(o), tree.get(o).attr("disabled").is_some())).collect();
-        self.menu = Some(Menu { select, options, labels, rect: Rect::new(x, y, x + width, y + height), row, hover: chosen, chosen, scroll: 0.0 });
+        let options = options
+            .iter()
+            .map(|&o| (value_of(o), tree.get(o).attr("disabled").is_some()))
+            .collect();
+        self.menu = Some(Menu {
+            select,
+            options,
+            labels,
+            rect: Rect::new(x, y, x + width, y + height),
+            row,
+            hover: chosen,
+            chosen,
+            scroll: 0.0,
+        });
         if let Some(m) = self.menu.as_mut() {
             m.reveal(m.chosen.unwrap_or(0));
         }
@@ -1296,14 +1851,40 @@ impl View {
     fn paint_menu(&self, scene: &mut impl PaintScene, base: Affine) {
         let Some(m) = &self.menu else { return };
         let s = self.style(m.select);
-        let bg = s.and_then(|s| s.background).filter(|c| c.components[3] > 0.5).unwrap_or(self.background);
+        let bg = s
+            .and_then(|s| s.background)
+            .filter(|c| c.components[3] > 0.5)
+            .unwrap_or(self.background);
         let fg = s.map_or(Color::BLACK, |s| s.text.color);
         let shape = RoundedRect::from_rect(m.rect, 8.0);
         let corner = Vec2::new(8.0, 8.0);
-        let shadow = NonUniformRoundedRect::new(m.rect, NonUniformRoundedRectRadii { top_left: corner, top_right: corner, bottom_right: corner, bottom_left: corner });
-        scene.draw_box_shadow(base, &shadow, Vec2::new(0.0, 6.0), 0.0, 9.0, Color::from_rgba8(0, 0, 0, 90), anyrender::BoxShadowKind::Outset);
+        let shadow = NonUniformRoundedRect::new(
+            m.rect,
+            NonUniformRoundedRectRadii {
+                top_left: corner,
+                top_right: corner,
+                bottom_right: corner,
+                bottom_left: corner,
+            },
+        );
+        scene.draw_box_shadow(
+            base,
+            &shadow,
+            Vec2::new(0.0, 6.0),
+            0.0,
+            9.0,
+            Color::from_rgba8(0, 0, 0, 90),
+            anyrender::BoxShadowKind::Outset,
+        );
         scene.fill(Fill::NonZero, base, bg, None, &shape, AntiAliasing::Enabled);
-        scene.stroke(&Stroke::new(1.0), base, fg.multiply_alpha(0.15), None, &shape, AntiAliasing::Enabled);
+        scene.stroke(
+            &Stroke::new(1.0),
+            base,
+            fg.multiply_alpha(0.15),
+            None,
+            &shape,
+            AntiAliasing::Enabled,
+        );
         scene.push_clip_layer(Fill::NonZero, base, &shape);
         for (i, label) in m.labels.iter().enumerate() {
             let y = m.rect.y0 + 4.0 + i as f64 * m.row - m.scroll;
@@ -1312,7 +1893,14 @@ impl View {
             }
             let row = Rect::new(m.rect.x0 + 4.0, y, m.rect.x1 - 4.0, y + m.row);
             if m.hover == Some(i) {
-                scene.fill(Fill::NonZero, base, fg.multiply_alpha(0.12), None, &RoundedRect::from_rect(row, 5.0), AntiAliasing::Enabled);
+                scene.fill(
+                    Fill::NonZero,
+                    base,
+                    fg.multiply_alpha(0.12),
+                    None,
+                    &RoundedRect::from_rect(row, 5.0),
+                    AntiAliasing::Enabled,
+                );
             }
             if m.chosen == Some(i) {
                 let c = kurbo::Point::new(row.x0 + 12.0, row.center().y);
@@ -1320,24 +1908,49 @@ impl View {
                 tick.move_to((c.x - 4.0, c.y));
                 tick.line_to((c.x - 1.0, c.y + 3.0));
                 tick.line_to((c.x + 4.0, c.y - 3.5));
-                scene.stroke(&Stroke::new(1.6), base, fg, None, &tick, AntiAliasing::Enabled);
+                scene.stroke(
+                    &Stroke::new(1.6),
+                    base,
+                    fg,
+                    None,
+                    &tick,
+                    AntiAliasing::Enabled,
+                );
             }
             let fade = if m.options[i].1 { 0.4 } else { 1.0 };
             let top = row.y0 + (m.row - label.height() as f64) / 2.0;
-            draw_text(scene, label, base * Affine::translate((row.x0 + 24.0, top)), 1.0, self, fade);
+            draw_text(
+                scene,
+                label,
+                base * Affine::translate((row.x0 + 24.0, top)),
+                1.0,
+                self,
+                fade,
+            );
         }
         scene.pop_layer();
     }
 
     pub fn paint(&self, tree: &Tree, scene: &mut impl PaintScene, base: Affine) {
         let (w, h) = (self.viewport.0 as f64, self.viewport.1 as f64);
-        scene.fill(Fill::NonZero, base, self.background, None, &Rect::new(0.0, 0.0, w, h), AntiAliasing::Enabled);
+        scene.fill(
+            Fill::NonZero,
+            base,
+            self.background,
+            None,
+            &Rect::new(0.0, 0.0, w, h),
+            AntiAliasing::Enabled,
+        );
         let window = Rect::new(0.0, 0.0, w, h);
         let mut current_clip: Option<(Rect, Affine)> = None;
         for p in &self.placed {
-            let Some(s) = self.style(p.node) else { continue };
+            let Some(s) = self.style(p.node) else {
+                continue;
+            };
             // Outside the window or its clip: nothing to draw.
-            let visible = p.clip.map_or(window, |c| p.clip_xf.transform_rect_bbox(c).intersect(window));
+            let visible = p.clip.map_or(window, |c| {
+                p.clip_xf.transform_rect_bbox(c).intersect(window)
+            });
             let mut ink = p.rect.inflate(30.0, 30.0);
             if let Some(m) = p.marker.and_then(|m| self.markers.get(m)) {
                 // The list marker hangs left of the box.
@@ -1368,7 +1981,14 @@ impl View {
             match p.content {
                 Content::Text(i, at) => {
                     if let Some((_, layout)) = &self.texts[i] {
-                        draw_text(scene, layout, base * Affine::translate((at.x0, at.y0)), alpha, self, 1.0);
+                        draw_text(
+                            scene,
+                            layout,
+                            base * Affine::translate((at.x0, at.y0)),
+                            alpha,
+                            self,
+                            1.0,
+                        );
                     }
                 }
                 Content::Field(i, at) => {
@@ -1377,9 +1997,16 @@ impl View {
                     }
                 }
                 Content::Svg => draw_svg(scene, tree, p.node, p.rect, s, base, alpha),
-                Content::Check => draw_check(scene, tree, p.node, p.rect, base, alpha, s.text.accent),
+                Content::Check => {
+                    draw_check(scene, tree, p.node, p.rect, base, alpha, s.text.accent)
+                }
                 Content::Image => {
-                    if let Some(img) = tree.get(p.node).attr("src").and_then(|src| self.images.get(src)).and_then(Option::as_ref) {
+                    if let Some(img) = tree
+                        .get(p.node)
+                        .attr("src")
+                        .and_then(|src| self.images.get(src))
+                        .and_then(Option::as_ref)
+                    {
                         draw_image(scene, base, img, p.rect, s, alpha);
                     }
                 }
@@ -1387,9 +2014,18 @@ impl View {
                     if let Some(r) = self.rich.get(&p.node) {
                         let focused = self.state.focus == Some(p.node);
                         scene.push_clip_layer(Fill::NonZero, base, &p.rect);
-                        let window = Rect::new(0.0, 0.0, self.viewport.0 as f64, self.viewport.1 as f64);
+                        let window =
+                            Rect::new(0.0, 0.0, self.viewport.0 as f64, self.viewport.1 as f64);
                         let visible = base.transform_rect_bbox(p.rect).intersect(window);
-                        r.paint(scene, base * Affine::translate((at.x0, at.y0)), visible, &s.text, focused, self.caret_on, self);
+                        r.paint(
+                            scene,
+                            base * Affine::translate((at.x0, at.y0)),
+                            visible,
+                            &s.text,
+                            focused,
+                            self.caret_on,
+                            self,
+                        );
                         scene.pop_layer();
                     }
                 }
@@ -1401,18 +2037,33 @@ impl View {
                     Content::Text(_, at) => at.y0,
                     _ => p.rect.y0 + s.border_width(0),
                 };
-                draw_text(scene, m, base * Affine::translate((x, top)), alpha, self, 1.0);
+                draw_text(
+                    scene,
+                    m,
+                    base * Affine::translate((x, top)),
+                    alpha,
+                    self,
+                    1.0,
+                );
             }
             // A scroll box shows where it is: a thin thumb on its right.
             if !p.anonymous
-                && let (Some(max), Some(off)) = (self.scroll_max.get(&p.node), self.scroll.get(&p.node))
+                && let (Some(max), Some(off)) =
+                    (self.scroll_max.get(&p.node), self.scroll.get(&p.node))
                 && max.y > 0.5
             {
                 let track = p.rect.height() - 4.0;
                 let thumb = (track * track / (track + max.y)).max(24.0);
                 let y0 = p.rect.y0 + 2.0 + (track - thumb) * (off.y / max.y);
                 let bar = RoundedRect::new(p.rect.x1 - 6.0, y0, p.rect.x1 - 2.0, y0 + thumb, 2.0);
-                scene.fill(Fill::NonZero, base, Color::from_rgba8(128, 128, 128, 110), None, &bar, AntiAliasing::Enabled);
+                scene.fill(
+                    Fill::NonZero,
+                    base,
+                    Color::from_rgba8(128, 128, 128, 110),
+                    None,
+                    &bar,
+                    AntiAliasing::Enabled,
+                );
             }
         }
         if current_clip.is_some() {
@@ -1422,7 +2073,17 @@ impl View {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn paint_field(&self, scene: &mut impl PaintScene, tree: &Tree, node: Id, layout: &parley::Layout<Ink>, at: Rect, base: Affine, alpha: f32, s: &Computed) {
+    fn paint_field(
+        &self,
+        scene: &mut impl PaintScene,
+        tree: &Tree,
+        node: Id,
+        layout: &parley::Layout<Ink>,
+        at: Rect,
+        base: Affine,
+        alpha: f32,
+        s: &Computed,
+    ) {
         let edit = self.edit.as_ref().filter(|e| e.node == node);
         let shift = edit.map_or(0.0, |e| e.shift);
         let (ox, oy) = field_origin(layout, at);
@@ -1433,24 +2094,50 @@ impl View {
             let sel = e.selection();
             if has_value && !sel.is_empty() {
                 let selection = parley::Selection::new(
-                    parley::Cursor::from_byte_index(layout, sel.start, parley::Affinity::Downstream),
+                    parley::Cursor::from_byte_index(
+                        layout,
+                        sel.start,
+                        parley::Affinity::Downstream,
+                    ),
                     parley::Cursor::from_byte_index(layout, sel.end, parley::Affinity::Downstream),
                 );
                 selection.geometry_with(layout, |b, _| {
                     let r = Rect::new(b.x0, b.y0, b.x1, b.y1);
-                    scene.fill(Fill::NonZero, to, Color::from_rgba8(0x33, 0x8c, 0xff, 0x66), None, &r, AntiAliasing::Enabled);
+                    scene.fill(
+                        Fill::NonZero,
+                        to,
+                        Color::from_rgba8(0x33, 0x8c, 0xff, 0x66),
+                        None,
+                        &r,
+                        AntiAliasing::Enabled,
+                    );
                 });
             }
         }
         // The placeholder: the field's color, fainter.
-        draw_text(scene, layout, to, alpha, self, if has_value { 1.0 } else { 0.45 });
+        draw_text(
+            scene,
+            layout,
+            to,
+            alpha,
+            self,
+            if has_value { 1.0 } else { 0.45 },
+        );
         if let Some(e) = edit
             && self.caret_on
         {
             let index = if has_value { e.caret } else { 0 };
-            let g = parley::Cursor::from_byte_index(layout, index, parley::Affinity::Downstream).geometry(layout, 1.5);
+            let g = parley::Cursor::from_byte_index(layout, index, parley::Affinity::Downstream)
+                .geometry(layout, 1.5);
             let caret = Rect::new(g.x0, g.y0, g.x1, g.y1);
-            scene.fill(Fill::NonZero, to, s.text.color.with_alpha(1.0).multiply_alpha(alpha), None, &caret, AntiAliasing::Enabled);
+            scene.fill(
+                Fill::NonZero,
+                to,
+                s.text.color.with_alpha(1.0).multiply_alpha(alpha),
+                None,
+                &caret,
+                AntiAliasing::Enabled,
+            );
         }
         scene.pop_layer();
     }
@@ -1481,7 +2168,9 @@ impl Menu {
     /// The next option that is not disabled, `dir` away from the hovered one.
     pub fn step(&mut self, dir: i32) {
         let n = self.options.len() as i32;
-        let mut i = self.hover.map_or(if dir > 0 { -1 } else { n }, |h| h as i32);
+        let mut i = self
+            .hover
+            .map_or(if dir > 0 { -1 } else { n }, |h| h as i32);
         loop {
             i += dir;
             if i < 0 || i >= n {
@@ -1528,13 +2217,20 @@ fn same_box(a: &Computed, b: &Computed) -> bool {
 
 fn field_origin(layout: &parley::Layout<Ink>, at: Rect) -> (f64, f64) {
     let h = layout.height() as f64;
-    let y = if layout.lines().count() <= 1 { at.y0 + ((at.height() - h) / 2.0).max(0.0) } else { at.y0 };
+    let y = if layout.lines().count() <= 1 {
+        at.y0 + ((at.height() - h) / 2.0).max(0.0)
+    } else {
+        at.y0
+    };
     (at.x0, y)
 }
 
 /// `width` and `height` attributes, when the style says nothing.
 fn with_attr_size(mut layout: Style, n: &crate::tree::Node) -> Style {
-    let read = |a: &str| n.attr(a).and_then(|v| v.trim_end_matches("px").parse::<f32>().ok());
+    let read = |a: &str| {
+        n.attr(a)
+            .and_then(|v| v.trim_end_matches("px").parse::<f32>().ok())
+    };
     if layout.size.width == Dimension::auto()
         && let Some(w) = read("width")
     {
@@ -1548,32 +2244,66 @@ fn with_attr_size(mut layout: Style, n: &crate::tree::Node) -> Style {
     layout
 }
 
-
 fn paint_box(scene: &mut impl PaintScene, base: Affine, p: &Placed, s: &Computed, alpha: f32) {
     let fade = |c: Color| c.multiply_alpha(alpha);
     let rect = p.rect;
     // Radii too big for the box shrink together, as CSS scales them.
     let [tl, tr, br, bl] = s.radii;
-    let factor = [rect.width() / (tl + tr), rect.width() / (bl + br), rect.height() / (tl + bl), rect.height() / (tr + br)]
-        .into_iter()
-        .filter(|f| f.is_finite())
-        .fold(1.0f64, f64::min)
-        .max(0.0);
+    let factor = [
+        rect.width() / (tl + tr),
+        rect.width() / (bl + br),
+        rect.height() / (tl + bl),
+        rect.height() / (tr + br),
+    ]
+    .into_iter()
+    .filter(|f| f.is_finite())
+    .fold(1.0f64, f64::min)
+    .max(0.0);
     let r = [tl * factor, tr * factor, br * factor, bl * factor];
-    let rounded = |rect: Rect, by: f64| RoundedRect::from_rect(rect, kurbo::RoundedRectRadii::new((r[0] + by).max(0.0), (r[1] + by).max(0.0), (r[2] + by).max(0.0), (r[3] + by).max(0.0)));
+    let rounded = |rect: Rect, by: f64| {
+        RoundedRect::from_rect(
+            rect,
+            kurbo::RoundedRectRadii::new(
+                (r[0] + by).max(0.0),
+                (r[1] + by).max(0.0),
+                (r[2] + by).max(0.0),
+                (r[3] + by).max(0.0),
+            ),
+        )
+    };
     let shape = rounded(rect, 0.0);
     let corners = || {
         let v = |x: f64| Vec2::new(x, x);
-        NonUniformRoundedRectRadii { top_left: v(r[0]), top_right: v(r[1]), bottom_right: v(r[2]), bottom_left: v(r[3]) }
+        NonUniformRoundedRectRadii {
+            top_left: v(r[0]),
+            top_right: v(r[1]),
+            bottom_right: v(r[2]),
+            bottom_left: v(r[3]),
+        }
     };
     for sh in s.shadows.iter().filter(|sh| !sh.inset) {
         let box_shape = NonUniformRoundedRect::new(rect, corners());
-        scene.draw_box_shadow(base, &box_shape, Vec2::new(sh.x, sh.y), sh.spread, sh.blur / 2.0, fade(sh.color), anyrender::BoxShadowKind::Outset);
+        scene.draw_box_shadow(
+            base,
+            &box_shape,
+            Vec2::new(sh.x, sh.y),
+            sh.spread,
+            sh.blur / 2.0,
+            fade(sh.color),
+            anyrender::BoxShadowKind::Outset,
+        );
     }
     if let Some(bg) = s.background
         && bg.components[3] > 0.0
     {
-        scene.fill(Fill::NonZero, base, fade(bg), None, &shape, AntiAliasing::Enabled);
+        scene.fill(
+            Fill::NonZero,
+            base,
+            fade(bg),
+            None,
+            &shape,
+            AntiAliasing::Enabled,
+        );
     }
     if let Some(g) = &s.gradient {
         let rad = (g.angle - 90.0).to_radians();
@@ -1582,33 +2312,83 @@ fn paint_box(scene: &mut impl PaintScene, base: Affine, p: &Placed, s: &Computed
         let c = rect.center();
         let start = kurbo::Point::new(c.x - dx * half, c.y - dy * half);
         let end = kurbo::Point::new(c.x + dx * half, c.y + dy * half);
-        let stops: Vec<peniko::ColorStop> = g.stops.iter().map(|(at, col)| peniko::ColorStop::from((*at, fade(*col)))).collect();
+        let stops: Vec<peniko::ColorStop> = g
+            .stops
+            .iter()
+            .map(|(at, col)| peniko::ColorStop::from((*at, fade(*col))))
+            .collect();
         let grad = peniko::Gradient::new_linear(start, end).with_stops(stops.as_slice());
-        scene.fill(Fill::NonZero, base, &grad, None, &shape, AntiAliasing::Enabled);
+        scene.fill(
+            Fill::NonZero,
+            base,
+            &grad,
+            None,
+            &shape,
+            AntiAliasing::Enabled,
+        );
     }
     for sh in s.shadows.iter().filter(|sh| sh.inset) {
         let box_shape = NonUniformRoundedRect::new(rect, corners());
-        scene.draw_box_shadow(base, &box_shape, Vec2::new(sh.x, sh.y), sh.spread, sh.blur / 2.0, fade(sh.color), anyrender::BoxShadowKind::Inset);
+        scene.draw_box_shadow(
+            base,
+            &box_shape,
+            Vec2::new(sh.x, sh.y),
+            sh.spread,
+            sh.blur / 2.0,
+            fade(sh.color),
+            anyrender::BoxShadowKind::Inset,
+        );
     }
-    let widths = [s.border_width(0), s.border_width(1), s.border_width(2), s.border_width(3)];
+    let widths = [
+        s.border_width(0),
+        s.border_width(1),
+        s.border_width(2),
+        s.border_width(3),
+    ];
     if widths.iter().any(|w| *w > 0.0) {
-        let same = widths.iter().all(|w| *w == widths[0]) && s.border_colors.iter().all(|c| *c == s.border_colors[0]);
+        let same = widths.iter().all(|w| *w == widths[0])
+            && s.border_colors.iter().all(|c| *c == s.border_colors[0]);
         if same {
             let bw = widths[0];
             let color = fade(s.border_colors[0]);
             match s.border_style {
                 BorderStyle::Double if bw >= 3.0 => {
                     let line = bw / 3.0;
-                    scene.stroke(&Stroke::new(line), base, color, None, &rounded(rect.inset(-line / 2.0), -line / 2.0), AntiAliasing::Enabled);
-                    scene.stroke(&Stroke::new(line), base, color, None, &rounded(rect.inset(-bw + line / 2.0), -bw + line / 2.0), AntiAliasing::Enabled);
+                    scene.stroke(
+                        &Stroke::new(line),
+                        base,
+                        color,
+                        None,
+                        &rounded(rect.inset(-line / 2.0), -line / 2.0),
+                        AntiAliasing::Enabled,
+                    );
+                    scene.stroke(
+                        &Stroke::new(line),
+                        base,
+                        color,
+                        None,
+                        &rounded(rect.inset(-bw + line / 2.0), -bw + line / 2.0),
+                        AntiAliasing::Enabled,
+                    );
                 }
                 style => {
                     let stroke = match style {
-                        BorderStyle::Dashed => Stroke::new(bw).with_dashes(0.0, [bw * 3.0, bw * 2.0]),
-                        BorderStyle::Dotted => Stroke::new(bw).with_caps(kurbo::Cap::Round).with_dashes(0.0, [0.0, bw * 2.0]),
+                        BorderStyle::Dashed => {
+                            Stroke::new(bw).with_dashes(0.0, [bw * 3.0, bw * 2.0])
+                        }
+                        BorderStyle::Dotted => Stroke::new(bw)
+                            .with_caps(kurbo::Cap::Round)
+                            .with_dashes(0.0, [0.0, bw * 2.0]),
                         _ => Stroke::new(bw),
                     };
-                    scene.stroke(&stroke, base, color, None, &rounded(rect.inset(-bw / 2.0), -bw / 2.0), AntiAliasing::Enabled);
+                    scene.stroke(
+                        &stroke,
+                        base,
+                        color,
+                        None,
+                        &rounded(rect.inset(-bw / 2.0), -bw / 2.0),
+                        AntiAliasing::Enabled,
+                    );
                 }
             }
         } else {
@@ -1626,7 +2406,14 @@ fn paint_box(scene: &mut impl PaintScene, base: Affine, p: &Placed, s: &Computed
             ];
             for (i, band) in bands.iter().enumerate() {
                 if widths[i] > 0.0 && s.border_colors[i].components[3] > 0.0 {
-                    scene.fill(Fill::NonZero, base, fade(s.border_colors[i]), None, band, AntiAliasing::Enabled);
+                    scene.fill(
+                        Fill::NonZero,
+                        base,
+                        fade(s.border_colors[i]),
+                        None,
+                        band,
+                        AntiAliasing::Enabled,
+                    );
                 }
             }
             if round {
@@ -1636,20 +2423,41 @@ fn paint_box(scene: &mut impl PaintScene, base: Affine, p: &Placed, s: &Computed
     }
     if let Some((w, col)) = s.outline {
         let grow = s.outline_offset + w / 2.0;
-        scene.stroke(&Stroke::new(w), base, fade(col), None, &rounded(rect.inflate(grow, grow), grow), AntiAliasing::Enabled);
+        scene.stroke(
+            &Stroke::new(w),
+            base,
+            fade(col),
+            None,
+            &rounded(rect.inflate(grow, grow), grow),
+            AntiAliasing::Enabled,
+        );
     }
 }
 
 /// Text in its own colors (`rich::INK`), at full opacity.
-pub(crate) fn draw_text_at(scene: &mut impl PaintScene, layout: &parley::Layout<Ink>, at: Affine, view: &View) {
+pub(crate) fn draw_text_at(
+    scene: &mut impl PaintScene,
+    layout: &parley::Layout<Ink>,
+    at: Affine,
+    view: &View,
+) {
     draw_text(scene, layout, at, 1.0, view, 1.0);
 }
 
-fn draw_text(scene: &mut impl PaintScene, layout: &parley::Layout<Ink>, at: Affine, alpha: f32, view: &View, fade: f32) {
+fn draw_text(
+    scene: &mut impl PaintScene,
+    layout: &parley::Layout<Ink>,
+    at: Affine,
+    alpha: f32,
+    view: &View,
+    fade: f32,
+) {
     for line in layout.lines() {
         let m = line.metrics();
         for item in line.items() {
-            let PositionedLayoutItem::GlyphRun(g) = item else { continue };
+            let PositionedLayoutItem::GlyphRun(g) = item else {
+                continue;
+            };
             let run = g.run();
             let ink = g.style().brush;
             // The color the element has now: a hover that changes only colors
@@ -1663,12 +2471,37 @@ fn draw_text(scene: &mut impl PaintScene, layout: &parley::Layout<Ink>, at: Affi
                 continue;
             }
             // An inline element's own background, behind its glyphs.
-            if let Some(bg) = view.style(ink.node).filter(|s| s.inline).and_then(|s| s.background) {
-                let r = Rect::new(g.offset() as f64 - 2.0, m.block_min_coord as f64, (g.offset() + g.advance()) as f64 + 2.0, m.block_max_coord as f64);
-                scene.fill(Fill::NonZero, at, bg.multiply_alpha(alpha), None, &RoundedRect::from_rect(r, 3.0), AntiAliasing::Enabled);
+            if let Some(bg) = view
+                .style(ink.node)
+                .filter(|s| s.inline)
+                .and_then(|s| s.background)
+            {
+                let r = Rect::new(
+                    g.offset() as f64 - 2.0,
+                    m.block_min_coord as f64,
+                    (g.offset() + g.advance()) as f64 + 2.0,
+                    m.block_max_coord as f64,
+                );
+                scene.fill(
+                    Fill::NonZero,
+                    at,
+                    bg.multiply_alpha(alpha),
+                    None,
+                    &RoundedRect::from_rect(r, 3.0),
+                    AntiAliasing::Enabled,
+                );
             }
-            let glyphs = || g.positioned_glyphs().map(|p| anyrender::Glyph { id: p.id as _, x: p.x, y: p.y });
-            if let Some(sh) = view.style(ink.node).and_then(|s| s.text.text_shadow.clone()) {
+            let glyphs = || {
+                g.positioned_glyphs().map(|p| anyrender::Glyph {
+                    id: p.id as _,
+                    x: p.x,
+                    y: p.y,
+                })
+            };
+            if let Some(sh) = view
+                .style(ink.node)
+                .and_then(|s| s.text.text_shadow.clone())
+            {
                 scene.draw_glyphs(
                     run.font(),
                     run.font_size(),
@@ -1695,7 +2528,11 @@ fn draw_text(scene: &mut impl PaintScene, layout: &parley::Layout<Ink>, at: Affi
                 alpha,
                 at,
                 None,
-                g.positioned_glyphs().map(|p| anyrender::Glyph { id: p.id as _, x: p.x, y: p.y }),
+                g.positioned_glyphs().map(|p| anyrender::Glyph {
+                    id: p.id as _,
+                    x: p.x,
+                    y: p.y,
+                }),
                 AntiAliasing::Enabled,
             );
             let style = g.style();
@@ -1706,18 +2543,39 @@ fn draw_text(scene: &mut impl PaintScene, layout: &parley::Layout<Ink>, at: Affi
             if style.underline.is_some() {
                 let y = baseline + size * 0.12;
                 let t = (size / 14.0).max(1.0);
-                scene.fill(Fill::NonZero, at, ink_color, None, &Rect::new(x0, y, x1, y + t), AntiAliasing::Enabled);
+                scene.fill(
+                    Fill::NonZero,
+                    at,
+                    ink_color,
+                    None,
+                    &Rect::new(x0, y, x1, y + t),
+                    AntiAliasing::Enabled,
+                );
             }
             if style.strikethrough.is_some() {
                 let y = baseline - size * 0.3;
                 let t = (size / 14.0).max(1.0);
-                scene.fill(Fill::NonZero, at, ink_color, None, &Rect::new(x0, y, x1, y + t), AntiAliasing::Enabled);
+                scene.fill(
+                    Fill::NonZero,
+                    at,
+                    ink_color,
+                    None,
+                    &Rect::new(x0, y, x1, y + t),
+                    AntiAliasing::Enabled,
+                );
             }
         }
     }
 }
 
-fn draw_image(scene: &mut impl PaintScene, base: Affine, img: &peniko::ImageData, rect: Rect, s: &Computed, alpha: f32) {
+fn draw_image(
+    scene: &mut impl PaintScene,
+    base: Affine,
+    img: &peniko::ImageData,
+    rect: Rect,
+    s: &Computed,
+    alpha: f32,
+) {
     let (iw, ih) = (img.width.max(1) as f64, img.height.max(1) as f64);
     let (w, h) = (rect.width(), rect.height());
     let (sx, sy) = match s.fit {
@@ -1736,54 +2594,141 @@ fn draw_image(scene: &mut impl PaintScene, base: Affine, img: &peniko::ImageData
     let [a, b, c, d] = s.radii.map(|r| r.min(limit));
     let shape = RoundedRect::from_rect(rect, kurbo::RoundedRectRadii::new(a, b, c, d));
     scene.push_clip_layer(Fill::NonZero, base, &shape);
-    let quality = if sx < 1.0 { peniko::ImageQuality::High } else { peniko::ImageQuality::Medium };
-    let brush = peniko::ImageBrush { image: img, sampler: peniko::ImageSampler { quality, alpha, ..Default::default() } };
-    scene.draw_image(brush, base * Affine::translate((x, y)) * Affine::scale_non_uniform(sx, sy));
+    let quality = if sx < 1.0 {
+        peniko::ImageQuality::High
+    } else {
+        peniko::ImageQuality::Medium
+    };
+    let brush = peniko::ImageBrush {
+        image: img,
+        sampler: peniko::ImageSampler {
+            quality,
+            alpha,
+            ..Default::default()
+        },
+    };
+    scene.draw_image(
+        brush,
+        base * Affine::translate((x, y)) * Affine::scale_non_uniform(sx, sy),
+    );
     scene.pop_layer();
 }
 
-fn draw_check(scene: &mut impl PaintScene, tree: &Tree, id: Id, rect: Rect, base: Affine, alpha: f32, accent: Option<Color>) {
+fn draw_check(
+    scene: &mut impl PaintScene,
+    tree: &Tree,
+    id: Id,
+    rect: Rect,
+    base: Affine,
+    alpha: f32,
+    accent: Option<Color>,
+) {
     let n = tree.get(id);
     let checked = n.attr("checked").is_some();
-    let accent = accent.unwrap_or(Color::from_rgb8(0x00, 0x70, 0xf3)).multiply_alpha(alpha);
+    let accent = accent
+        .unwrap_or(Color::from_rgb8(0x00, 0x70, 0xf3))
+        .multiply_alpha(alpha);
     let edge = Color::from_rgb8(0x76, 0x76, 0x76).multiply_alpha(alpha);
     let white = Color::WHITE.multiply_alpha(alpha);
     if n.attr("type") == Some("radio") {
         let c = kurbo::Circle::new(rect.center(), rect.width() / 2.0 - 0.5);
         scene.fill(Fill::NonZero, base, white, None, &c, AntiAliasing::Enabled);
-        scene.stroke(&Stroke::new(1.0), base, if checked { accent } else { edge }, None, &c, AntiAliasing::Enabled);
+        scene.stroke(
+            &Stroke::new(1.0),
+            base,
+            if checked { accent } else { edge },
+            None,
+            &c,
+            AntiAliasing::Enabled,
+        );
         if checked {
-            scene.fill(Fill::NonZero, base, accent, None, &kurbo::Circle::new(rect.center(), rect.width() / 4.0), AntiAliasing::Enabled);
+            scene.fill(
+                Fill::NonZero,
+                base,
+                accent,
+                None,
+                &kurbo::Circle::new(rect.center(), rect.width() / 4.0),
+                AntiAliasing::Enabled,
+            );
         }
         return;
     }
     let shape = RoundedRect::from_rect(rect.inset(-0.5), 2.0);
     if checked {
-        scene.fill(Fill::NonZero, base, accent, None, &shape, AntiAliasing::Enabled);
+        scene.fill(
+            Fill::NonZero,
+            base,
+            accent,
+            None,
+            &shape,
+            AntiAliasing::Enabled,
+        );
         let mut tick = BezPath::new();
-        tick.move_to((rect.x0 + rect.width() * 0.22, rect.y0 + rect.height() * 0.52));
-        tick.line_to((rect.x0 + rect.width() * 0.42, rect.y0 + rect.height() * 0.72));
+        tick.move_to((
+            rect.x0 + rect.width() * 0.22,
+            rect.y0 + rect.height() * 0.52,
+        ));
+        tick.line_to((
+            rect.x0 + rect.width() * 0.42,
+            rect.y0 + rect.height() * 0.72,
+        ));
         tick.line_to((rect.x0 + rect.width() * 0.78, rect.y0 + rect.height() * 0.3));
-        scene.stroke(&Stroke::new(1.8).with_caps(kurbo::Cap::Round), base, white, None, &tick, AntiAliasing::Enabled);
+        scene.stroke(
+            &Stroke::new(1.8).with_caps(kurbo::Cap::Round),
+            base,
+            white,
+            None,
+            &tick,
+            AntiAliasing::Enabled,
+        );
     } else {
-        scene.fill(Fill::NonZero, base, white, None, &shape, AntiAliasing::Enabled);
-        scene.stroke(&Stroke::new(1.0), base, edge, None, &shape, AntiAliasing::Enabled);
+        scene.fill(
+            Fill::NonZero,
+            base,
+            white,
+            None,
+            &shape,
+            AntiAliasing::Enabled,
+        );
+        scene.stroke(
+            &Stroke::new(1.0),
+            base,
+            edge,
+            None,
+            &shape,
+            AntiAliasing::Enabled,
+        );
     }
 }
 
 /// `<svg viewBox>` and its shapes (`path`, `circle`, `rect`, `line`,
 /// `polyline`, `polygon`, `ellipse`), filled or stroked as they say,
 /// scaled from the view box to the box.
-fn draw_svg(scene: &mut impl PaintScene, tree: &Tree, id: Id, rect: Rect, s: &Computed, base: Affine, alpha: f32) {
+fn draw_svg(
+    scene: &mut impl PaintScene,
+    tree: &Tree,
+    id: Id,
+    rect: Rect,
+    s: &Computed,
+    base: Affine,
+    alpha: f32,
+) {
     let svg = tree.get(id);
-    let view: Vec<f64> = svg.attr("viewBox").map(|v| v.split([' ', ',']).filter_map(|p| p.parse().ok()).collect()).unwrap_or_default();
+    let view: Vec<f64> = svg
+        .attr("viewBox")
+        .map(|v| v.split([' ', ',']).filter_map(|p| p.parse().ok()).collect())
+        .unwrap_or_default();
     let (vx, vy, vw, vh) = match view.as_slice() {
         [a, b, c, d] if *c > 0.0 && *d > 0.0 => (*a, *b, *c, *d),
         _ => (0.0, 0.0, rect.width().max(1.0), rect.height().max(1.0)),
     };
     let scale = (rect.width() / vw).min(rect.height() / vh);
-    let (ox, oy) = (rect.x0 + (rect.width() - vw * scale) / 2.0, rect.y0 + (rect.height() - vh * scale) / 2.0);
-    let to_box = base * Affine::translate((ox, oy)) * Affine::scale(scale) * Affine::translate((-vx, -vy));
+    let (ox, oy) = (
+        rect.x0 + (rect.width() - vw * scale) / 2.0,
+        rect.y0 + (rect.height() - vh * scale) / 2.0,
+    );
+    let to_box =
+        base * Affine::translate((ox, oy)) * Affine::scale(scale) * Affine::translate((-vx, -vy));
     let current = s.text.color;
     let paint_of = |v: Option<&str>| -> Option<Color> {
         match v {
@@ -1793,9 +2738,17 @@ fn draw_svg(scene: &mut impl PaintScene, tree: &Tree, id: Id, rect: Rect, s: &Co
     };
     let root_fill = svg.attr("fill").or(s.fill.as_deref()).or(Some("black"));
     let root_stroke = svg.attr("stroke").or(s.stroke.as_deref());
-    let root_width: f64 = svg.attr("stroke-width").and_then(|v| v.parse().ok()).unwrap_or(1.0);
+    let root_width: f64 = svg
+        .attr("stroke-width")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1.0);
     // Children inherit fill, stroke and its width from their group.
-    let mut stack: Vec<(Id, Option<&str>, Option<&str>, f64)> = svg.children.iter().rev().map(|&c| (c, root_fill, root_stroke, root_width)).collect();
+    let mut stack: Vec<(Id, Option<&str>, Option<&str>, f64)> = svg
+        .children
+        .iter()
+        .rev()
+        .map(|&c| (c, root_fill, root_stroke, root_width))
+        .collect();
     while let Some((c, fill, stroke, width)) = stack.pop() {
         let child = tree.get(c);
         if child.is_text() {
@@ -1803,20 +2756,38 @@ fn draw_svg(scene: &mut impl PaintScene, tree: &Tree, id: Id, rect: Rect, s: &Co
         }
         let fill = child.attr("fill").or(fill);
         let stroke = child.attr("stroke").or(stroke);
-        let width = child.attr("stroke-width").and_then(|v| v.parse().ok()).unwrap_or(width);
+        let width = child
+            .attr("stroke-width")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(width);
         for &g in child.children.iter().rev() {
             stack.push((g, fill, stroke, width));
         }
-        let num = |a: &str| child.attr(a).and_then(|v| v.trim_end_matches("px").parse::<f64>().ok()).unwrap_or(0.0);
+        let num = |a: &str| {
+            child
+                .attr(a)
+                .and_then(|v| v.trim_end_matches("px").parse::<f64>().ok())
+                .unwrap_or(0.0)
+        };
         let path: BezPath = match child.tag.as_str() {
             "path" => match child.attr("d").map(BezPath::from_svg) {
                 Some(Ok(p)) => p,
                 _ => continue,
             },
-            "circle" => kurbo::Shape::to_path(&kurbo::Circle::new((num("cx"), num("cy")), num("r")), 0.1),
-            "ellipse" => kurbo::Shape::to_path(&kurbo::Ellipse::new((num("cx"), num("cy")), (num("rx"), num("ry")), 0.0), 0.1),
+            "circle" => {
+                kurbo::Shape::to_path(&kurbo::Circle::new((num("cx"), num("cy")), num("r")), 0.1)
+            }
+            "ellipse" => kurbo::Shape::to_path(
+                &kurbo::Ellipse::new((num("cx"), num("cy")), (num("rx"), num("ry")), 0.0),
+                0.1,
+            ),
             "rect" => {
-                let r = Rect::new(num("x"), num("y"), num("x") + num("width"), num("y") + num("height"));
+                let r = Rect::new(
+                    num("x"),
+                    num("y"),
+                    num("x") + num("width"),
+                    num("y") + num("height"),
+                );
                 kurbo::Shape::to_path(&RoundedRect::from_rect(r, num("rx").max(num("ry"))), 0.1)
             }
             "line" => {
@@ -1826,7 +2797,12 @@ fn draw_svg(scene: &mut impl PaintScene, tree: &Tree, id: Id, rect: Rect, s: &Co
                 p
             }
             "polyline" | "polygon" => {
-                let v: Vec<f64> = child.attr("points").unwrap_or("").split([' ', ',']).filter_map(|p| p.parse().ok()).collect();
+                let v: Vec<f64> = child
+                    .attr("points")
+                    .unwrap_or("")
+                    .split([' ', ','])
+                    .filter_map(|p| p.parse().ok())
+                    .collect();
                 let mut p = BezPath::new();
                 for (i, pt) in v.chunks_exact(2).enumerate() {
                     if i == 0 {
@@ -1847,7 +2823,9 @@ fn draw_svg(scene: &mut impl PaintScene, tree: &Tree, id: Id, rect: Rect, s: &Co
             scene.fill(Fill::NonZero, to_box, f, None, &path, AntiAliasing::Enabled);
         }
         if let Some(sc) = paint_of(stroke) {
-            let style = Stroke::new(width).with_caps(kurbo::Cap::Round).with_join(kurbo::Join::Round);
+            let style = Stroke::new(width)
+                .with_caps(kurbo::Cap::Round)
+                .with_join(kurbo::Join::Round);
             scene.stroke(&style, to_box, sc, None, &path, AntiAliasing::Enabled);
         }
     }
@@ -1908,14 +2886,25 @@ mod tests {
 
     #[test]
     fn a_hover_that_changes_only_colors_is_not_laid_out_again() {
-        let tree = page(&[json!(["by", 1, "app"]), json!(["el", 2, "button"]), json!(["sa", 2, "class", "b"]), json!(["tx", 3, "Go"]), json!(["ap", 2, 3]), json!(["ap", 1, 2])]);
+        let tree = page(&[
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "button"]),
+            json!(["sa", 2, "class", "b"]),
+            json!(["tx", 3, "Go"]),
+            json!(["ap", 2, 3]),
+            json!(["ap", 1, 2]),
+        ]);
         let mut view = View::new();
-        view.sheet.add(".b:hover{color:red;background:#eee} .b:active{padding:20px}");
+        view.sheet
+            .add(".b:hover{color:red;background:#eee} .b:active{padding:20px}");
         view.layout(&tree, (400.0, 300.0));
         let b = tree.of_runtime(2).unwrap();
         view.state.hover = vec![b];
         assert!(view.restyle_light(&tree));
-        assert_eq!(view.style(b).unwrap().text.color, Color::from_rgb8(255, 0, 0));
+        assert_eq!(
+            view.style(b).unwrap().text.color,
+            Color::from_rgb8(255, 0, 0)
+        );
         view.state.active = vec![b];
         assert!(!view.restyle_light(&tree));
     }
@@ -1927,7 +2916,11 @@ mod tests {
             let mut encoder = png::Encoder::new(&mut bytes, 2, 1);
             encoder.set_color(png::ColorType::Rgb);
             encoder.set_depth(png::BitDepth::Eight);
-            encoder.write_header().unwrap().write_image_data(&[255, 0, 0, 0, 0, 255]).unwrap();
+            encoder
+                .write_header()
+                .unwrap()
+                .write_image_data(&[255, 0, 0, 0, 0, 255])
+                .unwrap();
         }
         let img = decode_image(&bytes).unwrap();
         assert_eq!((img.width, img.height), (2, 1));
@@ -1955,7 +2948,10 @@ mod tests {
         let mut view = View::new();
         view.sheet.add(crate::UA);
         view.layout(&tree, (400.0, 300.0));
-        let (a, b) = (view.rect_of(tree.of_runtime(4).unwrap()).unwrap(), view.rect_of(tree.of_runtime(6).unwrap()).unwrap());
+        let (a, b) = (
+            view.rect_of(tree.of_runtime(4).unwrap()).unwrap(),
+            view.rect_of(tree.of_runtime(6).unwrap()).unwrap(),
+        );
         assert_eq!(a.y0, b.y0);
         assert!(b.x0 >= a.x1 - 0.5);
     }
@@ -1978,21 +2974,38 @@ mod tests {
         view.sheet.add("body{margin:0}");
         view.layout(&tree, (400.0, 300.0));
         let button = tree.of_runtime(3).unwrap();
-        assert_eq!(view.rect_of(button), Some(Rect::new(20.0, 20.0, 120.0, 60.0)));
+        assert_eq!(
+            view.rect_of(button),
+            Some(Rect::new(20.0, 20.0, 120.0, 60.0))
+        );
         let hit = view.hit(&tree, 70.0, 40.0).unwrap();
         assert_eq!(tree.listener(hit, "click"), Some((button, 3)));
-        assert_eq!(view.hit(&tree, 300.0, 250.0).and_then(|n| tree.listener(n, "click")), None);
+        assert_eq!(
+            view.hit(&tree, 300.0, 250.0)
+                .and_then(|n| tree.listener(n, "click")),
+            None
+        );
     }
 
     #[test]
     fn sheets_style_by_class_and_hover_restyles() {
-        let tree = page(&[json!(["by", 1, "app"]), json!(["el", 2, "div"]), json!(["sa", 2, "class", "card"]), json!(["ap", 1, 2])]);
+        let tree = page(&[
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "div"]),
+            json!(["sa", 2, "class", "card"]),
+            json!(["ap", 1, 2]),
+        ]);
         let mut view = View::new();
-        view.sheet.add("body{margin:0} .card{width:50px;height:20px;background:#f00} .card:hover{width:70px}");
+        view.sheet.add(
+            "body{margin:0} .card{width:50px;height:20px;background:#f00} .card:hover{width:70px}",
+        );
         view.layout(&tree, (400.0, 300.0));
         let card = tree.of_runtime(2).unwrap();
         assert_eq!(view.rect_of(card).map(|r| r.width()), Some(50.0));
-        assert_eq!(view.style(card).and_then(|s| s.background), Some(Color::from_rgb8(255, 0, 0)));
+        assert_eq!(
+            view.style(card).and_then(|s| s.background),
+            Some(Color::from_rgb8(255, 0, 0))
+        );
         view.state.hover = vec![card];
         view.layout(&tree, (400.0, 300.0));
         assert_eq!(view.rect_of(card).map(|r| r.width()), Some(70.0));
@@ -2014,7 +3027,10 @@ mod tests {
         view.layout(&tree, (400.0, 300.0));
         let (outer, inner) = (tree.of_runtime(2).unwrap(), tree.of_runtime(3).unwrap());
         assert_eq!(view.scroll_max.get(&outer), Some(&Vec2::new(0.0, 200.0)));
-        assert_eq!(view.scroll_by(&tree, inner, Vec2::new(0.0, 500.0)), Some(outer));
+        assert_eq!(
+            view.scroll_by(&tree, inner, Vec2::new(0.0, 500.0)),
+            Some(outer)
+        );
         view.place(&tree);
         assert_eq!(view.rect_of(inner).map(|r| r.y0), Some(-200.0));
         // Clipped by its scroll box: a point below it is not inside.
@@ -2028,13 +3044,21 @@ mod tests {
             json!(["el", 2, "div"]),
             json!(["sa", 2, "style", "margin:40px"]),
             json!(["el", 3, "div"]),
-            json!(["sa", 3, "style", "position:fixed;top:0;right:0;width:30px;height:10px"]),
+            json!([
+                "sa",
+                3,
+                "style",
+                "position:fixed;top:0;right:0;width:30px;height:10px"
+            ]),
             json!(["ap", 2, 3]),
             json!(["ap", 1, 2]),
         ]);
         let mut view = View::new();
         view.layout(&tree, (400.0, 300.0));
-        assert_eq!(view.rect_of(tree.of_runtime(3).unwrap()), Some(Rect::new(370.0, 0.0, 400.0, 10.0)));
+        assert_eq!(
+            view.rect_of(tree.of_runtime(3).unwrap()),
+            Some(Rect::new(370.0, 0.0, 400.0, 10.0))
+        );
     }
 
     #[test]
@@ -2042,7 +3066,12 @@ mod tests {
         let tree = page(&[
             json!(["by", 1, "app"]),
             json!(["el", 2, "div"]),
-            json!(["sa", 2, "style", "position:absolute;left:200px;top:100px;width:100px;height:50px;transform:translate(-50%, -50%)"]),
+            json!([
+                "sa",
+                2,
+                "style",
+                "position:absolute;left:200px;top:100px;width:100px;height:50px;transform:translate(-50%, -50%)"
+            ]),
             json!(["ap", 1, 2]),
         ]);
         let mut view = View::new();
@@ -2059,14 +3088,29 @@ mod tests {
         let tree = page(&[
             json!(["by", 1, "app"]),
             json!(["el", 2, "div"]),
-            json!(["sa", 2, "style", "width:60px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"]),
+            json!([
+                "sa",
+                2,
+                "style",
+                "width:60px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"
+            ]),
             json!(["tx", 3, "a very long file name.pdf"]),
             json!(["ap", 2, 3]),
             json!(["ap", 1, 2]),
         ]);
         let mut view = View::new();
         view.layout(&tree, (400.0, 300.0));
-        let leaf = view.placed.iter().find_map(|p| if let Content::Text(i, _) = p.content { Some(i) } else { None }).unwrap();
+        let leaf = view
+            .placed
+            .iter()
+            .find_map(|p| {
+                if let Content::Text(i, _) = p.content {
+                    Some(i)
+                } else {
+                    None
+                }
+            })
+            .unwrap();
         let (_, layout) = view.texts[leaf].as_ref().unwrap();
         assert!(layout.width() <= 61.0, "{}", layout.width());
     }
@@ -2075,8 +3119,16 @@ mod tests {
     fn white_space_collapses_as_html_does() {
         let s = Inherited::default();
         let mut runs = vec![
-            Run { text: "  a   b ".into(), style: s.clone(), node: 0 },
-            Run { text: " c  ".into(), style: s, node: 0 },
+            Run {
+                text: "  a   b ".into(),
+                style: s.clone(),
+                node: 0,
+            },
+            Run {
+                text: " c  ".into(),
+                style: s,
+                node: 0,
+            },
         ];
         collapse(&mut runs);
         let text: String = runs.iter().map(|r| r.text.as_str()).collect();
@@ -2103,7 +3155,11 @@ mod tests {
         let mut view = View::new();
         view.sheet.add("body{margin:0} p{margin:0}");
         view.layout(&tree, (400.0, 300.0));
-        let (a, b, p) = (tree.of_runtime(3).unwrap(), tree.of_runtime(4).unwrap(), tree.of_runtime(5).unwrap());
+        let (a, b, p) = (
+            tree.of_runtime(3).unwrap(),
+            tree.of_runtime(4).unwrap(),
+            tree.of_runtime(5).unwrap(),
+        );
         assert_eq!(view.rect_of(a), Some(Rect::new(0.0, 0.0, 60.0, 20.0)));
         assert_eq!(view.rect_of(b), Some(Rect::new(60.0, 0.0, 140.0, 20.0)));
         assert_eq!(view.rect_of(p).map(|r| r.y0), Some(20.0));
@@ -2114,17 +3170,33 @@ mod tests {
         let tree = page(&[
             json!(["by", 1, "app"]),
             json!(["el", 2, "div"]),
-            json!(["sa", 2, "style", "width:100px;height:10px;padding:5px;border:1px solid"]),
+            json!([
+                "sa",
+                2,
+                "style",
+                "width:100px;height:10px;padding:5px;border:1px solid"
+            ]),
             json!(["el", 3, "div"]),
-            json!(["sa", 3, "style", "width:100px;height:10px;padding:5px;box-sizing:border-box"]),
+            json!([
+                "sa",
+                3,
+                "style",
+                "width:100px;height:10px;padding:5px;box-sizing:border-box"
+            ]),
             json!(["ap", 1, 2]),
             json!(["ap", 1, 3]),
         ]);
         let mut view = View::new();
         view.sheet.add("body{margin:0}");
         view.layout(&tree, (400.0, 300.0));
-        assert_eq!(view.rect_of(tree.of_runtime(2).unwrap()).map(|r| r.width()), Some(112.0));
-        assert_eq!(view.rect_of(tree.of_runtime(3).unwrap()).map(|r| r.width()), Some(100.0));
+        assert_eq!(
+            view.rect_of(tree.of_runtime(2).unwrap()).map(|r| r.width()),
+            Some(112.0)
+        );
+        assert_eq!(
+            view.rect_of(tree.of_runtime(3).unwrap()).map(|r| r.width()),
+            Some(100.0)
+        );
     }
 
     #[test]
@@ -2132,7 +3204,12 @@ mod tests {
         let tree = page(&[
             json!(["by", 1, "app"]),
             json!(["el", 2, "header"]),
-            json!(["sa", 2, "style", "position:fixed;top:0;left:0;right:0;padding:0.8rem 1.2rem;border-bottom:1px solid"]),
+            json!([
+                "sa",
+                2,
+                "style",
+                "position:fixed;top:0;left:0;right:0;padding:0.8rem 1.2rem;border-bottom:1px solid"
+            ]),
             json!(["tx", 3, "ticks 0"]),
             json!(["ap", 2, 3]),
             json!(["ap", 1, 2]),
@@ -2147,10 +3224,19 @@ mod tests {
 
     #[test]
     fn a_scroll_moves_the_boxes_as_placing_them_again_would() {
-        let mut ops = vec![json!(["by", 1, "app"]), json!(["el", 2, "div"]), json!(["sa", 2, "style", "height:100px;overflow:auto"])];
+        let mut ops = vec![
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "div"]),
+            json!(["sa", 2, "style", "height:100px;overflow:auto"]),
+        ];
         for i in 0..20u64 {
             ops.push(json!(["el", 10 + i * 3, "div"]));
-            ops.push(json!(["sa", 10 + i * 3, "style", "height:30px;overflow:hidden"]));
+            ops.push(json!([
+                "sa",
+                10 + i * 3,
+                "style",
+                "height:30px;overflow:hidden"
+            ]));
             ops.push(json!(["tx", 11 + i * 3, format!("row {i}")]));
             ops.push(json!(["ap", 10 + i * 3, 11 + i * 3]));
             ops.push(json!(["ap", 2, 10 + i * 3]));
@@ -2161,11 +3247,25 @@ mod tests {
         view.sheet.add("body{margin:0}");
         view.layout(&tree, (200.0, 200.0));
         let list = tree.of_runtime(2).unwrap();
-        assert_eq!(view.scroll_by(&tree, list, Vec2::new(0.0, 75.0)), Some(list));
-        let shifted: Vec<_> = view.placed.iter().map(|p| (p.node, p.rect, p.clip, p.content)).collect();
+        assert_eq!(
+            view.scroll_by(&tree, list, Vec2::new(0.0, 75.0)),
+            Some(list)
+        );
+        let shifted: Vec<_> = view
+            .placed
+            .iter()
+            .map(|p| (p.node, p.rect, p.clip, p.content))
+            .collect();
         view.place(&tree);
-        let placed: Vec<_> = view.placed.iter().map(|p| (p.node, p.rect, p.clip, p.content)).collect();
+        let placed: Vec<_> = view
+            .placed
+            .iter()
+            .map(|p| (p.node, p.rect, p.clip, p.content))
+            .collect();
         assert_eq!(shifted, placed);
-        assert_eq!(view.rect_of(tree.of_runtime(10).unwrap()).map(|r| r.y0), Some(-75.0));
+        assert_eq!(
+            view.rect_of(tree.of_runtime(10).unwrap()).map(|r| r.y0),
+            Some(-75.0)
+        );
     }
 }

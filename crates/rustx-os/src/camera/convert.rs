@@ -37,7 +37,12 @@ fn yuv(y: u8, u: u8, v: u8) -> [u8; 3] {
 ///
 /// `stride` is the length of one row in bytes as the driver laid it
 /// out (`bytesperline`), which may be more than `width * 2`.
-pub fn yuyv_to_rgba(data: &[u8], width: u32, height: u32, stride: usize) -> Result<Vec<u8>, OsError> {
+pub fn yuyv_to_rgba(
+    data: &[u8],
+    width: u32,
+    height: u32,
+    stride: usize,
+) -> Result<Vec<u8>, OsError> {
     let (width, height) = (width as usize, height as usize);
     let stride = stride.max(width * 2);
     if width % 2 != 0 || data.len() < stride * (height.saturating_sub(1)) + width * 2 {
@@ -50,7 +55,12 @@ pub fn yuyv_to_rgba(data: &[u8], width: u32, height: u32, stride: usize) -> Resu
     let mut out = vec![0u8; width * height * 4];
     for (row, line) in out.chunks_exact_mut(width * 4).enumerate() {
         let source = &data[row * stride..row * stride + width * 2];
-        for (pair, pixels) in source.as_chunks::<4>().0.iter().zip(line.as_chunks_mut::<8>().0) {
+        for (pair, pixels) in source
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(line.as_chunks_mut::<8>().0)
+        {
             let [y0, u, y1, v] = [pair[0], pair[1], pair[2], pair[3]];
             let [r, g, b] = yuv(y0, u, v);
             pixels[..4].copy_from_slice(&[r, g, b, 255]);
@@ -62,7 +72,12 @@ pub fn yuyv_to_rgba(data: &[u8], width: u32, height: u32, stride: usize) -> Resu
 }
 
 /// Packed 24-bit RGB to RGBA, opaque.
-pub fn rgb_to_rgba(data: &[u8], width: u32, height: u32, stride: usize) -> Result<Vec<u8>, OsError> {
+pub fn rgb_to_rgba(
+    data: &[u8],
+    width: u32,
+    height: u32,
+    stride: usize,
+) -> Result<Vec<u8>, OsError> {
     let (width, height) = (width as usize, height as usize);
     let stride = stride.max(width * 3);
     if data.len() < stride * height.saturating_sub(1) + width * 3 {
@@ -73,7 +88,10 @@ pub fn rgb_to_rgba(data: &[u8], width: u32, height: u32, stride: usize) -> Resul
     }
     let mut out = Vec::with_capacity(width * height * 4);
     for row in 0..height {
-        for rgb in data[row * stride..row * stride + width * 3].as_chunks::<3>().0 {
+        for rgb in data[row * stride..row * stride + width * 3]
+            .as_chunks::<3>()
+            .0
+        {
             out.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
         }
     }
@@ -84,7 +102,12 @@ pub fn rgb_to_rgba(data: &[u8], width: u32, height: u32, stride: usize) -> Resul
 ///
 /// A negative `stride` is a bottom-up image, the way Windows lays out
 /// a DIB: row 0 in memory is the bottom of the picture.
-pub fn bgrx_to_rgba(data: &[u8], width: u32, height: u32, stride: isize) -> Result<Vec<u8>, OsError> {
+pub fn bgrx_to_rgba(
+    data: &[u8],
+    width: u32,
+    height: u32,
+    stride: isize,
+) -> Result<Vec<u8>, OsError> {
     let (width, height) = (width as usize, height as usize);
     let step = stride.unsigned_abs().max(width * 4);
     if data.len() < step * height.saturating_sub(1) + width * 4 {
@@ -96,7 +119,10 @@ pub fn bgrx_to_rgba(data: &[u8], width: u32, height: u32, stride: isize) -> Resu
     let mut out = Vec::with_capacity(width * height * 4);
     for row in 0..height {
         let from = if stride < 0 { height - 1 - row } else { row };
-        for bgrx in data[from * step..from * step + width * 4].as_chunks::<4>().0 {
+        for bgrx in data[from * step..from * step + width * 4]
+            .as_chunks::<4>()
+            .0
+        {
             out.extend_from_slice(&[bgrx[2], bgrx[1], bgrx[0], 255]);
         }
     }
@@ -189,9 +215,9 @@ pub fn jpeg_to_rgba(jpeg: &[u8]) -> Result<(u32, u32, Vec<u8>), OsError> {
     let jpeg = complete_jpeg(jpeg);
     let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA);
     let mut decoder = JpegDecoder::new_with_options(ZCursor::new(&jpeg[..]), options);
-    let pixels = decoder
-        .decode()
-        .map_err(|error| OsError::Failed(format!("a camera frame is not a JPEG we can read: {error}")))?;
+    let pixels = decoder.decode().map_err(|error| {
+        OsError::Failed(format!("a camera frame is not a JPEG we can read: {error}"))
+    })?;
     let (width, height) = decoder
         .dimensions()
         .ok_or_else(|| OsError::Failed("a camera frame has no size".to_string()))?;
@@ -246,7 +272,8 @@ fn png_at(rgba: &[u8], width: u32, height: u32, level: u32) -> Result<Vec<u8>, O
         for line in rgba.chunks_exact(row) {
             // Filter type 0 (none) before every row.
             let written = zlib.write_all(&[0]).and_then(|()| zlib.write_all(line));
-            written.map_err(|error| OsError::Failed(format!("a PNG could not be made: {error}")))?;
+            written
+                .map_err(|error| OsError::Failed(format!("a PNG could not be made: {error}")))?;
         }
         zlib.finish()
             .map_err(|error| OsError::Failed(format!("a PNG could not be made: {error}")))?
@@ -334,7 +361,11 @@ pub fn data_url(mime: &str, bytes: &[u8]) -> String {
         let n = (u32::from(rest[0]) << 16) | (u32::from(*rest.get(1).unwrap_or(&0)) << 8);
         out.push(ALPHABET[(n >> 18) as usize & 63]);
         out.push(ALPHABET[(n >> 12) as usize & 63]);
-        out.push(if rest.len() > 1 { ALPHABET[(n >> 6) as usize & 63] } else { b'=' });
+        out.push(if rest.len() > 1 {
+            ALPHABET[(n >> 6) as usize & 63]
+        } else {
+            b'='
+        });
         out.push(b'=');
     }
     // Only ASCII went in.
@@ -370,27 +401,43 @@ mod tests {
         // Two rows of one pixel pair, with four bytes of padding each.
         let data = [16, 128, 16, 128, 9, 9, 9, 9, 235, 128, 235, 128, 9, 9, 9, 9];
         let rgba = yuyv_to_rgba(&data, 2, 2, 8).unwrap();
-        assert_eq!(rgba, [0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255]);
+        assert_eq!(
+            rgba,
+            [
+                0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255
+            ]
+        );
     }
 
     #[test]
     fn a_short_yuyv_frame_is_refused_not_read_past() {
         assert!(yuyv_to_rgba(&[0; 7], 2, 2, 4).is_err());
-        assert!(yuyv_to_rgba(&[0; 6], 3, 1, 6).is_err(), "an odd width has no pairs");
+        assert!(
+            yuyv_to_rgba(&[0; 6], 3, 1, 6).is_err(),
+            "an odd width has no pairs"
+        );
     }
 
     #[test]
     fn bgrx_is_swapped_and_bottom_up_is_flipped() {
         let data = [1, 2, 3, 0, 4, 5, 6, 0];
-        assert_eq!(bgrx_to_rgba(&data, 1, 2, 4).unwrap(), [3, 2, 1, 255, 6, 5, 4, 255]);
-        assert_eq!(bgrx_to_rgba(&data, 1, 2, -4).unwrap(), [6, 5, 4, 255, 3, 2, 1, 255]);
+        assert_eq!(
+            bgrx_to_rgba(&data, 1, 2, 4).unwrap(),
+            [3, 2, 1, 255, 6, 5, 4, 255]
+        );
+        assert_eq!(
+            bgrx_to_rgba(&data, 1, 2, -4).unwrap(),
+            [6, 5, 4, 255, 3, 2, 1, 255]
+        );
         assert_eq!(rgb_to_rgba(&[1, 2, 3], 1, 1, 3).unwrap(), [1, 2, 3, 255]);
     }
 
     #[test]
     fn a_jpeg_without_tables_gets_the_standard_ones_once() {
         // SOI, APP0 of 4 bytes, SOS: no DHT.
-        let bare = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0, 0, 0xFF, 0xDA, 0x00, 0x02];
+        let bare = [
+            0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0, 0, 0xFF, 0xDA, 0x00, 0x02,
+        ];
         let completed = complete_jpeg(&bare);
         assert_eq!(completed.len(), bare.len() + 420);
         assert_eq!(&completed[2..4], &[0xFF, 0xC4]);
@@ -423,7 +470,9 @@ mod tests {
     #[test]
     fn the_size_of_a_jpeg_is_read_from_its_frame_header() {
         // SOF0: length 17, precision 8, height 480, width 640.
-        let jpeg = [0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 8, 0x01, 0xE0, 0x02, 0x80, 3];
+        let jpeg = [
+            0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 8, 0x01, 0xE0, 0x02, 0x80, 3,
+        ];
         assert_eq!(jpeg_size(&jpeg), Some((640, 480)));
         assert_eq!(jpeg_size(&[0xFF, 0xD8]), None);
     }
@@ -439,7 +488,10 @@ mod tests {
         // The IHDR CRC, recomputed.
         let mut crc = flate2::Crc::new();
         crc.update(&file[12..29]);
-        assert_eq!(u32::from_be_bytes(file[29..33].try_into().unwrap()), crc.sum());
+        assert_eq!(
+            u32::from_be_bytes(file[29..33].try_into().unwrap()),
+            crc.sum()
+        );
         // The pixels come back out of the IDAT.
         let idat_len = u32::from_be_bytes(file[33..37].try_into().unwrap()) as usize;
         assert_eq!(&file[37..41], b"IDAT");
@@ -479,7 +531,10 @@ mod tests {
             expected.push(0);
             expected.extend_from_slice(line);
         }
-        assert_eq!(inflated, expected, "the zlib checksum is checked by the decoder too");
+        assert_eq!(
+            inflated, expected,
+            "the zlib checksum is checked by the decoder too"
+        );
     }
 
     #[test]

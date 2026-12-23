@@ -47,7 +47,8 @@ struct SampleBuffer {
 }
 // SAFETY: what the Objective-C runtime writes for a `CMSampleBufferRef`.
 unsafe impl RefEncode for SampleBuffer {
-    const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("opaqueCMSampleBuffer", &[]));
+    const ENCODING_REF: Encoding =
+        Encoding::Pointer(&Encoding::Struct("opaqueCMSampleBuffer", &[]));
 }
 
 /// `CMFormatDescriptionRef`'s target.
@@ -72,8 +73,10 @@ struct CMTime {
 }
 // SAFETY: the layout above, which is `CMTime`'s (`{?=qiIq}`).
 unsafe impl Encode for CMTime {
-    const ENCODING: Encoding =
-        Encoding::Struct("?", &[i64::ENCODING, i32::ENCODING, u32::ENCODING, i64::ENCODING]);
+    const ENCODING: Encoding = Encoding::Struct(
+        "?",
+        &[i64::ENCODING, i32::ENCODING, u32::ENCODING, i64::ENCODING],
+    );
 }
 
 /// `kCMTimeFlags_Valid`.
@@ -99,7 +102,9 @@ unsafe extern "C" {
 #[link(name = "CoreMedia", kind = "framework")]
 unsafe extern "C" {
     fn CMSampleBufferGetImageBuffer(buffer: *mut SampleBuffer) -> *mut c_void;
-    fn CMVideoFormatDescriptionGetDimensions(description: *const FormatDescription) -> CMVideoDimensions;
+    fn CMVideoFormatDescriptionGetDimensions(
+        description: *const FormatDescription,
+    ) -> CMVideoDimensions;
 }
 
 #[link(name = "CoreVideo", kind = "framework")]
@@ -184,7 +189,8 @@ extern "C" fn did_output(
 }
 
 fn delegate_class() -> Result<&'static AnyClass, OsError> {
-    static CLASS: std::sync::OnceLock<Result<&'static AnyClass, OsError>> = std::sync::OnceLock::new();
+    static CLASS: std::sync::OnceLock<Result<&'static AnyClass, OsError>> =
+        std::sync::OnceLock::new();
     CLASS
         .get_or_init(|| {
             let mut builder = ClassBuilder::new(c"RustxCameraDelegate", NSObject::class())
@@ -232,12 +238,16 @@ fn described(error: *mut AnyObject) -> String {
     // `NSString`, `UTF8String` a C string inside it.
     unsafe {
         let text: Option<Retained<AnyObject>> = msg_send![error, localizedDescription];
-        let Some(text) = text else { return "no reason given".to_string() };
+        let Some(text) = text else {
+            return "no reason given".to_string();
+        };
         let utf8: *const c_char = msg_send![&*text, UTF8String];
         if utf8.is_null() {
             return "no reason given".to_string();
         }
-        std::ffi::CStr::from_ptr(utf8).to_string_lossy().into_owned()
+        std::ffi::CStr::from_ptr(utf8)
+            .to_string_lossy()
+            .into_owned()
     }
 }
 
@@ -339,7 +349,9 @@ unsafe fn size_of(format: &AnyObject) -> (u32, u32) {
 unsafe fn rates_of(format: &AnyObject, fps: f64) -> (f64, bool) {
     unsafe {
         let ranges: Option<Retained<AnyObject>> = msg_send![format, videoSupportedFrameRateRanges];
-        let Some(ranges) = ranges else { return (0.0, false) };
+        let Some(ranges) = ranges else {
+            return (0.0, false);
+        };
         let mut best = 0.0f64;
         let mut can = false;
         for range in elements(&ranges) {
@@ -542,7 +554,8 @@ impl Drop for AvFoundation {
                 let _: () = msg_send![&*self.session, stopRunning];
                 let none: *const AnyObject = null();
                 let no_queue: *mut AnyObject = null_mut();
-                let _: () = msg_send![&*self.output, setSampleBufferDelegate: none, queue: no_queue];
+                let _: () =
+                    msg_send![&*self.output, setSampleBufferDelegate: none, queue: no_queue];
                 if !self.queue.is_null() {
                     dispatch_release(self.queue);
                 }

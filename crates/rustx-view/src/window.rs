@@ -89,4 +89,3 @@ fn apply(w: &dyn Window, op: WindowOp) -> bool {
     }
     false
 }
-

@@ -190,9 +190,14 @@ fn read(path: &Path) -> Result<String, CompileError> {
         let at = error.utf8_error().valid_up_to();
         let before = &bytes[..at];
         let line = before.iter().filter(|&&byte| byte == b'\n').count() + 1;
-        let column = String::from_utf8_lossy(&before[before.iter().rposition(|&b| b == b'\n').map_or(0, |n| n + 1)..])
-            .chars()
-            .count()
+        let column = String::from_utf8_lossy(
+            &before[before
+                .iter()
+                .rposition(|&b| b == b'\n')
+                .map_or(0, |n| n + 1)..],
+        )
+        .chars()
+        .count()
             + 1;
         CompileError {
             offset: at,
@@ -355,7 +360,9 @@ fn functions_in(source: &str, public_only: bool) -> Vec<String> {
     let tokens: Vec<TokenTree> = tokens.into_iter().collect();
     let mut names = Vec::new();
     for (at, token) in tokens.iter().enumerate() {
-        let TokenTree::Ident(word) = token else { continue };
+        let TokenTree::Ident(word) = token else {
+            continue;
+        };
         if word != "fn" {
             continue;
         }
@@ -372,7 +379,9 @@ fn functions_in(source: &str, public_only: bool) -> Vec<String> {
                 TokenTree::Punct(_) => true,
             })
             .is_some_and(|before| matches!(before, TokenTree::Ident(word) if word == "pub"));
-        let Some(TokenTree::Ident(name)) = tokens.get(at + 1) else { continue };
+        let Some(TokenTree::Ident(name)) = tokens.get(at + 1) else {
+            continue;
+        };
         if public || !public_only {
             names.push(name.to_string());
         }
@@ -438,10 +447,19 @@ mod several {
         )
         .expect("a module");
         let found = super::functions_in_several(&app, &["sim".into(), "ui".into()]);
-        assert_eq!(found, vec![("clock".to_string(), vec!["sim".to_string(), "ui".to_string()])]);
+        assert_eq!(
+            found,
+            vec![(
+                "clock".to_string(),
+                vec!["sim".to_string(), "ui".to_string()]
+            )]
+        );
         // B-073: a `fn` of `main.rs`, public or not, named like a module's.
-        std::fs::write(app.join("src/main.rs"), "mod sim;\nfn only_here() {}\nfn tick() {}\nfn main() {}")
-            .expect("a root");
+        std::fs::write(
+            app.join("src/main.rs"),
+            "mod sim;\nfn only_here() {}\nfn tick() {}\nfn main() {}",
+        )
+        .expect("a root");
         let root = super::root_functions_also_in_modules(&app, &["sim".into(), "ui".into()]);
         assert_eq!(root, vec!["only_here".to_string()]);
         let _ = std::fs::remove_dir_all(&app);

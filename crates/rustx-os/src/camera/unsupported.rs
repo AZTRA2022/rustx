@@ -10,7 +10,5 @@ pub fn can_capture(_id: &str) -> bool {
 }
 
 pub fn open(_id: &str, _request: Request) -> Result<Box<dyn Capture>, OsError> {
-    Err(OsError::Unsupported(
-        "reading the camera on this platform",
-    ))
+    Err(OsError::Unsupported("reading the camera on this platform"))
 }

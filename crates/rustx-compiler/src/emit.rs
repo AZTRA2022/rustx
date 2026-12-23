@@ -435,7 +435,12 @@ pub(crate) mod pieces {
 
     /// Start keeping pieces; they are dropped when the guard is.
     pub fn begin() -> Guard {
-        BOOK.with(|book| *book.borrow_mut() = Book { active: true, ..Book::default() });
+        BOOK.with(|book| {
+            *book.borrow_mut() = Book {
+                active: true,
+                ..Book::default()
+            }
+        });
         Guard
     }
 
@@ -474,7 +479,10 @@ pub(crate) mod pieces {
                 .clone();
             let number = book.given.len();
             book.given.push((code.to_string(), found));
-            Some(TokenStream::from(TokenTree::Ident(Ident::new(&format!("{NAME}{number}"), Span::call_site()))))
+            Some(TokenStream::from(TokenTree::Ident(Ident::new(
+                &format!("{NAME}{number}"),
+                Span::call_site(),
+            ))))
         })
     }
 
@@ -489,13 +497,22 @@ pub(crate) mod pieces {
         (out, placed)
     }
 
-    fn expanded(text: &str, given: &[(String, Origins)], placed: &mut Origins, depth: usize) -> String {
+    fn expanded(
+        text: &str,
+        given: &[(String, Origins)],
+        placed: &mut Origins,
+        depth: usize,
+    ) -> String {
         let mut out = String::with_capacity(text.len());
         let mut rest = text;
         while let Some(at) = rest.find(NAME) {
             out.push_str(&rest[..at]);
-            let digits = rest[at + NAME.len()..].bytes().take_while(u8::is_ascii_digit).count();
-            let number: Option<usize> = rest[at + NAME.len()..at + NAME.len() + digits].parse().ok();
+            let digits = rest[at + NAME.len()..]
+                .bytes()
+                .take_while(u8::is_ascii_digit)
+                .count();
+            let number: Option<usize> =
+                rest[at + NAME.len()..at + NAME.len() + digits].parse().ok();
             match number.and_then(|n| given.get(n)).filter(|_| depth < 64) {
                 Some((code, origins)) => {
                     let base = out.len();
@@ -507,22 +524,39 @@ pub(crate) mod pieces {
                     let (mut from, mut shift) = (0usize, 0isize);
                     while let Some(found) = code[from..].find(NAME) {
                         let start = from + found;
-                        let digits = code[start + NAME.len()..].bytes().take_while(u8::is_ascii_digit).count();
+                        let digits = code[start + NAME.len()..]
+                            .bytes()
+                            .take_while(u8::is_ascii_digit)
+                            .count();
                         let end = start + NAME.len() + digits;
                         let n: Option<usize> = code[start + NAME.len()..end].parse().ok();
-                        let length = n.and_then(|n| given.get(n)).map_or(end - start, |(c, _)| expanded(c, given, &mut Vec::new(), depth + 2).len());
+                        let length = n.and_then(|n| given.get(n)).map_or(end - start, |(c, _)| {
+                            expanded(c, given, &mut Vec::new(), depth + 2).len()
+                        });
                         shift += length as isize - (end - start) as isize;
                         grown.push((end, shift));
                         from = end;
                     }
                     for &(inside, source, length) in origins {
-                        let moved = grown.iter().rev().find(|(end, _)| *end <= inside).map_or(0, |(_, s)| *s);
-                        placed.push(((base as isize + inside as isize + moved) as usize, source, length));
+                        let moved = grown
+                            .iter()
+                            .rev()
+                            .find(|(end, _)| *end <= inside)
+                            .map_or(0, |(_, s)| *s);
+                        placed.push((
+                            (base as isize + inside as isize + moved) as usize,
+                            source,
+                            length,
+                        ));
                     }
                     // The nested pieces place themselves too.
                     let mut nested = Vec::new();
                     expanded(code, given, &mut nested, depth + 1);
-                    placed.extend(nested.into_iter().map(|(at, source, length)| (base + at, source, length)));
+                    placed.extend(
+                        nested
+                            .into_iter()
+                            .map(|(at, source, length)| (base + at, source, length)),
+                    );
                     out.push_str(&inner);
                     rest = &rest[at + NAME.len() + digits..];
                 }

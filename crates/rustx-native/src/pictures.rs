@@ -11,8 +11,8 @@
 
 use std::sync::Arc;
 
-use blitz_dom::node::{ImageData, RasterImageData, SpecialElementData};
 use blitz_dom::Document as _;
+use blitz_dom::node::{ImageData, RasterImageData, SpecialElementData};
 use blitz_dom::{LocalName, NodeId, QualName, ns};
 use rustx_webview::pictures;
 
@@ -131,18 +131,25 @@ mod tests {
             json!(["ap", 1, 2]),
         ];
         assert_eq!(doc.apply(&ops), ops.len());
-        doc.inner_mut().resolve_frame(blitz_traits::time::Timestamp::ZERO);
+        doc.inner_mut()
+            .resolve_frame(blitz_traits::time::Timestamp::ZERO);
         doc
     }
 
     fn solid(w: u32, h: u32, rgb: [u8; 3]) -> Arc<Vec<u8>> {
-        Arc::new((0..w * h).flat_map(|_| [rgb[0], rgb[1], rgb[2], 255]).collect())
+        Arc::new(
+            (0..w * h)
+                .flat_map(|_| [rgb[0], rgb[1], rgb[2], 255])
+                .collect(),
+        )
     }
 
     fn scene(doc: &mut NativeDoc) -> anyrender::Scene {
         doc.inner_mut().resolve_at_frame_time();
         let mut inner = doc.inner_mut();
-        crate::damage::record(W, H, |p| blitz_paint::paint_scene(p, &mut inner, 1.0, W, H, 0, 0))
+        crate::damage::record(W, H, |p| {
+            blitz_paint::paint_scene(p, &mut inner, 1.0, W, H, 0, 0)
+        })
     }
 
     #[test]
@@ -152,7 +159,10 @@ mod tests {
         let inner = doc.inner();
         let el = inner.get_node(img).unwrap().element_data().unwrap();
         assert!(el.attr(LocalName::from("src")).is_none());
-        assert_eq!(el.attr(LocalName::from(ATTR)), Some(pictures::url("t-remembered").as_str()));
+        assert_eq!(
+            el.attr(LocalName::from(ATTR)),
+            Some(pictures::url("t-remembered").as_str())
+        );
         drop(inner);
         assert!(doc.pictures.contains_key(&img));
         // Another src: an ordinary picture again.
@@ -169,23 +179,45 @@ mod tests {
         let mut doc = doc_showing(name);
         assert_eq!(present(&mut doc), Presented::default(), "nothing published");
         pictures::publish_rgba(name, 4, 3, solid(4, 3, [255, 0, 0])).unwrap();
-        assert_eq!(present(&mut doc), Presented { pictures: 1, resized: 1 });
-        assert_eq!(present(&mut doc), Presented::default(), "the same publication");
+        assert_eq!(
+            present(&mut doc),
+            Presented {
+                pictures: 1,
+                resized: 1
+            }
+        );
+        assert_eq!(
+            present(&mut doc),
+            Presented::default(),
+            "the same publication"
+        );
         pictures::publish_rgba(name, 4, 3, solid(4, 3, [0, 255, 0])).unwrap();
         pictures::publish_rgba(name, 4, 3, solid(4, 3, [0, 0, 255])).unwrap();
         assert_eq!(
             present(&mut doc),
-            Presented { pictures: 1, resized: 0 },
+            Presented {
+                pictures: 1,
+                resized: 0
+            },
             "the latest of two, same size"
         );
         assert_eq!(pictures::shown(name), 2);
         let img = doc.ids[&2];
         let inner = doc.inner();
         let el = inner.get_node(img).unwrap().element_data().unwrap();
-        assert_eq!(&el.raster_image_data().unwrap().data.data()[..4], &[0, 0, 255, 255]);
+        assert_eq!(
+            &el.raster_image_data().unwrap().data.data()[..4],
+            &[0, 0, 255, 255]
+        );
         drop(inner);
         pictures::publish_rgba(name, 8, 6, solid(8, 6, [0, 0, 255])).unwrap();
-        assert_eq!(present(&mut doc), Presented { pictures: 1, resized: 1 });
+        assert_eq!(
+            present(&mut doc),
+            Presented {
+                pictures: 1,
+                resized: 1
+            }
+        );
         pictures::clear(name);
     }
 

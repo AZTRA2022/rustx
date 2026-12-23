@@ -161,8 +161,8 @@ mod real {
         MainOnly, Point, Rect, dispatch_after_f, dispatch_time, main_queue, on_main_thread,
     };
     use super::{
-        ALWAYS_ACTIVE, BEHIND_WINDOW, BELOW, FOLLOWS_SIZE, Frost, HUD_MATERIAL, frost_for,
-        FLOATING_LEVEL, FULL_SCREEN, FULL_SCREEN_PRIMARY, NORMAL_LEVEL, dragged_to, spread_from,
+        ALWAYS_ACTIVE, BEHIND_WINDOW, BELOW, FLOATING_LEVEL, FOLLOWS_SIZE, FULL_SCREEN,
+        FULL_SCREEN_PRIMARY, Frost, HUD_MATERIAL, NORMAL_LEVEL, dragged_to, frost_for, spread_from,
         style_for,
     };
     use crate::error::OsError;

@@ -11,55 +11,248 @@
 
 /// Properties `rustx-view` turns into layout or paint.
 pub const PROPERTIES: &[&str] = &[
-    "accent-color", "align-content", "align-items", "align-self", "aspect-ratio", "backdrop-filter",
-    "background", "background-color", "background-image", "border", "border-block", "border-bottom",
-    "border-bottom-color", "border-bottom-left-radius", "border-bottom-right-radius", "border-bottom-width",
-    "border-color", "border-inline", "border-left", "border-left-color", "border-left-width", "border-radius",
-    "border-right", "border-right-color", "border-right-width", "border-style", "border-top", "border-top-color",
-    "border-top-left-radius", "border-top-right-radius", "border-top-width", "border-width", "bottom",
-    "box-shadow", "box-sizing", "color", "column-gap", "cursor", "display", "fill", "flex", "flex-basis",
-    "flex-direction", "flex-flow", "flex-grow", "flex-shrink", "flex-wrap", "font", "font-family", "font-size",
-    "font-style", "font-variant-numeric", "font-weight", "gap", "grid-auto-columns", "grid-auto-flow",
-    "grid-auto-rows", "grid-column", "grid-column-end", "grid-column-start", "grid-gap", "grid-row",
-    "grid-row-end", "grid-row-start", "grid-template-columns", "grid-template-rows", "height", "inset",
-    "justify-content", "justify-items", "justify-self", "left", "letter-spacing", "line-height", "list-style",
-    "list-style-type", "margin", "margin-block", "margin-block-end", "margin-block-start", "margin-bottom",
-    "margin-inline", "margin-inline-end", "margin-inline-start", "margin-left", "margin-right", "margin-top",
-    "max-height", "max-width", "min-height", "min-width", "object-fit", "opacity", "order", "outline",
-    "outline-offset", "overflow", "overflow-x", "overflow-y", "padding", "padding-block", "padding-block-end",
-    "padding-block-start", "padding-bottom", "padding-inline", "padding-inline-end", "padding-inline-start",
-    "padding-left", "padding-right", "padding-top", "place-content", "place-items", "place-self",
-    "pointer-events", "position", "right", "rotate", "row-gap", "scale", "stroke", "text-align",
-    "text-decoration", "text-decoration-line", "text-overflow", "text-shadow", "text-transform", "text-wrap",
-    "text-wrap-mode", "top", "transform", "translate", "visibility", "white-space", "width", "z-index",
+    "accent-color",
+    "align-content",
+    "align-items",
+    "align-self",
+    "aspect-ratio",
+    "backdrop-filter",
+    "background",
+    "background-color",
+    "background-image",
+    "border",
+    "border-block",
+    "border-bottom",
+    "border-bottom-color",
+    "border-bottom-left-radius",
+    "border-bottom-right-radius",
+    "border-bottom-width",
+    "border-color",
+    "border-inline",
+    "border-left",
+    "border-left-color",
+    "border-left-width",
+    "border-radius",
+    "border-right",
+    "border-right-color",
+    "border-right-width",
+    "border-style",
+    "border-top",
+    "border-top-color",
+    "border-top-left-radius",
+    "border-top-right-radius",
+    "border-top-width",
+    "border-width",
+    "bottom",
+    "box-shadow",
+    "box-sizing",
+    "color",
+    "column-gap",
+    "cursor",
+    "display",
+    "fill",
+    "flex",
+    "flex-basis",
+    "flex-direction",
+    "flex-flow",
+    "flex-grow",
+    "flex-shrink",
+    "flex-wrap",
+    "font",
+    "font-family",
+    "font-size",
+    "font-style",
+    "font-variant-numeric",
+    "font-weight",
+    "gap",
+    "grid-auto-columns",
+    "grid-auto-flow",
+    "grid-auto-rows",
+    "grid-column",
+    "grid-column-end",
+    "grid-column-start",
+    "grid-gap",
+    "grid-row",
+    "grid-row-end",
+    "grid-row-start",
+    "grid-template-columns",
+    "grid-template-rows",
+    "height",
+    "inset",
+    "justify-content",
+    "justify-items",
+    "justify-self",
+    "left",
+    "letter-spacing",
+    "line-height",
+    "list-style",
+    "list-style-type",
+    "margin",
+    "margin-block",
+    "margin-block-end",
+    "margin-block-start",
+    "margin-bottom",
+    "margin-inline",
+    "margin-inline-end",
+    "margin-inline-start",
+    "margin-left",
+    "margin-right",
+    "margin-top",
+    "max-height",
+    "max-width",
+    "min-height",
+    "min-width",
+    "object-fit",
+    "opacity",
+    "order",
+    "outline",
+    "outline-offset",
+    "overflow",
+    "overflow-x",
+    "overflow-y",
+    "padding",
+    "padding-block",
+    "padding-block-end",
+    "padding-block-start",
+    "padding-bottom",
+    "padding-inline",
+    "padding-inline-end",
+    "padding-inline-start",
+    "padding-left",
+    "padding-right",
+    "padding-top",
+    "place-content",
+    "place-items",
+    "place-self",
+    "pointer-events",
+    "position",
+    "right",
+    "rotate",
+    "row-gap",
+    "scale",
+    "stroke",
+    "text-align",
+    "text-decoration",
+    "text-decoration-line",
+    "text-overflow",
+    "text-shadow",
+    "text-transform",
+    "text-wrap",
+    "text-wrap-mode",
+    "top",
+    "transform",
+    "translate",
+    "visibility",
+    "white-space",
+    "width",
+    "z-index",
 ];
 
 /// Properties with nothing to draw in a desktop window, or that only tune
 /// what is drawn: accepted without a word, as a browser's defaults write
 /// them (Tailwind's preflight is full of them).
 const QUIET: &[&str] = &[
-    "tab-size", "font-feature-settings", "font-variation-settings", "text-size-adjust", "appearance",
-    "resize", "user-select", "border-collapse", "border-spacing", "text-indent", "vertical-align",
-    "text-rendering", "font-smoothing", "content", "quotes", "touch-action", "will-change", "speak",
-    "print-color-adjust", "color-scheme", "caret-color", "text-underline-offset", "text-decoration-color",
-    "text-decoration-style", "text-decoration-thickness", "outline-color", "outline-style", "outline-width",
-    "scroll-behavior", "overscroll-behavior", "-moz-osx-font-smoothing", "hyphens", "word-break",
-    "overflow-wrap", "word-wrap", "isolation", "contain", "background-clip", "background-origin",
-    "background-position", "background-repeat", "background-size", "list-style-position", "list-style-image",
-    "font-kerning", "font-optical-sizing", "font-synthesis", "line-break", "unicode-bidi", "direction",
-    "forced-color-adjust", "mask", "mask-image", "border-image", "scrollbar-width", "scrollbar-color",
-    "scrollbar-gutter", "backface-visibility", "transform-origin", "transform-style", "perspective",
+    "tab-size",
+    "font-feature-settings",
+    "font-variation-settings",
+    "text-size-adjust",
+    "appearance",
+    "resize",
+    "user-select",
+    "border-collapse",
+    "border-spacing",
+    "text-indent",
+    "vertical-align",
+    "text-rendering",
+    "font-smoothing",
+    "content",
+    "quotes",
+    "touch-action",
+    "will-change",
+    "speak",
+    "print-color-adjust",
+    "color-scheme",
+    "caret-color",
+    "text-underline-offset",
+    "text-decoration-color",
+    "text-decoration-style",
+    "text-decoration-thickness",
+    "outline-color",
+    "outline-style",
+    "outline-width",
+    "scroll-behavior",
+    "overscroll-behavior",
+    "-moz-osx-font-smoothing",
+    "hyphens",
+    "word-break",
+    "overflow-wrap",
+    "word-wrap",
+    "isolation",
+    "contain",
+    "background-clip",
+    "background-origin",
+    "background-position",
+    "background-repeat",
+    "background-size",
+    "list-style-position",
+    "list-style-image",
+    "font-kerning",
+    "font-optical-sizing",
+    "font-synthesis",
+    "line-break",
+    "unicode-bidi",
+    "direction",
+    "forced-color-adjust",
+    "mask",
+    "mask-image",
+    "border-image",
+    "scrollbar-width",
+    "scrollbar-color",
+    "scrollbar-gutter",
+    "backface-visibility",
+    "transform-origin",
+    "transform-style",
+    "perspective",
 ];
 
 /// Pseudo-classes the selectors match.
 const PSEUDO_CLASSES: &[&str] = &[
-    "hover", "focus", "focus-visible", "focus-within", "active", "checked", "disabled", "enabled", "required",
-    "placeholder-shown", "empty", "root", "first-child", "last-child", "only-child", "first-of-type",
-    "last-of-type", "nth-child", "nth-last-child", "nth-of-type", "is", "where", "not",
+    "hover",
+    "focus",
+    "focus-visible",
+    "focus-within",
+    "active",
+    "checked",
+    "disabled",
+    "enabled",
+    "required",
+    "placeholder-shown",
+    "empty",
+    "root",
+    "first-child",
+    "last-child",
+    "only-child",
+    "first-of-type",
+    "last-of-type",
+    "nth-child",
+    "nth-last-child",
+    "nth-of-type",
+    "is",
+    "where",
+    "not",
 ];
 
 /// At-rules read; the others are skipped whole.
-const AT_RULES: &[&str] = &["media", "layer", "supports", "property", "import", "charset", "namespace", "font-face"];
+const AT_RULES: &[&str] = &[
+    "media",
+    "layer",
+    "supports",
+    "property",
+    "import",
+    "charset",
+    "namespace",
+    "font-face",
+];
 
 /// One rule outside the subset.
 #[derive(Clone, Debug, PartialEq)]
@@ -126,16 +319,23 @@ fn selector_warnings(selector: &str, declarations: &str) -> Vec<String> {
             (b':', None) if bracket == 0 => {
                 let element = b.get(i + 1) == Some(&b':');
                 let start = if element { i + 2 } else { i + 1 };
-                let end = selector[start..].find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '-')).map_or(selector.len(), |e| start + e);
+                let end = selector[start..]
+                    .find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '-'))
+                    .map_or(selector.len(), |e| start + e);
                 let name = &selector[start..end];
                 if element {
                     // A box of its own (`::before`, `::after` with `content`) is not
                     // drawn; a browser's own parts (`::placeholder`, scroll bars)
                     // just keep their look.
-                    if matches!(name, "before" | "after" | "marker") && declarations.contains("content") {
+                    if matches!(name, "before" | "after" | "marker")
+                        && declarations.contains("content")
+                    {
                         out.push(format!("`::{name}` is not drawn"));
                     }
-                } else if !name.is_empty() && !PSEUDO_CLASSES.contains(&name) && !name.starts_with("-") {
+                } else if !name.is_empty()
+                    && !PSEUDO_CLASSES.contains(&name)
+                    && !name.starts_with("-")
+                {
                     out.push(format!("`:{name}` never matches"));
                 }
                 i = end;
@@ -154,7 +354,9 @@ fn walk(text: &str, offset: usize, out: &mut Vec<Warning>) {
     let bytes = full.as_bytes();
     while pos < bytes.len() {
         // The prelude: up to `{` or `;` (a statement at-rule).
-        let Some(rel) = full[pos..].find(['{', ';', '}']) else { break };
+        let Some(rel) = full[pos..].find(['{', ';', '}']) else {
+            break;
+        };
         let stop = pos + rel;
         let prelude = full[pos..stop].trim();
         let prelude_at = pos + (full[pos..stop].len() - full[pos..stop].trim_start().len());
@@ -184,7 +386,10 @@ fn walk(text: &str, offset: usize, out: &mut Vec<Warning>) {
         let body_start = stop + 1;
         let body = &full[body_start..end.max(body_start)];
         if let Some(at) = prelude.strip_prefix('@') {
-            let name = at.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).next().unwrap_or("");
+            let name = at
+                .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+                .next()
+                .unwrap_or("");
             let line = line_at_global(full, prelude_at, offset);
             match name {
                 "media" => {
@@ -195,12 +400,22 @@ fn walk(text: &str, offset: usize, out: &mut Vec<Warning>) {
                 }
                 "layer" | "supports" => walk(body, offset + body_start, out),
                 "container" => {
-                    out.push(Warning { line, what: "`@container` is measured against the window, not the container".into() });
+                    out.push(Warning {
+                        line,
+                        what: "`@container` is measured against the window, not the container"
+                            .into(),
+                    });
                     walk(body, offset + body_start, out);
                 }
                 n if AT_RULES.contains(&n) => {}
-                "keyframes" | "-webkit-keyframes" => out.push(Warning { line, what: "`@keyframes`: animations are not drawn".into() }),
-                other => out.push(Warning { line, what: format!("`@{other}` is skipped") }),
+                "keyframes" | "-webkit-keyframes" => out.push(Warning {
+                    line,
+                    what: "`@keyframes`: animations are not drawn".into(),
+                }),
+                other => out.push(Warning {
+                    line,
+                    what: format!("`@{other}` is skipped"),
+                }),
             }
         } else {
             let line = line_at_global(full, prelude_at, offset);
@@ -210,13 +425,23 @@ fn walk(text: &str, offset: usize, out: &mut Vec<Warning>) {
                 reasons.push("nested rules are not read".into());
             }
             for decl in body.split(';') {
-                let Some((name, _)) = decl.split_once(':') else { continue };
+                let Some((name, _)) = decl.split_once(':') else {
+                    continue;
+                };
                 let name = name.trim();
-                if name.is_empty() || name.starts_with("--") || name.contains('{') || name.contains('&') {
+                if name.is_empty()
+                    || name.starts_with("--")
+                    || name.contains('{')
+                    || name.contains('&')
+                {
                     continue;
                 }
                 let base = base_property(&name.to_ascii_lowercase()).to_string();
-                if !PROPERTIES.contains(&base.as_str()) && !QUIET.contains(&base.as_str()) && !base.starts_with("transition") && !base.starts_with("animation") {
+                if !PROPERTIES.contains(&base.as_str())
+                    && !QUIET.contains(&base.as_str())
+                    && !base.starts_with("transition")
+                    && !base.starts_with("animation")
+                {
                     reasons.push(format!("`{name}` is not drawn"));
                 }
                 if base.starts_with("transition") || base.starts_with("animation") {
@@ -226,7 +451,10 @@ fn walk(text: &str, offset: usize, out: &mut Vec<Warning>) {
             }
             reasons.dedup();
             for r in reasons {
-                out.push(Warning { line, what: format!("{r} (in `{}`)", short(prelude)) });
+                out.push(Warning {
+                    line,
+                    what: format!("{r} (in `{}`)", short(prelude)),
+                });
             }
         }
         pos = end + 1;
@@ -238,7 +466,10 @@ fn line_at_global(text: &str, at: usize, offset: usize) -> usize {
     // counted by the caller's text, so walk carries the global count.
     LINES.with(|l| {
         let base = l.borrow();
-        base.as_ref().map_or_else(|| line_at(text, at), |(sheet, _)| line_at(sheet, offset + at))
+        base.as_ref().map_or_else(
+            || line_at(text, at),
+            |(sheet, _)| line_at(sheet, offset + at),
+        )
     })
 }
 
@@ -254,8 +485,25 @@ fn media_warnings(query: &str) -> Vec<String> {
     while let Some(open) = rest.find('(') {
         let close = rest[open..].find(')').map_or(rest.len(), |c| open + c);
         let feature = rest[open + 1..close].trim();
-        let name = feature.split([':', '<', '>', '=', ' ']).next().unwrap_or("").trim();
-        let known = matches!(name, "min-width" | "max-width" | "width" | "prefers-color-scheme" | "hover" | "pointer" | "prefers-reduced-motion" | "orientation" | "min-height" | "max-height" | "height");
+        let name = feature
+            .split([':', '<', '>', '=', ' '])
+            .next()
+            .unwrap_or("")
+            .trim();
+        let known = matches!(
+            name,
+            "min-width"
+                | "max-width"
+                | "width"
+                | "prefers-color-scheme"
+                | "hover"
+                | "pointer"
+                | "prefers-reduced-motion"
+                | "orientation"
+                | "min-height"
+                | "max-height"
+                | "height"
+        );
         if !known && !name.is_empty() {
             out.push(format!("`@media ({name})` never applies"));
         }
@@ -266,7 +514,11 @@ fn media_warnings(query: &str) -> Vec<String> {
 
 fn short(s: &str) -> String {
     let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    if s.chars().count() > 60 { format!("{}…", s.chars().take(60).collect::<String>()) } else { s }
+    if s.chars().count() > 60 {
+        format!("{}…", s.chars().take(60).collect::<String>())
+    } else {
+        s
+    }
 }
 
 /// Each rule of `css` outside the subset, with its line.
@@ -294,7 +546,11 @@ pub fn report(file: &str, css: &str, lines_before: usize) -> Vec<String> {
     }
     seen.into_iter()
         .map(|(what, line, n)| {
-            let more = if n > 1 { format!(" ({} more)", n - 1) } else { String::new() };
+            let more = if n > 1 {
+                format!(" ({} more)", n - 1)
+            } else {
+                String::new()
+            };
             format!("warning: {file}:{line}: {what}{more}; rustx-view draws the rest of the sheet")
         })
         .collect()
@@ -305,7 +561,10 @@ mod tests {
     use super::*;
 
     fn whats(css: &str) -> Vec<(usize, String)> {
-        check_sheet(css).into_iter().map(|w| (w.line, w.what)).collect()
+        check_sheet(css)
+            .into_iter()
+            .map(|w| (w.line, w.what))
+            .collect()
     }
 
     #[test]
@@ -338,21 +597,33 @@ mod tests {
     #[test]
     fn comments_and_nesting_keep_their_lines() {
         let css = "/* one\n two */\n@media (min-width:1px){\n  .a{filter:blur(2px)}\n}";
-        assert_eq!(whats(css), [(4, "`filter` is not drawn (in `.a`)".to_string())]);
+        assert_eq!(
+            whats(css),
+            [(4, "`filter` is not drawn (in `.a`)".to_string())]
+        );
     }
 
     #[test]
     fn generated_boxes_and_animations_warn() {
-        let w = whats(".a::before{content:\"x\"}\n.b::placeholder{color:gray}\n@keyframes spin{to{rotate:1turn}}\n@media print{.c{color:red}}\n@media (scripting:none){.d{color:red}}");
+        let w = whats(
+            ".a::before{content:\"x\"}\n.b::placeholder{color:gray}\n@keyframes spin{to{rotate:1turn}}\n@media print{.c{color:red}}\n@media (scripting:none){.d{color:red}}",
+        );
         let lines: Vec<usize> = w.iter().map(|x| x.0).collect();
         assert_eq!(lines, [1, 3, 5], "{w:?}");
     }
 
     #[test]
     fn a_report_says_each_reason_once_with_its_first_place() {
-        let r = report("app.css", ".a{filter:x}\n.b{filter:y}\n.c:has(p){color:red}", 0);
+        let r = report(
+            "app.css",
+            ".a{filter:x}\n.b{filter:y}\n.c:has(p){color:red}",
+            0,
+        );
         assert_eq!(r.len(), 2);
-        assert!(r[0].starts_with("warning: app.css:1: `filter` is not drawn (1 more)"), "{r:?}");
+        assert!(
+            r[0].starts_with("warning: app.css:1: `filter` is not drawn (1 more)"),
+            "{r:?}"
+        );
         assert!(r[1].starts_with("warning: app.css:3: `:has` never matches"));
     }
 }

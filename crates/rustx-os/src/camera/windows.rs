@@ -17,11 +17,11 @@ use std::time::Duration;
 use windows::Win32::Media::MediaFoundation::{
     IMFMediaSource, IMFSourceReader, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,
     MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID,
-    MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK, MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE,
-    MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE, MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,
-    MF_SOURCE_READER_FIRST_VIDEO_STREAM, MF_SOURCE_READERF_ENDOFSTREAM, MFCreateAttributes,
-    MFCreateDeviceSource, MFCreateMediaType, MFCreateSourceReaderFromMediaSource,
-    MFMediaType_Video, MFVideoFormat_RGB32,
+    MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK, MF_MT_DEFAULT_STRIDE,
+    MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
+    MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
+    MF_SOURCE_READERF_ENDOFSTREAM, MFCreateAttributes, MFCreateDeviceSource, MFCreateMediaType,
+    MFCreateSourceReaderFromMediaSource, MFMediaType_Video, MFVideoFormat_RGB32,
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::core::HSTRING;
@@ -77,14 +77,22 @@ pub fn open(id: &str, request: Request) -> Result<Box<dyn Capture>, OsError> {
     unsafe {
         let mut attributes = None;
         MFCreateAttributes(&mut attributes, 2).map_err(|e| failed(id, "attributes", e))?;
-        let attributes = attributes.ok_or_else(|| OsError::Platform("no attributes".to_string()))?;
+        let attributes =
+            attributes.ok_or_else(|| OsError::Platform("no attributes".to_string()))?;
         attributes
-            .SetGUID(&MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE, &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID)
+            .SetGUID(
+                &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,
+                &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID,
+            )
             .map_err(|e| failed(id, "source type", e))?;
         attributes
-            .SetString(&MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK, &HSTRING::from(id))
+            .SetString(
+                &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK,
+                &HSTRING::from(id),
+            )
             .map_err(|e| failed(id, "symbolic link", e))?;
-        let source = MFCreateDeviceSource(&attributes).map_err(|_| OsError::NoSuchDevice(id.to_string()))?;
+        let source =
+            MFCreateDeviceSource(&attributes).map_err(|_| OsError::NoSuchDevice(id.to_string()))?;
 
         let mut options = None;
         MFCreateAttributes(&mut options, 1).map_err(|e| failed(id, "attributes", e))?;
@@ -96,9 +104,16 @@ pub fn open(id: &str, request: Request) -> Result<Box<dyn Capture>, OsError> {
             .map_err(|e| failed(id, "source reader", e))?;
 
         let wanted = MFCreateMediaType().map_err(|e| failed(id, "media type", e))?;
-        wanted.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).map_err(|e| failed(id, "media type", e))?;
-        wanted.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32).map_err(|e| failed(id, "media type", e))?;
-        let _ = wanted.SetUINT64(&MF_MT_FRAME_SIZE, (u64::from(request.width) << 32) | u64::from(request.height));
+        wanted
+            .SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)
+            .map_err(|e| failed(id, "media type", e))?;
+        wanted
+            .SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)
+            .map_err(|e| failed(id, "media type", e))?;
+        let _ = wanted.SetUINT64(
+            &MF_MT_FRAME_SIZE,
+            (u64::from(request.width) << 32) | u64::from(request.height),
+        );
         let _ = wanted.SetUINT64(&MF_MT_FRAME_RATE, (u64::from(request.fps) << 32) | 1);
         if reader.SetCurrentMediaType(STREAM, None, &wanted).is_err() {
             // That size or rate is not one the camera has: RGB32 at its own.
@@ -108,11 +123,17 @@ pub fn open(id: &str, request: Request) -> Result<Box<dyn Capture>, OsError> {
                 .SetCurrentMediaType(STREAM, None, &wanted)
                 .map_err(|e| failed(id, "RGB32 output", e))?;
         }
-        let current = reader.GetCurrentMediaType(STREAM).map_err(|e| failed(id, "media type", e))?;
+        let current = reader
+            .GetCurrentMediaType(STREAM)
+            .map_err(|e| failed(id, "media type", e))?;
         let size = current.GetUINT64(&MF_MT_FRAME_SIZE).unwrap_or(0);
         let (width, height) = ((size >> 32) as u32, size as u32);
         let rate = current.GetUINT64(&MF_MT_FRAME_RATE).unwrap_or(0);
-        let fps = if rate as u32 == 0 { request.fps as f32 } else { (rate >> 32) as f32 / rate as u32 as f32 };
+        let fps = if rate as u32 == 0 {
+            request.fps as f32
+        } else {
+            (rate >> 32) as f32 / rate as u32 as f32
+        };
         let stride = current
             .GetUINT32(&MF_MT_DEFAULT_STRIDE)
             .map(|s| s as i32 as isize)
@@ -121,7 +142,12 @@ pub fn open(id: &str, request: Request) -> Result<Box<dyn Capture>, OsError> {
             id: id.to_string(),
             reader,
             source,
-            format: Format { width, height, fps, source: Source::Bgrx },
+            format: Format {
+                width,
+                height,
+                fps,
+                source: Source::Bgrx,
+            },
             stride,
             _started: started,
             _com: com,
@@ -156,10 +182,15 @@ impl Capture for MediaFoundation {
                 .Lock(&mut data, None, Some(&mut length))
                 .map_err(|e| failed(&self.id, "a frame's buffer", e))?;
             let bytes = std::slice::from_raw_parts(data, length as usize);
-            let rgba = convert::bgrx_to_rgba(bytes, self.format.width, self.format.height, self.stride);
+            let rgba =
+                convert::bgrx_to_rgba(bytes, self.format.width, self.format.height, self.stride);
             let _ = buffer.Unlock();
             match rgba {
-                Ok(rgba) => Ok(Some((self.format.width, self.format.height, Pixels::Rgba(Arc::new(rgba))))),
+                Ok(rgba) => Ok(Some((
+                    self.format.width,
+                    self.format.height,
+                    Pixels::Rgba(Arc::new(rgba)),
+                ))),
                 Err(_) => Ok(None),
             }
         }

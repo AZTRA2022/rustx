@@ -15,11 +15,13 @@ mod store;
 use std::sync::OnceLock;
 
 pub use discovery::Peer;
-pub use icons::{file_icon, FOLDER};
+pub use icons::{FOLDER, file_icon};
 pub use net::{Done, Entry, Hello, Usage};
 use rustx::{App, Config, ToValue};
 pub use store::{Device, Me, Transfer};
-pub use store::{load_activity, load_devices, load_me, load_tags, new_code, save_devices, save_me, save_tags};
+pub use store::{
+    load_activity, load_devices, load_me, load_tags, new_code, save_devices, save_me, save_tags,
+};
 
 /// The port this copy serves on, once it is listening.
 static PORT: OnceLock<u16> = OnceLock::new();
@@ -30,50 +32,88 @@ pub fn port() -> u16 {
 
 /// This machine first, as the explorer addresses it, then the paired ones.
 pub fn machines(me: &Me, devices: &[Device]) -> Vec<Device> {
-    let mut all = vec![Device { name: me.name.clone(), addr: format!("127.0.0.1:{}", port()), code: me.code.clone(), email: me.email.clone() }];
+    let mut all = vec![Device {
+        name: me.name.clone(),
+        addr: format!("127.0.0.1:{}", port()),
+        code: me.code.clone(),
+        email: me.email.clone(),
+    }];
     all.extend(devices.iter().cloned());
     all
 }
 
 /// Serve `me` as it is now.
 pub fn share(me: &Me) {
-    net::set_share(net::Share { root: me.root.clone().into(), code: me.code.clone(), name: me.name.clone(), email: me.email.clone() });
+    net::set_share(net::Share {
+        root: me.root.clone().into(),
+        code: me.code.clone(),
+        name: me.name.clone(),
+        email: me.email.clone(),
+    });
 }
 
 // ---- jobs the page starts -------------------------------------------------
 
 pub fn ask_list(d: &Device, path: &str) {
     let (addr, code, path) = (d.addr.clone(), d.code.clone(), path.to_string());
-    net::spawn(move || Done::Listed { device: addr.clone(), entries: net::list_remote(&addr, &code, &path), path });
+    net::spawn(move || Done::Listed {
+        device: addr.clone(),
+        entries: net::list_remote(&addr, &code, &path),
+        path,
+    });
 }
 
 pub fn ask_recent(d: &Device) {
     let (addr, code) = (d.addr.clone(), d.code.clone());
-    net::spawn(move || Done::Recent { device: addr.clone(), entries: net::recent_remote(&addr, &code) });
+    net::spawn(move || Done::Recent {
+        device: addr.clone(),
+        entries: net::recent_remote(&addr, &code),
+    });
 }
 
 pub fn ask_search(d: &Device, query: &str) {
     let (addr, code, query) = (d.addr.clone(), d.code.clone(), query.to_string());
-    net::spawn(move || Done::Found { device: addr.clone(), entries: net::search_remote(&addr, &code, &query), query });
+    net::spawn(move || Done::Found {
+        device: addr.clone(),
+        entries: net::search_remote(&addr, &code, &query),
+        query,
+    });
 }
 
 pub fn ask_usage(d: &Device) {
     let (addr, code) = (d.addr.clone(), d.code.clone());
-    net::spawn(move || Done::Used { device: addr.clone(), usage: net::usage_remote(&addr, &code) });
+    net::spawn(move || Done::Used {
+        device: addr.clone(),
+        usage: net::usage_remote(&addr, &code),
+    });
 }
 
 pub fn ask_hello(addr: &str) {
     let addr = addr.to_string();
-    net::spawn(move || Done::Greeted { result: net::hello(&addr), addr });
+    net::spawn(move || Done::Greeted {
+        result: net::hello(&addr),
+        addr,
+    });
 }
 
 /// Copy a file of `d` into the Downloads folder.
 pub fn fetch(d: &Device, e: &Entry) {
-    let (addr, code, path, name, peer) = (d.addr.clone(), d.code.clone(), e.path.clone(), e.name.clone(), d.name.clone());
+    let (addr, code, path, name, peer) = (
+        d.addr.clone(),
+        d.code.clone(),
+        e.path.clone(),
+        e.name.clone(),
+        d.name.clone(),
+    );
     net::spawn(move || {
         let result = net::download(&addr, &code, &path, &store::downloads());
         if let Ok(p) = &result {
-            store::log("téléchargé", &name, &peer, std::fs::metadata(p).map_or(0, |m| m.len()));
+            store::log(
+                "téléchargé",
+                &name,
+                &peer,
+                std::fs::metadata(p).map_or(0, |m| m.len()),
+            );
         }
         Done::Fetched { name, result }
     });
@@ -82,14 +122,33 @@ pub fn fetch(d: &Device, e: &Entry) {
 /// Send local files into folder `dir` of `d`.
 pub fn send(d: &Device, dir: &str, files: &[String], by: &str) {
     for file in files {
-        let (addr, code, dir, file, by, to) = (d.addr.clone(), d.code.clone(), dir.to_string(), file.clone(), by.to_string(), d.name.clone());
+        let (addr, code, dir, file, by, to) = (
+            d.addr.clone(),
+            d.code.clone(),
+            dir.to_string(),
+            file.clone(),
+            by.to_string(),
+            d.name.clone(),
+        );
         net::spawn(move || {
             let path = std::path::PathBuf::from(&file);
             let result = net::upload(&addr, &code, &dir, &path, &by);
             if let Ok(name) = &result {
-                store::log("envoyé", name, &to, std::fs::metadata(&path).map_or(0, |m| m.len()));
+                store::log(
+                    "envoyé",
+                    name,
+                    &to,
+                    std::fs::metadata(&path).map_or(0, |m| m.len()),
+                );
             }
-            Done::Sent { name: path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), to, result }
+            Done::Sent {
+                name: path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default(),
+                to,
+                result,
+            }
         });
     }
 }
@@ -107,7 +166,11 @@ pub fn relay(from: &Device, e: &Entry, to: &Device, by: &str) {
         if result.is_ok() {
             store::log("envoyé", &e.name, &t.name, e.size);
         }
-        Done::Sent { name: e.name.clone(), to: t.name.clone(), result }
+        Done::Sent {
+            name: e.name.clone(),
+            to: t.name.clone(),
+            result,
+        }
     });
 }
 
@@ -125,7 +188,10 @@ pub fn peers() -> Vec<Peer> {
 pub fn ask_invite(addr: &str) {
     let (addr, me) = (addr.to_string(), net::node().share.lock().unwrap().clone());
     let my_port = port();
-    net::spawn(move || Done::Invited { result: net::invite(&addr, &me, my_port), addr });
+    net::spawn(move || Done::Invited {
+        result: net::invite(&addr, &me, my_port),
+        addr,
+    });
 }
 
 /// Répondre depuis la fenêtre à l'invitation `id`.
@@ -135,7 +201,12 @@ pub fn answer_invite(id: u64, accepted: bool) {
 
 /// `devices` avec `d` : une machine à la même adresse est remplacée.
 pub fn with_device(devices: &[Device], d: &Device) -> Vec<Device> {
-    devices.iter().filter(|x| x.addr != d.addr).cloned().chain([d.clone()]).collect()
+    devices
+        .iter()
+        .filter(|x| x.addr != d.addr)
+        .cloned()
+        .chain([d.clone()])
+        .collect()
 }
 
 pub fn is_paired(devices: &[Device], addr: &str) -> bool {
@@ -144,28 +215,47 @@ pub fn is_paired(devices: &[Device], addr: &str) -> bool {
 
 /// « il y a 12 s », « il y a 3 min ».
 pub fn quiet_label(secs: u64) -> String {
-    if secs < 60 { format!("vue il y a {secs} s") } else { format!("vue il y a {} min", secs / 60) }
+    if secs < 60 {
+        format!("vue il y a {secs} s")
+    } else {
+        format!("vue il y a {} min", secs / 60)
+    }
 }
 
 pub fn pick_files() -> Vec<String> {
     let ask = rustx::dialog::Ask::new("Choisir les fichiers à envoyer");
-    rustx::dialog::open(ask).map(|v| v.into_iter().map(|p| p.to_string_lossy().to_string()).collect()).unwrap_or_default()
+    rustx::dialog::open(ask)
+        .map(|v| {
+            v.into_iter()
+                .map(|p| p.to_string_lossy().to_string())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Open a file of this machine with the program the system picks.
 pub fn open_local(me: &Me, e: &Entry) -> Result<(), String> {
-    let path = net::resolve(std::path::Path::new(&me.root), &e.path).ok_or("Fichier introuvable.")?;
+    let path =
+        net::resolve(std::path::Path::new(&me.root), &e.path).ok_or("Fichier introuvable.")?;
     rustx::os::shell::open_url(&path.to_string_lossy()).map_err(|err| err.to_string())
 }
 
 /// Who a sent file says it is from: the owner's address, else the machine.
 pub fn sender(me: &Me) -> String {
-    if me.email.trim().is_empty() { me.name.clone() } else { me.email.trim().to_string() }
+    if me.email.trim().is_empty() {
+        me.name.clone()
+    } else {
+        me.email.trim().to_string()
+    }
 }
 
 /// The table's columns; the date gives way to the file's panel.
 pub fn columns(panel: bool) -> &'static str {
-    if panel { "grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_84px_84px]" } else { "grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_110px_170px_96px]" }
+    if panel {
+        "grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_84px_84px]"
+    } else {
+        "grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_110px_170px_96px]"
+    }
 }
 
 /// This machine on the local network, as another one would type it.
@@ -185,26 +275,45 @@ pub fn downloads_label() -> String {
 
 /// The machine at `addr`, or an empty one.
 pub fn find(all: &[Device], addr: &str) -> Device {
-    all.iter().find(|d| d.addr == addr).cloned().unwrap_or_default()
+    all.iter()
+        .find(|d| d.addr == addr)
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// What is known of folder `path` on `addr`.
 pub fn cached(tree: &[(String, String, Vec<Entry>)], addr: &str, path: &str) -> Vec<Entry> {
-    tree.iter().find(|t| t.0 == addr && t.1 == path).map(|t| t.2.clone()).unwrap_or_default()
+    tree.iter()
+        .find(|t| t.0 == addr && t.1 == path)
+        .map(|t| t.2.clone())
+        .unwrap_or_default()
 }
 
 pub fn is_cached(tree: &[(String, String, Vec<Entry>)], addr: &str, path: &str) -> bool {
     tree.iter().any(|t| t.0 == addr && t.1 == path)
 }
 
-pub fn with_listing(tree: &[(String, String, Vec<Entry>)], addr: &str, path: &str, entries: Vec<Entry>) -> Vec<(String, String, Vec<Entry>)> {
-    let mut out: Vec<_> = tree.iter().filter(|t| !(t.0 == addr && t.1 == path)).cloned().collect();
+pub fn with_listing(
+    tree: &[(String, String, Vec<Entry>)],
+    addr: &str,
+    path: &str,
+    entries: Vec<Entry>,
+) -> Vec<(String, String, Vec<Entry>)> {
+    let mut out: Vec<_> = tree
+        .iter()
+        .filter(|t| !(t.0 == addr && t.1 == path))
+        .cloned()
+        .collect();
     out.push((addr.to_string(), path.to_string(), entries));
     out
 }
 
 pub fn toggled(list: &[String], item: &str) -> Vec<String> {
-    if list.iter().any(|i| i == item) { list.iter().filter(|i| *i != item).cloned().collect() } else { list.iter().cloned().chain([item.to_string()]).collect() }
+    if list.iter().any(|i| i == item) {
+        list.iter().filter(|i| *i != item).cloned().collect()
+    } else {
+        list.iter().cloned().chain([item.to_string()]).collect()
+    }
 }
 
 pub fn has(list: &[String], item: &str) -> bool {
@@ -213,12 +322,25 @@ pub fn has(list: &[String], item: &str) -> bool {
 
 /// The words on one file of one machine.
 pub fn tags_of(tags: &[(String, String, String)], machine: &str, path: &str) -> Vec<String> {
-    tags.iter().filter(|t| t.0 == machine && t.1 == path).map(|t| t.2.clone()).collect()
+    tags.iter()
+        .filter(|t| t.0 == machine && t.1 == path)
+        .map(|t| t.2.clone())
+        .collect()
 }
 
 /// The entry at `path` among what is known of its folder.
-pub fn entry_at(tree: &[(String, String, Vec<Entry>)], recent: &[Entry], found: &[Entry], addr: &str, path: &str) -> Option<Entry> {
-    cached(tree, addr, &parent_of(path)).into_iter().chain(recent.iter().cloned()).chain(found.iter().cloned()).find(|e| e.path == path)
+pub fn entry_at(
+    tree: &[(String, String, Vec<Entry>)],
+    recent: &[Entry],
+    found: &[Entry],
+    addr: &str,
+    path: &str,
+) -> Option<Entry> {
+    cached(tree, addr, &parent_of(path))
+        .into_iter()
+        .chain(recent.iter().cloned())
+        .chain(found.iter().cloned())
+        .find(|e| e.path == path)
 }
 
 // ---- what the page shows ------------------------------------------------------
@@ -231,10 +353,17 @@ pub fn size_label(bytes: u64) -> String {
         v /= 1024.0;
         unit += 1;
     }
-    if unit == 0 { format!("{bytes} o") } else { format!("{:.1} {}", v, UNITS[unit]).replace('.', ",") }
+    if unit == 0 {
+        format!("{bytes} o")
+    } else {
+        format!("{:.1} {}", v, UNITS[unit]).replace('.', ",")
+    }
 }
 
-const MONTHS: [&str; 12] = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+const MONTHS: [&str; 12] = [
+    "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.",
+    "déc.",
+];
 
 /// Year, month, day of a count of days since 1970.
 fn civil(days: i64) -> (i64, u32, u32) {
@@ -262,7 +391,12 @@ pub fn date_label(secs: u64) -> String {
 fn clock_label(local: i64) -> String {
     let (y, m, d) = civil(local.div_euclid(86_400));
     let minute = local.rem_euclid(86_400) / 60;
-    format!("{d} {} {y}, {:02}:{:02}", MONTHS[m as usize - 1], minute / 60, minute % 60)
+    format!(
+        "{d} {} {y}, {:02}:{:02}",
+        MONTHS[m as usize - 1],
+        minute / 60,
+        minute % 60
+    )
 }
 
 pub fn day_label(days: i64) -> String {
@@ -275,11 +409,17 @@ pub fn kind_label(name: &str) -> String {
 }
 
 pub fn kinds_label(n: u32) -> String {
-    if n == 1 { "1 type".to_string() } else { format!("{n} types") }
+    if n == 1 {
+        "1 type".to_string()
+    } else {
+        format!("{n} types")
+    }
 }
 
 pub fn parent_of(path: &str) -> String {
-    path.rsplit_once('/').map(|(p, _)| p.to_string()).unwrap_or_default()
+    path.rsplit_once('/')
+        .map(|(p, _)| p.to_string())
+        .unwrap_or_default()
 }
 
 pub fn name_of(path: &str) -> String {
@@ -291,14 +431,21 @@ pub fn crumbs(path: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut at = String::new();
     for part in path.split('/').filter(|p| !p.is_empty()) {
-        at = if at.is_empty() { part.to_string() } else { format!("{at}/{part}") };
+        at = if at.is_empty() {
+            part.to_string()
+        } else {
+            format!("{at}/{part}")
+        };
         out.push((part.to_string(), at.clone()));
     }
     out
 }
 
 pub fn initial(who: &str) -> String {
-    who.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".to_string())
+    who.chars()
+        .find(|c| c.is_alphanumeric())
+        .map(|c| c.to_uppercase().to_string())
+        .unwrap_or_else(|| "?".to_string())
 }
 
 /// One slice of the storage chart; the names are what recharts reads.
@@ -322,7 +469,14 @@ pub fn color_of(kind: &str) -> &'static str {
 }
 
 pub fn slices(usage: &[Usage]) -> Vec<Slice> {
-    usage.iter().map(|u| Slice { name: u.kind.clone(), value: u.bytes as f64, fill: color_of(&u.kind).to_string() }).collect()
+    usage
+        .iter()
+        .map(|u| Slice {
+            name: u.kind.clone(),
+            value: u.bytes as f64,
+            fill: color_of(&u.kind).to_string(),
+        })
+        .collect()
 }
 
 /// Transfers of one day; the names are what recharts reads.
@@ -340,15 +494,28 @@ pub fn per_day(log: &[Transfer], n: i64) -> Vec<Day> {
         .rev()
         .map(|back| {
             let d = today - back;
-            let of = |kinds: &[&str]| log.iter().filter(|t| local(t.at).div_euclid(86_400) == d && kinds.contains(&t.kind.as_str())).count() as f64;
-            Day { day: day_label(d), sent: of(&["envoyé"]), received: of(&["reçu", "téléchargé"]) }
+            let of = |kinds: &[&str]| {
+                log.iter()
+                    .filter(|t| {
+                        local(t.at).div_euclid(86_400) == d && kinds.contains(&t.kind.as_str())
+                    })
+                    .count() as f64
+            };
+            Day {
+                day: day_label(d),
+                sent: of(&["envoyé"]),
+                received: of(&["reçu", "téléchargé"]),
+            }
         })
         .collect()
 }
 
 /// A tag's files, on any machine: (machine, path).
 pub fn tagged(tags: &[(String, String, String)], word: &str) -> Vec<(String, String)> {
-    tags.iter().filter(|t| t.2 == word).map(|t| (t.0.clone(), t.1.clone())).collect()
+    tags.iter()
+        .filter(|t| t.2 == word)
+        .map(|t| (t.0.clone(), t.1.clone()))
+        .collect()
 }
 
 /// Every word with how many files carry it.
@@ -379,11 +546,17 @@ fn main() -> Result<(), rustx::Error> {
     )?;
     let me = store::load_me();
     share(&me);
-    let wanted = std::env::var("RXFILES_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(7878);
+    let wanted = std::env::var("RXFILES_PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(7878);
     index::keep(me.root.clone().into());
     if let Some(p) = net::serve(wanted) {
         let _ = PORT.set(p);
-        discovery::run(p, std::sync::Arc::new(|| net::node().share.lock().unwrap().name.clone()));
+        discovery::run(
+            p,
+            std::sync::Arc::new(|| net::node().share.lock().unwrap().name.clone()),
+        );
     }
     app.run()
 }
@@ -398,7 +571,10 @@ mod tests {
         assert_eq!(size_label(1536), "1,5 Ko");
         assert_eq!(clock_label(0), "1 janv. 1970, 00:00");
         assert_eq!(clock_label(1_798_000_000), "23 déc. 2026, 04:26");
-        assert_eq!(crumbs("a/b/c").last().map(|c| c.1.clone()), Some("a/b/c".to_string()));
+        assert_eq!(
+            crumbs("a/b/c").last().map(|c| c.1.clone()),
+            Some("a/b/c".to_string())
+        );
         assert_eq!(parent_of("a/b"), "a");
         assert_eq!(parent_of("a"), "");
         assert_eq!(initial("mega_jamal@gmail.com"), "M");
@@ -406,8 +582,15 @@ mod tests {
 
     #[test]
     fn tags_are_counted_across_machines() {
-        let tags = vec![("pc".to_string(), "a.pdf".to_string(), "cv".to_string()), ("mac".to_string(), "b.pdf".to_string(), "cv".to_string()), ("pc".to_string(), "c.png".to_string(), "photo".to_string())];
+        let tags = vec![
+            ("pc".to_string(), "a.pdf".to_string(), "cv".to_string()),
+            ("mac".to_string(), "b.pdf".to_string(), "cv".to_string()),
+            ("pc".to_string(), "c.png".to_string(), "photo".to_string()),
+        ];
         assert_eq!(tag_counts(&tags)[0], ("cv".to_string(), 2));
-        assert_eq!(tagged(&tags, "photo"), vec![("pc".to_string(), "c.png".to_string())]);
+        assert_eq!(
+            tagged(&tags, "photo"),
+            vec![("pc".to_string(), "c.png".to_string())]
+        );
     }
 }

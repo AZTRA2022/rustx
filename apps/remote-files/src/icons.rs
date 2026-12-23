@@ -121,7 +121,10 @@ pub const FOLDER: &str = "folder";
 /// compte de la casse ; `file` (le logo générique) sinon.
 pub fn file_icon(name: &str) -> &'static str {
     let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
-    LOGOS.iter().find(|(e, _)| e.eq_ignore_ascii_case(ext)).map_or("file", |(_, k)| k)
+    LOGOS
+        .iter()
+        .find(|(e, _)| e.eq_ignore_ascii_case(ext))
+        .map_or("file", |(_, k)| k)
 }
 
 #[cfg(test)]

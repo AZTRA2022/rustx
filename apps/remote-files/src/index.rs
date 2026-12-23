@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 
-use crate::net::{kind_of, Entry, Usage};
+use crate::net::{Entry, Usage, kind_of};
 
 /// The folders of `/` that are the kernel's, not files: never walked nor served.
 pub const VIRTUAL: [&str; 4] = ["proc", "sys", "dev", "run"];
@@ -60,7 +60,14 @@ impl Index {
 
     fn entry(&self, i: usize) -> Entry {
         let it = self.items[i];
-        Entry { name: self.name(i).to_string(), path: self.path(i), dir: it.dir, size: it.size, modified: it.modified as u64, ..Entry::default() }
+        Entry {
+            name: self.name(i).to_string(),
+            path: self.path(i),
+            dir: it.dir,
+            size: it.size,
+            modified: it.modified as u64,
+            ..Entry::default()
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -82,15 +89,26 @@ impl Index {
                     let q = &q;
                     s.spawn(move || {
                         let (from, to) = (t * chunk, ((t + 1) * chunk).min(self.items.len()));
-                        (from.max(1)..to).filter(|&i| self.lower_name(i).contains(q.as_str())).map(|i| i as u32).collect::<Vec<_>>()
+                        (from.max(1)..to)
+                            .filter(|&i| self.lower_name(i).contains(q.as_str()))
+                            .map(|i| i as u32)
+                            .collect::<Vec<_>>()
                     })
                 })
                 .collect();
-            parts.into_iter().flat_map(|p| p.join().unwrap_or_default()).collect()
+            parts
+                .into_iter()
+                .flat_map(|p| p.join().unwrap_or_default())
+                .collect()
         });
         let rank = |i: &u32| {
             let name = self.lower_name(*i as usize);
-            (name != q, !name.starts_with(&q), self.items[*i as usize].dir, name.len())
+            (
+                name != q,
+                !name.starts_with(&q),
+                self.items[*i as usize].dir,
+                name.len(),
+            )
         };
         if hits.len() > limit {
             hits.select_nth_unstable_by_key(limit, rank);
@@ -112,7 +130,8 @@ impl Index {
     fn find(&self, path: &str) -> Option<usize> {
         let mut at = 0;
         for part in path.split('/').filter(|p| !p.is_empty()) {
-            at = (1..self.items.len()).find(|&i| self.items[i].parent as usize == at && self.name(i) == part)?;
+            at = (1..self.items.len())
+                .find(|&i| self.items[i].parent as usize == at && self.name(i) == part)?;
         }
         Some(at)
     }
@@ -120,7 +139,9 @@ impl Index {
     /// The files changed last under `under` (a path from the root), newest first.
     pub fn recent(&self, under: &str, limit: usize) -> Vec<Entry> {
         let top = self.find(under).unwrap_or(0);
-        let mut files: Vec<u32> = (1..self.items.len() as u32).filter(|&i| !self.items[i as usize].dir && self.is_under(i as usize, top)).collect();
+        let mut files: Vec<u32> = (1..self.items.len() as u32)
+            .filter(|&i| !self.items[i as usize].dir && self.is_under(i as usize, top))
+            .collect();
         let newest = |i: &u32| std::cmp::Reverse(self.items[*i as usize].modified);
         if files.len() > limit {
             files.select_nth_unstable_by_key(limit, newest);
@@ -142,7 +163,11 @@ impl Index {
                     u.bytes += self.items[i].size;
                     u.files += 1;
                 }
-                None => out.push(Usage { kind: kind.to_string(), bytes: self.items[i].size, files: 1 }),
+                None => out.push(Usage {
+                    kind: kind.to_string(),
+                    bytes: self.items[i].size,
+                    files: 1,
+                }),
             }
         }
         out.sort_by(|a, b| b.bytes.cmp(&a.bytes));
@@ -154,12 +179,25 @@ impl Index {
 /// queues the folders it holds. Hidden names, links and the kernel's
 /// folders are left out, as the server leaves them out.
 pub fn build(root: &Path) -> Index {
-    let root_item = Item { parent: 0, name_at: 0, name_len: 0, dir: true, modified: 0, size: 0 };
-    let out = Mutex::new(Index { items: vec![root_item], names: String::new(), lower: String::new() });
+    let root_item = Item {
+        parent: 0,
+        name_at: 0,
+        name_len: 0,
+        dir: true,
+        modified: 0,
+        size: 0,
+    };
+    let out = Mutex::new(Index {
+        items: vec![root_item],
+        names: String::new(),
+        lower: String::new(),
+    });
     let queue = Mutex::new(vec![(0u32, root.to_path_buf())]);
     // Folders queued or being read: the walk is over when none is left.
     let pending = AtomicUsize::new(1);
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).clamp(2, 16);
+    let threads = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .clamp(2, 16);
     std::thread::scope(|s| {
         for _ in 0..threads {
             s.spawn(|| {
@@ -175,14 +213,25 @@ pub fn build(root: &Path) -> Index {
                     let mut found: Vec<(String, bool, u64, u32, PathBuf)> = Vec::new();
                     for item in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
                         let name = item.file_name().to_string_lossy().to_string();
-                        if name.starts_with('.') || name.len() > u16::MAX as usize || (parent == 0 && VIRTUAL.contains(&name.as_str())) {
+                        if name.starts_with('.')
+                            || name.len() > u16::MAX as usize
+                            || (parent == 0 && VIRTUAL.contains(&name.as_str()))
+                        {
                             continue;
                         }
                         let Ok(kind) = item.file_type() else { continue };
                         if kind.is_dir() {
                             found.push((name, true, 0, 0, item.path()));
                         } else if kind.is_file() {
-                            let (size, modified) = item.metadata().map_or((0, 0), |m| (m.len(), m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as u32)));
+                            let (size, modified) = item.metadata().map_or((0, 0), |m| {
+                                (
+                                    m.len(),
+                                    m.modified()
+                                        .ok()
+                                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                                        .map_or(0, |d| d.as_secs() as u32),
+                                )
+                            });
                             found.push((name, false, size, modified, PathBuf::new()));
                         }
                     }
@@ -199,7 +248,14 @@ pub fn build(root: &Path) -> Index {
                             } else {
                                 ix.lower.push_str(&name.to_ascii_lowercase());
                             }
-                            ix.items.push(Item { parent, name_at, name_len: name.len() as u16, dir: is_dir, modified, size });
+                            ix.items.push(Item {
+                                parent,
+                                name_at,
+                                name_len: name.len() as u16,
+                                dir: is_dir,
+                                modified,
+                                size,
+                            });
                             if is_dir {
                                 dirs.push((at, path));
                             }
@@ -234,7 +290,11 @@ pub fn keep(root: PathBuf) {
             let started = std::time::Instant::now();
             let ix = build(&root);
             if std::env::var_os("RXFILES_INDEX_LOG").is_some() {
-                eprintln!("remote-files: {} entries indexed in {:?}", ix.len(), started.elapsed());
+                eprintln!(
+                    "remote-files: {} entries indexed in {:?}",
+                    ix.len(),
+                    started.elapsed()
+                );
             }
             *current().write().unwrap() = Some(Arc::new(ix));
             std::thread::sleep(Duration::from_secs(600));
@@ -257,7 +317,10 @@ mod tests {
         std::fs::write(root.join("notes.md"), "abc").unwrap();
         let ix = build(&root);
         let found = ix.search("PLAGE", 10);
-        assert_eq!(found.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(), ["Photos/Été/Plage.JPG", "Photos/plage-2.png"]);
+        assert_eq!(
+            found.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(),
+            ["Photos/Été/Plage.JPG", "Photos/plage-2.png"]
+        );
         assert_eq!(found[0].size, 4);
         assert_eq!(ix.search("été", 10)[0].dir, true);
         assert_eq!(ix.recent("", 10).len(), 3);

@@ -89,7 +89,12 @@ pub fn parse(text: &str) -> Option<Announce> {
     if let Some(rest) = text.strip_prefix("RXF1 ") {
         let (port, name) = rest.split_once(' ').unwrap_or((rest, ""));
         let port = port.parse().ok().filter(|p| *p != 0)?;
-        return Some(Announce { kind: Kind::Here, port, id: String::new(), name: clean(name) });
+        return Some(Announce {
+            kind: Kind::Here,
+            port,
+            id: String::new(),
+            name: clean(name),
+        });
     }
     let mut parts = text.strip_prefix("RXF2 ")?.splitn(4, ' ');
     let kind = match parts.next()? {
@@ -102,7 +107,12 @@ pub fn parse(text: &str) -> Option<Announce> {
     if id.is_empty() || id.len() > 32 || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
         return None;
     }
-    Some(Announce { kind, port, id: id.to_string(), name: clean(parts.next().unwrap_or("")) })
+    Some(Announce {
+        kind,
+        port,
+        id: id.to_string(),
+        name: clean(parts.next().unwrap_or("")),
+    })
 }
 
 /// L'inverse de [`parse`].
@@ -149,8 +159,17 @@ impl Peers {
     pub fn hear(&mut self, a: &Announce, ip: IpAddr, now: Duration) -> bool {
         // Une copie d'avant n'a pas d'identifiant : son adresse en tient lieu,
         // et elle s'efface devant une copie nouvelle à la même adresse.
-        let id = if a.id.is_empty() { format!("{ip}:{}", a.port) } else { a.id.clone() };
-        if a.id.is_empty() && self.seen.iter().any(|s| s.ip == ip && s.port == a.port && s.id != id) {
+        let id = if a.id.is_empty() {
+            format!("{ip}:{}", a.port)
+        } else {
+            a.id.clone()
+        };
+        if a.id.is_empty()
+            && self
+                .seen
+                .iter()
+                .any(|s| s.ip == ip && s.port == a.port && s.id != id)
+        {
             return false;
         }
         if !a.id.is_empty() {
@@ -174,7 +193,14 @@ impl Peers {
                 back
             }
             None => {
-                self.seen.push(Seen { id, name: a.name.clone(), ip, port: a.port, ip_at: now, at: now });
+                self.seen.push(Seen {
+                    id,
+                    name: a.name.clone(),
+                    ip,
+                    port: a.port,
+                    ip_at: now,
+                    at: now,
+                });
                 true
             }
         }
@@ -182,17 +208,32 @@ impl Peers {
 
     /// Toutes, les muettes depuis trop longtemps oubliées.
     pub fn list(&mut self, now: Duration) -> Vec<Peer> {
-        self.seen.retain(|s| now.saturating_sub(s.at) <= FORGET_AFTER);
+        self.seen
+            .retain(|s| now.saturating_sub(s.at) <= FORGET_AFTER);
         let mut out: Vec<Peer> = self
             .seen
             .iter()
             .map(|s| {
                 let quiet = now.saturating_sub(s.at);
-                let name = if s.name.is_empty() { s.ip.to_string() } else { s.name.clone() };
-                Peer { id: s.id.clone(), name, addr: SocketAddr::new(s.ip, s.port).to_string(), online: quiet <= OFFLINE_AFTER, quiet: quiet.as_secs() }
+                let name = if s.name.is_empty() {
+                    s.ip.to_string()
+                } else {
+                    s.name.clone()
+                };
+                Peer {
+                    id: s.id.clone(),
+                    name,
+                    addr: SocketAddr::new(s.ip, s.port).to_string(),
+                    online: quiet <= OFFLINE_AFTER,
+                    quiet: quiet.as_secs(),
+                }
             })
             .collect();
-        out.sort_by(|a, b| b.online.cmp(&a.online).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+        out.sort_by(|a, b| {
+            b.online
+                .cmp(&a.online)
+                .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
         out
     }
 }
@@ -228,13 +269,31 @@ pub fn interfaces() -> Vec<Iface> {
             let i = &*at;
             at = i.ifa_next;
             let flags = i.ifa_flags as libc::c_int;
-            if flags & libc::IFF_UP == 0 || flags & libc::IFF_LOOPBACK != 0 || i.ifa_addr.is_null() || i32::from((*i.ifa_addr).sa_family) != libc::AF_INET {
+            if flags & libc::IFF_UP == 0
+                || flags & libc::IFF_LOOPBACK != 0
+                || i.ifa_addr.is_null()
+                || i32::from((*i.ifa_addr).sa_family) != libc::AF_INET
+            {
                 continue;
             }
-            let ip = Ipv4Addr::from(u32::from_be((*(i.ifa_addr as *const libc::sockaddr_in)).sin_addr.s_addr));
-            let mask = if i.ifa_netmask.is_null() { Ipv4Addr::new(255, 255, 255, 0) } else { Ipv4Addr::from(u32::from_be((*(i.ifa_netmask as *const libc::sockaddr_in)).sin_addr.s_addr)) };
+            let ip = Ipv4Addr::from(u32::from_be(
+                (*(i.ifa_addr as *const libc::sockaddr_in)).sin_addr.s_addr,
+            ));
+            let mask = if i.ifa_netmask.is_null() {
+                Ipv4Addr::new(255, 255, 255, 0)
+            } else {
+                Ipv4Addr::from(u32::from_be(
+                    (*(i.ifa_netmask as *const libc::sockaddr_in))
+                        .sin_addr
+                        .s_addr,
+                ))
+            };
             // Un lien point à point (VPN) n'a pas de sous-réseau à qui parler.
-            let broadcast = if flags & libc::IFF_BROADCAST != 0 { broadcast_of(ip, mask) } else { continue };
+            let broadcast = if flags & libc::IFF_BROADCAST != 0 {
+                broadcast_of(ip, mask)
+            } else {
+                continue;
+            };
             out.push(Iface { ip, broadcast });
         }
         libc::freeifaddrs(list);
@@ -258,7 +317,10 @@ pub fn interfaces() -> Vec<Iface> {
     })() else {
         return Vec::new();
     };
-    vec![Iface { ip, broadcast: Ipv4Addr::BROADCAST }]
+    vec![Iface {
+        ip,
+        broadcast: Ipv4Addr::BROADCAST,
+    }]
 }
 
 // ---- la découverte qui tourne ---------------------------------------------------
@@ -293,7 +355,11 @@ pub struct Discovery {
 fn new_id() -> String {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
+    h.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+    );
     h.write_u32(std::process::id());
     format!("{:016x}", h.finish())
 }
@@ -314,7 +380,14 @@ impl Discovery {
         talk.set_broadcast(true)?;
         let _ = talk.set_multicast_ttl_v4(1);
         let _ = talk.set_multicast_loop_v4(true);
-        let me = Arc::new(Discovery { id: new_id(), cfg, start: Instant::now(), peers: Mutex::new(Peers::default()), talk, answered: Mutex::new(Vec::new()) });
+        let me = Arc::new(Discovery {
+            id: new_id(),
+            cfg,
+            start: Instant::now(),
+            peers: Mutex::new(Peers::default()),
+            talk,
+            answered: Mutex::new(Vec::new()),
+        });
         // Les réponses directes arrivent sur la prise qui parle.
         let d = me.clone();
         let socket = me.talk.try_clone()?;
@@ -377,7 +450,11 @@ impl Discovery {
                 joined.push(i.ip);
             }
         }
-        if joined.is_empty() && socket.join_multicast_v4(&self.cfg.group, &Ipv4Addr::UNSPECIFIED).is_ok() {
+        if joined.is_empty()
+            && socket
+                .join_multicast_v4(&self.cfg.group, &Ipv4Addr::UNSPECIFIED)
+                .is_ok()
+        {
             joined.push(Ipv4Addr::UNSPECIFIED);
         }
     }
@@ -387,7 +464,12 @@ impl Discovery {
     }
 
     fn me(&self, kind: Kind) -> Announce {
-        Announce { kind, port: self.cfg.http_port, id: self.id.clone(), name: (self.cfg.name)() }
+        Announce {
+            kind,
+            port: self.cfg.http_port,
+            id: self.id.clone(),
+            name: (self.cfg.name)(),
+        }
     }
 
     /// Parler à tout le réseau : chaque sous-réseau, la diffusion limitée, le
@@ -395,7 +477,10 @@ impl Discovery {
     fn say(&self, kind: Kind, ifaces: &[Iface]) {
         let text = format(&self.me(kind));
         let port = self.cfg.listen;
-        let mut to: Vec<SocketAddr> = ifaces.iter().map(|i| SocketAddr::from((i.broadcast, port))).collect();
+        let mut to: Vec<SocketAddr> = ifaces
+            .iter()
+            .map(|i| SocketAddr::from((i.broadcast, port)))
+            .collect();
         to.push(SocketAddr::from((Ipv4Addr::BROADCAST, port)));
         to.extend(self.cfg.extra.iter().copied());
         to.dedup();
@@ -415,14 +500,18 @@ impl Discovery {
         // Les copies d'avant ne lisent que `RXF1`.
         if kind == Kind::Here && port == DISCOVERY_PORT {
             let old = format!("RXF1 {} {}", self.cfg.http_port, clean(&(self.cfg.name)()));
-            let _ = self.talk.send_to(old.as_bytes(), (Ipv4Addr::BROADCAST, port));
+            let _ = self
+                .talk
+                .send_to(old.as_bytes(), (Ipv4Addr::BROADCAST, port));
         }
     }
 
     fn receive(&self, socket: &UdpSocket) {
         let mut buf = [0u8; 512];
         while let Ok((n, from)) = socket.recv_from(&mut buf) {
-            let Some(a) = parse(&String::from_utf8_lossy(&buf[..n])) else { continue };
+            let Some(a) = parse(&String::from_utf8_lossy(&buf[..n])) else {
+                continue;
+            };
             if a.id == self.id {
                 continue;
             }
@@ -433,7 +522,9 @@ impl Discovery {
                 answered.retain(|(_, at)| now.saturating_sub(*at) < Duration::from_millis(500));
                 if !answered.iter().any(|(id, _)| *id == a.id) {
                     answered.push((a.id.clone(), now));
-                    let _ = self.talk.send_to(format(&self.me(Kind::Here)).as_bytes(), from);
+                    let _ = self
+                        .talk
+                        .send_to(format(&self.me(Kind::Here)).as_bytes(), from);
                 }
             }
         }
@@ -448,7 +539,13 @@ impl Discovery {
 static RUNNING: OnceLock<Arc<Discovery>> = OnceLock::new();
 
 pub fn run(http_port: u16, name: Arc<dyn Fn() -> String + Send + Sync>) {
-    if let Ok(d) = Discovery::start(Config { http_port, listen: DISCOVERY_PORT, group: GROUP, name, extra: Vec::new() }) {
+    if let Ok(d) = Discovery::start(Config {
+        http_port,
+        listen: DISCOVERY_PORT,
+        group: GROUP,
+        name,
+        extra: Vec::new(),
+    }) {
         let _ = RUNNING.set(d);
     }
 }
@@ -463,13 +560,39 @@ mod tests {
 
     #[test]
     fn announces_are_read_and_written_back() {
-        let a = Announce { kind: Kind::Who, port: 7878, id: "a1b2c3".into(), name: "Bureau de Sam".into() };
+        let a = Announce {
+            kind: Kind::Who,
+            port: 7878,
+            id: "a1b2c3".into(),
+            name: "Bureau de Sam".into(),
+        };
         assert_eq!(parse(&format(&a)), Some(a.clone()));
-        assert_eq!(parse("RXF2 HERE 7880 ff00 PC  avec espaces\n").map(|a| (a.kind, a.port, a.name)), Some((Kind::Here, 7880, "PC  avec espaces".to_string())));
+        assert_eq!(
+            parse("RXF2 HERE 7880 ff00 PC  avec espaces\n").map(|a| (a.kind, a.port, a.name)),
+            Some((Kind::Here, 7880, "PC  avec espaces".to_string()))
+        );
         // L'ancien format.
-        assert_eq!(parse("RXF1 7878 vieux pc"), Some(Announce { kind: Kind::Here, port: 7878, id: String::new(), name: "vieux pc".into() }));
+        assert_eq!(
+            parse("RXF1 7878 vieux pc"),
+            Some(Announce {
+                kind: Kind::Here,
+                port: 7878,
+                id: String::new(),
+                name: "vieux pc".into()
+            })
+        );
         // Ce qui n'est pas à nous, ou mal formé.
-        for bad in ["", "HELLO", "RXF2 HERE", "RXF2 HERE 0 abc x", "RXF2 HERE 99999 abc x", "RXF2 MAYBE 7878 abc x", "RXF2 HERE 7878 a/b x", "RXF1 port nom", "RXF2 HERE 7878  x"] {
+        for bad in [
+            "",
+            "HELLO",
+            "RXF2 HERE",
+            "RXF2 HERE 0 abc x",
+            "RXF2 HERE 99999 abc x",
+            "RXF2 MAYBE 7878 abc x",
+            "RXF2 HERE 7878 a/b x",
+            "RXF1 port nom",
+            "RXF2 HERE 7878  x",
+        ] {
             assert_eq!(parse(bad), None, "{bad:?}");
         }
         // Un nom ne porte ni retour à la ligne ni longueur sans fin.
@@ -479,16 +602,36 @@ mod tests {
 
     #[test]
     fn a_subnet_broadcasts_on_its_host_bits() {
-        assert_eq!(broadcast_of(Ipv4Addr::new(192, 168, 1, 20), Ipv4Addr::new(255, 255, 255, 0)), Ipv4Addr::new(192, 168, 1, 255));
-        assert_eq!(broadcast_of(Ipv4Addr::new(10, 1, 2, 3), Ipv4Addr::new(255, 255, 0, 0)), Ipv4Addr::new(10, 1, 255, 255));
-        assert_eq!(broadcast_of(Ipv4Addr::new(172, 16, 5, 9), Ipv4Addr::new(255, 255, 252, 0)), Ipv4Addr::new(172, 16, 7, 255));
+        assert_eq!(
+            broadcast_of(
+                Ipv4Addr::new(192, 168, 1, 20),
+                Ipv4Addr::new(255, 255, 255, 0)
+            ),
+            Ipv4Addr::new(192, 168, 1, 255)
+        );
+        assert_eq!(
+            broadcast_of(Ipv4Addr::new(10, 1, 2, 3), Ipv4Addr::new(255, 255, 0, 0)),
+            Ipv4Addr::new(10, 1, 255, 255)
+        );
+        assert_eq!(
+            broadcast_of(
+                Ipv4Addr::new(172, 16, 5, 9),
+                Ipv4Addr::new(255, 255, 252, 0)
+            ),
+            Ipv4Addr::new(172, 16, 7, 255)
+        );
     }
 
     #[test]
     fn a_machine_goes_offline_then_is_forgotten() {
         let mut peers = Peers::default();
         let ip = IpAddr::from([192, 168, 1, 9]);
-        let here = Announce { kind: Kind::Here, port: 7878, id: "abc".into(), name: "tour".into() };
+        let here = Announce {
+            kind: Kind::Here,
+            port: 7878,
+            id: "abc".into(),
+            name: "tour".into(),
+        };
         let s = Duration::from_secs;
         assert!(peers.hear(&here, ip, s(0)));
         assert!(!peers.hear(&here, ip, s(2)));
@@ -505,9 +648,20 @@ mod tests {
     fn one_machine_heard_twice_is_one_machine() {
         let mut peers = Peers::default();
         let s = Duration::from_secs;
-        let (wifi, cable) = (IpAddr::from([192, 168, 1, 9]), IpAddr::from([192, 168, 1, 10]));
-        let old = Announce { kind: Kind::Here, port: 7878, id: String::new(), name: "tour".into() };
-        let new = Announce { id: "abc".into(), ..old.clone() };
+        let (wifi, cable) = (
+            IpAddr::from([192, 168, 1, 9]),
+            IpAddr::from([192, 168, 1, 10]),
+        );
+        let old = Announce {
+            kind: Kind::Here,
+            port: 7878,
+            id: String::new(),
+            name: "tour".into(),
+        };
+        let new = Announce {
+            id: "abc".into(),
+            ..old.clone()
+        };
         peers.hear(&old, wifi, s(0));
         peers.hear(&new, wifi, s(0));
         peers.hear(&old, wifi, s(1));
@@ -525,21 +679,43 @@ mod tests {
     /// demande, sans attendre une annonce.
     #[test]
     fn a_new_copy_sees_the_others_at_once() {
-        let named = |n: &'static str| -> Arc<dyn Fn() -> String + Send + Sync> { Arc::new(move || n.to_string()) };
+        let named = |n: &'static str| -> Arc<dyn Fn() -> String + Send + Sync> {
+            Arc::new(move || n.to_string())
+        };
         let (pa, pb) = (47_981, 47_982);
-        let a = Discovery::start(Config { http_port: 1111, listen: pa, group: GROUP, name: named("A"), extra: vec![SocketAddr::from(([127, 0, 0, 1], pb))] }).unwrap();
+        let a = Discovery::start(Config {
+            http_port: 1111,
+            listen: pa,
+            group: GROUP,
+            name: named("A"),
+            extra: vec![SocketAddr::from(([127, 0, 0, 1], pb))],
+        })
+        .unwrap();
         std::thread::sleep(Duration::from_millis(300));
         let t = Instant::now();
-        let b = Discovery::start(Config { http_port: 2222, listen: pb, group: GROUP, name: named("B"), extra: vec![SocketAddr::from(([127, 0, 0, 1], pa))] }).unwrap();
+        let b = Discovery::start(Config {
+            http_port: 2222,
+            listen: pb,
+            group: GROUP,
+            name: named("B"),
+            extra: vec![SocketAddr::from(([127, 0, 0, 1], pa))],
+        })
+        .unwrap();
         while !b.peers().iter().any(|p| p.name == "A") {
-            assert!(t.elapsed() < Duration::from_secs(1), "A pas vue en une seconde");
+            assert!(
+                t.elapsed() < Duration::from_secs(1),
+                "A pas vue en une seconde"
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
         eprintln!("A vue par B en {:?}", t.elapsed());
         let seen = b.peers().into_iter().find(|p| p.name == "A").unwrap();
         assert!(seen.online && seen.addr.ends_with(":1111") && seen.id == a.id);
         while !a.peers().iter().any(|p| p.name == "B") {
-            assert!(t.elapsed() < Duration::from_secs(1), "B pas vue en une seconde");
+            assert!(
+                t.elapsed() < Duration::from_secs(1),
+                "B pas vue en une seconde"
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(b.peers().iter().all(|p| p.id != b.id));
@@ -555,14 +731,33 @@ mod tests {
             eprintln!("aucune interface IPv4 : test passé");
             return;
         }
-        let named = |n: &'static str| -> Arc<dyn Fn() -> String + Send + Sync> { Arc::new(move || n.to_string()) };
+        let named = |n: &'static str| -> Arc<dyn Fn() -> String + Send + Sync> {
+            Arc::new(move || n.to_string())
+        };
         let port = 47_983;
-        let a = Discovery::start(Config { http_port: 3333, listen: port, group: GROUP, name: named("LanA"), extra: Vec::new() }).unwrap();
+        let a = Discovery::start(Config {
+            http_port: 3333,
+            listen: port,
+            group: GROUP,
+            name: named("LanA"),
+            extra: Vec::new(),
+        })
+        .unwrap();
         std::thread::sleep(Duration::from_millis(300));
         let t = Instant::now();
-        let b = Discovery::start(Config { http_port: 4444, listen: port, group: GROUP, name: named("LanB"), extra: Vec::new() }).unwrap();
+        let b = Discovery::start(Config {
+            http_port: 4444,
+            listen: port,
+            group: GROUP,
+            name: named("LanB"),
+            extra: Vec::new(),
+        })
+        .unwrap();
         while !b.peers().iter().any(|p| p.id == a.id) || !a.peers().iter().any(|p| p.id == b.id) {
-            assert!(t.elapsed() < Duration::from_secs(3), "pas entendues par le réseau local");
+            assert!(
+                t.elapsed() < Duration::from_secs(3),
+                "pas entendues par le réseau local"
+            );
             std::thread::sleep(Duration::from_millis(5));
         }
         eprintln!("entendues par le réseau local en {:?}", t.elapsed());

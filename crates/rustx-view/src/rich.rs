@@ -13,7 +13,9 @@ use std::borrow::Cow;
 
 use anyrender::PaintScene;
 use kurbo::{Affine, Rect};
-use parley::{FontContext, FontFamily, FontStyle, FontWeight, LayoutContext, LineHeight, StyleProperty};
+use parley::{
+    FontContext, FontFamily, FontStyle, FontWeight, LayoutContext, LineHeight, StyleProperty,
+};
 use peniko::{Color, Fill};
 use rustx_ui::editor::{Block, BlockKind, Editor, Pos};
 
@@ -65,19 +67,35 @@ fn base_size(kind: BlockKind, size: f32) -> (f32, f32) {
 
 const MONO: &str = "ui-monospace, \"DejaVu Sans Mono\", monospace";
 
-fn shape(fonts: &mut FontContext, layouts: &mut LayoutContext<Ink>, block: &Block, preedit: Option<&(usize, String)>, base: &Inherited, width: f32) -> parley::Layout<Ink> {
+fn shape(
+    fonts: &mut FontContext,
+    layouts: &mut LayoutContext<Ink>,
+    block: &Block,
+    preedit: Option<&(usize, String)>,
+    base: &Inherited,
+    width: f32,
+) -> parley::Layout<Ink> {
     let mut text = block.text();
     if let Some((at, p)) = preedit {
         text.insert_str((*at).min(text.len()), p);
     }
     let (size, weight) = base_size(block.kind, base.font_size);
     let mut b = layouts.ranged_builder(fonts, &text, 1.0, true);
-    let family = if block.kind == BlockKind::Code { MONO.to_string() } else { base.font_family.clone() };
-    b.push_default(StyleProperty::FontFamily(FontFamily::Source(Cow::Owned(family))));
+    let family = if block.kind == BlockKind::Code {
+        MONO.to_string()
+    } else {
+        base.font_family.clone()
+    };
+    b.push_default(StyleProperty::FontFamily(FontFamily::Source(Cow::Owned(
+        family,
+    ))));
     b.push_default(StyleProperty::FontSize(size));
     b.push_default(StyleProperty::FontWeight(FontWeight::new(weight)));
     b.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(1.4)));
-    b.push_default(StyleProperty::Brush(Ink { color: base.color, node: INK }));
+    b.push_default(StyleProperty::Brush(Ink {
+        color: base.color,
+        node: INK,
+    }));
     // Byte ranges in the shown text: after the preedit, shifted by it.
     let shown = |i: usize| match preedit {
         Some((at, p)) if i > *at => i + p.len(),
@@ -98,10 +116,19 @@ fn shape(fonts: &mut FontContext, layouts: &mut LayoutContext<Ink>, block: &Bloc
             b.push(StyleProperty::Underline(true), r.clone());
         }
         if m.code {
-            b.push(StyleProperty::FontFamily(FontFamily::Source(Cow::Borrowed(MONO))), r.clone());
+            b.push(
+                StyleProperty::FontFamily(FontFamily::Source(Cow::Borrowed(MONO))),
+                r.clone(),
+            );
         }
         if m.link.is_some() {
-            b.push(StyleProperty::Brush(Ink { color: LINK, node: INK }), r.clone());
+            b.push(
+                StyleProperty::Brush(Ink {
+                    color: LINK,
+                    node: INK,
+                }),
+                r.clone(),
+            );
         }
     }
     if let Some((at, p)) = preedit {
@@ -114,7 +141,15 @@ fn shape(fonts: &mut FontContext, layouts: &mut LayoutContext<Ink>, block: &Bloc
 
 impl Rich {
     pub fn new(html: &str) -> Rich {
-        Rich { editor: Editor::from_html(html), html: html.to_string(), seen: html.to_string(), laid: Vec::new(), width: 0.0, base: None, height: 0.0 }
+        Rich {
+            editor: Editor::from_html(html),
+            html: html.to_string(),
+            seen: html.to_string(),
+            laid: Vec::new(),
+            width: 0.0,
+            base: None,
+            height: 0.0,
+        }
     }
 
     pub fn width(&self) -> f32 {
@@ -134,15 +169,31 @@ impl Rich {
 
     /// Lay the blocks out at `width`; a block that did not change keeps its
     /// shaped text. Returns the height.
-    pub fn layout(&mut self, fonts: &mut FontContext, layouts: &mut LayoutContext<Ink>, base: &Inherited, width: f32) -> f64 {
+    pub fn layout(
+        &mut self,
+        fonts: &mut FontContext,
+        layouts: &mut LayoutContext<Ink>,
+        base: &Inherited,
+        width: f32,
+    ) -> f64 {
         let size = base.font_size as f64;
-        let key = (base.font_size.to_bits(), base.font_family.clone(), base.color.components.map(f32::to_bits));
+        let key = (
+            base.font_size.to_bits(),
+            base.font_family.clone(),
+            base.color.components.map(f32::to_bits),
+        );
         if (self.width - width).abs() >= 0.5 || self.base.as_ref() != Some(&key) {
             self.laid.clear();
             self.base = Some(key);
         }
         let caret = self.editor.selection.focus;
-        let preedit = |i: usize| self.editor.preedit.clone().filter(|_| caret.block == i).map(|p| (caret.offset, p));
+        let preedit = |i: usize| {
+            self.editor
+                .preedit
+                .clone()
+                .filter(|_| caret.block == i)
+                .map(|p| (caret.offset, p))
+        };
         let blocks = &self.editor.blocks;
         // The blocks that did not change, from the start and from the end:
         // only those between are shaped again.
@@ -161,9 +212,24 @@ impl Rich {
                 let block = &blocks[i];
                 let p = preedit(i);
                 let inset = Rich::inset(block.kind, size).0;
-                let text_width = (width as f64 - inset - if block.kind == BlockKind::Code { 10.0 } else { 0.0 }) as f32;
+                let text_width = (width as f64
+                    - inset
+                    - if block.kind == BlockKind::Code {
+                        10.0
+                    } else {
+                        0.0
+                    }) as f32;
                 let layout = shape(fonts, layouts, block, p.as_ref(), base, text_width);
-                Laid { html: block.to_html(), block: block.clone(), preedit: p, layout, number: None, y: 0.0, x: inset, height: 0.0 }
+                Laid {
+                    html: block.to_html(),
+                    block: block.clone(),
+                    preedit: p,
+                    layout,
+                    number: None,
+                    y: 0.0,
+                    x: inset,
+                    height: 0.0,
+                }
             })
             .collect();
         self.laid.splice(a..old - b, fresh);
@@ -171,7 +237,11 @@ impl Rich {
         let mut y = 0.0;
         let mut count = 0;
         for l in &mut self.laid {
-            count = if l.block.kind == BlockKind::Ordered { count + 1 } else { 0 };
+            count = if l.block.kind == BlockKind::Ordered {
+                count + 1
+            } else {
+                0
+            };
             if count == 0 {
                 l.number = None;
             } else if l.number.as_ref().is_none_or(|n| n.0 != count) {
@@ -196,7 +266,14 @@ impl Rich {
 
     /// The document position at `(x, y)` in the editor's box.
     pub fn hit(&self, x: f64, y: f64) -> Pos {
-        let Some(i) = self.laid.iter().rposition(|l| y >= l.y).or((!self.laid.is_empty()).then_some(0)) else { return Pos::default() };
+        let Some(i) = self
+            .laid
+            .iter()
+            .rposition(|l| y >= l.y)
+            .or((!self.laid.is_empty()).then_some(0))
+        else {
+            return Pos::default();
+        };
         let l = &self.laid[i];
         let c = parley::Cursor::from_point(&l.layout, (x - l.x) as f32, (y - l.y) as f32);
         let mut at = c.index();
@@ -218,13 +295,17 @@ impl Rich {
     /// The caret's box at `p`, in the editor's box.
     pub fn caret_rect(&self, p: Pos) -> Option<Rect> {
         let l = self.laid.get(p.block)?;
-        let g = parley::Cursor::from_byte_index(&l.layout, self.shown(p), parley::Affinity::Downstream).geometry(&l.layout, 1.5);
+        let g =
+            parley::Cursor::from_byte_index(&l.layout, self.shown(p), parley::Affinity::Downstream)
+                .geometry(&l.layout, 1.5);
         Some(Rect::new(g.x0 + l.x, g.y0 + l.y, g.x1 + l.x, g.y1 + l.y))
     }
 
     /// The position a line up or down from `p`, at the same x.
     pub fn vertical(&self, p: Pos, down: bool) -> Pos {
-        let Some(r) = self.caret_rect(p) else { return p };
+        let Some(r) = self.caret_rect(p) else {
+            return p;
+        };
         let y = if down { r.y1 + 2.0 } else { r.y0 - 2.0 };
         if y < 0.0 {
             return Pos::new(0, 0);
@@ -235,14 +316,25 @@ impl Rich {
         }
         // Between blocks: the nearest block's edge line.
         let y = match self.laid.iter().find(|l| y < l.y) {
-            Some(next) if down && self.laid.iter().all(|l| !(y >= l.y && y < l.y + l.height)) => next.y + 1.0,
+            Some(next) if down && self.laid.iter().all(|l| !(y >= l.y && y < l.y + l.height)) => {
+                next.y + 1.0
+            }
             _ => y,
         };
         self.hit(r.x0, y)
     }
 
     /// Paint the blocks that meet `visible` (in the window).
-    pub fn paint(&self, scene: &mut impl PaintScene, at: Affine, visible: Rect, base: &Inherited, focused: bool, caret_on: bool, view: &crate::view::View) {
+    pub fn paint(
+        &self,
+        scene: &mut impl PaintScene,
+        at: Affine,
+        visible: Rect,
+        base: &Inherited,
+        focused: bool,
+        caret_on: bool,
+        view: &crate::view::View,
+    ) {
         let visible = at.inverse().transform_rect_bbox(visible);
         let size = base.font_size as f64;
         let (a, b) = self.editor.selection.ordered();
@@ -254,35 +346,78 @@ impl Rich {
             match l.block.kind {
                 BlockKind::Quote => {
                     let bar = Rect::new(0.0, l.y, 3.0, l.y + l.height);
-                    scene.fill(Fill::NonZero, at, base.color.multiply_alpha(0.3), None, &bar, anyrender::AntiAliasing::Enabled);
+                    scene.fill(
+                        Fill::NonZero,
+                        at,
+                        base.color.multiply_alpha(0.3),
+                        None,
+                        &bar,
+                        anyrender::AntiAliasing::Enabled,
+                    );
                 }
                 BlockKind::Code => {
                     let bg = Rect::new(0.0, l.y - 6.0, self.width as f64, l.y + l.height + 6.0);
-                    scene.fill(Fill::NonZero, at, base.color.multiply_alpha(0.08), None, &kurbo::RoundedRect::from_rect(bg, 4.0), anyrender::AntiAliasing::Enabled);
+                    scene.fill(
+                        Fill::NonZero,
+                        at,
+                        base.color.multiply_alpha(0.08),
+                        None,
+                        &kurbo::RoundedRect::from_rect(bg, 4.0),
+                        anyrender::AntiAliasing::Enabled,
+                    );
                 }
                 _ => {}
             }
             if matches!(l.block.kind, BlockKind::Bullet | BlockKind::Ordered) {
-                let line = l.layout.lines().next().map(|m| m.metrics().baseline as f64).unwrap_or(size);
+                let line = l
+                    .layout
+                    .lines()
+                    .next()
+                    .map(|m| m.metrics().baseline as f64)
+                    .unwrap_or(size);
                 if l.block.kind == BlockKind::Bullet {
-                    let dot = kurbo::Circle::new((l.x - 12.0, l.y + line - size * 0.32), size * 0.16);
-                    scene.fill(Fill::NonZero, at, base.color, None, &dot, anyrender::AntiAliasing::Enabled);
+                    let dot =
+                        kurbo::Circle::new((l.x - 12.0, l.y + line - size * 0.32), size * 0.16);
+                    scene.fill(
+                        Fill::NonZero,
+                        at,
+                        base.color,
+                        None,
+                        &dot,
+                        anyrender::AntiAliasing::Enabled,
+                    );
                 } else if let Some((_, n)) = &l.number {
                     // The number, right-aligned before the text.
                     let w = n.width() as f64;
-                    crate::view::draw_text_at(scene, n, at * Affine::translate((l.x - 6.0 - w, l.y)), view);
+                    crate::view::draw_text_at(
+                        scene,
+                        n,
+                        at * Affine::translate((l.x - 6.0 - w, l.y)),
+                        view,
+                    );
                 }
             }
             if focused && i >= a.block && i <= b.block && a != b {
                 let s = if i == a.block { self.shown(a) } else { 0 };
-                let e = if i == b.block { self.shown(b) } else { usize::MAX };
+                let e = if i == b.block {
+                    self.shown(b)
+                } else {
+                    usize::MAX
+                };
                 let e = e.min(l.block.len() + l.preedit.as_ref().map_or(0, |p| p.1.len()));
                 let sel = parley::Selection::new(
                     parley::Cursor::from_byte_index(&l.layout, s, parley::Affinity::Downstream),
                     parley::Cursor::from_byte_index(&l.layout, e, parley::Affinity::Downstream),
                 );
                 sel.geometry_with(&l.layout, |r, _| {
-                    scene.fill(Fill::NonZero, to, SELECTION, None, &Rect::new(r.x0, r.y0, r.x1.max(r.x0 + 4.0), r.y1), anyrender::AntiAliasing::Enabled);
+                    scene.fill(
+                        Fill::NonZero,
+                        to,
+                        SELECTION,
+                        None,
+                        &Rect::new(r.x0, r.y0, r.x1.max(r.x0 + 4.0), r.y1),
+                        anyrender::AntiAliasing::Enabled,
+                    );
                 });
             }
             crate::view::draw_text_at(scene, &l.layout, to, view);
@@ -291,7 +426,14 @@ impl Rich {
             && caret_on
             && let Some(r) = self.caret_rect(self.editor.selection.focus)
         {
-            scene.fill(Fill::NonZero, at, base.color, None, &r, anyrender::AntiAliasing::Enabled);
+            scene.fill(
+                Fill::NonZero,
+                at,
+                base.color,
+                None,
+                &r,
+                anyrender::AntiAliasing::Enabled,
+            );
         }
     }
 }
@@ -309,7 +451,13 @@ mod tests {
 
     fn page(html: &str, style: &str) -> (Tree, View, usize) {
         let mut tree = Tree::new(&["app".into()]);
-        tree.apply(&[json!(["by", 1, "app"]), json!(["el", 2, "rx-editor"]), json!(["sa", 2, "value", html]), json!(["sa", 2, "style", style]), json!(["ap", 1, 2])]);
+        tree.apply(&[
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "rx-editor"]),
+            json!(["sa", 2, "value", html]),
+            json!(["sa", 2, "style", style]),
+            json!(["ap", 1, 2]),
+        ]);
         let mut view = View::new();
         view.sheet.add("body{margin:0;font-size:16px}");
         view.layout(&tree, (800.0, 600.0));
@@ -319,12 +467,19 @@ mod tests {
 
     #[test]
     fn an_editor_lays_its_blocks_out_and_grows_with_them() {
-        let (_, mut view, id) = page("<h1>Title</h1><p>one</p><ul><li>a</li><li>b</li></ul>", "display:block;width:400px;padding:8px");
+        let (_, mut view, id) = page(
+            "<h1>Title</h1><p>one</p><ul><li>a</li><li>b</li></ul>",
+            "display:block;width:400px;padding:8px",
+        );
         let rect = view.rect_of(id).unwrap();
         let r = &view.rich[&id];
         assert_eq!(r.editor.blocks.len(), 4);
         assert!(r.height > 16.0 * 4.0, "{}", r.height);
-        assert!((rect.height() - (r.height + 16.0)).abs() < 1.0, "{rect:?} for {}", r.height);
+        assert!(
+            (rect.height() - (r.height + 16.0)).abs() < 1.0,
+            "{rect:?} for {}",
+            r.height
+        );
         assert!((r.width() - 400.0).abs() < 0.5);
         // A click on the second line of text lands in the paragraph.
         let (ox, oy) = view.rich_origin(id).unwrap();
@@ -374,7 +529,11 @@ mod tests {
             let _ = painter.paint(scene, 800, 600, age, pixels);
         };
         frame(&view, &mut pixels, 0);
-        view.rich.get_mut(&id).unwrap().editor.select(Pos::new(3, 12), Pos::new(3, 12));
+        view.rich
+            .get_mut(&id)
+            .unwrap()
+            .editor
+            .select(Pos::new(3, 12), Pos::new(3, 12));
         view.state.focus = Some(id);
         let mut times = Vec::new();
         for i in 0..300 {
@@ -392,10 +551,17 @@ mod tests {
             frame(&view, &mut pixels, 1);
             times.push(t.elapsed().as_secs_f64() * 1000.0);
         }
-        assert_eq!(view.rich[&id].html, view.rich[&id].editor.to_html(), "the kept HTML is the document's");
+        assert_eq!(
+            view.rich[&id].html,
+            view.rich[&id].editor.to_html(),
+            "the kept HTML is the document's"
+        );
         times.sort_by(f64::total_cmp);
         let median = times[times.len() / 2];
-        println!("rich editor, 200 paragraphs: key to pixels median {median:.3} ms, worst {:.3} ms", times[times.len() - 1]);
+        println!(
+            "rich editor, 200 paragraphs: key to pixels median {median:.3} ms, worst {:.3} ms",
+            times[times.len() - 1]
+        );
         if !cfg!(debug_assertions) {
             assert!(median < 2.0, "{median:.3} ms a key");
         }
@@ -406,7 +572,9 @@ mod tests {
     #[test]
     #[ignore]
     fn ten_thousand_paragraphs_open_and_scroll() {
-        let html: String = (0..10_000).map(|i| format!("<p>Paragraph {i}: some <strong>bold</strong> words.</p>")).collect();
+        let html: String = (0..10_000)
+            .map(|i| format!("<p>Paragraph {i}: some <strong>bold</strong> words.</p>"))
+            .collect();
         let t = Instant::now();
         let (tree, mut view, id) = page(&html, "display:block;width:760px");
         let opened = t.elapsed().as_secs_f64() * 1000.0;
@@ -425,7 +593,11 @@ mod tests {
             times.push(t.elapsed().as_secs_f64() * 1000.0);
         }
         times.sort_by(f64::total_cmp);
-        view.rich.get_mut(&id).unwrap().editor.select(Pos::new(5000, 3), Pos::new(5000, 3));
+        view.rich
+            .get_mut(&id)
+            .unwrap()
+            .editor
+            .select(Pos::new(5000, 3), Pos::new(5000, 3));
         let mut parts = [0.0f64; 3];
         let mut key = 0.0;
         for _ in 0..20 {
@@ -442,8 +614,21 @@ mod tests {
             parts[1] += t2.elapsed().as_secs_f64() * 50.0;
             key += t.elapsed().as_secs_f64() * 50.0;
         }
-        println!("a key: edit {:.2}, HTML {:.2}, layout {:.2} ms on average", parts[0], parts[1], parts[2]);
-        let rss = std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find(|l| l.starts_with("VmHWM")).map(str::to_string)).unwrap_or_default();
-        println!("10000 paragraphs: open {opened:.1} ms; scroll notch median {:.3} ms, worst {:.3} ms; a key (edit, HTML, layout) {key:.2} ms; {rss}", times[100], times[199]);
+        println!(
+            "a key: edit {:.2}, HTML {:.2}, layout {:.2} ms on average",
+            parts[0], parts[1], parts[2]
+        );
+        let rss = std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|s| {
+                s.lines()
+                    .find(|l| l.starts_with("VmHWM"))
+                    .map(str::to_string)
+            })
+            .unwrap_or_default();
+        println!(
+            "10000 paragraphs: open {opened:.1} ms; scroll notch median {:.3} ms, worst {:.3} ms; a key (edit, HTML, layout) {key:.2} ms; {rss}",
+            times[100], times[199]
+        );
     }
 }

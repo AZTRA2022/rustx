@@ -256,7 +256,9 @@ impl Cursor<'_> {
                     Some(b'"') => {
                         let open = self.index;
                         self.index = skip_attribute_string(self.source, open)?;
-                        AttributeSource::Literal(decode_entities(&self.source[open + 1..self.index - 1]))
+                        AttributeSource::Literal(decode_entities(
+                            &self.source[open + 1..self.index - 1],
+                        ))
                     }
                     Some(b'{') => AttributeSource::Expression(self.braced_rust(
                         crate::attributes::is_event(&name).then_some(name.as_str()),
@@ -433,29 +435,52 @@ fn is_only_comments(code: &str) -> bool {
 /// shortcut: the common named entities only, add from the HTML table when a page needs one.
 fn decode_entities(text: &str) -> String {
     const NAMED: [(&str, char); 26] = [
-        ("amp", '&'), ("lt", '<'), ("gt", '>'), ("quot", '"'), ("apos", '\''),
-        ("nbsp", '\u{a0}'), ("copy", '©'), ("reg", '®'), ("trade", '™'),
-        ("hellip", '…'), ("mdash", '—'), ("ndash", '–'), ("laquo", '«'),
-        ("raquo", '»'), ("euro", '€'), ("middot", '·'), ("times", '×'),
-        ("deg", '°'), ("rsquo", '’'), ("lsquo", '‘'), ("rdquo", '”'),
-        ("ldquo", '“'), ("bull", '•'), ("larr", '←'), ("rarr", '→'), ("thinsp", '\u{2009}'),
+        ("amp", '&'),
+        ("lt", '<'),
+        ("gt", '>'),
+        ("quot", '"'),
+        ("apos", '\''),
+        ("nbsp", '\u{a0}'),
+        ("copy", '©'),
+        ("reg", '®'),
+        ("trade", '™'),
+        ("hellip", '…'),
+        ("mdash", '—'),
+        ("ndash", '–'),
+        ("laquo", '«'),
+        ("raquo", '»'),
+        ("euro", '€'),
+        ("middot", '·'),
+        ("times", '×'),
+        ("deg", '°'),
+        ("rsquo", '’'),
+        ("lsquo", '‘'),
+        ("rdquo", '”'),
+        ("ldquo", '“'),
+        ("bull", '•'),
+        ("larr", '←'),
+        ("rarr", '→'),
+        ("thinsp", '\u{2009}'),
     ];
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        let decoded = rest[1..].find(';').filter(|end| *end <= 10).and_then(|end| {
-            let name = &rest[1..1 + end];
-            let character = match name.strip_prefix('#') {
-                Some(hex) if hex.starts_with(['x', 'X']) => {
-                    u32::from_str_radix(&hex[1..], 16).ok().and_then(char::from_u32)
-                }
-                Some(decimal) => decimal.parse().ok().and_then(char::from_u32),
-                None => NAMED.iter().find(|(n, _)| *n == name).map(|(_, c)| *c),
-            };
-            character.map(|c| (c, end + 2))
-        });
+        let decoded = rest[1..]
+            .find(';')
+            .filter(|end| *end <= 10)
+            .and_then(|end| {
+                let name = &rest[1..1 + end];
+                let character = match name.strip_prefix('#') {
+                    Some(hex) if hex.starts_with(['x', 'X']) => u32::from_str_radix(&hex[1..], 16)
+                        .ok()
+                        .and_then(char::from_u32),
+                    Some(decimal) => decimal.parse().ok().and_then(char::from_u32),
+                    None => NAMED.iter().find(|(n, _)| *n == name).map(|(_, c)| *c),
+                };
+                character.map(|c| (c, end + 2))
+            });
         match decoded {
             Some((character, length)) => {
                 out.push(character);

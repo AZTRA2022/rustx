@@ -303,7 +303,8 @@ pub fn entry_items(manifest: &Path) -> Option<String> {
             None => (line, ""),
         };
         let trimmed = body.trim();
-        let declared = (trimmed.starts_with("mod ") || trimmed.starts_with("pub mod ")) && trimmed.ends_with(';');
+        let declared = (trimmed.starts_with("mod ") || trimmed.starts_with("pub mod "))
+            && trimmed.ends_with(';');
         if declared || trimmed == "#[rustx::main]" || trimmed.starts_with("#![") {
             out.push_str(end);
         } else if let Some(at) = body.find("//!").filter(|_| trimmed.starts_with("//!")) {

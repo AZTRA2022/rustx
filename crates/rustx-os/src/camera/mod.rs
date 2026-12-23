@@ -94,7 +94,11 @@ pub struct Request {
 impl Request {
     /// This size, at 30 frames a second.
     pub fn new(width: u32, height: u32) -> Self {
-        Self { width, height, fps: 30 }
+        Self {
+            width,
+            height,
+            fps: 30,
+        }
     }
 
     /// At this rate instead.
@@ -199,7 +203,10 @@ impl Frame {
             Pixels::Rgba(rgba) if self.width > max_width.max(1) => {
                 let step = self.width.div_ceil(max_width.max(1));
                 let (width, height, small) = convert::shrink(rgba, self.width, self.height, step);
-                Ok(convert::data_url("image/png", &convert::png_stored(&small, width, height)?))
+                Ok(convert::data_url(
+                    "image/png",
+                    &convert::png_stored(&small, width, height)?,
+                ))
             }
             _ => self.image_url(),
         }
@@ -210,9 +217,10 @@ impl Frame {
     pub fn image_url(&self) -> Result<String, OsError> {
         Ok(match &self.pixels {
             Pixels::Jpeg(jpeg) => convert::data_url("image/jpeg", jpeg),
-            Pixels::Rgba(rgba) => {
-                convert::data_url("image/png", &convert::png_stored(rgba, self.width, self.height)?)
-            }
+            Pixels::Rgba(rgba) => convert::data_url(
+                "image/png",
+                &convert::png_stored(rgba, self.width, self.height)?,
+            ),
         })
     }
 }
@@ -236,7 +244,9 @@ pub fn cameras() -> Vec<Device> {
 pub fn open(id: &str, request: Request) -> Result<Camera, OsError> {
     crate::blocking::waiting("opening a camera");
     if id == TEST_PATTERN {
-        return Camera::start(id, move || Ok(Box::new(pattern::Pattern::new(request)) as Box<dyn Capture>));
+        return Camera::start(id, move || {
+            Ok(Box::new(pattern::Pattern::new(request)) as Box<dyn Capture>)
+        });
     }
     let owned = id.to_string();
     Camera::start(id, move || backend::open(&owned, request))
@@ -286,7 +296,10 @@ pub struct Camera {
 
 impl std::fmt::Debug for Camera {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        out.debug_struct("Camera").field("id", &self.id).field("format", &self.format).finish()
+        out.debug_struct("Camera")
+            .field("id", &self.id)
+            .field("format", &self.format)
+            .finish()
     }
 }
 
@@ -325,7 +338,11 @@ impl Camera {
                 let _ = thread.join();
                 return Err(error);
             }
-            Err(_) => return Err(OsError::Failed("the camera thread ended before it opened".to_string())),
+            Err(_) => {
+                return Err(OsError::Failed(
+                    "the camera thread ended before it opened".to_string(),
+                ));
+            }
         };
         Ok(Self {
             id: id.to_string(),
@@ -379,7 +396,12 @@ impl Camera {
 
     /// The latest frame, read or not, without waiting.
     pub fn latest(&self) -> Option<Frame> {
-        self.shared.latest.lock().unwrap_or_else(|e| e.into_inner()).frame.clone()
+        self.shared
+            .latest
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .frame
+            .clone()
     }
 
     /// Frames per second arriving from the camera, averaged over the
@@ -422,23 +444,46 @@ fn run(capture: &mut dyn Capture, shared: &Shared) {
                     let instant = 1.0 / now.duration_since(before).as_secs_f32().max(1e-4);
                     // An average over about the last second's frames.
                     let weight = (1.0 / instant.max(1.0)).min(1.0);
-                    rate = if rate == 0.0 { instant } else { rate + (instant - rate) * weight };
-                    shared.rate.store(u64::from(rate.to_bits()), Ordering::Relaxed);
+                    rate = if rate == 0.0 {
+                        instant
+                    } else {
+                        rate + (instant - rate) * weight
+                    };
+                    shared
+                        .rate
+                        .store(u64::from(rate.to_bits()), Ordering::Relaxed);
                 }
                 last = Some(now);
-                let frame = Frame { width, height, index, captured: now, pixels };
-                shared.latest.lock().unwrap_or_else(|e| e.into_inner()).frame = Some(frame);
+                let frame = Frame {
+                    width,
+                    height,
+                    index,
+                    captured: now,
+                    pixels,
+                };
+                shared
+                    .latest
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .frame = Some(frame);
                 shared.arrived.notify_all();
             }
             Err(error) => {
-                shared.latest.lock().unwrap_or_else(|e| e.into_inner()).ended = Some(error);
+                shared
+                    .latest
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .ended = Some(error);
                 shared.arrived.notify_all();
                 return;
             }
         }
     }
-    shared.latest.lock().unwrap_or_else(|e| e.into_inner()).ended =
-        Some(OsError::Failed("the camera was stopped".to_string()));
+    shared
+        .latest
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .ended = Some(OsError::Failed("the camera was stopped".to_string()));
     shared.arrived.notify_all();
 }
 
@@ -453,12 +498,19 @@ mod tests {
         assert_eq!(camera.format().source, Source::Pattern);
         let first = camera.frame(Duration::from_secs(2)).unwrap();
         let second = camera.frame(Duration::from_secs(2)).unwrap();
-        assert!(second.index > first.index, "frame() hands out each frame once");
+        assert!(
+            second.index > first.index,
+            "frame() hands out each frame once"
+        );
         assert_eq!(first.rgba().unwrap().len(), 64 * 48 * 4);
         std::thread::sleep(Duration::from_millis(300));
         let fps = camera.fps();
         assert!((30.0..70.0).contains(&fps), "50 fps asked, {fps} measured");
-        assert!(camera.image_url_of_latest().starts_with("data:image/png;base64,iVBORw0KGgo"));
+        assert!(
+            camera
+                .image_url_of_latest()
+                .starts_with("data:image/png;base64,iVBORw0KGgo")
+        );
         camera.stop();
     }
 
@@ -468,19 +520,31 @@ mod tests {
         let first = camera.frame(Duration::from_secs(2)).unwrap();
         std::thread::sleep(Duration::from_millis(200));
         let after = camera.frame(Duration::from_secs(2)).unwrap();
-        assert!(after.index > first.index + 5, "{} then {}", first.index, after.index);
+        assert!(
+            after.index > first.index + 5,
+            "{} then {}",
+            first.index,
+            after.index
+        );
     }
 
     #[test]
     fn a_camera_that_is_not_there_is_named_in_the_refusal() {
         let refused = open("/dev/video-that-is-not-there", Request::default()).unwrap_err();
-        assert!(refused.to_string().contains("video-that-is-not-there"), "{refused}");
+        assert!(
+            refused.to_string().contains("video-that-is-not-there"),
+            "{refused}"
+        );
     }
 
     #[test]
     fn a_saved_frame_is_a_png_when_the_camera_sent_pixels() {
         let camera = open(TEST_PATTERN, Request::new(8, 8)).unwrap();
-        let (bytes, extension) = camera.frame(Duration::from_secs(2)).unwrap().file().unwrap();
+        let (bytes, extension) = camera
+            .frame(Duration::from_secs(2))
+            .unwrap()
+            .file()
+            .unwrap();
         assert_eq!(extension, "png");
         assert_eq!(&bytes[1..4], b"PNG");
     }
@@ -491,7 +555,13 @@ mod tests {
     #[ignore = "needs a real camera"]
     fn real_camera_streams() {
         let id = std::env::var("RUSTX_TEST_CAMERA").unwrap_or_else(|_| "/dev/video0".into());
-        println!("cameras: {:?}", cameras().iter().map(|d| (&d.id, &d.name)).collect::<Vec<_>>());
+        println!(
+            "cameras: {:?}",
+            cameras()
+                .iter()
+                .map(|d| (&d.id, &d.name))
+                .collect::<Vec<_>>()
+        );
         for (width, height) in [(640, 480), (1280, 720)] {
             let opened = Instant::now();
             let camera = open(&id, Request::new(width, height).fps(30)).unwrap();
@@ -523,8 +593,16 @@ mod tests {
             );
             // The mean luminance, and nothing else of the picture.
             let rgba = camera.latest().unwrap().rgba().unwrap();
-            let sum: u64 = rgba.chunks_exact(4).map(|p| (u64::from(p[0]) * 299 + u64::from(p[1]) * 587 + u64::from(p[2]) * 114) / 1000).sum();
-            println!("mean luminance {:.1}/255", sum as f64 / (rgba.len() / 4) as f64);
+            let sum: u64 = rgba
+                .chunks_exact(4)
+                .map(|p| {
+                    (u64::from(p[0]) * 299 + u64::from(p[1]) * 587 + u64::from(p[2]) * 114) / 1000
+                })
+                .sum();
+            println!(
+                "mean luminance {:.1}/255",
+                sum as f64 / (rgba.len() / 4) as f64
+            );
         }
         // Stop and open again, three times, while the producer runs on.
         for round in 1..=3 {
@@ -532,7 +610,11 @@ mod tests {
             let camera = open(&id, Request::default()).unwrap();
             let frame = camera.frame(Duration::from_secs(5)).unwrap();
             camera.stop();
-            println!("reopen {round}: frame {} after {:?}, stopped", frame.index, at.elapsed());
+            println!(
+                "reopen {round}: frame {} after {:?}, stopped",
+                frame.index,
+                at.elapsed()
+            );
         }
     }
 

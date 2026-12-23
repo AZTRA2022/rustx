@@ -79,7 +79,13 @@ pub struct Block {
 
 impl Block {
     pub fn new(kind: BlockKind, text: &str) -> Block {
-        let mut b = Block { kind, spans: vec![Span { text: text.to_string(), marks: Marks::default() }] };
+        let mut b = Block {
+            kind,
+            spans: vec![Span {
+                text: text.to_string(),
+                marks: Marks::default(),
+            }],
+        };
         b.normalize();
         b
     }
@@ -114,7 +120,12 @@ impl Block {
                 out.push_str(&format!("<a href=\"{}\">", escape(href)));
                 close.insert_str(0, "</a>");
             }
-            for (on, t) in [(s.marks.bold, "strong"), (s.marks.italic, "em"), (s.marks.underline, "u"), (s.marks.code, "code")] {
+            for (on, t) in [
+                (s.marks.bold, "strong"),
+                (s.marks.italic, "em"),
+                (s.marks.underline, "u"),
+                (s.marks.code, "code"),
+            ] {
                 if on {
                     out.push_str(&format!("<{t}>"));
                     close.insert_str(0, &format!("</{t}>"));
@@ -172,12 +183,21 @@ impl Block {
             }
             start = end;
         }
-        self.spans.first().map(|s| s.marks.clone()).unwrap_or_default()
+        self.spans
+            .first()
+            .map(|s| s.marks.clone())
+            .unwrap_or_default()
     }
 
     fn insert(&mut self, at: usize, text: &str, marks: Marks) {
         let i = self.split_at(at);
-        self.spans.insert(i, Span { text: text.to_string(), marks });
+        self.spans.insert(
+            i,
+            Span {
+                text: text.to_string(),
+                marks,
+            },
+        );
         self.normalize();
     }
 
@@ -243,7 +263,10 @@ pub struct Selection {
 
 impl Selection {
     pub fn caret(at: Pos) -> Selection {
-        Selection { anchor: at, focus: at }
+        Selection {
+            anchor: at,
+            focus: at,
+        }
     }
 
     pub fn is_collapsed(&self) -> bool {
@@ -252,7 +275,11 @@ impl Selection {
 
     /// Start and end, in document order.
     pub fn ordered(&self) -> (Pos, Pos) {
-        if self.anchor <= self.focus { (self.anchor, self.focus) } else { (self.focus, self.anchor) }
+        if self.anchor <= self.focus {
+            (self.anchor, self.focus)
+        } else {
+            (self.focus, self.anchor)
+        }
     }
 }
 
@@ -301,18 +328,39 @@ fn next_char(s: &str, i: usize) -> usize {
 
 impl Editor {
     pub fn new(blocks: Vec<Block>) -> Editor {
-        let blocks = if blocks.is_empty() { vec![Block::default()] } else { blocks };
-        Editor { blocks, selection: Selection::default(), stored: None, preedit: None, undo: Vec::new(), redo: Vec::new(), last: None, version: 0 }
+        let blocks = if blocks.is_empty() {
+            vec![Block::default()]
+        } else {
+            blocks
+        };
+        Editor {
+            blocks,
+            selection: Selection::default(),
+            stored: None,
+            preedit: None,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            last: None,
+            version: 0,
+        }
     }
 
     /// A document from plain text: one paragraph a line.
     pub fn from_text(text: &str) -> Editor {
-        Editor::new(text.split('\n').map(|l| Block::new(BlockKind::Paragraph, l)).collect())
+        Editor::new(
+            text.split('\n')
+                .map(|l| Block::new(BlockKind::Paragraph, l))
+                .collect(),
+        )
     }
 
     /// The document as plain text, one line a block.
     pub fn text(&self) -> String {
-        self.blocks.iter().map(Block::text).collect::<Vec<_>>().join("\n")
+        self.blocks
+            .iter()
+            .map(Block::text)
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     fn clamp(&self, p: Pos) -> Pos {
@@ -327,7 +375,10 @@ impl Editor {
 
     /// Put the selection, clamped to the document.
     pub fn select(&mut self, anchor: Pos, focus: Pos) {
-        self.selection = Selection { anchor: self.clamp(anchor), focus: self.clamp(focus) };
+        self.selection = Selection {
+            anchor: self.clamp(anchor),
+            focus: self.clamp(focus),
+        };
         self.stored = None;
         self.last = None;
     }
@@ -340,7 +391,8 @@ impl Editor {
     /// Remember the document before a change, for undo.
     fn record(&mut self, step: Step) {
         let now = Instant::now();
-        let joins = step == Step::Typing && matches!(self.last, Some((Step::Typing, at)) if now - at < TYPING_STEP);
+        let joins = step == Step::Typing
+            && matches!(self.last, Some((Step::Typing, at)) if now - at < TYPING_STEP);
         if !joins {
             self.undo.push((self.blocks.clone(), self.selection));
             if self.undo.len() > 500 {
@@ -357,8 +409,11 @@ impl Editor {
     }
 
     pub fn undo(&mut self) -> bool {
-        let Some((blocks, sel)) = self.undo.pop() else { return false };
-        self.redo.push((std::mem::replace(&mut self.blocks, blocks), self.selection));
+        let Some((blocks, sel)) = self.undo.pop() else {
+            return false;
+        };
+        self.redo
+            .push((std::mem::replace(&mut self.blocks, blocks), self.selection));
         self.selection = sel;
         self.last = None;
         self.version += 1;
@@ -366,8 +421,11 @@ impl Editor {
     }
 
     pub fn redo(&mut self) -> bool {
-        let Some((blocks, sel)) = self.redo.pop() else { return false };
-        self.undo.push((std::mem::replace(&mut self.blocks, blocks), self.selection));
+        let Some((blocks, sel)) = self.redo.pop() else {
+            return false;
+        };
+        self.undo
+            .push((std::mem::replace(&mut self.blocks, blocks), self.selection));
         self.selection = sel;
         self.last = None;
         self.version += 1;
@@ -400,9 +458,16 @@ impl Editor {
             return;
         }
         self.preedit = None;
-        self.record(if text.contains('\n') { Step::Other } else { Step::Typing });
+        self.record(if text.contains('\n') {
+            Step::Other
+        } else {
+            Step::Typing
+        });
         let (start, _) = self.selection.ordered();
-        let marks = self.stored.clone().unwrap_or_else(|| self.blocks[start.block].marks_at(start.offset));
+        let marks = self
+            .stored
+            .clone()
+            .unwrap_or_else(|| self.blocks[start.block].marks_at(start.offset));
         self.delete_selection();
         for (i, line) in text.split('\n').enumerate() {
             if i > 0 {
@@ -439,7 +504,12 @@ impl Editor {
         self.delete_selection();
         let at = self.selection.focus;
         let b = &self.blocks[at.block];
-        if b.is_empty() && matches!(b.kind, BlockKind::Bullet | BlockKind::Ordered | BlockKind::Quote) {
+        if b.is_empty()
+            && matches!(
+                b.kind,
+                BlockKind::Bullet | BlockKind::Ordered | BlockKind::Quote
+            )
+        {
             self.blocks[at.block].kind = BlockKind::Paragraph;
             return;
         }
@@ -502,7 +572,11 @@ impl Editor {
         (a.block..=b.block)
             .map(|i| {
                 let start = if i == a.block { a.offset } else { 0 };
-                let end = if i == b.block { b.offset } else { self.blocks[i].len() };
+                let end = if i == b.block {
+                    b.offset
+                } else {
+                    self.blocks[i].len()
+                };
                 (i, start..end)
             })
             .collect()
@@ -510,7 +584,11 @@ impl Editor {
 
     /// The selected text, a line a block.
     pub fn selected_text(&self) -> String {
-        self.ranges().into_iter().map(|(i, r)| self.blocks[i].text()[r].to_string()).collect::<Vec<_>>().join("\n")
+        self.ranges()
+            .into_iter()
+            .map(|(i, r)| self.blocks[i].text()[r].to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     /// Delete the selection, as one undo step.
@@ -525,9 +603,16 @@ impl Editor {
     pub fn has_mark(&self, m: Mark) -> bool {
         if self.selection.is_collapsed() {
             let at = self.selection.focus;
-            return self.stored.clone().unwrap_or_else(|| self.blocks[at.block].marks_at(at.offset)).has(m);
+            return self
+                .stored
+                .clone()
+                .unwrap_or_else(|| self.blocks[at.block].marks_at(at.offset))
+                .has(m);
         }
-        self.ranges().into_iter().filter(|(_, r)| !r.is_empty()).all(|(i, r)| self.blocks[i].all_have(r, m))
+        self.ranges()
+            .into_iter()
+            .filter(|(_, r)| !r.is_empty())
+            .all(|(i, r)| self.blocks[i].all_have(r, m))
     }
 
     /// Bold, italic, underline or code on the selection: off if all of it has
@@ -536,7 +621,10 @@ impl Editor {
         let on = !self.has_mark(m);
         if self.selection.is_collapsed() {
             let at = self.selection.focus;
-            let mut marks = self.stored.clone().unwrap_or_else(|| self.blocks[at.block].marks_at(at.offset));
+            let mut marks = self
+                .stored
+                .clone()
+                .unwrap_or_else(|| self.blocks[at.block].marks_at(at.offset));
             marks.set(m, on);
             self.stored = Some(marks);
             return;
@@ -612,7 +700,12 @@ impl Editor {
     /// `blockquote`, `pre`, and `strong`, `em`, `u`, `code`, `a`.
     pub fn to_html(&self) -> String {
         let parts: Vec<String> = self.blocks.iter().map(Block::to_html).collect();
-        join_html(self.blocks.iter().map(|b| b.kind).zip(parts.iter().map(String::as_str)))
+        join_html(
+            self.blocks
+                .iter()
+                .map(|b| b.kind)
+                .zip(parts.iter().map(String::as_str)),
+        )
     }
 
     /// A document from the HTML `to_html` writes (and simple HTML like it:
@@ -635,7 +728,12 @@ impl Editor {
                 let tag = &tag_body[..end];
                 rest = tag_body.get(end + 1..).unwrap_or("");
                 let closing = tag.starts_with('/');
-                let name = tag.trim_start_matches('/').split(|c: char| c.is_whitespace() || c == '/').next().unwrap_or("").to_ascii_lowercase();
+                let name = tag
+                    .trim_start_matches('/')
+                    .split(|c: char| c.is_whitespace() || c == '/')
+                    .next()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
                 let block = match name.as_str() {
                     "p" | "div" => Some(BlockKind::Paragraph),
                     "h1" => Some(BlockKind::Heading(1)),
@@ -663,14 +761,20 @@ impl Editor {
                     ("br", _) => {
                         let kind = current.as_ref().map_or(BlockKind::Paragraph, |b| b.kind);
                         flush(&mut current, &mut blocks);
-                        current = Some(Block { kind, spans: Vec::new() });
+                        current = Some(Block {
+                            kind,
+                            spans: Vec::new(),
+                        });
                     }
                     _ => {}
                 }
                 if let Some(kind) = block {
                     flush(&mut current, &mut blocks);
                     if !closing {
-                        current = Some(Block { kind, spans: Vec::new() });
+                        current = Some(Block {
+                            kind,
+                            spans: Vec::new(),
+                        });
                     }
                 }
             } else {
@@ -678,7 +782,10 @@ impl Editor {
                 let text = unescape(&rest[..end]);
                 rest = &rest[end..];
                 if !text.trim().is_empty() || current.is_some() {
-                    current.get_or_insert_with(Block::default).spans.push(Span { text, marks: marks.clone() });
+                    current.get_or_insert_with(Block::default).spans.push(Span {
+                        text,
+                        marks: marks.clone(),
+                    });
                 }
             }
         }
@@ -718,11 +825,19 @@ pub fn join_html<'a>(blocks: impl Iterator<Item = (BlockKind, &'a str)>) -> Stri
 }
 
 fn escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 fn unescape(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&nbsp;", "\u{a0}").replace("&amp;", "&")
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&nbsp;", "\u{a0}")
+        .replace("&amp;", "&")
 }
 
 #[cfg(test)]
@@ -782,10 +897,16 @@ mod tests {
         e.select(Pos::new(0, 1), Pos::new(1, 1));
         e.toggle_mark(Mark::Italic);
         e.toggle_mark(Mark::Underline);
-        assert_eq!(e.to_html(), "<p>a<em><u>b</u></em></p><p><em><u>c</u></em>d</p>");
+        assert_eq!(
+            e.to_html(),
+            "<p>a<em><u>b</u></em></p><p><em><u>c</u></em>d</p>"
+        );
         e.select(Pos::new(0, 2), Pos::new(0, 2));
         typed(&mut e, "X");
-        assert_eq!(e.to_html(), "<p>a<em><u>bX</u></em></p><p><em><u>c</u></em>d</p>");
+        assert_eq!(
+            e.to_html(),
+            "<p>a<em><u>bX</u></em></p><p><em><u>c</u></em>d</p>"
+        );
     }
 
     #[test]
@@ -844,7 +965,10 @@ mod tests {
         let mut e = Editor::from_text("see the docs");
         e.select(Pos::new(0, 8), Pos::new(0, 12));
         e.set_link(Some("https://rustx.dev/docs?a=1&b=2"));
-        assert_eq!(e.to_html(), "<p>see the <a href=\"https://rustx.dev/docs?a=1&amp;b=2\">docs</a></p>");
+        assert_eq!(
+            e.to_html(),
+            "<p>see the <a href=\"https://rustx.dev/docs?a=1&amp;b=2\">docs</a></p>"
+        );
         let back = Editor::from_html(&e.to_html());
         assert_eq!(back.blocks, e.blocks);
         e.set_link(None);
@@ -907,7 +1031,10 @@ mod tests {
         let e = Editor::from_html(html);
         assert_eq!(e.to_html(), html);
         let e = Editor::from_html("<div>one<br>two</div><p><b>bold</b> and <i>it</i></p>");
-        assert_eq!(e.to_html(), "<p>one</p><p>two</p><p><strong>bold</strong> and <em>it</em></p>");
+        assert_eq!(
+            e.to_html(),
+            "<p>one</p><p>two</p><p><strong>bold</strong> and <em>it</em></p>"
+        );
     }
 
     #[test]
@@ -924,7 +1051,13 @@ mod tests {
         let mut e = Editor::from_text("ab\ncd");
         e.select(Pos::new(0, 2), Pos::new(0, 2));
         e.move_horizontal(true, true);
-        assert_eq!(e.selection, Selection { anchor: Pos::new(0, 2), focus: Pos::new(1, 0) });
+        assert_eq!(
+            e.selection,
+            Selection {
+                anchor: Pos::new(0, 2),
+                focus: Pos::new(1, 0)
+            }
+        );
         e.move_horizontal(true, false);
         assert_eq!(e.selection, Selection::caret(Pos::new(1, 0)));
         e.move_horizontal(false, false);
@@ -933,7 +1066,9 @@ mod tests {
 
     #[test]
     fn ten_thousand_paragraphs_take_a_key_quickly() {
-        let mut e = Editor::from_text(&vec!["a paragraph of some length, with words in it"; 10_000].join("\n"));
+        let mut e = Editor::from_text(
+            &vec!["a paragraph of some length, with words in it"; 10_000].join("\n"),
+        );
         e.select(Pos::new(5000, 10), Pos::new(5000, 10));
         let started = Instant::now();
         for _ in 0..100 {

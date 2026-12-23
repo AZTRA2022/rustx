@@ -550,14 +550,24 @@ fn check_styles(manifest: &Path, stylesheet: Option<&Path>) {
                 }
             }
             Some("html") => {
-                let Ok(html) = std::fs::read_to_string(&path) else { continue };
+                let Ok(html) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
                 let mut from = 0;
                 while let Some(at) = html[from..].find("<style") {
-                    let Some(open) = html[from + at..].find('>') else { break };
+                    let Some(open) = html[from + at..].find('>') else {
+                        break;
+                    };
                     let start = from + at + open + 1;
-                    let Some(end) = html[start..].find("</style>") else { break };
+                    let Some(end) = html[start..].find("</style>") else {
+                        break;
+                    };
                     let lines_before = html[..start].matches('\n').count();
-                    sheets.push((path.clone(), html[start..start + end].to_string(), lines_before));
+                    sheets.push((
+                        path.clone(),
+                        html[start..start + end].to_string(),
+                        lines_before,
+                    ));
                     from = start + end;
                 }
             }
@@ -565,7 +575,11 @@ fn check_styles(manifest: &Path, stylesheet: Option<&Path>) {
         }
     }
     for (path, text, lines_before) in sheets {
-        let shown = path.strip_prefix(manifest).unwrap_or(&path).display().to_string();
+        let shown = path
+            .strip_prefix(manifest)
+            .unwrap_or(&path)
+            .display()
+            .to_string();
         for line in rustx_compiler::css::report(&shown, &text, lines_before) {
             eprintln!("{line}");
         }

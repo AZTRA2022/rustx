@@ -48,10 +48,9 @@ fn an_app_installs_itself_registers_and_is_removed() {
     );
     // Linux: the desktop entry names an icon that was copied into the install folder.
     if cfg!(all(unix, not(target_os = "macos"))) {
-        let entry = std::fs::read_to_string(
-            root.join("xdg/applications/rustx-install-test.desktop"),
-        )
-        .expect("the desktop entry");
+        let entry =
+            std::fs::read_to_string(root.join("xdg/applications/rustx-install-test.desktop"))
+                .expect("the desktop entry");
         assert!(entry.contains("Icon="), "{entry}");
         // XDG_DATA_HOME is where it installs, and HOME's default is untouched.
         assert_eq!(

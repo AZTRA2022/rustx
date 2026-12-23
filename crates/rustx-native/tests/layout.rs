@@ -160,13 +160,20 @@ fn a_transformed_ancestor_moves_the_bounding_rect() {
 fn offsets_count_from_the_offset_parent() {
     let css = "#p{position:relative;margin:50px 0 0 30px;padding:10px} #c{margin-top:5px;height:20px;width:40px}";
     let markup = "<div id=p><div id=c data-p=c></div></div>";
-    let page = format!("<html><head><style>{css}</style></head><body><div id=app></div></body></html>");
+    let page =
+        format!("<html><head><style>{css}</style></head><body><div id=app></div></body></html>");
     let html = blitz_html::HtmlDocument::from_html(
         &page,
-        blitz_dom::DocumentConfig { ua_stylesheets: rustx_native::user_agent_sheets(), ..Default::default() },
+        blitz_dom::DocumentConfig {
+            ua_stylesheets: rustx_native::user_agent_sheets(),
+            ..Default::default()
+        },
     );
     let mut doc = rustx_native::NativeDoc::new(html);
-    doc.inner_mut().set_viewport(blitz_traits::shell::Viewport { window_size: (800, 600), ..Default::default() });
+    doc.inner_mut().set_viewport(blitz_traits::shell::Viewport {
+        window_size: (800, 600),
+        ..Default::default()
+    });
     doc.set_scripts(vec![format!(
         "window.__rustx_react = {{ mount(name, container) {{ container.innerHTML = {}; requestAnimationFrame(() => {{ const c = document.getElementById('c'); container.setAttribute('data-r', [c.offsetLeft, c.offsetTop, c.offsetWidth, c.offsetHeight, c.offsetParent && c.offsetParent.id].join(',')); }}); }}, unmount() {{}} }};",
         serde_json::to_string(markup).unwrap()
@@ -177,6 +184,11 @@ fn offsets_count_from_the_offset_parent() {
     doc.run_js();
     let inner = doc.inner();
     let app = inner.get_element_by_id("app").unwrap();
-    let said = inner.get_node(app).unwrap().attr(blitz_dom::LocalName::from("data-r")).unwrap_or_default().to_string();
+    let said = inner
+        .get_node(app)
+        .unwrap()
+        .attr(blitz_dom::LocalName::from("data-r"))
+        .unwrap_or_default()
+        .to_string();
     assert_eq!(said, "10,15,40,20,p");
 }

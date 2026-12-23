@@ -49,7 +49,10 @@ pub mod shortcut_portal {
 
     impl Portal {
         pub fn listen(_modifiers: u32, _key: u32, _keys: &str) -> Result<Self, OsError> {
-            Err(super::without_feature("a global shortcut under Wayland", "shortcut-portal"))
+            Err(super::without_feature(
+                "a global shortcut under Wayland",
+                "shortcut-portal",
+            ))
         }
 
         pub fn pressed(&self) -> u64 {
@@ -105,7 +108,10 @@ pub mod tray {
 }
 
 /// What an application asked of a capability it did not compile in.
-#[cfg(all(target_os = "linux", not(all(feature = "tray", feature = "shortcut-portal"))))]
+#[cfg(all(
+    target_os = "linux",
+    not(all(feature = "tray", feature = "shortcut-portal"))
+))]
 fn without_feature(what: &str, feature: &str) -> crate::error::OsError {
     crate::error::OsError::Platform(format!(
         "{what} needs rustx's `{feature}` feature: add `features = [\"{feature}\"]` to `rustx` in Cargo.toml"
@@ -120,6 +126,9 @@ mod without_tray {
         let Err(refused) = super::tray::Icon::new(std::path::Path::new("icon.png"), "") else {
             panic!("a tray icon was made without the `tray` feature");
         };
-        assert!(refused.to_string().contains("features = [\"tray\"]"), "{refused}");
+        assert!(
+            refused.to_string().contains("features = [\"tray\"]"),
+            "{refused}"
+        );
     }
 }

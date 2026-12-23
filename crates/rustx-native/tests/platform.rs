@@ -22,14 +22,21 @@ fn run(script: &str) -> String {
     doc.run_js();
     let inner = doc.inner();
     let app = inner.get_element_by_id("app").unwrap();
-    inner.get_node(app).unwrap().attr(blitz_dom::LocalName::from("data-r")).unwrap_or_default().to_string()
+    inner
+        .get_node(app)
+        .unwrap()
+        .attr(blitz_dom::LocalName::from("data-r"))
+        .unwrap_or_default()
+        .to_string()
 }
 
 #[test]
 fn a_url_is_parsed_resolved_and_written_back() {
     assert_eq!(
-        run("const u = new URL('../b/./c?x=1 2#h', 'https://Ex.com:443/a/z/'); \
-             return [u.href, u.origin, u.searchParams.get('x'), new URL('/p', u).href, new URL('mailto:a@b').pathname, URL.canParse('nope')].join(' ');"),
+        run(
+            "const u = new URL('../b/./c?x=1 2#h', 'https://Ex.com:443/a/z/'); \
+             return [u.href, u.origin, u.searchParams.get('x'), new URL('/p', u).href, new URL('mailto:a@b').pathname, URL.canParse('nope')].join(' ');"
+        ),
         "https://ex.com/a/b/c?x=1%202#h https://ex.com 1 2 https://ex.com/p a@b false"
     );
 }
@@ -37,7 +44,9 @@ fn a_url_is_parsed_resolved_and_written_back() {
 #[test]
 fn search_params_encode_as_a_form_and_write_through_to_the_url() {
     assert_eq!(
-        run("const u = new URL('http://h/?b=2&a=1'); u.searchParams.append('c', 'x y&z'); u.searchParams.sort(); return u.search;"),
+        run(
+            "const u = new URL('http://h/?b=2&a=1'); u.searchParams.append('c', 'x y&z'); u.searchParams.sort(); return u.search;"
+        ),
         "?a=1&b=2&c=x+y%26z"
     );
 }
@@ -45,9 +54,11 @@ fn search_params_encode_as_a_form_and_write_through_to_the_url() {
 #[test]
 fn an_aborted_signal_removes_its_listener_and_tells_its_reason() {
     assert_eq!(
-        run("const c = new AbortController(), t = new EventTarget(); let n = 0; \
+        run(
+            "const c = new AbortController(), t = new EventTarget(); let n = 0; \
              t.addEventListener('x', () => n++, { signal: c.signal }); c.abort(); t.dispatchEvent(new Event('x')); \
-             return [n, c.signal.aborted, c.signal.reason.name, AbortSignal.abort('r').reason].join(' ');"),
+             return [n, c.signal.aborted, c.signal.reason.name, AbortSignal.abort('r').reason].join(' ');"
+        ),
         "0 true AbortError r"
     );
 }

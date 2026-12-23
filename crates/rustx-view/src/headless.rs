@@ -50,7 +50,11 @@ pub struct Session {
 fn parse_key(name: &str) -> (Key, ModifiersState, Option<String>) {
     let mut mods = ModifiersState::empty();
     let mut parts: Vec<&str> = name.split('+').collect();
-    let last = if name.ends_with("++") || name == "+" { "+" } else { parts.pop().unwrap_or("") };
+    let last = if name.ends_with("++") || name == "+" {
+        "+"
+    } else {
+        parts.pop().unwrap_or("")
+    };
     for m in parts {
         match m {
             "Control" | "Ctrl" => mods |= ModifiersState::CONTROL,
@@ -101,7 +105,12 @@ fn median_worst(mut times: Vec<f64>) -> (f64, f64) {
 }
 
 impl Session {
-    pub(crate) fn open(config: Config, hooks: Hooks, ids: Vec<String>, size: (u32, u32)) -> Session {
+    pub(crate) fn open(
+        config: Config,
+        hooks: Hooks,
+        ids: Vec<String>,
+        size: (u32, u32),
+    ) -> Session {
         let mut engine = Engine::new(config, hooks, ids);
         if let Some(ids) = engine.ids.take() {
             rustx_webview::engine::ready(ids);
@@ -138,7 +147,10 @@ impl Session {
     }
 
     fn node(&self, selector: &str) -> Result<Id, String> {
-        crate::css::query(&self.engine.tree, selector).into_iter().next().ok_or_else(|| format!("nothing matches `{selector}`"))
+        crate::css::query(&self.engine.tree, selector)
+            .into_iter()
+            .next()
+            .ok_or_else(|| format!("nothing matches `{selector}`"))
     }
 
     /// An element's text, or a field's value.
@@ -162,7 +174,11 @@ impl Session {
     fn centre(&mut self, selector: &str) -> Result<(f64, f64), String> {
         let id = self.node(selector)?;
         self.render();
-        let r = self.engine.view.window_rect_of(id).ok_or_else(|| format!("`{selector}` is not laid out"))?;
+        let r = self
+            .engine
+            .view
+            .window_rect_of(id)
+            .ok_or_else(|| format!("`{selector}` is not laid out"))?;
         Ok(((r.x0 + r.x1) / 2.0, (r.y0 + r.y1) / 2.0))
     }
 
@@ -189,7 +205,9 @@ impl Session {
         if self.engine.view.state.focus != Some(id) {
             self.click(selector)?;
         }
-        if self.engine.view.edit.as_ref().map(|e| e.node) != Some(id) && !self.engine.view.rich.contains_key(&id) {
+        if self.engine.view.edit.as_ref().map(|e| e.node) != Some(id)
+            && !self.engine.view.rich.contains_key(&id)
+        {
             return Err(format!("`{selector}` takes no text"));
         }
         Ok(())
@@ -212,13 +230,22 @@ impl Session {
         let mut out = crate::css::query(tree, SELECTOR);
         for n in tree.descendants(tree.root) {
             let runtime = tree.get(n).runtime;
-            if runtime != 0 && ["click", "pointerdown", "mousedown", "pointerup"].iter().any(|k| tree.listening.contains(&(runtime, k.to_string()))) {
+            if runtime != 0
+                && ["click", "pointerdown", "mousedown", "pointerup"]
+                    .iter()
+                    .any(|k| tree.listening.contains(&(runtime, k.to_string())))
+            {
                 out.push(n);
             }
         }
         out.sort_unstable();
         out.dedup();
-        out.retain(|&n| self.engine.view.rect_of(n).is_some_and(|r| r.width() > 0.0 && r.height() > 0.0));
+        out.retain(|&n| {
+            self.engine
+                .view
+                .rect_of(n)
+                .is_some_and(|r| r.width() > 0.0 && r.height() > 0.0)
+        });
         out
     }
 
@@ -236,7 +263,9 @@ impl Session {
             state ^= state >> 7;
             state ^= state << 17;
             let node = targets[(state % targets.len() as u64) as usize];
-            let Some(r) = self.engine.view.rect_of(node) else { continue };
+            let Some(r) = self.engine.view.rect_of(node) else {
+                continue;
+            };
             self.pointer_to((r.x0 + r.x1) / 2.0, (r.y0 + r.y1) / 2.0);
             self.engine.button(true, MouseButton::Left);
             self.engine.button(false, MouseButton::Left);
@@ -254,10 +283,15 @@ impl Session {
         #[cfg(feature = "gpu")]
         if std::env::var("RUSTX_RENDERER").as_deref() == Ok("gpu") {
             let (tree, view) = (&self.engine.tree, &self.engine.view);
-            let scene = crate::damage::record(w, h, |s| view.paint(tree, s, kurbo::Affine::IDENTITY));
+            let scene =
+                crate::damage::record(w, h, |s| view.paint(tree, s, kurbo::Affine::IDENTITY));
             let started = Instant::now();
-            let pixels = crate::gpu::render_image(&scene, w, h).ok_or("no GPU device (wgpu found none)")?;
-            eprintln!("rustx-view headless: painted on the GPU in {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
+            let pixels =
+                crate::gpu::render_image(&scene, w, h).ok_or("no GPU device (wgpu found none)")?;
+            eprintln!(
+                "rustx-view headless: painted on the GPU in {:.1} ms",
+                started.elapsed().as_secs_f64() * 1000.0
+            );
             return write_png(path, w, h, &pixels);
         }
         write_png(path, w, h, &self.engine.pixels)
@@ -276,7 +310,6 @@ fn write_png(path: &str, w: u32, h: u32, pixels: &[u8]) -> Result<(), String> {
 }
 
 impl Session {
-
     fn describe(&self, id: Id) -> String {
         let n = self.engine.tree.get(id);
         let mut out = format!("<{}", n.tag);
@@ -286,7 +319,16 @@ impl Session {
         for c in n.attr("class").unwrap_or("").split_whitespace().take(3) {
             out.push_str(&format!(".{c}"));
         }
-        let text: String = self.engine.tree.text_of(id).split_whitespace().collect::<Vec<_>>().join(" ").chars().take(40).collect();
+        let text: String = self
+            .engine
+            .tree
+            .text_of(id)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(40)
+            .collect();
         format!("{out}> {text:?}")
     }
 
@@ -295,14 +337,23 @@ impl Session {
         let (verb, rest) = step.split_once(char::is_whitespace).unwrap_or((step, ""));
         let rest = rest.trim();
         let quoted = || -> Result<(&str, &str), String> {
-            let open = rest.find('\'').ok_or_else(|| format!("`{step}`: the text goes between ' '"))?;
-            let text = rest[open + 1..].strip_suffix('\'').ok_or_else(|| format!("`{step}`: the text is not closed"))?;
+            let open = rest
+                .find('\'')
+                .ok_or_else(|| format!("`{step}`: the text goes between ' '"))?;
+            let text = rest[open + 1..]
+                .strip_suffix('\'')
+                .ok_or_else(|| format!("`{step}`: the text is not closed"))?;
             Ok((rest[..open].trim(), text))
         };
         // `<selector> <n>`: the number is the last word.
         let counted = || -> Result<(&str, usize), String> {
-            let (sel, n) = rest.rsplit_once(char::is_whitespace).ok_or_else(|| format!("`{step}`: a selector and a number"))?;
-            Ok((sel.trim(), n.parse().map_err(|_| format!("`{n}` is not a number"))?))
+            let (sel, n) = rest
+                .rsplit_once(char::is_whitespace)
+                .ok_or_else(|| format!("`{step}`: a selector and a number"))?;
+            Ok((
+                sel.trim(),
+                n.parse().map_err(|_| format!("`{n}` is not a number"))?,
+            ))
         };
         match verb {
             "click" => self.click(rest),
@@ -313,7 +364,10 @@ impl Session {
             }
             "monkey" => {
                 let mut parts = rest.split_whitespace();
-                let n = parts.next().and_then(|n| n.parse().ok()).ok_or_else(|| format!("`{step}`: monkey <n> [seed]"))?;
+                let n = parts
+                    .next()
+                    .and_then(|n| n.parse().ok())
+                    .ok_or_else(|| format!("`{step}`: monkey <n> [seed]"))?;
                 let seed = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0x5eed);
                 self.monkey(n, seed)
             }
@@ -346,7 +400,11 @@ impl Session {
             "expect" => {
                 let (sel, want) = quoted()?;
                 let got = self.text(sel)?;
-                if got.contains(want) { Ok(()) } else { Err(format!("`{sel}` holds {got:?}, not {want:?}")) }
+                if got.contains(want) {
+                    Ok(())
+                } else {
+                    Err(format!("`{sel}` holds {got:?}, not {want:?}"))
+                }
             }
             "absent" => match crate::css::query(&self.engine.tree, rest).first() {
                 None => Ok(()),
@@ -355,7 +413,11 @@ impl Session {
             "count" => {
                 let (sel, n) = counted()?;
                 let got = crate::css::query(&self.engine.tree, sel).len();
-                if got == n { Ok(()) } else { Err(format!("{got} match `{sel}`, not {n}")) }
+                if got == n {
+                    Ok(())
+                } else {
+                    Err(format!("{got} match `{sel}`, not {n}"))
+                }
             }
             "frames" => {
                 self.frames(rest.parse().map_err(|_| "frames <n>")?);
@@ -366,7 +428,9 @@ impl Session {
                 Ok(())
             }
             "scroll" => {
-                let (sel, dy) = rest.rsplit_once(char::is_whitespace).ok_or("scroll <selector> <dy>")?;
+                let (sel, dy) = rest
+                    .rsplit_once(char::is_whitespace)
+                    .ok_or("scroll <selector> <dy>")?;
                 let dy: f64 = dy.parse().map_err(|_| "scroll <selector> <dy>")?;
                 let id = self.node(sel.trim())?;
                 self.engine.scroll(id, Vec2::new(0.0, dy));
@@ -387,12 +451,22 @@ impl Session {
             "rects" => {
                 for id in crate::css::query(&self.engine.tree, rest) {
                     let r = self.engine.view.rect_of(id).unwrap_or_default();
-                    println!("{} {:.1} {:.1} {:.1} {:.1} {:?}", self.engine.tree.get(id).tag, r.x0, r.y0, r.width(), r.height(), self.engine.tree.get(id).attr("class").unwrap_or(""));
+                    println!(
+                        "{} {:.1} {:.1} {:.1} {:.1} {:?}",
+                        self.engine.tree.get(id).tag,
+                        r.x0,
+                        r.y0,
+                        r.width(),
+                        r.height(),
+                        self.engine.tree.get(id).attr("class").unwrap_or("")
+                    );
                 }
                 Ok(())
             }
             "bench" => {
-                let (n, sel) = rest.split_once(char::is_whitespace).map_or((rest, None), |(n, s)| (n, Some(s.trim())));
+                let (n, sel) = rest
+                    .split_once(char::is_whitespace)
+                    .map_or((rest, None), |(n, s)| (n, Some(s.trim())));
                 let n: usize = n.parse().map_err(|_| "bench <n> [selector]")?;
                 let mut times = Vec::with_capacity(n);
                 for _ in 0..n {
@@ -439,12 +513,18 @@ impl Session {
                 println!("bench-scroll: {n} notches, median {m:.3} ms, worst {w:.3} ms");
                 Ok(())
             }
-            other => Err(format!("`{other}` is not a step (click, move, type, key, ime, expect, absent, count, frames, wait, scroll, dark, light, shot, print, rects, bench, bench-type, bench-scroll)")),
+            other => Err(format!(
+                "`{other}` is not a step (click, move, type, key, ime, expect, absent, count, frames, wait, scroll, dark, light, shot, print, rects, bench, bench-type, bench-scroll)"
+            )),
         }
     }
 
     pub fn run_script(&mut self, script: &str) -> Result<(), String> {
-        for step in script.split([';', '\n']).map(str::trim).filter(|s| !s.is_empty()) {
+        for step in script
+            .split([';', '\n'])
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             self.step(step).map_err(|e| format!("{step}: {e}"))?;
         }
         Ok(())
@@ -473,7 +553,10 @@ pub(crate) fn run(config: Config, hooks: Hooks, ids: Vec<String>) -> Result<Infa
     let script = std::env::var("RUSTX_HEADLESS").unwrap_or_default();
     let (w, h) = std::env::var("RUSTX_HEADLESS_SIZE")
         .ok()
-        .and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
+        .and_then(|s| {
+            s.split_once('x')
+                .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+        })
         .unwrap_or((config.size.0.max(1), config.size.1.max(1)));
     let mut session = Session::open(config, hooks, ids, (w, h));
     match session.run_script(&script) {
@@ -484,7 +567,10 @@ pub(crate) fn run(config: Config, hooks: Hooks, ids: Vec<String>) -> Result<Infa
         }
         Err(why) => {
             eprintln!("rustx-view headless: FAILED: {why}");
-            eprintln!("--- the page's text:\n{}", session.engine.tree.text_of(session.engine.tree.body()));
+            eprintln!(
+                "--- the page's text:\n{}",
+                session.engine.tree.text_of(session.engine.tree.body())
+            );
             std::process::exit(1)
         }
     }

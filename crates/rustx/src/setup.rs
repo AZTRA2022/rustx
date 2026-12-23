@@ -451,7 +451,10 @@ mod permission_tests {
             info.installed_version = unknown;
             let said = replacing(&info);
             assert!(!said.contains("version ."), "{said}");
-            assert!(said.starts_with("Version 2.0.0 replaces the installed copy."), "{said}");
+            assert!(
+                said.starts_with("Version 2.0.0 replaces the installed copy."),
+                "{said}"
+            );
         }
     }
 

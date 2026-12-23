@@ -46,10 +46,7 @@ fn an_attribute_is_passed_as_the_parameter_it_names() {
     let rust = rewrite_one(
         "fn Row(label: String, count: u8) -> Element {\n    return <li>{label}</li>;\n}\nfn Page() -> Element {\n    return <ul><Row count={2} label={\"a\".to_string()} /></ul>;\n}",
     );
-    assert!(
-        rust.contains("Row (\"a\".to_string() , 2)"),
-        "got {rust}"
-    );
+    assert!(rust.contains("Row (\"a\".to_string() , 2)"), "got {rust}");
 }
 
 #[test]

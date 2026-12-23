@@ -89,6 +89,10 @@ impl Capture for Pattern {
         self.next = (self.next + self.period).max(Instant::now());
         self.count += 1;
         let rgba = Self::draw(self.width, self.height, self.count);
-        Ok(Some((self.width, self.height, Pixels::Rgba(Arc::new(rgba)))))
+        Ok(Some((
+            self.width,
+            self.height,
+            Pixels::Rgba(Arc::new(rgba)),
+        )))
     }
 }

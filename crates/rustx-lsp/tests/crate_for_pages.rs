@@ -192,7 +192,16 @@ fn the_entry_files_functions_are_items_of_the_reading_crate_line_for_line() {
     std::fs::write(root.join("src/main.rs"), main).unwrap();
     let items = rustx_lsp::crate_for_pages::entry_items(&root).unwrap();
     assert_eq!(items.lines().count(), main.lines().count(), "{items}");
-    assert_eq!(items.lines().nth(5), Some("fn size_label(n: u64) -> String {"));
-    assert!(!items.contains("mod net;") && !items.contains("#[rustx::main]") && !items.contains("#![") && !items.contains("//!"), "{items}");
+    assert_eq!(
+        items.lines().nth(5),
+        Some("fn size_label(n: u64) -> String {")
+    );
+    assert!(
+        !items.contains("mod net;")
+            && !items.contains("#[rustx::main]")
+            && !items.contains("#![")
+            && !items.contains("//!"),
+        "{items}"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

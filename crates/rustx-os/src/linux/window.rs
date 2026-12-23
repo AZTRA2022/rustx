@@ -54,8 +54,7 @@ pub const AVAILABLE: bool = true;
 // `cfg(target_os = "linux")`.
 #[allow(unused_imports)]
 pub use real::{
-    blur_behind,
-    close, demand_attention, drag, drag_out, dress, on_top, pointer, spread, spread_of,
+    blur_behind, close, demand_attention, drag, drag_out, dress, on_top, pointer, spread, spread_of,
 };
 
 // ─────────────── Ce qui se calcule sans serveur ───────────────
@@ -482,7 +481,13 @@ mod real {
             let property = atom(name, false)?;
             display
                 .link
-                .change_property32(PropMode::REPLACE, window, property, AtomEnum::CARDINAL, value)
+                .change_property32(
+                    PropMode::REPLACE,
+                    window,
+                    property,
+                    AtomEnum::CARDINAL,
+                    value,
+                )
                 .map_err(complaint("asking for a blur"))?
                 .check()
                 .map_err(complaint("asking for a blur"))?;

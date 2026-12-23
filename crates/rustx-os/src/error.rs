@@ -72,7 +72,10 @@ mod tests {
         let said = OsError::Unsupported("notifications").to_string();
         assert_eq!(
             said,
-            format!("notifications is not available on this platform ({}).", std::env::consts::OS)
+            format!(
+                "notifications is not available on this platform ({}).",
+                std::env::consts::OS
+            )
         );
         assert!(!said.contains("capture"), "{said}");
     }

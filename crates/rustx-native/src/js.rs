@@ -1308,7 +1308,10 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
                 ask = ask.many();
             }
             let chosen = rustx_os::dialog::open(ask).unwrap_or_default();
-            let files: Vec<_> = chosen.iter().map(|p| crate::events::given_file(p)).collect();
+            let files: Vec<_> = chosen
+                .iter()
+                .map(|p| crate::events::given_file(p))
+                .collect();
             serde_json::Value::from(files).to_string()
         })?,
     )?;

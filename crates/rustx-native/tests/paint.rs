@@ -57,7 +57,10 @@ fn text_overflow_ellipsis_cuts_the_line_and_draws_an_ellipsis() {
 #[test]
 fn a_scroller_clips_its_z_indexed_descendants() {
     let css = "#s{overflow-y:auto;height:20px;width:100px} #in{position:relative;height:200px} #a{position:absolute;top:25px;left:0;width:50px;height:10px;background:#000;z-index:10} #b{position:absolute;top:5px;left:0;width:50px;height:10px;background:#000;z-index:10}";
-    let p = paint(css, "<div id=s><div id=in><div id=a></div><div id=b></div></div></div>");
+    let p = paint(
+        css,
+        "<div id=s><div id=in><div id=a></div><div id=b></div></div></div>",
+    );
     assert_eq!(ink(&p, 0..50, 25..35), 0, "below the scroller");
     assert_eq!(ink(&p, 0..50, 5..15), 500, "inside it");
 }
@@ -86,7 +89,11 @@ fn a_placeholder_is_painted_in_paint_order() {
         .count();
     assert!(darker > 50, "under the overlay");
     let typed = paint(css, "<input placeholder=Rechercher value=a>");
-    assert_eq!(shade(&typed, 30..150, 0..30), 0, "no placeholder once typed in");
+    assert_eq!(
+        shade(&typed, 30..150, 0..30),
+        0,
+        "no placeholder once typed in"
+    );
 }
 
 /// A placeholder set after the field was laid out is painted too.
@@ -94,20 +101,36 @@ fn a_placeholder_is_painted_in_paint_order() {
 fn a_placeholder_set_later_is_painted() {
     let html = blitz_html::HtmlDocument::from_html(
         "<html><head><style>body{margin:0;background:#fff} input{border:0;padding:0;width:150px;height:30px;font:20px sans-serif;color:#000;background:#fff}</style></head><body><input id=f></body></html>",
-        blitz_dom::DocumentConfig { ua_stylesheets: rustx_native::user_agent_sheets(), ..Default::default() },
+        blitz_dom::DocumentConfig {
+            ua_stylesheets: rustx_native::user_agent_sheets(),
+            ..Default::default()
+        },
     );
     let mut doc = rustx_native::NativeDoc::new(html);
-    doc.inner_mut().set_viewport(blitz_traits::shell::Viewport { window_size: (200, 40), ..Default::default() });
+    doc.inner_mut().set_viewport(blitz_traits::shell::Viewport {
+        window_size: (200, 40),
+        ..Default::default()
+    });
     let frame = |doc: &mut rustx_native::NativeDoc| {
-        doc.inner_mut().resolve_frame(blitz_traits::time::Timestamp::ZERO);
+        doc.inner_mut()
+            .resolve_frame(blitz_traits::time::Timestamp::ZERO);
         let mut pixels = vec![0u8; 200 * 40 * 4];
         let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(200, 40);
-        renderer.render(|scene| blitz_paint::paint_scene(scene, &mut doc.inner_mut(), 1.0, 200, 40, 0, 0), &mut pixels);
+        renderer.render(
+            |scene| blitz_paint::paint_scene(scene, &mut doc.inner_mut(), 1.0, 200, 40, 0, 0),
+            &mut pixels,
+        );
         pixels
     };
     assert_eq!(shade(&frame(&mut doc), 0..150, 0..30), 0);
     let field = doc.inner_mut().query_selector("#f").unwrap().unwrap();
-    let name = blitz_dom::QualName::new(None, blitz_dom::ns!(), blitz_dom::LocalName::from("placeholder"));
-    doc.inner_mut().mutate().set_attribute(field, name, "Rechercher");
+    let name = blitz_dom::QualName::new(
+        None,
+        blitz_dom::ns!(),
+        blitz_dom::LocalName::from("placeholder"),
+    );
+    doc.inner_mut()
+        .mutate()
+        .set_attribute(field, name, "Rechercher");
     assert!(shade(&frame(&mut doc), 0..150, 0..30) > 50);
 }

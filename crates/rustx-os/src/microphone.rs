@@ -73,7 +73,11 @@ pub fn peak(samples: &[f32]) -> f32 {
 /// A level as dBFS: 0 for full scale, -6 for half, down to a floor of
 /// -100 for silence (instead of minus infinity).
 pub fn decibels(level: f32) -> f32 {
-    if level <= 1e-5 { -100.0 } else { (20.0 * level.log10()).max(-100.0) }
+    if level <= 1e-5 {
+        -100.0
+    } else {
+        (20.0 * level.log10()).max(-100.0)
+    }
 }
 
 /// Interleaved frames of `channels` samples, mixed to mono.
@@ -168,14 +172,25 @@ impl Microphone {
     pub fn level(&self) -> f32 {
         let heard = self.heard();
         let (a, b) = heard.recent.as_slices();
-        let sum: f64 = a.iter().chain(b).map(|&s| f64::from(s) * f64::from(s)).sum();
+        let sum: f64 = a
+            .iter()
+            .chain(b)
+            .map(|&s| f64::from(s) * f64::from(s))
+            .sum();
         let n = heard.recent.len();
-        if n == 0 { 0.0 } else { (sum / n as f64).sqrt() as f32 }
+        if n == 0 {
+            0.0
+        } else {
+            (sum / n as f64).sqrt() as f32
+        }
     }
 
     /// The loudest sample of the last [`LEVEL_WINDOW_MS`] ms.
     pub fn peak(&self) -> f32 {
-        self.heard().recent.iter().fold(0.0f32, |most, &s| most.max(s.abs()))
+        self.heard()
+            .recent
+            .iter()
+            .fold(0.0f32, |most, &s| most.max(s.abs()))
     }
 
     /// Every mono sample heard since the last call (at most
@@ -248,13 +263,20 @@ mod backend {
 
     pub fn inputs() -> Result<Vec<Input>, OsError> {
         let host = cpal::default_host();
-        let default = host.default_input_device().and_then(|d| d.id().ok()).map(|id| id.to_string());
+        let default = host
+            .default_input_device()
+            .and_then(|d| d.id().ok())
+            .map(|id| id.to_string());
         let mut found: Vec<Input> = host
             .input_devices()
             .map_err(|e| said("the list of microphones", e))?
             .filter_map(|device| {
                 let id = device.id().ok()?.to_string();
-                Some(Input { name: name_of(&device), default: Some(&id) == default.as_ref(), id })
+                Some(Input {
+                    name: name_of(&device),
+                    default: Some(&id) == default.as_ref(),
+                    id,
+                })
             })
             .collect();
         found.sort_by_key(|input| !input.default);
@@ -285,10 +307,17 @@ mod backend {
                 }
             })
             .map_err(|e| OsError::Failed(format!("no thread for the microphone: {e}")))?;
-        let (name, sample_rate, channels, heard) = answer
-            .recv()
-            .map_err(|_| OsError::Failed("the microphone thread ended before it opened".to_string()))??;
-        Ok(Microphone { name, sample_rate, channels, heard, stop: Some(stop), thread: Some(thread) })
+        let (name, sample_rate, channels, heard) = answer.recv().map_err(|_| {
+            OsError::Failed("the microphone thread ended before it opened".to_string())
+        })??;
+        Ok(Microphone {
+            name,
+            sample_rate,
+            channels,
+            heard,
+            stop: Some(stop),
+            thread: Some(thread),
+        })
     }
 
     type Started = (cpal::Stream, String, u32, u16, Arc<Mutex<Heard>>);
@@ -300,8 +329,11 @@ mod backend {
                 .default_input_device()
                 .ok_or_else(|| OsError::NoSuchDevice("any microphone".to_string()))?,
             Some(id) => {
-                let parsed = id.parse().map_err(|_| OsError::NoSuchDevice(id.to_string()))?;
-                host.device_by_id(&parsed).ok_or_else(|| OsError::NoSuchDevice(id.to_string()))?
+                let parsed = id
+                    .parse()
+                    .map_err(|_| OsError::NoSuchDevice(id.to_string()))?;
+                host.device_by_id(&parsed)
+                    .ok_or_else(|| OsError::NoSuchDevice(id.to_string()))?
             }
         };
         let name = name_of(&device);
@@ -325,7 +357,9 @@ mod backend {
             }
         }
         .map_err(|e| said(&format!("the microphone {name}"), e))?;
-        stream.play().map_err(|e| said(&format!("the microphone {name}"), e))?;
+        stream
+            .play()
+            .map_err(|e| said(&format!("the microphone {name}"), e))?;
         Ok((stream, name, rate, channels, heard))
     }
 
@@ -388,8 +422,14 @@ mod tests {
         assert_eq!(rms(&[0.0; 64]), 0.0);
         assert!((rms(&[0.5, -0.5, 0.5, -0.5]) - 0.5).abs() < 1e-6);
         // A full-scale sine: 1/√2.
-        let sine: Vec<f32> = (0..4800).map(|i| (i as f32 * std::f32::consts::TAU / 48.0).sin()).collect();
-        assert!((rms(&sine) - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-3, "{}", rms(&sine));
+        let sine: Vec<f32> = (0..4800)
+            .map(|i| (i as f32 * std::f32::consts::TAU / 48.0).sin())
+            .collect();
+        assert!(
+            (rms(&sine) - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-3,
+            "{}",
+            rms(&sine)
+        );
         assert!((peak(&sine) - 1.0).abs() < 1e-3);
     }
 
@@ -414,7 +454,10 @@ mod tests {
         assert_eq!(heard.kept.len(), 1000 * KEPT_SECONDS);
         heard.push(&[0.0; 50]);
         assert_eq!(heard.recent.len(), 50);
-        assert!(heard.recent.iter().all(|&s| s == 0.0), "the window holds the last 50 ms only");
+        assert!(
+            heard.recent.iter().all(|&s| s == 0.0),
+            "the window holds the last 50 ms only"
+        );
     }
 
     /// The machine's real default input: `cargo test --features
@@ -424,11 +467,22 @@ mod tests {
     #[ignore = "needs a real microphone"]
     fn the_default_microphone_hears() {
         for input in microphones().unwrap() {
-            println!("input: {} ({}){}", input.name, input.id, if input.default { " default" } else { "" });
+            println!(
+                "input: {} ({}){}",
+                input.name,
+                input.id,
+                if input.default { " default" } else { "" }
+            );
         }
         let opened = std::time::Instant::now();
         let mic = open_default().unwrap();
-        println!("opened {} at {} Hz, {} ch in {:?}", mic.name(), mic.sample_rate(), mic.channels(), opened.elapsed());
+        println!(
+            "opened {} at {} Hz, {} ch in {:?}",
+            mic.name(),
+            mic.sample_rate(),
+            mic.channels(),
+            opened.elapsed()
+        );
         let first = std::time::Instant::now();
         while mic.heard().kept.is_empty() && first.elapsed() < std::time::Duration::from_secs(3) {
             std::thread::sleep(std::time::Duration::from_millis(1));

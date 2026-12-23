@@ -74,12 +74,14 @@ fn remote(url: &str) -> Result<Vec<u8>, String> {
         .or_default()
         .clone();
     once.get_or_init(|| {
-        let file = cache_dir().map(|dir| dir.join(format!("{:016x}", {
-            use std::hash::{Hash, Hasher};
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            url.hash(&mut h);
-            h.finish()
-        })));
+        let file = cache_dir().map(|dir| {
+            dir.join(format!("{:016x}", {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                url.hash(&mut h);
+                h.finish()
+            }))
+        });
         if let Some(body) = file.as_ref().and_then(|f| std::fs::read(f).ok()) {
             return Ok(body);
         }

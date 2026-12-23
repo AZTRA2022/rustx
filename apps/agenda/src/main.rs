@@ -41,7 +41,9 @@ impl Event {
     pub fn matches(&self, query: &str) -> bool {
         let q = query.trim().to_lowercase();
         q.is_empty()
-            || [&self.title, &self.host, &self.tag, &self.kind, &self.notes].iter().any(|f| f.to_lowercase().contains(&q))
+            || [&self.title, &self.host, &self.tag, &self.kind, &self.notes]
+                .iter()
+                .any(|f| f.to_lowercase().contains(&q))
             || self.guests.iter().any(|g| g.to_lowercase().contains(&q))
     }
 
@@ -82,7 +84,11 @@ pub fn weekday(days: i64) -> u32 {
 }
 
 pub fn days_in_month(year: i64, month: u32) -> u32 {
-    let next = if month == 12 { days_from(year + 1, 1, 1) } else { days_from(year, month + 1, 1) };
+    let next = if month == 12 {
+        days_from(year + 1, 1, 1)
+    } else {
+        days_from(year, month + 1, 1)
+    };
     (next - days_from(year, month, 1)) as u32
 }
 
@@ -112,8 +118,29 @@ pub fn month_grid(day: i64) -> Vec<i64> {
     (0..42).map(|i| first + i).collect()
 }
 
-pub const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-pub const WEEKDAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+pub const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+pub const WEEKDAYS: [&str; 7] = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+];
 pub const SHORT_DAYS: [&str; 7] = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
 
 /// `April, 2023`.
@@ -125,7 +152,11 @@ pub fn month_title(day: i64) -> String {
 /// `Thursday, April 7`.
 pub fn long_day(day: i64) -> String {
     let (_, m, d) = date_of(day);
-    format!("{}, {} {d}", WEEKDAYS[weekday(day) as usize], MONTHS[m as usize - 1])
+    format!(
+        "{}, {} {d}",
+        WEEKDAYS[weekday(day) as usize],
+        MONTHS[m as usize - 1]
+    )
 }
 
 /// `Sep 12, 2023`.
@@ -177,7 +208,14 @@ pub fn parse_time(text: &str) -> Option<u32> {
         _ => (t, false, false),
     };
     let (h, m) = t.split_once([':', 'h']).unwrap_or((t.as_str(), "0"));
-    let (mut h, m) = (h.trim().parse::<u32>().ok()?, if m.trim().is_empty() { 0 } else { m.trim().parse::<u32>().ok()? });
+    let (mut h, m) = (
+        h.trim().parse::<u32>().ok()?,
+        if m.trim().is_empty() {
+            0
+        } else {
+            m.trim().parse::<u32>().ok()?
+        },
+    );
     if m > 59 || h > 23 || ((pm || am) && (h == 0 || h > 12)) {
         return None;
     }
@@ -203,22 +241,35 @@ pub fn duration(minutes: u32) -> String {
 ///
 /// The local wall clock: the zone comes from the system.
 pub fn now() -> (i64, u32) {
-    let utc = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    let utc = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
     let secs = utc + rustx::system::utc_offset_at(utc);
-    (secs.div_euclid(86_400), (secs.rem_euclid(86_400) / 60) as u32)
+    (
+        secs.div_euclid(86_400),
+        (secs.rem_euclid(86_400) / 60) as u32,
+    )
 }
 
 // ---- people ---------------------------------------------------------
 
 /// `MB` for Marc Bell.
 pub fn initials(name: &str) -> String {
-    name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect::<String>().to_uppercase()
+    name.split_whitespace()
+        .filter_map(|w| w.chars().next())
+        .take(2)
+        .collect::<String>()
+        .to_uppercase()
 }
 
 /// A color of its own for each name, the same every time.
 pub fn avatar_color(name: &str) -> &'static str {
-    const COLORS: [&str; 8] = ["#7c5cff", "#ff8a3d", "#22c55e", "#ef4444", "#0ea5e9", "#eab308", "#ec4899", "#14b8a6"];
-    let hash = name.bytes().fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32);
+    const COLORS: [&str; 8] = [
+        "#7c5cff", "#ff8a3d", "#22c55e", "#ef4444", "#0ea5e9", "#eab308", "#ec4899", "#14b8a6",
+    ];
+    let hash = name
+        .bytes()
+        .fold(5381u32, |h, b| h.wrapping_mul(33) ^ b as u32);
     COLORS[hash as usize % COLORS.len()]
 }
 
@@ -236,7 +287,10 @@ pub fn accent(color: &str) -> &'static str {
 // ---- storage ----------------------------------------------------------
 
 fn escape(field: &str) -> String {
-    field.replace('\\', "\\\\").replace('\t', "\\t").replace('\n', "\\n")
+    field
+        .replace('\\', "\\\\")
+        .replace('\t', "\\t")
+        .replace('\n', "\\n")
 }
 
 fn unescape(field: &str) -> String {
@@ -300,7 +354,12 @@ pub fn from_tsv(text: &str) -> Vec<Event> {
                 start: f[6].parse().ok()?,
                 minutes: f[7].parse().ok().filter(|m| *m > 0)?,
                 color: f[8].clone(),
-                guests: f[9].split(',').map(str::trim).filter(|g| !g.is_empty()).map(str::to_string).collect(),
+                guests: f[9]
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|g| !g.is_empty())
+                    .map(str::to_string)
+                    .collect(),
                 notes: f[10].clone(),
                 cover: f.get(11).cloned().unwrap_or_default(),
             })
@@ -320,7 +379,9 @@ pub fn load() -> Vec<Event> {
 
 /// Write the agenda; returns what went wrong, for the page to show.
 pub fn save(events: &[Event]) -> Option<String> {
-    rustx::data::write_text(FILE, &to_tsv(events)).err().map(|e| e.to_string())
+    rustx::data::write_text(FILE, &to_tsv(events))
+        .err()
+        .map(|e| e.to_string())
 }
 
 pub fn next_id(events: &[Event]) -> u64 {
@@ -329,7 +390,11 @@ pub fn next_id(events: &[Event]) -> u64 {
 
 /// The events of one day, by start time.
 pub fn of_day(events: &[Event], day: i64, query: &str) -> Vec<Event> {
-    let mut out: Vec<Event> = events.iter().filter(|e| e.day == day && e.matches(query)).cloned().collect();
+    let mut out: Vec<Event> = events
+        .iter()
+        .filter(|e| e.day == day && e.matches(query))
+        .cloned()
+        .collect();
     out.sort_by_key(|e| (e.start, e.id));
     out
 }
@@ -353,7 +418,10 @@ pub fn columns(day: &[Event]) -> Vec<(usize, usize)> {
             flush(&mut group, &mut ends, &mut out);
             group_end = 0;
         }
-        let col = ends.iter().position(|&end| end <= e.start).unwrap_or(ends.len());
+        let col = ends
+            .iter()
+            .position(|&end| end <= e.start)
+            .unwrap_or(ends.len());
         if col == ends.len() {
             ends.push(e.end());
         } else {
@@ -429,9 +497,16 @@ impl Draft {
         if title.is_empty() {
             return Err("Give the event a title.".into());
         }
-        let day = parse_iso(&self.date).ok_or("The date reads as YYYY-MM-DD, for example 2023-04-07.")?;
+        let day =
+            parse_iso(&self.date).ok_or("The date reads as YYYY-MM-DD, for example 2023-04-07.")?;
         let start = parse_time(&self.time).ok_or("The time reads as 8:30, 08:30 or 8:30 pm.")?;
-        let minutes = self.minutes.trim().parse::<u32>().ok().filter(|m| (5..=24 * 60).contains(m)).ok_or("The duration is between 5 minutes and 24 hours.")?;
+        let minutes = self
+            .minutes
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|m| (5..=24 * 60).contains(m))
+            .ok_or("The duration is between 5 minutes and 24 hours.")?;
         if start + minutes > 24 * 60 {
             return Err("The event must end before midnight.".into());
         }
@@ -445,7 +520,13 @@ impl Draft {
             start,
             minutes,
             color: self.color.clone(),
-            guests: self.guests.split(',').map(str::trim).filter(|g| !g.is_empty()).map(str::to_string).collect(),
+            guests: self
+                .guests
+                .split(',')
+                .map(str::trim)
+                .filter(|g| !g.is_empty())
+                .map(str::to_string)
+                .collect(),
             notes: self.notes.trim().to_string(),
             cover: self.cover.clone(),
         })
@@ -454,7 +535,11 @@ impl Draft {
 
 /// Save the draft into the agenda: a new event, or the one it edits.
 pub fn put(events: &[Event], draft: &Draft) -> Result<(Vec<Event>, Event), String> {
-    let id = if draft.id == 0 { next_id(events) } else { draft.id };
+    let id = if draft.id == 0 {
+        next_id(events)
+    } else {
+        draft.id
+    };
     let event = draft.to_event(id)?;
     let mut out: Vec<Event> = events.iter().filter(|e| e.id != id).cloned().collect();
     out.push(event.clone());
@@ -506,10 +591,19 @@ pub fn time_label(minutes: u32, h24: bool) -> String {
 }
 
 /// Events from `day` on, by date then time, at most `limit`.
-pub fn upcoming(events: &[Event], from_day: i64, from_minute: u32, kind: &str, limit: usize) -> Vec<Event> {
+pub fn upcoming(
+    events: &[Event],
+    from_day: i64,
+    from_minute: u32,
+    kind: &str,
+    limit: usize,
+) -> Vec<Event> {
     let mut out: Vec<Event> = events
         .iter()
-        .filter(|e| (kind.is_empty() || e.kind == kind) && (e.day > from_day || (e.day == from_day && e.end() > from_minute)))
+        .filter(|e| {
+            (kind.is_empty() || e.kind == kind)
+                && (e.day > from_day || (e.day == from_day && e.end() > from_minute))
+        })
         .cloned()
         .collect();
     out.sort_by_key(|e| (e.day, e.start, e.id));
@@ -544,7 +638,11 @@ pub fn people(events: &[Event]) -> Vec<(String, usize, usize)> {
 pub fn tags(events: &[Event], kind: &str) -> Vec<(String, usize)> {
     let mut out: Vec<(String, usize)> = Vec::new();
     for e in events.iter().filter(|e| kind.is_empty() || e.kind == kind) {
-        let tag = if e.tag.is_empty() { "General".to_string() } else { e.tag.clone() };
+        let tag = if e.tag.is_empty() {
+            "General".to_string()
+        } else {
+            e.tag.clone()
+        };
         match out.iter_mut().find(|t| t.0 == tag) {
             Some(t) => t.1 += 1,
             None => out.push((tag, 1)),
@@ -567,23 +665,52 @@ pub struct Settings {
 }
 
 fn read_pairs(file: &str) -> Vec<(String, String)> {
-    let text = rustx::data::read_text(file).ok().flatten().unwrap_or_default();
-    text.lines().filter_map(|l| l.split_once('\t')).map(|(k, v)| (unescape(k), unescape(v))).collect()
+    let text = rustx::data::read_text(file)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    text.lines()
+        .filter_map(|l| l.split_once('\t'))
+        .map(|(k, v)| (unescape(k), unescape(v)))
+        .collect()
 }
 
 fn write_pairs(file: &str, pairs: &[(String, String)]) -> Option<String> {
-    let text: String = pairs.iter().map(|(k, v)| format!("{}\t{}\n", escape(k), escape(v))).collect();
-    rustx::data::write_text(file, &text).err().map(|e| e.to_string())
+    let text: String = pairs
+        .iter()
+        .map(|(k, v)| format!("{}\t{}\n", escape(k), escape(v)))
+        .collect();
+    rustx::data::write_text(file, &text)
+        .err()
+        .map(|e| e.to_string())
 }
 
 pub fn load_settings() -> Settings {
     let pairs = read_pairs("settings.tsv");
-    let get = |key: &str| pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()).unwrap_or_default();
-    Settings { me: get("me"), email: get("email"), photo: get("photo"), pro: get("pro") == "1", h24: get("h24") == "1" }
+    let get = |key: &str| {
+        pairs
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.clone())
+            .unwrap_or_default()
+    };
+    Settings {
+        me: get("me"),
+        email: get("email"),
+        photo: get("photo"),
+        pro: get("pro") == "1",
+        h24: get("h24") == "1",
+    }
 }
 
 pub fn save_settings(s: &Settings) -> Option<String> {
-    let pairs = [("me", s.me.clone()), ("email", s.email.clone()), ("photo", s.photo.clone()), ("pro", (s.pro as u8).to_string()), ("h24", (s.h24 as u8).to_string())];
+    let pairs = [
+        ("me", s.me.clone()),
+        ("email", s.email.clone()),
+        ("photo", s.photo.clone()),
+        ("pro", (s.pro as u8).to_string()),
+        ("h24", (s.h24 as u8).to_string()),
+    ];
     write_pairs("settings.tsv", &pairs.map(|(k, v)| (k.to_string(), v)))
 }
 
@@ -601,7 +728,11 @@ pub fn photo_of(name: &str, me: &Settings, photos: &[(String, String)]) -> Strin
     if !name.is_empty() && name == me.me {
         return me.photo.clone();
     }
-    photos.iter().find(|(n, _)| n == name).map(|(_, p)| p.clone()).unwrap_or_default()
+    photos
+        .iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, p)| p.clone())
+        .unwrap_or_default()
 }
 
 /// A picture on disk as a `data:` URL the page can show; empty when it
@@ -610,8 +741,15 @@ pub fn data_url(path: &str) -> String {
     if path.is_empty() {
         return String::new();
     }
-    let Ok(bytes) = std::fs::read(path) else { return String::new() };
-    let kind = match path.rsplit('.').next().map(str::to_ascii_lowercase).as_deref() {
+    let Ok(bytes) = std::fs::read(path) else {
+        return String::new();
+    };
+    let kind = match path
+        .rsplit('.')
+        .next()
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
         Some("png") => "image/png",
         Some("webp") => "image/webp",
         Some("gif") => "image/gif",
@@ -625,7 +763,9 @@ pub fn base64(bytes: &[u8]) -> String {
     const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
-        let n = (chunk[0] as u32) << 16 | (*chunk.get(1).unwrap_or(&0) as u32) << 8 | *chunk.get(2).unwrap_or(&0) as u32;
+        let n = (chunk[0] as u32) << 16
+            | (*chunk.get(1).unwrap_or(&0) as u32) << 8
+            | *chunk.get(2).unwrap_or(&0) as u32;
         for i in 0..4 {
             if i <= chunk.len() {
                 out.push(ABC[(n >> (18 - 6 * i) & 63) as usize] as char);
@@ -639,8 +779,13 @@ pub fn base64(bytes: &[u8]) -> String {
 
 /// Ask for a picture on this machine; its path, or nothing if the user cancels.
 pub fn pick_picture(title: &str) -> Option<String> {
-    let ask = rustx::dialog::Ask::new(title).filter("Pictures", ["png", "jpg", "jpeg", "webp", "gif"]);
-    rustx::dialog::open(ask).ok()?.into_iter().next().map(|p| p.to_string_lossy().to_string())
+    let ask =
+        rustx::dialog::Ask::new(title).filter("Pictures", ["png", "jpg", "jpeg", "webp", "gif"]);
+    rustx::dialog::open(ask)
+        .ok()?
+        .into_iter()
+        .next()
+        .map(|p| p.to_string_lossy().to_string())
 }
 
 /// The height of an hour in the week and day views, in pixels.
@@ -657,7 +802,12 @@ pub struct Circle {
 }
 
 pub fn circle(name: &str, url: String) -> Circle {
-    Circle { imageUrl: url, initials: initials(name), color: avatar_color(name).to_string(), alt: name.to_string() }
+    Circle {
+        imageUrl: url,
+        initials: initials(name),
+        color: avatar_color(name).to_string(),
+        alt: name.to_string(),
+    }
 }
 
 /// The picture cache with `path` read into it, if it was not already.
@@ -674,7 +824,11 @@ pub fn with_picture(cache: &[(String, String)], path: &str) -> Vec<(String, Stri
 pub fn month_weeks(anchor: i64) -> Vec<i64> {
     let (_, month, _) = date_of(anchor);
     let mut days = month_grid(anchor);
-    while days.len() > 28 && days[days.len() - 7..].iter().all(|d| date_of(*d).1 != month) {
+    while days.len() > 28
+        && days[days.len() - 7..]
+            .iter()
+            .all(|d| date_of(*d).1 != month)
+    {
         days.truncate(days.len() - 7);
     }
     days
@@ -691,47 +845,228 @@ mod tests {
     use super::*;
 
     /// The agenda the tests read.
-        fn sample(today: i64) -> Vec<Event> {
+    fn sample(today: i64) -> Vec<Event> {
         let week = week_start(today);
         let rows: [(i64, &str, &str, &str, &str, u32, u32, &str, &str); 18] = [
-            (4, "Cryptos to watch", "Marc Bell", "Call", "Crypto", 510, 20, "green", "William Perry, Ana Ruiz"),
-            (4, "Weekly market review", "William Perry", "Class", "Stocks", 600, 60, "red", "Marc Bell"),
-            (5, "Cryptos to watch", "William Perry", "Live", "Crypto", 510, 20, "orange", "Lena Park, Tom Hale"),
-            (5, "What is the blockchain?", "Lena Park", "Live", "Stocks", 840, 20, "purple", "Marc Bell, Ana Ruiz, Tom Hale, Sara Kim"),
-            (1, "Portfolio check-in", "Ana Ruiz", "Call", "Stocks", 570, 30, "green", "Marc Bell"),
-            (2, "Options 101", "Tom Hale", "Class", "Options", 660, 90, "blue", "Sara Kim, Lena Park"),
-            (2, "Team standup", "Sara Kim", "Meeting", "Team", 540, 15, "purple", "Marc Bell, Ana Ruiz"),
-            (3, "ETF strategies", "Marc Bell", "Live", "ETF", 900, 45, "orange", "William Perry"),
-            (3, "Client onboarding", "Ana Ruiz", "Call", "Clients", 960, 30, "green", "Tom Hale"),
-            (8, "Risk management", "William Perry", "Class", "Stocks", 600, 60, "red", "Lena Park"),
-            (9, "Bitcoin halving", "Lena Park", "Live", "Crypto", 1020, 30, "orange", "Marc Bell, Sara Kim"),
-            (10, "Quarterly planning", "Sara Kim", "Meeting", "Team", 600, 120, "purple", "Marc Bell, Ana Ruiz, Tom Hale"),
-            (11, "Dividend investing", "Tom Hale", "Class", "Stocks", 840, 60, "blue", "Ana Ruiz"),
-            (-3, "Market open recap", "Marc Bell", "Live", "Stocks", 570, 20, "orange", "William Perry"),
-            (-2, "Tax season tips", "Ana Ruiz", "Class", "Finance", 780, 45, "red", "Sara Kim"),
-            (15, "NFT deep dive", "Lena Park", "Live", "Crypto", 1080, 40, "orange", "Tom Hale"),
-            (17, "Budget review", "Sara Kim", "Call", "Finance", 600, 30, "green", "Marc Bell"),
-            (-6, "Forex basics", "Tom Hale", "Class", "Forex", 660, 60, "blue", "Lena Park"),
+            (
+                4,
+                "Cryptos to watch",
+                "Marc Bell",
+                "Call",
+                "Crypto",
+                510,
+                20,
+                "green",
+                "William Perry, Ana Ruiz",
+            ),
+            (
+                4,
+                "Weekly market review",
+                "William Perry",
+                "Class",
+                "Stocks",
+                600,
+                60,
+                "red",
+                "Marc Bell",
+            ),
+            (
+                5,
+                "Cryptos to watch",
+                "William Perry",
+                "Live",
+                "Crypto",
+                510,
+                20,
+                "orange",
+                "Lena Park, Tom Hale",
+            ),
+            (
+                5,
+                "What is the blockchain?",
+                "Lena Park",
+                "Live",
+                "Stocks",
+                840,
+                20,
+                "purple",
+                "Marc Bell, Ana Ruiz, Tom Hale, Sara Kim",
+            ),
+            (
+                1,
+                "Portfolio check-in",
+                "Ana Ruiz",
+                "Call",
+                "Stocks",
+                570,
+                30,
+                "green",
+                "Marc Bell",
+            ),
+            (
+                2,
+                "Options 101",
+                "Tom Hale",
+                "Class",
+                "Options",
+                660,
+                90,
+                "blue",
+                "Sara Kim, Lena Park",
+            ),
+            (
+                2,
+                "Team standup",
+                "Sara Kim",
+                "Meeting",
+                "Team",
+                540,
+                15,
+                "purple",
+                "Marc Bell, Ana Ruiz",
+            ),
+            (
+                3,
+                "ETF strategies",
+                "Marc Bell",
+                "Live",
+                "ETF",
+                900,
+                45,
+                "orange",
+                "William Perry",
+            ),
+            (
+                3,
+                "Client onboarding",
+                "Ana Ruiz",
+                "Call",
+                "Clients",
+                960,
+                30,
+                "green",
+                "Tom Hale",
+            ),
+            (
+                8,
+                "Risk management",
+                "William Perry",
+                "Class",
+                "Stocks",
+                600,
+                60,
+                "red",
+                "Lena Park",
+            ),
+            (
+                9,
+                "Bitcoin halving",
+                "Lena Park",
+                "Live",
+                "Crypto",
+                1020,
+                30,
+                "orange",
+                "Marc Bell, Sara Kim",
+            ),
+            (
+                10,
+                "Quarterly planning",
+                "Sara Kim",
+                "Meeting",
+                "Team",
+                600,
+                120,
+                "purple",
+                "Marc Bell, Ana Ruiz, Tom Hale",
+            ),
+            (
+                11,
+                "Dividend investing",
+                "Tom Hale",
+                "Class",
+                "Stocks",
+                840,
+                60,
+                "blue",
+                "Ana Ruiz",
+            ),
+            (
+                -3,
+                "Market open recap",
+                "Marc Bell",
+                "Live",
+                "Stocks",
+                570,
+                20,
+                "orange",
+                "William Perry",
+            ),
+            (
+                -2,
+                "Tax season tips",
+                "Ana Ruiz",
+                "Class",
+                "Finance",
+                780,
+                45,
+                "red",
+                "Sara Kim",
+            ),
+            (
+                15,
+                "NFT deep dive",
+                "Lena Park",
+                "Live",
+                "Crypto",
+                1080,
+                40,
+                "orange",
+                "Tom Hale",
+            ),
+            (
+                17,
+                "Budget review",
+                "Sara Kim",
+                "Call",
+                "Finance",
+                600,
+                30,
+                "green",
+                "Marc Bell",
+            ),
+            (
+                -6,
+                "Forex basics",
+                "Tom Hale",
+                "Class",
+                "Forex",
+                660,
+                60,
+                "blue",
+                "Lena Park",
+            ),
         ];
         rows.iter()
             .enumerate()
-            .map(|(i, (offset, title, host, kind, tag, start, minutes, color, guests))| Event {
-                id: i as u64 + 1,
-                title: title.to_string(),
-                host: host.to_string(),
-                kind: kind.to_string(),
-                tag: tag.to_string(),
-                day: week + offset,
-                start: *start,
-                minutes: *minutes,
-                color: color.to_string(),
-                guests: guests.split(", ").map(str::to_string).collect(),
-                notes: String::new(),
-                cover: String::new(),
-            })
+            .map(
+                |(i, (offset, title, host, kind, tag, start, minutes, color, guests))| Event {
+                    id: i as u64 + 1,
+                    title: title.to_string(),
+                    host: host.to_string(),
+                    kind: kind.to_string(),
+                    tag: tag.to_string(),
+                    day: week + offset,
+                    start: *start,
+                    minutes: *minutes,
+                    color: color.to_string(),
+                    guests: guests.split(", ").map(str::to_string).collect(),
+                    notes: String::new(),
+                    cover: String::new(),
+                },
+            )
             .collect()
     }
-
 
     #[test]
     fn dates_round_trip_and_know_their_weekday() {
@@ -741,8 +1076,14 @@ mod tests {
         assert_eq!(weekday(days_from(2023, 4, 7)), 5); // a Friday
         assert_eq!(days_in_month(2024, 2), 29);
         assert_eq!(days_in_month(2023, 2), 28);
-        assert_eq!(date_of(add_months(days_from(2023, 1, 31), 1)), (2023, 2, 28));
-        assert_eq!(date_of(add_months(days_from(2023, 1, 15), -1)), (2022, 12, 15));
+        assert_eq!(
+            date_of(add_months(days_from(2023, 1, 31), 1)),
+            (2023, 2, 28)
+        );
+        assert_eq!(
+            date_of(add_months(days_from(2023, 1, 15), -1)),
+            (2022, 12, 15)
+        );
         let grid = month_grid(days_from(2023, 4, 12));
         assert_eq!(weekday(grid[0]), 0);
         assert_eq!(date_of(grid[0]), (2023, 3, 26));
@@ -759,7 +1100,10 @@ mod tests {
         assert_eq!(clock(720), "12:00 pm");
         assert_eq!(duration(90), "1 h 30");
         assert_eq!(parse_iso("2023-02-30"), None);
-        assert_eq!(parse_iso("2023-04-07").map(iso), Some("2023-04-07".to_string()));
+        assert_eq!(
+            parse_iso("2023-04-07").map(iso),
+            Some("2023-04-07".to_string())
+        );
     }
 
     #[test]
@@ -773,7 +1117,11 @@ mod tests {
 
     #[test]
     fn overlapping_events_share_the_width() {
-        let mk = |start, minutes| Event { start, minutes, ..sample(0)[0].clone() };
+        let mk = |start, minutes| Event {
+            start,
+            minutes,
+            ..sample(0)[0].clone()
+        };
         let day = vec![mk(540, 60), mk(570, 60), mk(600, 30), mk(700, 30)];
         assert_eq!(columns(&day), vec![(0, 2), (1, 2), (0, 2), (0, 1)]);
     }
@@ -786,7 +1134,10 @@ mod tests {
         d.title = " Cryptos to watch ".into();
         d.guests = "Ana, , Tom".into();
         let e = d.to_event(9).unwrap();
-        assert_eq!((e.title.as_str(), e.day, e.start, e.minutes), ("Cryptos to watch", day, 510, 30));
+        assert_eq!(
+            (e.title.as_str(), e.day, e.start, e.minutes),
+            ("Cryptos to watch", day, 510, 30)
+        );
         assert_eq!(e.guests, ["Ana", "Tom"]);
         d.time = "23:50".into();
         assert!(d.to_event(1).is_err());
@@ -794,15 +1145,24 @@ mod tests {
         assert_eq!(all.len(), sample(day).len());
         assert_eq!(saved.id, 1);
         assert_eq!(period_title(day, "week"), "Apr 2 – 8, 2023");
-        assert_eq!(step(days_from(2023, 1, 31), "month", 1), days_from(2023, 2, 28));
+        assert_eq!(
+            step(days_from(2023, 1, 31), "month", 1),
+            days_from(2023, 2, 28)
+        );
     }
 
     #[test]
     fn people_and_tags_are_counted() {
         let events = sample(days_from(2023, 4, 7));
         let p = people(&events);
-        assert!(p.iter().any(|(n, leads, _)| n == "Marc Bell" && *leads >= 3));
-        assert_eq!(tags(&events, "").first().map(|t| t.0.as_str()), Some("Stocks"));
+        assert!(
+            p.iter()
+                .any(|(n, leads, _)| n == "Marc Bell" && *leads >= 3)
+        );
+        assert_eq!(
+            tags(&events, "").first().map(|t| t.0.as_str()),
+            Some("Stocks")
+        );
     }
 
     #[test]

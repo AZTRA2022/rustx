@@ -630,10 +630,18 @@ pub fn publish(version: &str, archive: &Path) -> Result<String, String> {
     let mut digest = archive.as_os_str().to_os_string();
     digest.push(".sha256");
     let files = vec![archive.to_path_buf(), PathBuf::from(digest)];
-    let by_hand = format!("gh {}", publish_arguments(version, &files, false).iter()
-        .map(|word| if word.contains(' ') { format!("'{word}'") } else { word.clone() })
-        .collect::<Vec<_>>()
-        .join(" "));
+    let by_hand = format!(
+        "gh {}",
+        publish_arguments(version, &files, false)
+            .iter()
+            .map(|word| if word.contains(' ') {
+                format!("'{word}'")
+            } else {
+                word.clone()
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    );
     let tag = tag_of(version);
     let exists = match std::process::Command::new("gh")
         .args(["release", "view", &tag])
@@ -661,7 +669,11 @@ pub fn publish(version: &str, archive: &Path) -> Result<String, String> {
     }
     Ok(format!(
         "{} {tag}: {} and its .sha256",
-        if exists { "added to the release" } else { "published the release" },
+        if exists {
+            "added to the release"
+        } else {
+            "published the release"
+        },
         archive.file_name().unwrap_or_default().to_string_lossy()
     ))
 }
@@ -885,8 +897,17 @@ mod tests {
             "mon-app-1.2.3-linux-aarch64"
         );
         assert_eq!(
-            release_name("mon-app", "1.2.3", std::env::consts::OS, std::env::consts::ARCH),
-            format!("mon-app-1.2.3-{}-{}", std::env::consts::OS, std::env::consts::ARCH)
+            release_name(
+                "mon-app",
+                "1.2.3",
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            ),
+            format!(
+                "mon-app-1.2.3-{}-{}",
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            )
         );
     }
 
@@ -901,16 +922,25 @@ mod tests {
         assert_eq!(
             publish_arguments("1.0.0", &files, false),
             [
-                "release", "create", "v1.0.0",
-                "dist/a-1.0.0-linux-x86_64.zip", "dist/a-1.0.0-linux-x86_64.zip.sha256",
-                "--title", "v1.0.0", "--notes", "Version 1.0.0.",
+                "release",
+                "create",
+                "v1.0.0",
+                "dist/a-1.0.0-linux-x86_64.zip",
+                "dist/a-1.0.0-linux-x86_64.zip.sha256",
+                "--title",
+                "v1.0.0",
+                "--notes",
+                "Version 1.0.0.",
             ]
         );
         assert_eq!(
             publish_arguments("v1.0.0", &files, true),
             [
-                "release", "upload", "v1.0.0",
-                "dist/a-1.0.0-linux-x86_64.zip", "dist/a-1.0.0-linux-x86_64.zip.sha256",
+                "release",
+                "upload",
+                "v1.0.0",
+                "dist/a-1.0.0-linux-x86_64.zip",
+                "dist/a-1.0.0-linux-x86_64.zip.sha256",
                 "--clobber",
             ]
         );

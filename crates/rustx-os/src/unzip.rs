@@ -202,9 +202,7 @@ fn body_of(bytes: &[u8], entry: &Entry) -> Result<Vec<u8>, OsError> {
     let from = at + 30 + name_length + extra_length;
     let body = bytes
         .get(from..from + entry.stored as usize)
-        .ok_or_else(|| {
-            OsError::Failed(format!("`{}` is cut short in that archive", entry.name))
-        })?;
+        .ok_or_else(|| OsError::Failed(format!("`{}` is cut short in that archive", entry.name)))?;
 
     match entry.method {
         0 => Ok(body.to_vec()),

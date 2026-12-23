@@ -61,7 +61,10 @@ pub fn install() {
 
 /// A style sheet every page of the window gets.
 pub fn add_stylesheet(css: &str) {
-    SHEETS.lock().unwrap_or_else(|p| p.into_inner()).push(css.to_string());
+    SHEETS
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .push(css.to_string());
 }
 
 /// The ids of the page's elements (`<div id="app">`), where pages mount.
@@ -84,9 +87,13 @@ pub fn page_sheets(html: &str, root: &std::path::Path) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = html;
     while let Some(at) = rest.find("<style") {
-        let Some(open) = rest[at..].find('>') else { break };
+        let Some(open) = rest[at..].find('>') else {
+            break;
+        };
         let body = &rest[at + open + 1..];
-        let Some(end) = body.find("</style>") else { break };
+        let Some(end) = body.find("</style>") else {
+            break;
+        };
         out.push(body[..end].to_string());
         rest = &body[end..];
     }
@@ -121,16 +128,39 @@ pub fn sheet_with(sheets: &[String]) -> css::Sheet {
 }
 
 /// The page laid out in CSS pixels and painted at `scale` device pixels each.
-pub fn render(tree: &Tree, view: &mut View, renderer: &mut VelloCpuImageRenderer, physical: (u32, u32), scale: f64, out: &mut Vec<u8>) {
-    view.layout(tree, ((physical.0 as f64 / scale) as f32, (physical.1 as f64 / scale) as f32));
+pub fn render(
+    tree: &Tree,
+    view: &mut View,
+    renderer: &mut VelloCpuImageRenderer,
+    physical: (u32, u32),
+    scale: f64,
+    out: &mut Vec<u8>,
+) {
+    view.layout(
+        tree,
+        (
+            (physical.0 as f64 / scale) as f32,
+            (physical.1 as f64 / scale) as f32,
+        ),
+    );
     paint(tree, view, renderer, physical, scale, out);
 }
 
-fn paint(tree: &Tree, view: &View, renderer: &mut VelloCpuImageRenderer, physical: (u32, u32), scale: f64, out: &mut Vec<u8>) {
+fn paint(
+    tree: &Tree,
+    view: &View,
+    renderer: &mut VelloCpuImageRenderer,
+    physical: (u32, u32),
+    scale: f64,
+    out: &mut Vec<u8>,
+) {
     out.resize((physical.0 * physical.1 * 4) as usize, 0);
     renderer.resize(physical.0, physical.1);
     renderer.reset();
-    renderer.render(|scene| view.paint(tree, scene, kurbo::Affine::scale(scale)), out);
+    renderer.render(
+        |scene| view.paint(tree, scene, kurbo::Affine::scale(scale)),
+        out,
+    );
 }
 
 /// The DOM's name for a key.
@@ -222,7 +252,10 @@ impl Engine {
             last_click: None,
             seq: 0,
             typed: HashMap::new(),
-            dirty: Dirty { layout: true, ..Default::default() },
+            dirty: Dirty {
+                layout: true,
+                ..Default::default()
+            },
             version: 0,
             size: (0, 0),
             scale: 1.0,
@@ -249,7 +282,10 @@ impl Engine {
         ops.retain(|op| {
             if op.get(0).and_then(Json::as_str) == Some("sp")
                 && op.get(2).and_then(Json::as_str) == Some("value")
-                && let (Some(node), Some(ack)) = (op.get(1).and_then(Json::as_u64), op.get(4).and_then(Json::as_u64))
+                && let (Some(node), Some(ack)) = (
+                    op.get(1).and_then(Json::as_u64),
+                    op.get(4).and_then(Json::as_u64),
+                )
                 && let Some(&sent) = self.typed.get(&node)
             {
                 return ack >= sent;
@@ -292,9 +328,7 @@ impl Engine {
                 self.pressed_on = None;
             }
         }
-        if lost_focus
-            && let Some(back) = self.focus_return.pop()
-        {
+        if lost_focus && let Some(back) = self.focus_return.pop() {
             self.focus(Some(back));
         }
         // `autofocus`: an element that appears with it takes the keyboard, as
@@ -304,7 +338,12 @@ impl Engine {
                 .tree
                 .descendants(self.tree.root)
                 .into_iter()
-                .find(|&n| !self.tree.get(n).is_text() && self.tree.get(n).attr("autofocus").is_some() && !self.autofocused.contains(&n) && view::focusable(&self.tree, n))
+                .find(|&n| {
+                    !self.tree.get(n).is_text()
+                        && self.tree.get(n).attr("autofocus").is_some()
+                        && !self.autofocused.contains(&n)
+                        && view::focusable(&self.tree, n)
+                })
         {
             self.autofocused.insert(a);
             if let Some(f) = self.view.state.focus {
@@ -455,7 +494,9 @@ impl Engine {
         }
         let (tree, view) = (&self.tree, &self.view);
         let scene = damage::record(w, h, |s| view.paint(tree, s, kurbo::Affine::scale(scale)));
-        let painted = self.painter.paint(scene, w, h, if fresh { 0 } else { 1 }, &mut self.pixels);
+        let painted = self
+            .painter
+            .paint(scene, w, h, if fresh { 0 } else { 1 }, &mut self.pixels);
         for (r, px) in self.painter.parts(&painted) {
             let (x0, y0, rw) = (r.x0 as usize, r.y0 as usize, r.width() as usize);
             for (row, line) in px.chunks_exact(rw * 4).enumerate() {
@@ -486,9 +527,13 @@ impl Engine {
         if self.gpu.is_some() {
             return;
         }
-        let Some(surface) = &mut self.surface else { return };
+        let Some(surface) = &mut self.surface else {
+            return;
+        };
         let _ = surface.resize(NonZeroU32::new(w).unwrap(), NonZeroU32::new(h).unwrap());
-        let Ok(mut buffer) = surface.buffer_mut() else { return };
+        let Ok(mut buffer) = surface.buffer_mut() else {
+            return;
+        };
         for (px, rgba) in buffer.iter_mut().zip(self.pixels.chunks_exact(4)) {
             *px = (rgba[0] as u32) << 16 | (rgba[1] as u32) << 8 | rgba[2] as u32;
         }
@@ -516,7 +561,9 @@ impl Engine {
 
     fn pointer_moved(&mut self) {
         if let Some(m) = self.view.menu.as_mut() {
-            let row = m.row_at(self.pointer.0, self.pointer.1).filter(|&i| !m.options[i].1);
+            let row = m
+                .row_at(self.pointer.0, self.pointer.1)
+                .filter(|&i| !m.options[i].1);
             if row.is_some() && row != m.hover {
                 m.hover = row;
                 self.dirty.paint = true;
@@ -560,7 +607,9 @@ impl Engine {
         // Dragging across a field selects.
         if self.selecting
             && let Some(e) = self.view.edit.clone()
-            && let Some(i) = self.view.field_index(&self.tree, e.node, self.pointer.0, self.pointer.1)
+            && let Some(i) =
+                self.view
+                    .field_index(&self.tree, e.node, self.pointer.0, self.pointer.1)
         {
             if let Some(edit) = self.view.edit.as_mut() {
                 edit.caret = i;
@@ -572,7 +621,9 @@ impl Engine {
     }
 
     fn set_cursor(&mut self, hit: Option<Id>) {
-        let mut cursor = hit.and_then(|n| self.view.style(n).map(|s| s.text.cursor)).unwrap_or_default();
+        let mut cursor = hit
+            .and_then(|n| self.view.style(n).map(|s| s.text.cursor))
+            .unwrap_or_default();
         if let Some(n) = hit
             && cursor == style::Cursor::Default
             && view::editable(&self.tree, n)
@@ -601,7 +652,9 @@ impl Engine {
 
     /// The nearest element at or above `node` that takes the keyboard.
     fn focus_target(&self, node: Id) -> Option<Id> {
-        self.chain(Some(node)).into_iter().find(|&n| view::focusable(&self.tree, n))
+        self.chain(Some(node))
+            .into_iter()
+            .find(|&n| view::focusable(&self.tree, n))
     }
 
     fn focus(&mut self, target: Option<Id>) {
@@ -622,7 +675,12 @@ impl Engine {
         if let Some(t) = target {
             if view::editable(&self.tree, t) {
                 let len = self.tree.get(t).attr("value").map_or(0, str::len);
-                self.view.edit = Some(Edit { node: t, caret: len, anchor: len, shift: 0.0 });
+                self.view.edit = Some(Edit {
+                    node: t,
+                    caret: len,
+                    anchor: len,
+                    shift: 0.0,
+                });
             }
             self.send(t, "focus", json!({}));
             self.send(t, "focusin", json!({}));
@@ -658,12 +716,23 @@ impl Engine {
 
     /// Every element Tab can reach, in document order.
     fn tab_order(&self) -> Vec<Id> {
-        let tabindex = |n: Id| self.tree.get(n).attr("tabindex").and_then(|t| t.trim().parse::<i32>().ok()).unwrap_or(0);
+        let tabindex = |n: Id| {
+            self.tree
+                .get(n)
+                .attr("tabindex")
+                .and_then(|t| t.trim().parse::<i32>().ok())
+                .unwrap_or(0)
+        };
         let mut order: Vec<Id> = self
             .tree
             .descendants(self.tree.root)
             .into_iter()
-            .filter(|&n| !self.tree.get(n).is_text() && view::focusable(&self.tree, n) && tabindex(n) >= 0 && self.view.rect_of(n).is_some())
+            .filter(|&n| {
+                !self.tree.get(n).is_text()
+                    && view::focusable(&self.tree, n)
+                    && tabindex(n) >= 0
+                    && self.view.rect_of(n).is_some()
+            })
             .collect();
         // Positive `tabindex` first, in its order; then the rest, in the document's.
         order.sort_by_key(|&n| match tabindex(n) {
@@ -679,15 +748,22 @@ impl Engine {
             self.rich_do(node, |e| e.commit(text));
             return;
         }
-        let Some(mut e) = self.view.edit.clone() else { return };
+        let Some(mut e) = self.view.edit.clone() else {
+            return;
+        };
         let node = self.tree.get(e.node);
         let mut value = node.attr("value").unwrap_or("").to_string();
         let max = node.attr("maxlength").and_then(|m| m.parse::<usize>().ok());
-        let text: String = if node.tag == "textarea" { text.to_string() } else { text.replace(['\n', '\r'], " ") };
+        let text: String = if node.tag == "textarea" {
+            text.to_string()
+        } else {
+            text.replace(['\n', '\r'], " ")
+        };
         let sel = e.selection();
         let sel = sel.start.min(value.len())..sel.end.min(value.len());
         if let Some(max) = max
-            && value.chars().count() - value[sel.clone()].chars().count() + text.chars().count() > max
+            && value.chars().count() - value[sel.clone()].chars().count() + text.chars().count()
+                > max
         {
             return;
         }
@@ -704,8 +780,16 @@ impl Engine {
             // Typing in one go is one step to undo.
             let now = Instant::now();
             let (undo, redo) = self.history.entry(node).or_default();
-            if now.duration_since(self.last_typed) > Duration::from_millis(600) || undo.is_empty() || value.ends_with(' ') {
-                let caret = self.view.edit.as_ref().filter(|x| x.node == node).map_or(old.len(), |x| x.caret);
+            if now.duration_since(self.last_typed) > Duration::from_millis(600)
+                || undo.is_empty()
+                || value.ends_with(' ')
+            {
+                let caret = self
+                    .view
+                    .edit
+                    .as_ref()
+                    .filter(|x| x.node == node)
+                    .map_or(old.len(), |x| x.caret);
                 undo.push((old, caret));
                 if undo.len() > 200 {
                     undo.remove(0);
@@ -719,10 +803,19 @@ impl Engine {
 
     /// Ctrl+Z (`back`) or Ctrl+Y: the field's value one step back or forth.
     fn undo(&mut self, mut e: Edit, back: bool) {
-        let current = self.tree.get(e.node).attr("value").unwrap_or("").to_string();
-        let Some((undo, redo)) = self.history.get_mut(&e.node) else { return };
+        let current = self
+            .tree
+            .get(e.node)
+            .attr("value")
+            .unwrap_or("")
+            .to_string();
+        let Some((undo, redo)) = self.history.get_mut(&e.node) else {
+            return;
+        };
         let (from, to) = if back { (undo, redo) } else { (redo, undo) };
-        let Some((value, caret)) = from.pop() else { return };
+        let Some((value, caret)) = from.pop() else {
+            return;
+        };
         to.push((current, e.caret));
         e.caret = caret.min(value.len());
         e.anchor = e.caret;
@@ -741,15 +834,24 @@ impl Engine {
 
     /// The focused `<rx-editor>`, if one is.
     fn rich_focus(&self) -> Option<Id> {
-        self.view.state.focus.filter(|f| self.view.rich.contains_key(f))
+        self.view
+            .state
+            .focus
+            .filter(|f| self.view.rich.contains_key(f))
     }
 
     /// Run `f` on `<rx-editor>` `node`'s document. A change of the document
     /// sends `input` with its HTML; the editor alone is laid out again, and
     /// the page only if its height changed.
     fn rich_do(&mut self, node: Id, f: impl FnOnce(&mut rustx_ui::editor::Editor)) {
-        let Some(r) = self.view.rich.get_mut(&node) else { return };
-        let (version, selection, preedit) = (r.editor.version, r.editor.selection, r.editor.preedit.clone());
+        let Some(r) = self.view.rich.get_mut(&node) else {
+            return;
+        };
+        let (version, selection, preedit) = (
+            r.editor.version,
+            r.editor.selection,
+            r.editor.preedit.clone(),
+        );
         f(&mut r.editor);
         let changed = r.editor.version != version;
         let moved = r.editor.selection != selection;
@@ -758,10 +860,14 @@ impl Engine {
             self.dirty.layout = true;
         }
         // The HTML of the blocks laid out again, the rest as it was.
-        let html = changed.then(|| self.view.rich.get_mut(&node).map(|r| {
-            r.html = r.to_html();
-            r.html.clone()
-        })).flatten();
+        let html = changed
+            .then(|| {
+                self.view.rich.get_mut(&node).map(|r| {
+                    r.html = r.to_html();
+                    r.html.clone()
+                })
+            })
+            .flatten();
         if let Some(value) = html {
             self.send(node, "input", json!({ "value": value }));
         }
@@ -779,8 +885,18 @@ impl Engine {
         let el = self.tree.get(button);
         let command = el.attr("data-rx-command").unwrap_or("").to_string();
         let href = el.attr("data-rx-href").map(str::to_string);
-        let named = el.attr("data-rx-for").and_then(|id| self.tree.descendants(self.tree.root).into_iter().find(|&n| self.tree.get(n).attr("id") == Some(id)));
-        let Some(node) = named.or(self.last_rich).filter(|n| self.view.rich.contains_key(n)) else { return };
+        let named = el.attr("data-rx-for").and_then(|id| {
+            self.tree
+                .descendants(self.tree.root)
+                .into_iter()
+                .find(|&n| self.tree.get(n).attr("id") == Some(id))
+        });
+        let Some(node) = named
+            .or(self.last_rich)
+            .filter(|n| self.view.rich.contains_key(n))
+        else {
+            return;
+        };
         self.rich_do(node, |e| match command.as_str() {
             "bold" => e.toggle_mark(Mark::Bold),
             "italic" => e.toggle_mark(Mark::Italic),
@@ -811,19 +927,30 @@ impl Engine {
     /// Keys the focused `<rx-editor>` handles; returns whether it did.
     fn rich_key(&mut self, key: &Key, text: Option<&str>) -> bool {
         use rustx_ui::editor::{Mark, Pos};
-        let Some(node) = self.rich_focus() else { return false };
+        let Some(node) = self.rich_focus() else {
+            return false;
+        };
         let shift = self.modifiers.shift_key();
         let control = self.modifiers.control_key() || self.modifiers.meta_key();
-        let Some(r) = self.view.rich.get(&node) else { return false };
+        let Some(r) = self.view.rich.get(&node) else {
+            return false;
+        };
         let sel = r.editor.selection;
         let block_len = |b: usize| r.editor.blocks[b].len();
         // Where the caret goes, for keys that only move it.
         let to = match key {
-            Key::Named(n @ (NamedKey::ArrowUp | NamedKey::ArrowDown)) => Some(r.vertical(sel.focus, *n == NamedKey::ArrowDown)),
+            Key::Named(n @ (NamedKey::ArrowUp | NamedKey::ArrowDown)) => {
+                Some(r.vertical(sel.focus, *n == NamedKey::ArrowDown))
+            }
             Key::Named(NamedKey::Home) if control => Some(Pos::new(0, 0)),
-            Key::Named(NamedKey::End) if control => Some(Pos::new(r.editor.blocks.len() - 1, block_len(r.editor.blocks.len() - 1))),
+            Key::Named(NamedKey::End) if control => Some(Pos::new(
+                r.editor.blocks.len() - 1,
+                block_len(r.editor.blocks.len() - 1),
+            )),
             Key::Named(NamedKey::Home) => Some(Pos::new(sel.focus.block, 0)),
-            Key::Named(NamedKey::End) => Some(Pos::new(sel.focus.block, block_len(sel.focus.block))),
+            Key::Named(NamedKey::End) => {
+                Some(Pos::new(sel.focus.block, block_len(sel.focus.block)))
+            }
             _ => None,
         };
         if let Some(p) = to {
@@ -881,8 +1008,15 @@ impl Engine {
 
     /// Keys a focused field handles; returns whether it did.
     fn edit_key(&mut self, key: &Key, text: Option<&str>) -> bool {
-        let Some(mut e) = self.view.edit.clone() else { return false };
-        let value = self.tree.get(e.node).attr("value").unwrap_or("").to_string();
+        let Some(mut e) = self.view.edit.clone() else {
+            return false;
+        };
+        let value = self
+            .tree
+            .get(e.node)
+            .attr("value")
+            .unwrap_or("")
+            .to_string();
         e.caret = e.caret.min(value.len());
         e.anchor = e.anchor.min(value.len());
         let multiline = self.tree.get(e.node).tag == "textarea";
@@ -919,31 +1053,65 @@ impl Engine {
         match key {
             Key::Named(NamedKey::ArrowLeft) => {
                 let sel = e.selection();
-                let to = if !shift && !sel.is_empty() { sel.start } else if control { word_left(e.caret) } else { prev(e.caret) };
+                let to = if !shift && !sel.is_empty() {
+                    sel.start
+                } else if control {
+                    word_left(e.caret)
+                } else {
+                    prev(e.caret)
+                };
                 moved(&mut e, to);
             }
             Key::Named(NamedKey::ArrowRight) => {
                 let sel = e.selection();
-                let to = if !shift && !sel.is_empty() { sel.end } else if control { word_right(e.caret) } else { next(e.caret) };
+                let to = if !shift && !sel.is_empty() {
+                    sel.end
+                } else if control {
+                    word_right(e.caret)
+                } else {
+                    next(e.caret)
+                };
                 moved(&mut e, to);
             }
             Key::Named(NamedKey::Home) => {
-                let to = if multiline { value[..e.caret].rfind('\n').map_or(0, |p| p + 1) } else { 0 };
+                let to = if multiline {
+                    value[..e.caret].rfind('\n').map_or(0, |p| p + 1)
+                } else {
+                    0
+                };
                 moved(&mut e, to);
             }
             Key::Named(NamedKey::End) => {
-                let to = if multiline { value[e.caret..].find('\n').map_or(value.len(), |p| e.caret + p) } else { value.len() };
+                let to = if multiline {
+                    value[e.caret..]
+                        .find('\n')
+                        .map_or(value.len(), |p| e.caret + p)
+                } else {
+                    value.len()
+                };
                 moved(&mut e, to);
             }
             Key::Named(NamedKey::Backspace) => {
                 let sel = e.selection();
-                let range = if !sel.is_empty() { sel } else if control { word_left(e.caret)..e.caret } else { prev(e.caret)..e.caret };
+                let range = if !sel.is_empty() {
+                    sel
+                } else if control {
+                    word_left(e.caret)..e.caret
+                } else {
+                    prev(e.caret)..e.caret
+                };
                 remove(self, e, range);
                 return true;
             }
             Key::Named(NamedKey::Delete) => {
                 let sel = e.selection();
-                let range = if !sel.is_empty() { sel } else if control { e.caret..word_right(e.caret) } else { e.caret..next(e.caret) };
+                let range = if !sel.is_empty() {
+                    sel
+                } else if control {
+                    e.caret..word_right(e.caret)
+                } else {
+                    e.caret..next(e.caret)
+                };
                 remove(self, e, range);
                 return true;
             }
@@ -953,16 +1121,27 @@ impl Engine {
             }
             Key::Named(k @ (NamedKey::ArrowUp | NamedKey::ArrowDown)) if multiline => {
                 let dir = if *k == NamedKey::ArrowUp { -1.0 } else { 1.0 };
-                let Some(to) = self.view.caret_line(&self.tree, dir) else { return false };
+                let Some(to) = self.view.caret_line(&self.tree, dir) else {
+                    return false;
+                };
                 moved(&mut e, to);
             }
-            Key::Named(k @ (NamedKey::ArrowUp | NamedKey::ArrowDown)) if self.tree.get(e.node).attr("type") == Some("number") => {
+            Key::Named(k @ (NamedKey::ArrowUp | NamedKey::ArrowDown))
+                if self.tree.get(e.node).attr("type") == Some("number") =>
+            {
                 let n = self.tree.get(e.node);
                 let read = |a: &str| n.attr(a).and_then(|v| v.parse::<f64>().ok());
                 let step = read("step").unwrap_or(1.0);
-                let next = value.trim().parse::<f64>().unwrap_or(0.0) + if *k == NamedKey::ArrowUp { step } else { -step };
-                let next = next.max(read("min").unwrap_or(f64::MIN)).min(read("max").unwrap_or(f64::MAX));
-                let text = if next.fract() == 0.0 { format!("{next}") } else { format!("{next:.4}").trim_end_matches('0').to_string() };
+                let next = value.trim().parse::<f64>().unwrap_or(0.0)
+                    + if *k == NamedKey::ArrowUp { step } else { -step };
+                let next = next
+                    .max(read("min").unwrap_or(f64::MIN))
+                    .min(read("max").unwrap_or(f64::MAX));
+                let text = if next.fract() == 0.0 {
+                    format!("{next}")
+                } else {
+                    format!("{next:.4}").trim_end_matches('0').to_string()
+                };
                 e.caret = text.len();
                 e.anchor = e.caret;
                 self.set_value(e, text);
@@ -1022,14 +1201,27 @@ impl Engine {
     /// A click's effect on form controls: a box ticked, a label's field.
     fn activate(&mut self, node: Id) {
         // A label acts on its field: the one it names, or the one inside it.
-        let label = self.chain(Some(node)).into_iter().find(|&n| self.tree.get(n).tag == "label");
+        let label = self
+            .chain(Some(node))
+            .into_iter()
+            .find(|&n| self.tree.get(n).tag == "label");
         let mut target = node;
         if !view::is_check(&self.tree, node)
             && let Some(l) = label
         {
             let named = self.tree.get(l).attr("for").map(str::to_string);
-            let inner = self.tree.descendants(l).into_iter().find(|&d| matches!(self.tree.get(d).tag.as_str(), "input" | "textarea" | "select"));
-            let by_id = named.and_then(|id| self.tree.descendants(self.tree.root).into_iter().find(|&d| self.tree.get(d).attr("id") == Some(id.as_str())));
+            let inner = self.tree.descendants(l).into_iter().find(|&d| {
+                matches!(
+                    self.tree.get(d).tag.as_str(),
+                    "input" | "textarea" | "select"
+                )
+            });
+            let by_id = named.and_then(|id| {
+                self.tree
+                    .descendants(self.tree.root)
+                    .into_iter()
+                    .find(|&d| self.tree.get(d).attr("id") == Some(id.as_str()))
+            });
             if let Some(f) = by_id.or(inner) {
                 target = f;
                 if !view::is_check(&self.tree, f) {
@@ -1045,12 +1237,16 @@ impl Engine {
             }
             if radio && let Some(name) = self.tree.get(target).attr("name").map(str::to_string) {
                 for other in self.tree.descendants(self.tree.root) {
-                    if other != target && self.tree.get(other).attr("name") == Some(name.as_str()) && view::is_check(&self.tree, other) {
+                    if other != target
+                        && self.tree.get(other).attr("name") == Some(name.as_str())
+                        && view::is_check(&self.tree, other)
+                    {
                         self.tree.set_attr(other, "checked", None);
                     }
                 }
             }
-            self.tree.set_attr(target, "checked", if checked { None } else { Some("") });
+            self.tree
+                .set_attr(target, "checked", if checked { None } else { Some("") });
             let now = !checked;
             self.send(target, "input", json!({ "checked": now }));
             self.send(target, "change", json!({ "checked": now }));
@@ -1060,7 +1256,11 @@ impl Engine {
     }
 
     fn submit(&mut self, from: Id) {
-        if let Some(form) = self.chain(Some(from)).into_iter().find(|&n| self.tree.get(n).tag == "form") {
+        if let Some(form) = self
+            .chain(Some(from))
+            .into_iter()
+            .find(|&n| self.tree.get(n).tag == "form")
+        {
             self.send(form, "submit", json!({}));
         }
     }
@@ -1117,7 +1317,11 @@ impl Engine {
                 if order.is_empty() {
                     return;
                 }
-                let at = self.view.state.focus.and_then(|f| order.iter().position(|&n| n == f));
+                let at = self
+                    .view
+                    .state
+                    .focus
+                    .and_then(|f| order.iter().position(|&n| n == f));
                 let next = match (at, self.modifiers.shift_key()) {
                     (Some(i), false) => order[(i + 1) % order.len()],
                     (Some(i), true) => order[(i + order.len() - 1) % order.len()],
@@ -1133,7 +1337,9 @@ impl Engine {
                 if tag == "input" {
                     self.send(target, "change", json!({}));
                     self.submit(target);
-                } else if matches!(tag.as_str(), "button" | "a") || self.tree.get(target).attr("role") == Some("button") {
+                } else if matches!(tag.as_str(), "button" | "a")
+                    || self.tree.get(target).attr("role") == Some("button")
+                {
                     self.send(target, "click", json!({}));
                     self.follow_link(target);
                 }
@@ -1146,13 +1352,23 @@ impl Engine {
                     self.send(target, "click", json!({}));
                 } else if self.view.state.focus.is_none() {
                     let page = self.view.viewport.1 as f64 * 0.8;
-                    let under = self.view.hit(&self.tree, self.pointer.0, self.pointer.1).unwrap_or(target);
+                    let under = self
+                        .view
+                        .hit(&self.tree, self.pointer.0, self.pointer.1)
+                        .unwrap_or(target);
                     self.scroll(under, Vec2::new(0.0, page));
                 }
             }
             // Escape keeps the focus, as in browsers: the page decides what it closes.
             Key::Named(NamedKey::Escape) => {}
-            Key::Named(n @ (NamedKey::PageDown | NamedKey::PageUp | NamedKey::ArrowDown | NamedKey::ArrowUp | NamedKey::Home | NamedKey::End)) => {
+            Key::Named(
+                n @ (NamedKey::PageDown
+                | NamedKey::PageUp
+                | NamedKey::ArrowDown
+                | NamedKey::ArrowUp
+                | NamedKey::Home
+                | NamedKey::End),
+            ) => {
                 let page = self.view.viewport.1 as f64 * 0.8;
                 let dy = match n {
                     NamedKey::PageDown => page,
@@ -1162,7 +1378,10 @@ impl Engine {
                     NamedKey::Home => -1e9,
                     _ => 1e9,
                 };
-                let under = self.view.hit(&self.tree, self.pointer.0, self.pointer.1).unwrap_or(target);
+                let under = self
+                    .view
+                    .hit(&self.tree, self.pointer.0, self.pointer.1)
+                    .unwrap_or(target);
                 self.scroll(under, Vec2::new(0.0, dy));
             }
             _ => {}
@@ -1170,7 +1389,9 @@ impl Engine {
     }
 
     fn open_menu(&mut self, select: Id) {
-        if self.tree.get(select).attr("disabled").is_none() && self.view.open_menu(&self.tree, select) {
+        if self.tree.get(select).attr("disabled").is_none()
+            && self.view.open_menu(&self.tree, select)
+        {
             self.dirty.paint = true;
             self.redraw();
         }
@@ -1194,7 +1415,9 @@ impl Engine {
 
     /// Keys while a select's list is open; returns whether they were its.
     fn menu_key(&mut self, key: &Key) -> bool {
-        let Some(m) = self.view.menu.as_mut() else { return false };
+        let Some(m) = self.view.menu.as_mut() else {
+            return false;
+        };
         match key {
             Key::Named(NamedKey::ArrowDown) => m.step(1),
             Key::Named(NamedKey::ArrowUp) => m.step(-1),
@@ -1207,7 +1430,10 @@ impl Engine {
                 m.step(-1);
             }
             Key::Named(NamedKey::Enter) => {
-                let picked = m.hover.filter(|&i| !m.options[i].1).map(|i| (m.select, m.options[i].0.clone()));
+                let picked = m
+                    .hover
+                    .filter(|&i| !m.options[i].1)
+                    .map(|i| (m.select, m.options[i].0.clone()));
                 self.close_menu();
                 if let Some((select, value)) = picked {
                     self.choose(select, value);
@@ -1215,7 +1441,10 @@ impl Engine {
                 return true;
             }
             Key::Character(c) if c == " " => {
-                let picked = m.hover.filter(|&i| !m.options[i].1).map(|i| (m.select, m.options[i].0.clone()));
+                let picked = m
+                    .hover
+                    .filter(|&i| !m.options[i].1)
+                    .map(|i| (m.select, m.options[i].0.clone()));
                 self.close_menu();
                 if let Some((select, value)) = picked {
                     self.choose(select, value);
@@ -1235,10 +1464,23 @@ impl Engine {
 
     /// A link's default action: a page of the app, or the system's browser.
     fn follow_link(&mut self, from: Id) {
-        let Some(a) = self.chain(Some(from)).into_iter().find(|&n| self.tree.get(n).tag == "a") else { return };
-        let Some(href) = self.tree.get(a).attr("href").map(str::to_string) else { return };
+        let Some(a) = self
+            .chain(Some(from))
+            .into_iter()
+            .find(|&n| self.tree.get(n).tag == "a")
+        else {
+            return;
+        };
+        let Some(href) = self.tree.get(a).attr("href").map(str::to_string) else {
+            return;
+        };
         if let Some(anchor) = href.strip_prefix('#') {
-            if let Some(t) = self.tree.descendants(self.tree.root).into_iter().find(|&n| !anchor.is_empty() && self.tree.get(n).attr("id") == Some(anchor)) {
+            if let Some(t) = self
+                .tree
+                .descendants(self.tree.root)
+                .into_iter()
+                .find(|&n| !anchor.is_empty() && self.tree.get(n).attr("id") == Some(anchor))
+            {
                 self.scroll_into_view(t);
             }
         } else if href.contains("://") || href.starts_with("mailto:") || href.starts_with("tel:") {
@@ -1260,7 +1502,9 @@ impl Engine {
 
     /// Scroll the boxes around `node` so it can be seen.
     fn scroll_into_view(&mut self, node: Id) {
-        let Some(r) = self.view.rect_of(node) else { return };
+        let Some(r) = self.view.rect_of(node) else {
+            return;
+        };
         let h = self.view.viewport.1 as f64;
         if r.y0 < 0.0 {
             self.scroll(node, Vec2::new(0.0, r.y0 - 8.0));
@@ -1280,7 +1524,10 @@ impl Engine {
         // An open list takes the click: an option, or a click away that closes it.
         if let Some(m) = &self.view.menu {
             if pressed {
-                let picked = m.row_at(self.pointer.0, self.pointer.1).filter(|&i| !m.options[i].1).map(|i| (m.select, m.options[i].0.clone()));
+                let picked = m
+                    .row_at(self.pointer.0, self.pointer.1)
+                    .filter(|&i| !m.options[i].1)
+                    .map(|i| (m.select, m.options[i].0.clone()));
                 let inside = m.rect.contains((self.pointer.0, self.pointer.1));
                 if inside && picked.is_none() {
                     return;
@@ -1301,7 +1548,8 @@ impl Engine {
                 && self.focus_target(n).is_none()
                 && self.chain(Some(n)).iter().any(|&a| {
                     let el = self.tree.get(a);
-                    el.attr("data-drag-region").is_some() || el.attr("data-tauri-drag-region").is_some()
+                    el.attr("data-drag-region").is_some()
+                        || el.attr("data-tauri-drag-region").is_some()
                 })
                 && let Some(w) = &self.window
             {
@@ -1315,7 +1563,10 @@ impl Engine {
                 self.view.state.active = self.chain(hit);
                 let target = self.focus_target(n);
                 // A rich text toolbar button leaves the focus in the editor.
-                let command = self.chain(Some(n)).into_iter().any(|a| self.tree.get(a).attr("data-rx-command").is_some());
+                let command = self
+                    .chain(Some(n))
+                    .into_iter()
+                    .any(|a| self.tree.get(a).attr("data-rx-command").is_some());
                 if !command {
                     self.focus(target);
                 }
@@ -1323,7 +1574,11 @@ impl Engine {
                     && let Some(p) = self.view.rich_hit(t, self.pointer.0, self.pointer.1)
                     && let Some(r) = self.view.rich.get_mut(&t)
                 {
-                    let anchor = if self.modifiers.shift_key() { r.editor.selection.anchor } else { p };
+                    let anchor = if self.modifiers.shift_key() {
+                        r.editor.selection.anchor
+                    } else {
+                        p
+                    };
                     r.editor.select(anchor, p);
                     self.selecting = true;
                     self.blink();
@@ -1332,7 +1587,9 @@ impl Engine {
                 self.view.state.focus_visible = false;
                 if let Some(t) = target
                     && self.view.edit.as_ref().is_some_and(|e| e.node == t)
-                    && let Some(i) = self.view.field_index(&self.tree, t, self.pointer.0, self.pointer.1)
+                    && let Some(i) =
+                        self.view
+                            .field_index(&self.tree, t, self.pointer.0, self.pointer.1)
                     && let Some(e) = self.view.edit.as_mut()
                 {
                     e.caret = i;
@@ -1374,27 +1631,47 @@ impl Engine {
         } else {
             return;
         };
-        if self.chain(Some(target)).iter().any(|&a| matches!(self.tree.get(a).tag.as_str(), "button" | "input" | "select" | "textarea") && self.tree.get(a).attr("disabled").is_some()) {
+        if self.chain(Some(target)).iter().any(|&a| {
+            matches!(
+                self.tree.get(a).tag.as_str(),
+                "button" | "input" | "select" | "textarea"
+            ) && self.tree.get(a).attr("disabled").is_some()
+        }) {
             return;
         }
         self.activate(target);
         self.send(target, "click", json!({ "button": 0 }));
         self.follow_link(target);
-        if let Some(b) = self.chain(Some(target)).into_iter().find(|&a| self.tree.get(a).attr("data-rx-command").is_some()) {
+        if let Some(b) = self
+            .chain(Some(target))
+            .into_iter()
+            .find(|&a| self.tree.get(a).attr("data-rx-command").is_some())
+        {
             self.rich_command(b);
         }
-        if let Some(select) = self.chain(Some(target)).into_iter().find(|&a| self.tree.get(a).tag == "select") {
+        if let Some(select) = self
+            .chain(Some(target))
+            .into_iter()
+            .find(|&a| self.tree.get(a).tag == "select")
+        {
             self.open_menu(select);
         }
         // A submit button submits its form.
-        if let Some(b) = self.chain(Some(target)).into_iter().find(|&a| self.tree.get(a).tag == "button")
+        if let Some(b) = self
+            .chain(Some(target))
+            .into_iter()
+            .find(|&a| self.tree.get(a).tag == "button")
             && matches!(self.tree.get(b).attr("type"), None | Some("submit"))
         {
             self.submit(b);
         }
         let now = Instant::now();
         let count = match self.last_click {
-            Some((at, node, c)) if node == target && now.duration_since(at) < Duration::from_millis(450) => c + 1,
+            Some((at, node, c))
+                if node == target && now.duration_since(at) < Duration::from_millis(450) =>
+            {
+                c + 1
+            }
             _ => 1,
         };
         self.last_click = Some((now, target, count));
@@ -1402,11 +1679,24 @@ impl Engine {
             self.send(target, "dblclick", json!({ "button": 0 }));
             // Double click in a field: the word under the pointer.
             if let Some(e) = self.view.edit.clone() {
-                let value = self.tree.get(e.node).attr("value").unwrap_or("").to_string();
+                let value = self
+                    .tree
+                    .get(e.node)
+                    .attr("value")
+                    .unwrap_or("")
+                    .to_string();
                 let caret = e.caret.min(value.len());
-                let start = value[..caret].rfind(|c: char| !c.is_alphanumeric()).map_or(0, |p| p + 1);
-                let end = value[caret..].find(|c: char| !c.is_alphanumeric()).map_or(value.len(), |p| caret + p);
-                self.view.edit = Some(Edit { anchor: start, caret: end, ..e });
+                let start = value[..caret]
+                    .rfind(|c: char| !c.is_alphanumeric())
+                    .map_or(0, |p| p + 1);
+                let end = value[caret..]
+                    .find(|c: char| !c.is_alphanumeric())
+                    .map_or(value.len(), |p| caret + p);
+                self.view.edit = Some(Edit {
+                    anchor: start,
+                    caret: end,
+                    ..e
+                });
                 self.dirty.paint = true;
             }
         } else if count == 3
@@ -1414,7 +1704,11 @@ impl Engine {
         {
             // Triple click: the whole value.
             let len = self.tree.get(e.node).attr("value").map_or(0, str::len);
-            self.view.edit = Some(Edit { anchor: 0, caret: len, ..e });
+            self.view.edit = Some(Edit {
+                anchor: 0,
+                caret: len,
+                ..e
+            });
             self.dirty.paint = true;
         }
     }
@@ -1427,9 +1721,13 @@ impl ApplicationHandler for Engine {
         }
         let attributes = WindowAttributes::default()
             .with_title(self.config.title.clone())
-            .with_surface_size(LogicalSize::new(self.config.size.0 as f64, self.config.size.1 as f64))
+            .with_surface_size(LogicalSize::new(
+                self.config.size.0 as f64,
+                self.config.size.1 as f64,
+            ))
             .with_decorations(self.config.decorations);
-        let window: Arc<dyn Window> = Arc::from(event_loop.create_window(attributes).expect("a window"));
+        let window: Arc<dyn Window> =
+            Arc::from(event_loop.create_window(attributes).expect("a window"));
         #[cfg(feature = "gpu")]
         {
             let size = window.surface_size();
@@ -1442,7 +1740,8 @@ impl ApplicationHandler for Engine {
         let processor = true;
         if processor {
             let context = softbuffer::Context::new(window.clone()).expect("a display");
-            self.surface = Some(softbuffer::Surface::new(&context, window.clone()).expect("a surface"));
+            self.surface =
+                Some(softbuffer::Surface::new(&context, window.clone()).expect("a surface"));
         }
         // `prefers-color-scheme` follows the system.
         self.view.dark = window.theme() == Some(winit::window::Theme::Dark);
@@ -1454,7 +1753,12 @@ impl ApplicationHandler for Engine {
         self.redraw();
     }
 
-    fn window_event(&mut self, event_loop: &dyn ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+    fn window_event(
+        &mut self,
+        event_loop: &dyn ActiveEventLoop,
+        _id: WindowId,
+        event: WindowEvent,
+    ) {
         match event {
             WindowEvent::CloseRequested => {
                 if rustx_webview::engine::close_requested() {
@@ -1496,17 +1800,29 @@ impl ApplicationHandler for Engine {
                 self.pointer = (-1.0, -1.0);
                 self.pointer_moved();
             }
-            WindowEvent::PointerButton { state, button: ButtonSource::Mouse(b), .. } => {
+            WindowEvent::PointerButton {
+                state,
+                button: ButtonSource::Mouse(b),
+                ..
+            } => {
                 self.button(state == ElementState::Pressed, b);
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let d = match delta {
-                    MouseScrollDelta::LineDelta(x, y) => Vec2::new(-x as f64 * 48.0, -y as f64 * 48.0),
-                    MouseScrollDelta::PixelDelta(p) => Vec2::new(-p.x / self.scale.max(1.0), -p.y / self.scale.max(1.0)),
+                    MouseScrollDelta::LineDelta(x, y) => {
+                        Vec2::new(-x as f64 * 48.0, -y as f64 * 48.0)
+                    }
+                    MouseScrollDelta::PixelDelta(p) => {
+                        Vec2::new(-p.x / self.scale.max(1.0), -p.y / self.scale.max(1.0))
+                    }
                     _ => Vec2::ZERO,
                 };
                 // Shift turns a wheel sideways.
-                let d = if self.modifiers.shift_key() && d.x == 0.0 { Vec2::new(d.y, 0.0) } else { d };
+                let d = if self.modifiers.shift_key() && d.x == 0.0 {
+                    Vec2::new(d.y, 0.0)
+                } else {
+                    d
+                };
                 if let Some(m) = self.view.menu.as_mut() {
                     let max = (m.row * m.options.len() as f64 + 8.0 - m.rect.height()).max(0.0);
                     m.scroll = (m.scroll + d.y).clamp(0.0, max);
@@ -1518,7 +1834,11 @@ impl ApplicationHandler for Engine {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let text = event.text.as_ref().map(|t| t.to_string());
-                self.key(event.logical_key.clone(), text, event.state == ElementState::Pressed);
+                self.key(
+                    event.logical_key.clone(),
+                    text,
+                    event.state == ElementState::Pressed,
+                );
             }
             WindowEvent::Ime(Ime::Commit(text)) => self.type_text(&text),
             _ => {}
@@ -1556,7 +1876,8 @@ impl ApplicationHandler for Engine {
 fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
     let html = match &config.document {
         Some(d) => d.clone(),
-        None => std::fs::read_to_string(config.root.join(config.entry.trim_start_matches('/'))).unwrap_or_else(|_| "<body><div id=\"app\"></div></body>".to_string()),
+        None => std::fs::read_to_string(config.root.join(config.entry.trim_start_matches('/')))
+            .unwrap_or_else(|_| "<body><div id=\"app\"></div></body>".to_string()),
     };
     let ids = page_ids(&html);
     for sheet in page_sheets(&html, &config.root) {
@@ -1578,7 +1899,9 @@ fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
         }
     });
     let engine = Engine::new(config, hooks, ids);
-    event_loop.run_app(Box::new(engine)).map_err(|e| HostError(format!("the window could not run: {e}")))?;
+    event_loop
+        .run_app(Box::new(engine))
+        .map_err(|e| HostError(format!("the window could not run: {e}")))?;
     std::process::exit(0)
 }
 
@@ -1588,7 +1911,10 @@ mod tests {
 
     #[test]
     fn the_page_names_where_pages_mount() {
-        assert_eq!(page_ids("<head><meta id=\"x\"></head><body><div id=\"app\"></div></body>"), ["app"]);
+        assert_eq!(
+            page_ids("<head><meta id=\"x\"></head><body><div id=\"app\"></div></body>"),
+            ["app"]
+        );
     }
 
     #[test]
@@ -1596,7 +1922,10 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rustx-view-sheets-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("app.css"), ".a{color:red}").unwrap();
-        let sheets = page_sheets("<head><style>.b{x:y}</style><link rel=\"stylesheet\" href=\"/app.css\"></head>", &dir);
+        let sheets = page_sheets(
+            "<head><style>.b{x:y}</style><link rel=\"stylesheet\" href=\"/app.css\"></head>",
+            &dir,
+        );
         assert_eq!(sheets, [".b{x:y}", ".a{color:red}"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1614,7 +1943,11 @@ mod tests {
     #[test]
     #[ignore]
     fn ten_thousand_rows_scroll() {
-        let mut ops = vec![json!(["by", 1, "app"]), json!(["el", 2, "ul"]), json!(["sa", 2, "style", "height:600px;overflow:auto;margin:0"])];
+        let mut ops = vec![
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "ul"]),
+            json!(["sa", 2, "style", "height:600px;overflow:auto;margin:0"]),
+        ];
         for i in 0..10_000u64 {
             let (li, tx) = (10 + i * 2, 11 + i * 2);
             ops.push(json!(["el", li, "li"]));
@@ -1652,7 +1985,20 @@ mod tests {
         }
         println!("place {placing:.3} ms, record and paint {painting:.3} ms on average");
         times.sort_by(f64::total_cmp);
-        let rss = std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find(|l| l.starts_with("VmHWM")).map(str::to_string)).unwrap_or_default();
-        println!("10000 rows: layout {:.1} ms; scroll notch median {:.3} ms, worst {:.3} ms; {}", laid.as_secs_f64() * 1000.0, times[times.len() / 2], times[times.len() - 1], rss);
+        let rss = std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|s| {
+                s.lines()
+                    .find(|l| l.starts_with("VmHWM"))
+                    .map(str::to_string)
+            })
+            .unwrap_or_default();
+        println!(
+            "10000 rows: layout {:.1} ms; scroll notch median {:.3} ms, worst {:.3} ms; {}",
+            laid.as_secs_f64() * 1000.0,
+            times[times.len() / 2],
+            times[times.len() - 1],
+            rss
+        );
     }
 }

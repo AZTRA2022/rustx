@@ -702,7 +702,11 @@ fn assist(
     let on_a_run = shadow.map.segments().iter().any(|s| {
         s.rsx.0 == asked_line && asked_character >= s.rsx.1 && asked_character <= s.rsx.1 + s.length
     });
-    let picked = if on_a_run { None } else { picked::file(source, &shadow.rust, asked_line, asked_character) };
+    let picked = if on_a_run {
+        None
+    } else {
+        picked::file(source, &shadow.rust, asked_line, asked_character)
+    };
     if let Some(made) = picked {
         let answered = ask_about(server, method, shadow, &made, asked_line, asked_character);
         return shadow::back(
@@ -779,7 +783,12 @@ fn assist(
     // answer that names no file: a definition's lines are another file's.
     let result = cut_result(&answer).unwrap_or(empty);
     let back = shadow::back(result, uri, shadow, source);
-    if on_a_run && matches!(method, "textDocument/hover" | "textDocument/completion" | "textDocument/signatureHelp") {
+    if on_a_run
+        && matches!(
+            method,
+            "textDocument/hover" | "textDocument/completion" | "textDocument/signatureHelp"
+        )
+    {
         return picked::remapped(&back, line - 1, |l, c| shadow.map.to_rsx_position(l, c));
     }
     back

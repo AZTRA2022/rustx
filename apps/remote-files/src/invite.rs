@@ -42,7 +42,11 @@ impl Answer {
     /// tardive n'y change plus rien.
     pub fn wait(&self, limit: Duration) -> Option<bool> {
         let guard = self.0.0.lock().unwrap();
-        let (mut guard, _) = self.0.1.wait_timeout_while(guard, limit, |a| a.is_none()).unwrap();
+        let (mut guard, _) = self
+            .0
+            .1
+            .wait_timeout_while(guard, limit, |a| a.is_none())
+            .unwrap();
         let got = *guard;
         if got.is_none() {
             *guard = Some(false);
@@ -75,7 +79,10 @@ impl Limit {
     /// secondes) ? Si oui, elle compte, et attend jusqu'à [`Limit::done`].
     pub fn allow(&mut self, ip: IpAddr, now: u64) -> bool {
         self.at.retain(|(_, t)| now < t + WINDOW);
-        if self.pending.contains(&ip) || self.pending.len() >= MAX_PENDING || self.at.iter().filter(|(i, _)| *i == ip).count() >= PER_WINDOW {
+        if self.pending.contains(&ip)
+            || self.pending.len() >= MAX_PENDING
+            || self.at.iter().filter(|(i, _)| *i == ip).count() >= PER_WINDOW
+        {
             return false;
         }
         self.at.push((ip, now));

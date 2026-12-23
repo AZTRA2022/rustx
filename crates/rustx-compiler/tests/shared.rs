@@ -101,10 +101,7 @@ fn a_shared_write_inside_a_task_reaches_the_value_by_its_name() {
          let _ = alive.post(|| ticks += 1);\n        }\n    });\n\n    \
          return <p id=\"panel\">{ticks}</p>;\n}\n";
     let rust = rewrite_one(source);
-    assert!(
-        has(&rust, "shared(\"ticks\", || 0).update"),
-        "got {rust}"
-    );
+    assert!(has(&rust, "shared(\"ticks\", || 0).update"), "got {rust}");
     assert!(
         !has(&rust, "ticks += 1"),
         "the write should have been rewritten: {rust}"
@@ -160,10 +157,7 @@ fn a_shared_value_a_component_only_touches_inside_a_task_still_reaches_it() {
          task(move |alive| {\n        let _ = alive.post(|| starts += 1);\n    });\n    \
          return <p>hi</p>;\n}\n";
     let rust = rewrite_one(source);
-    assert!(
-        has(&rust, "shared(\"starts\", || 0).update"),
-        "got {rust}"
-    );
+    assert!(has(&rust, "shared(\"starts\", || 0).update"), "got {rust}");
 }
 
 #[test]
@@ -279,7 +273,10 @@ fn a_page_value_only_a_future_writes_and_the_screen_captures_is_still_bound() {
          return <p>{format!(\"{secondes}\")}</p>;\n}\n";
     let rust = rewrite_one(source);
     assert!(
-        has(&rust, "let secondes = rustx_dom::store::shared(\"secondes\""),
+        has(
+            &rust,
+            "let secondes = rustx_dom::store::shared(\"secondes\""
+        ),
         "the capture needs a handle to read: {rust}"
     );
 }
@@ -298,7 +295,10 @@ fn a_plain_function_beside_a_page_reaches_its_values() {
          return <p>{combien()}</p>;\n}\n";
     let rust = rewrite_one(source);
     assert!(
-        has(&rust, "fn combien() -> usize {let journal = rustx_dom::store::shared(\"journal\""),
+        has(
+            &rust,
+            "fn combien() -> usize {let journal = rustx_dom::store::shared(\"journal\""
+        ),
         "the helper needs the value bound: {rust}"
     );
     assert!(
@@ -330,7 +330,10 @@ fn a_plain_function_beside_a_page_writes_its_values() {
          return <button onClick={move |_| envoyer()}>{envoi}</button>;\n}\n";
     let rust = rewrite_one(source);
     assert!(
-        has(&rust, "journal.update(|__v| { __v.push(brouillon.get().clone()); })"),
+        has(
+            &rust,
+            "journal.update(|__v| { __v.push(brouillon.get().clone()); })"
+        ),
         "a method write becomes an update, with the read inside it: {rust}"
     );
     assert!(
@@ -888,6 +891,10 @@ fn a_read_in_the_last_child_of_a_tag_is_not_a_write() {
 /// Whether `piece` is in `rust`, spacing aside: Rust between braces is
 /// copied as written, and what the compiler adds prints as tokens.
 fn has(rust: &str, piece: &str) -> bool {
-    let squash = |text: &str| text.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let squash = |text: &str| {
+        text.chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+    };
     squash(rust).contains(&squash(piece))
 }

@@ -23,7 +23,10 @@ pub struct Node {
 
 impl Node {
     pub fn attr(&self, name: &str) -> Option<&str> {
-        self.attrs.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
+        self.attrs
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.as_str())
     }
 
     pub fn is_text(&self) -> bool {
@@ -73,7 +76,11 @@ impl Tree {
     }
 
     fn make(&mut self, tag: &str, text: &str) -> Id {
-        let node = Node { tag: tag.into(), text: text.into(), ..Default::default() };
+        let node = Node {
+            tag: tag.into(),
+            text: text.into(),
+            ..Default::default()
+        };
         match self.free.pop() {
             Some(id) => {
                 self.nodes[id] = Some(node);
@@ -92,7 +99,10 @@ impl Tree {
 
     /// The parent of a live node; `None` for the root or a freed slot.
     pub fn parent_of(&self, id: Id) -> Option<Id> {
-        self.nodes.get(id).and_then(Option::as_ref).and_then(|n| n.parent)
+        self.nodes
+            .get(id)
+            .and_then(Option::as_ref)
+            .and_then(|n| n.parent)
     }
 
     /// How many slots the arena has: every id is below it.
@@ -135,7 +145,12 @@ impl Tree {
 
     /// The text of every `<style>` element, in document order.
     pub fn style_text(&self) -> String {
-        self.descendants(self.root).into_iter().filter(|&n| self.get(n).tag == "style").map(|n| self.text_of(n)).collect::<Vec<_>>().join("\n")
+        self.descendants(self.root)
+            .into_iter()
+            .filter(|&n| self.get(n).tag == "style")
+            .map(|n| self.text_of(n))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     fn get_mut(&mut self, id: Id) -> &mut Node {
@@ -201,7 +216,10 @@ impl Tree {
 
     fn node(&self, op: &Json, at: usize) -> Result<Id, String> {
         let runtime = op.get(at).and_then(Json::as_u64).ok_or("no node id")?;
-        self.by_runtime.get(&runtime).copied().ok_or_else(|| format!("unknown node {runtime}"))
+        self.by_runtime
+            .get(&runtime)
+            .copied()
+            .ok_or_else(|| format!("unknown node {runtime}"))
     }
 
     fn bind(&mut self, runtime: u64, id: Id) {
@@ -248,7 +266,9 @@ impl Tree {
                 self.bind(runtime, id);
             }
             "by" => {
-                let id = self.by_id(&text(2)).ok_or_else(|| format!("no element #{}", text(2)))?;
+                let id = self
+                    .by_id(&text(2))
+                    .ok_or_else(|| format!("no element #{}", text(2)))?;
                 self.bind(runtime, id);
             }
             "st" | "td" => {
@@ -295,17 +315,25 @@ impl Tree {
             }
             "ib" => {
                 let (parent, child) = (self.node(op, 1)?, self.node(op, 2)?);
-                match op.get(3).and_then(Json::as_u64).and_then(|b| self.by_runtime.get(&b).copied()) {
+                match op
+                    .get(3)
+                    .and_then(Json::as_u64)
+                    .and_then(|b| self.by_runtime.get(&b).copied())
+                {
                     Some(before) => self.insert_before(parent, child, before),
                     None => self.append(parent, child),
                 }
             }
             "rm" => {
-                let Ok(id) = self.node(op, 1) else { return Ok(false) };
+                let Ok(id) = self.node(op, 1) else {
+                    return Ok(false);
+                };
                 self.drop_subtree(id);
             }
             "dt" => {
-                let Ok(id) = self.node(op, 1) else { return Ok(false) };
+                let Ok(id) = self.node(op, 1) else {
+                    return Ok(false);
+                };
                 self.detach(id);
             }
             "on" => {
@@ -314,7 +342,9 @@ impl Tree {
             }
             // npm components need a JavaScript engine: this one has none.
             "fm" | "fu" => {
-                eprintln!("rustx-view: an npm component was mounted, and this engine runs no JavaScript (build with the `js` feature and the Blitz engine)");
+                eprintln!(
+                    "rustx-view: an npm component was mounted, and this engine runs no JavaScript (build with the `js` feature and the Blitz engine)"
+                );
                 return Ok(false);
             }
             other => return Err(format!("unknown command `{other}`")),
@@ -355,7 +385,10 @@ mod tests {
         let button = t.of_runtime(2).unwrap();
         assert_eq!(t.get(button).attr("style"), Some("color:red"));
         assert_eq!(t.get(t.of_runtime(3).unwrap()).text, "1");
-        assert_eq!(t.listener(t.of_runtime(3).unwrap(), "click"), Some((button, 2)));
+        assert_eq!(
+            t.listener(t.of_runtime(3).unwrap(), "click"),
+            Some((button, 2))
+        );
         t.apply(&[json!(["rm", 2])]);
         assert!(t.of_runtime(3).is_none());
         assert!(t.get(t.of_runtime(1).unwrap()).children.is_empty());
@@ -364,7 +397,11 @@ mod tests {
     #[test]
     fn a_freed_slot_is_reported_before_it_is_reused() {
         let mut t = Tree::new(&["app".into()]);
-        t.apply(&[json!(["by", 1, "app"]), json!(["el", 2, "div"]), json!(["ap", 1, 2])]);
+        t.apply(&[
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "div"]),
+            json!(["ap", 1, 2]),
+        ]);
         let old = t.of_runtime(2).unwrap();
         t.freed.clear();
         t.apply(&[json!(["rm", 2]), json!(["el", 3, "p"])]);

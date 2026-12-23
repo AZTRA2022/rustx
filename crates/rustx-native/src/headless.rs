@@ -38,8 +38,7 @@ use blitz_dom::{Document as _, DocumentConfig};
 use blitz_html::HtmlDocument;
 use blitz_traits::events::{
     BlitzKeyEvent, BlitzPointerEvent, BlitzPointerId, BlitzWheelDelta, BlitzWheelEvent, KeyState,
-    MouseEventButton,
-    MouseEventButtons, PointerCoords, PointerDetails, UiEvent, UiEventData,
+    MouseEventButton, MouseEventButtons, PointerCoords, PointerDetails, UiEvent, UiEventData,
 };
 use blitz_traits::shell::Viewport;
 use keyboard_types::{Code, Key, Location, Modifiers, NamedKey};
@@ -727,15 +726,23 @@ impl Session {
                 let mut times = Vec::with_capacity(n);
                 for _ in 0..n {
                     let start = Instant::now();
-                    self.doc.handle_ui_event(UiEvent::untimed(UiEventData::Wheel(BlitzWheelEvent {
-                        delta: BlitzWheelDelta::Pixels(0.0, -dy),
-                        phase: Default::default(),
-                        source: Default::default(),
-                        coords: PointerCoords { page_x: x, page_y: y, screen_x: x, screen_y: y, client_x: x, client_y: y },
-                        buttons: MouseEventButtons::None,
-                        mods: Modifiers::empty(),
-                        element: Default::default(),
-                    })));
+                    self.doc
+                        .handle_ui_event(UiEvent::untimed(UiEventData::Wheel(BlitzWheelEvent {
+                            delta: BlitzWheelDelta::Pixels(0.0, -dy),
+                            phase: Default::default(),
+                            source: Default::default(),
+                            coords: PointerCoords {
+                                page_x: x,
+                                page_y: y,
+                                screen_x: x,
+                                screen_y: y,
+                                client_x: x,
+                                client_y: y,
+                            },
+                            buttons: MouseEventButtons::None,
+                            mods: Modifiers::empty(),
+                            element: Default::default(),
+                        })));
                     self.frame();
                     self.doc.inner_mut().resolve_at_frame_time();
                     self.paint_changed();
@@ -743,7 +750,10 @@ impl Session {
                 }
                 let worst = times.iter().copied().fold(0.0, f64::max);
                 times.sort_by(f64::total_cmp);
-                println!("scroll: {n} notches: median {:.2} ms, worst {worst:.2} ms", times[n / 2]);
+                println!(
+                    "scroll: {n} notches: median {:.2} ms, worst {worst:.2} ms",
+                    times[n / 2]
+                );
                 Ok(())
             }
             "print" => {
