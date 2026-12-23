@@ -58,7 +58,11 @@ fn Page() -> Element {
                     </div>
                     <button style={button} disabled={busy} onClick={move |_| {
                         if updated {
-                            let _ = rustx::setup::restart();
+                            // The new copy is started: this one leaves, or two run.
+                            match rustx::setup::restart() {
+                                Ok(()) => rustx::setup::quit(),
+                                Err(why) => news = why,
+                            }
                         } else if found {
                             busy = true;
                             task(async move {

@@ -116,8 +116,18 @@ pub fn latest(repository: &str, app: &str) -> Result<Option<Release>, OsError> {
         api.trim_end_matches('/')
     );
     let body = crate::platform::http::get(&url, &agent(app))?;
-    let text = String::from_utf8_lossy(&body).to_string();
-    Ok(release_in(&text))
+    release_of_answer(&String::from_utf8_lossy(&body))
+}
+
+/// The release in an answer, refusing one that is no release at all: a
+/// proxy's HTML page is not "you have the latest version".
+fn release_of_answer(text: &str) -> Result<Option<Release>, OsError> {
+    if string_field(text, "tag_name").is_none() {
+        return Err(OsError::Platform(
+            "the release page answered with something that is not a release".to_string(),
+        ));
+    }
+    Ok(release_in(text))
 }
 
 /// Download the archive, check it, and say where it landed.
@@ -301,6 +311,13 @@ pub fn clean() -> usize {
     let Ok(beside) = beside_the_program() else {
         return 0;
     };
+    // The program itself is in every archive, so an update always leaves
+    // its old copy: without one there is nothing to clean, and a start
+    // does not walk a whole `target/` directory to find that out.
+    let leftover = std::env::current_exe().map(|exe| aside(&unrenamed(exe)));
+    if !leftover.is_ok_and(|old| old.exists()) {
+        return 0;
+    }
     let mut files = Vec::new();
     walk(&beside, &beside, &mut files);
     let mut gone = 0;
@@ -322,6 +339,7 @@ pub fn clean() -> usize {
 pub fn restart() -> Result<(), OsError> {
     crate::refuse_when_headless("restart")?;
     let exe = std::env::current_exe()
+        .map(unrenamed)
         .map_err(|error| OsError::Platform(format!("this program's own path ({error})")))?;
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     std::process::Command::new(&exe)
@@ -369,10 +387,27 @@ pub fn from_github(
         return Ok(Outcome::UpToDate);
     }
     let archive = fetch(&release, app, progress)?;
-    let staged = stage(&archive)?;
-    apply(&staged)?;
-    let _ = std::fs::remove_file(&archive);
+    install_archive(&archive)?;
     Ok(Outcome::Installed(release))
+}
+
+/// [`stage`] then [`apply`], and the downloaded archive deleted either way.
+/// An archive that does not unpack leaves neither itself nor a half-unpacked
+/// `.rustx-update` folder behind.
+fn install_archive(archive: &Path) -> Result<(), OsError> {
+    let staged = stage(archive);
+    let _ = std::fs::remove_file(archive);
+    let staged = match staged {
+        Ok(staged) => staged,
+        Err(why) => {
+            if let Ok(beside) = beside_the_program() {
+                let _ = std::fs::remove_dir_all(beside.join(".rustx-update"));
+            }
+            return Err(why);
+        }
+    };
+    apply(&staged)?;
+    Ok(())
 }
 
 /// The directory the running program is in.
@@ -382,6 +417,21 @@ fn beside_the_program() -> Result<PathBuf, OsError> {
     exe.parent()
         .map(Path::to_path_buf)
         .ok_or_else(|| OsError::Platform("this program is not in a directory".to_string()))
+}
+
+/// The path the program was started from, before [`apply`] renamed it.
+///
+/// Linux reads `current_exe` from `/proc/self/exe`, which follows the
+/// rename: after an update it names `<program>.rustx-old`, and starting
+/// that would start the old version again.
+fn unrenamed(exe: PathBuf) -> PathBuf {
+    match exe
+        .to_str()
+        .and_then(|text| text.strip_suffix(".rustx-old"))
+    {
+        Some(original) => PathBuf::from(original),
+        None => exe,
+    }
 }
 
 fn aside(path: &Path) -> PathBuf {
@@ -765,6 +815,46 @@ mod tests {
             "{:?}",
             aside(path)
         );
+    }
+
+    /// After `apply`, Linux says the running program is the renamed old
+    /// copy; the restart has to start the new one at the original path.
+    #[test]
+    fn the_restart_starts_the_new_program_and_not_its_renamed_old_copy() {
+        let exe = PathBuf::from("/home/u/.local/share/app/app");
+        assert_eq!(unrenamed(aside(&exe)), exe);
+        assert_eq!(unrenamed(exe.clone()), exe);
+    }
+
+    /// No old copy of the program beside it: nothing was updated, and the
+    /// directory is not walked.
+    #[test]
+    fn clean_without_a_leftover_program_does_nothing() {
+        assert_eq!(clean(), 0);
+    }
+
+    #[test]
+    fn an_answer_that_is_not_a_release_is_an_error_and_not_up_to_date() {
+        assert!(release_of_answer("<html><body>proxy login</body></html>").is_err());
+        assert!(release_of_answer(ANSWER).expect("a release").is_some());
+        // A release without an archive for this machine is still "nothing".
+        let answer = r#"{"tag_name":"2.0.0","assets":[]}"#;
+        assert!(release_of_answer(answer).expect("an answer").is_none());
+    }
+
+    /// An archive that does not unpack is deleted, and so is what was
+    /// unpacked of it.
+    #[test]
+    fn an_archive_that_does_not_unpack_leaves_nothing_behind() {
+        let archive =
+            std::env::temp_dir().join(format!("rustx-update-bad-{}.zip", std::process::id()));
+        std::fs::write(&archive, b"not a zip").expect("written");
+        assert!(install_archive(&archive).is_err());
+        assert!(!archive.exists(), "the archive was left");
+        let staging = beside_the_program()
+            .expect("a directory")
+            .join(".rustx-update");
+        assert!(!staging.exists(), "the staging folder was left");
     }
 
     #[test]

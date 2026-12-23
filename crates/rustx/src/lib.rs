@@ -874,6 +874,10 @@ impl App {
         // pages first; `--install --silent` and `--uninstall --silent` need no window.
         crate::setup::declare_permissions(config.permissions.clone());
         crate::setup::declare_updates(config.updates.clone());
+        if config.updates.is_some() {
+            // What the last update renamed out of the way, now that it is not open.
+            rustx_os::update::clean();
+        }
         if let Some(allowed) = &config.capabilities {
             let names: Vec<&str> = allowed.iter().map(String::as_str).collect();
             crate::rustx_engine::restrict_natives(&names);

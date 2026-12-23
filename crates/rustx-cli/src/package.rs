@@ -162,6 +162,7 @@ pub fn run(project: &Path, options: &Options) -> Result<Packaged, String> {
     let archive = if options.archive {
         let path = into.parent().unwrap_or(&into).join(format!("{folder}.zip"));
         zip::write(&into, &path)?;
+        write_digest(&path)?;
         Some(path)
     } else {
         None
@@ -575,6 +576,28 @@ pub fn slug(name: &str) -> String {
     }
 }
 
+/// `<archive>.sha256`, in `sha256sum`'s format: the file the updater looks
+/// for beside the archive on a release page. Without it the download is
+/// checked against nothing but its size.
+fn write_digest(archive: &Path) -> Result<PathBuf, String> {
+    let bytes = std::fs::read(archive)
+        .map_err(|error| format!("{} could not be read ({error}).", archive.display()))?;
+    let name = archive
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+    let mut path = archive.as_os_str().to_os_string();
+    path.push(".sha256");
+    let path = PathBuf::from(path);
+    std::fs::write(
+        &path,
+        format!("{}  {name}\n", rustx_os::digest::sha256_hex(&bytes)),
+    )
+    .map_err(|error| format!("{} could not be written ({error}).", path.display()))?;
+    Ok(path)
+}
+
 /// What to print about a package, for a person rather than a script.
 pub fn says_what_it_made(packaged: &Packaged) -> String {
     let mut said = format!(
@@ -589,6 +612,10 @@ pub fn says_what_it_made(packaged: &Packaged) -> String {
             "rustx: {} ({:.1} MB)\n",
             archive.display(),
             size as f64 / 1_048_576.0
+        ));
+        said.push_str(&format!(
+            "rustx: {}.sha256 (publish it beside the .zip: the updater checks the download against it)\n",
+            archive.display()
         ));
     }
     match &packaged.signed {
@@ -727,6 +754,30 @@ mod tests {
         );
         assert!(manifest.contains("\"size\": 6"), "{manifest}");
 
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    /// The digest file is what the updater reads (`<archive>.sha256`, the
+    /// first 64-character hex word): without it an update is checked
+    /// against nothing but its size.
+    #[test]
+    fn the_archive_gets_a_digest_file_the_updater_reads() {
+        let directory =
+            std::env::temp_dir().join(format!("rustx-package-digest-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&directory);
+        let archive = directory.join("mon-app-1.2.3-linux.zip");
+        std::fs::write(&archive, b"zip bytes").expect("an archive");
+
+        let path = write_digest(&archive).expect("a digest file");
+
+        assert_eq!(path, directory.join("mon-app-1.2.3-linux.zip.sha256"));
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("written"),
+            format!(
+                "{}  mon-app-1.2.3-linux.zip\n",
+                rustx_os::digest::sha256_hex(b"zip bytes")
+            )
+        );
         let _ = std::fs::remove_dir_all(&directory);
     }
 

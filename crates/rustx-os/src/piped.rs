@@ -94,6 +94,20 @@ fn stream(
     agent: &str,
     take: &mut dyn FnMut(&[u8]) -> Result<(), OsError>,
 ) -> Result<(), OsError> {
+    stream_giving_up_after(url, agent, STALLED, take)
+}
+
+/// How long a transfer may go without a byte before it is given up: a
+/// server that answers and then sends nothing otherwise holds an update
+/// at "Downloading… 0%" forever.
+const STALLED: u32 = 60;
+
+fn stream_giving_up_after(
+    url: &str,
+    agent: &str,
+    stalled: u32,
+    take: &mut dyn FnMut(&[u8]) -> Result<(), OsError>,
+) -> Result<(), OsError> {
     refuse_an_odd_url(url)?;
 
     let mut missing = Vec::new();
@@ -112,6 +126,10 @@ fn stream(
                     .arg("10")
                     .arg("--connect-timeout")
                     .arg("20")
+                    .arg("--speed-limit")
+                    .arg("1")
+                    .arg("--speed-time")
+                    .arg(stalled.to_string())
                     .arg("--user-agent")
                     .arg(agent)
                     .arg("--")
@@ -122,7 +140,7 @@ fn stream(
                     .arg("--quiet")
                     .arg("--output-document=-")
                     .arg(format!("--user-agent={agent}"))
-                    .arg("--timeout=20")
+                    .arg(format!("--timeout={}", stalled.min(20)))
                     .arg("--tries=1")
                     .arg("--")
                     .arg(url);
@@ -246,6 +264,37 @@ mod tests {
         ] {
             assert!(refuse_an_odd_url(odd).is_err(), "`{odd}` was accepted");
         }
+    }
+
+    /// A server that answers and then sends nothing: the transfer is given
+    /// up rather than waited on forever.
+    #[test]
+    fn a_transfer_that_stalls_is_given_up() {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let port = listener.local_addr().expect("an address").port();
+        std::thread::spawn(move || {
+            if let Ok((mut socket, _)) = listener.accept() {
+                let mut request = [0_u8; 1024];
+                let _ = std::io::Read::read(&mut socket, &mut request);
+                let _ = socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\nabc");
+                let _ = socket.flush();
+                std::thread::sleep(std::time::Duration::from_secs(30));
+            }
+        });
+        let started = std::time::Instant::now();
+        let said = stream_giving_up_after(
+            &format!("http://127.0.0.1:{port}/a.zip"),
+            "test",
+            2,
+            &mut |_| Ok(()),
+        );
+        assert!(said.is_err(), "a stalled transfer was taken as finished");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(20),
+            "it waited {:?}",
+            started.elapsed()
+        );
     }
 
     #[test]

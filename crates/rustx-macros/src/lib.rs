@@ -986,6 +986,24 @@ fn rename_in(attribute: TokenStream2) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    /// The settings screen's Restart starts the updated copy and then leaves:
+    /// without the `quit`, the old version kept running beside the new one.
+    #[test]
+    fn the_settings_restart_leaves_once_the_new_copy_is_started() {
+        let settings = super::SYSTEM_PAGES
+            .iter()
+            .find(|(name, _)| *name == "settings")
+            .and_then(|(_, source)| *source)
+            .expect("a settings page");
+        let restart = settings.find("rustx::setup::restart()").expect("a restart");
+        let after = &settings[restart..];
+        assert!(
+            after[..after.find("} else if found").expect("the next branch")]
+                .contains("rustx::setup::quit()"),
+            "Restart does not leave"
+        );
+    }
+
     /// A file an application names in `Config` and keeps outside
     /// `assets/` has to travel too: the runtime looks in the assets
     /// folder and then in the project folder, and a shipped machine

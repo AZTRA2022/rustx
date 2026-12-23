@@ -43,9 +43,33 @@ pub fn into(archive: &Path, into: &Path) -> Result<usize, OsError> {
             })?;
         }
         let body = body_of(&bytes, &entry)?;
+        // The CRC the directory recorded, because a deflate stream with a
+        // flipped bit can still inflate -- into the wrong bytes.
+        let mut crc = flate2::Crc::new();
+        crc.update(&body);
+        if crc.sum() != entry.crc {
+            return Err(OsError::Platform(format!(
+                "`{}` in that archive is damaged (its CRC does not match), so it was \
+                 not unpacked",
+                entry.name
+            )));
+        }
         std::fs::write(&path, &body).map_err(|error| {
             OsError::Platform(format!("{} could not be written ({error})", path.display()))
         })?;
+        // The Unix mode the archive carries, or the program an update
+        // unpacks is not runnable and the restart after it fails.
+        #[cfg(unix)]
+        if let Some(mode) = entry.mode {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode & 0o777))
+                .map_err(|error| {
+                    OsError::Platform(format!(
+                        "{} could not be made runnable ({error})",
+                        path.display()
+                    ))
+                })?;
+        }
         written += 1;
     }
     Ok(written)
@@ -70,6 +94,9 @@ struct Entry {
     stored: u64,
     plain: u64,
     at: u64,
+    crc: u32,
+    /// The Unix permission bits, when the archive was made on Unix.
+    mode: Option<u32>,
 }
 
 /// Read the central directory, which is the only honest way to read a
@@ -129,7 +156,10 @@ fn entries_of(bytes: &[u8]) -> Result<Vec<Entry>, OsError> {
         if bytes.get(at..at + 4) != Some(&[0x50, 0x4b, 0x01, 0x02]) {
             break;
         }
+        let made_on = bytes[at + 5];
         let method = u16::from_le_bytes([bytes[at + 10], bytes[at + 11]]);
+        let crc = u32::from_le_bytes(four(bytes, at + 16)?);
+        let external = u32::from_le_bytes(four(bytes, at + 38)?);
         let stored = u32::from_le_bytes(four(bytes, at + 20)?) as u64;
         let plain = u32::from_le_bytes(four(bytes, at + 24)?) as u64;
         let name_length = u16::from_le_bytes([bytes[at + 28], bytes[at + 29]]) as usize;
@@ -148,6 +178,8 @@ fn entries_of(bytes: &[u8]) -> Result<Vec<Entry>, OsError> {
             stored,
             plain,
             at: offset,
+            crc,
+            mode: (made_on == 3 && external >> 16 != 0).then_some(external >> 16),
         });
         at += 46 + name_length + extra_length + comment_length;
     }
@@ -256,6 +288,85 @@ mod tests {
             Some(PathBuf::from("locales").join("fr.pak"))
         );
         assert_eq!(safe("./a.txt"), Some(PathBuf::from("a.txt")));
+    }
+
+    /// One stored entry, as `rustx package` writes it: Unix, mode 0755.
+    fn archive_of(name: &str, body: &[u8], crc: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        out.extend_from_slice(&0x0403_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&[20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        out.extend_from_slice(&crc.to_le_bytes());
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(body);
+        let start = out.len() as u32;
+        out.extend_from_slice(&0x0201_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&0x031e_u16.to_le_bytes());
+        out.extend_from_slice(&[20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        out.extend_from_slice(&crc.to_le_bytes());
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        out.extend_from_slice(&[0; 8]);
+        out.extend_from_slice(&0x81ed_0000_u32.to_le_bytes());
+        out.extend_from_slice(&0_u32.to_le_bytes());
+        out.extend_from_slice(name.as_bytes());
+        let size = out.len() as u32 - start;
+        out.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
+        out.extend_from_slice(&[0, 0, 0, 0, 1, 0, 1, 0]);
+        out.extend_from_slice(&size.to_le_bytes());
+        out.extend_from_slice(&start.to_le_bytes());
+        out.extend_from_slice(&0_u16.to_le_bytes());
+        out
+    }
+
+    fn crc_of(body: &[u8]) -> u32 {
+        let mut crc = flate2::Crc::new();
+        crc.update(body);
+        crc.sum()
+    }
+
+    fn scratch(test: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rustx-unzip-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        dir
+    }
+
+    /// The program an update unpacks has to be runnable, or the restart
+    /// after it fails with "permission denied".
+    #[cfg(unix)]
+    #[test]
+    fn the_unix_mode_in_the_archive_is_kept() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("mode");
+        let zip = dir.join("a.zip");
+        std::fs::write(
+            &zip,
+            archive_of("app/run", b"#!/bin/sh\n", crc_of(b"#!/bin/sh\n")),
+        )
+        .expect("write");
+        assert_eq!(into(&zip, &dir.join("out")).expect("unpacked"), 1);
+        let mode = std::fs::metadata(dir.join("out/app/run"))
+            .expect("there")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o755, "{mode:o}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_entry_whose_crc_does_not_match_is_refused() {
+        let dir = scratch("crc");
+        let zip = dir.join("a.zip");
+        std::fs::write(&zip, archive_of("run", b"good", crc_of(b"evil"))).expect("write");
+        let said = into(&zip, &dir.join("out")).expect_err("refused");
+        assert!(format!("{said}").contains("damaged"), "{said}");
+        assert!(!dir.join("out/run").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
