@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1
+
+The extension's version is rustx's from now on (`scripts/set-version.sh`
+sets both), so the `.vsix` names the release it goes with.
+
+- Import snippets: `imp`, `imd`, `ruse`, `ruserx`, `impa`, `rjs`.
+
 ## 0.5.0
 
 Released with rustx 0.5.0, whose language server this is built against.

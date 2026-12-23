@@ -2,8 +2,8 @@
 
 Eight crates go to crates.io, and they depend on each other, so they go
 in an order. Each one's manifest asks for its siblings by an exact
-version — `rustx-dom = { path = "../rustx-dom", version = "0.4.0" }` —
-so a crate cannot be published before the siblings it names are there.
+version — `rustx-dom = { path = "crates/rustx-dom", version = "X.Y.Z" }`
+in `[workspace.dependencies]` — so a crate cannot be published before the siblings it names are there.
 `cargo package` says so plainly when you get it wrong:
 
     failed to select a version for the requirement `rustx-compiler = "^0.4.0"`
@@ -43,16 +43,31 @@ not there.
 
 ## The version
 
-One number for all eight, in `[workspace.package]` at the root. Bumping
-it means bumping the pinned `version = "…"` on every internal
-dependency in `crates/*/Cargo.toml` too — they are exact, deliberately,
-because a mixed set of these crates is not a thing anybody wants to
-debug.
+One number for all of them: `version` in `[workspace.package]` of the
+root `Cargo.toml`. It is the only place it is written by hand.
 
-`rustx new` asks for the minor of whatever command line wrote the
-project (`wanted_version` in `crates/rustx-cli/src/new.rs`), read from
-`CARGO_PKG_VERSION` rather than written out, so there is nothing to
-update there and nothing to forget.
+- Every crate reads it: `version.workspace = true`.
+- The siblings are named once, in `[workspace.dependencies]` of the root
+  `Cargo.toml` (path and exact version), and each crate writes
+  `rustx-dom.workspace = true`. `cargo publish` writes the version into
+  the uploaded manifest; a mixed set of these crates is not a thing
+  anybody wants to debug.
+- `rustx new` writes the whole version of the command line that made the
+  project (`wanted_version` in `crates/rustx-cli/src/new.rs`, from
+  `CARGO_PKG_VERSION`).
+- The site reads it at build time (`site/lib/rustx-version.ts`); a docs
+  page writes `{{rustx_version}}` in code where the version goes, and the
+  changelog page is `CHANGELOG.md`.
+
+What cannot read it is a copy: the `[workspace.dependencies]` lines, the
+editor extension's `package.json` and `package-lock.json`, `README.md`
+and the crate readmes. One command rewrites all of them:
+
+    scripts/set-version.sh 0.7.0
+
+Then write the `## 0.7.0` section of `CHANGELOG.md`.
+`cargo test -p rustx-cli --test one_version` fails while any copy, or the
+changelog, says something else, and names the line.
 
 The applications under `apps/` are all `publish = false` and depend on
 the framework by bare path, so none of this touches them.
