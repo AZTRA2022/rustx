@@ -2,16 +2,29 @@
 // floating over a room: a dark, half-clear panel with rounded corners,
 // a bar of actions, a floating formatting bar, and the note itself.
 //
-// The formatting bar sets the style of the note's body (bold, italic,
-// underline, alignment); per-selection formatting needs a rich-text
-// editor, which rustx does not have natively yet.
+// The note is a native <textarea> (parley's editor: no script runs on a
+// keystroke). The formatting bar sets the style of the whole body;
+// shortcut: per-selection formatting needs a rich-text editor, which
+// rustx-ui is to bring (phase 4 of the pure-Rust plan).
 
 let mut title = "Class 2: What is PM and Why?".to_string();
 let mut bold = false;
 let mut italic = false;
 let mut underline = false;
 let mut align = "left".to_string();
-let mut saved = false;
+let mut note = rustx::data::read_text("note.txt").ok().flatten().unwrap_or_else(|| SAMPLE.to_string());
+
+const SAMPLE: &str = "A project manager is a professional who organizes, plans, and executes projects while working within restraints like budgets and schedules. Project managers lead entire teams, define project goals, communicate with stakeholders, and see a project through to its closure.
+
+A project is typically divided into five different phases: initiation, planning, execution, and closure.
+
+In this position, you play a key role in a company's success. These five skills can help you build a foundation for success in the field:
+
+• Leadership: You'll lead a team to achieve a goal.
+• Communication: You're often the first line of communication for team members, vendors, stakeholders, and customers.
+• Organization: The ability to prioritize and multitask will keep projects running smoothly.
+• Critical thinking: Analyzing and evaluating a situation critically helps prevent issues before they happen.
+• A sense of humor: Approaching a project with a positive attitude can ease stress and energize your team.";
 
 fn Glyph(path: String) -> Element {
     return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>;
@@ -53,8 +66,7 @@ fn Header() -> Element {
         <button aria-label="Partager" style={{ width: "32px", height: "32px", borderRadius: "999px", border: "1px solid rgba(255,255,255,0.22)", background: "rgba(255,255,255,0.06)", color: "#e8e8e8", display: "flex", alignItems: "center", justifyContent: "center" }}>{Glyph("M18 8a3 3 0 1 0-3-3M6 15a3 3 0 1 0 0-6M18 22a3 3 0 1 0-3-3M8.6 13.5l6.8 4M15.4 6.5l-6.8 4".to_string())}</button>
         <button style={format!("{pill}border:1px solid rgba(255,255,255,0.22);background:rgba(255,255,255,0.06);color:#e8e8e8;")} onClick={move |_| { rustx::window::shut(); }}>Discard</button>
         <button style={format!("{pill}border:0;background:#2f7cf6;color:#ffffff;font-weight:500;")} onClick={move |_| {
-            let _ = rustx::data::write_text("note.txt", &title);
-            saved = true;
+            let _ = rustx::data::write_text("note.txt", &note);
             rustx::window::shut();
         }}>Save &amp; Close</button>
         <button aria-label="Fermer" style={{ width: "32px", height: "32px", borderRadius: "999px", border: "0", background: "rgba(255,255,255,0.12)", color: "#e8e8e8", display: "flex", alignItems: "center", justifyContent: "center" }} onClick={move |_| { rustx::window::shut(); }}>{Glyph("M6 6l12 12M18 6 6 18".to_string())}</button>
@@ -62,22 +74,11 @@ fn Header() -> Element {
 }
 
 fn Body() -> Element {
-    let text = format!("font-size:13px;line-height:1.6;color:#e6e6e6;outline:none;text-align:{};font-weight:{};font-style:{};text-decoration:{};", align, if bold { "600" } else { "400" }, if italic { "italic" } else { "normal" }, if underline { "underline" } else { "none" });
+    let text = format!("width:100%;min-height:340px;margin-top:14px;resize:none;border:0;background:transparent;font-size:13px;line-height:1.6;color:#e6e6e6;outline:none;text-align:{};font-weight:{};font-style:{};text-decoration:{};", align, if bold { "600" } else { "400" }, if italic { "italic" } else { "normal" }, if underline { "underline" } else { "none" });
     return <div style={{ margin: "34px 18px 18px", flex: "1", minHeight: "0", overflowY: "auto", borderRadius: "18px", background: "rgba(20,20,22,0.55)", border: "1px solid rgba(255,255,255,0.08)", padding: "44px 26px 24px" }}>
         <div style={{ fontSize: "10px", letterSpacing: "0.08em", textTransform: "uppercase", color: "#a8a8a8" }}>Title</div>
         <input style={{ width: "100%", marginTop: "6px", paddingBottom: "12px", border: "0", borderBottom: "1px solid rgba(255,255,255,0.14)", background: "transparent", color: "#ffffff", fontSize: "15px", fontWeight: "500", outline: "none" }} value={title.clone()} onInput={move |event| { title = event.value; }} />
-        <div contentEditable="true" style={text}>
-            <p>A project manager is a professional who organizes, plans, and executes projects while working within restraints like budgets and schedules. Project managers lead entire teams, define project goals, communicate with stakeholders, and see a project through to its closure.</p>
-            <p style={{ borderLeft: "2px solid #d8d8d8", paddingLeft: "12px" }}>A project is typically divided into five different phases: initiation, planning, execution, and closure.</p>
-            <p>In this position, you play a key role in a company's success. These five skills can help you build a foundation for success in the field:</p>
-            <ul style={{ paddingLeft: "18px" }}>
-                <li><b>Leadership:</b> You'll lead a team to achieve a goal.</li>
-                <li><b>Communication:</b> You're often the first line of <u>communication</u> for team members, vendors, stakeholders, and customers.</li>
-                <li><b>Organization:</b> The ability to prioritize and multitask will keep projects running smoothly.</li>
-                <li><b>Critical thinking:</b> Analyzing and evaluating a situation critically helps prevent issues before they happen.</li>
-                <li><b>A sense of humor:</b> Approaching a project with a positive attitude can ease stress and energize your team.</li>
-            </ul>
-        </div>
+        <textarea aria-label="Note" style={text} value={note.clone()} onInput={move |event| { note = event.value; }}></textarea>
     </div>;
 }
 
