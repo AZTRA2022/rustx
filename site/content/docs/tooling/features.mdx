@@ -11,17 +11,28 @@ from their manifests. Crates not listed in a table have no features.
 
 ```toml
 [features]
-default = ["native"]
-native = ["dep:rustx-native"]
-parallel-paint = ["native", "rustx-native/parallel-paint"]
+default = ["native-core"]
+native = ["native-core", "js", "webgl", "audio"]
+native-core = ["dep:rustx-native"]
+js = ["rustx-native?/js"]
+webgl = ["js", "rustx-native?/webgl"]
+audio = ["js", "rustx-native?/audio"]
+media = ["native", "rustx-native/media"]
+parallel-paint = ["native-core", "rustx-native/parallel-paint"]
+gpu = ["native-core", "rustx-native/gpu"]
 webview = ["rustx-webview/webview"]
 ```
 
 | feature | default | what it compiles in |
 |---|---|---|
-| `native` | **on** | the native engine, `rustx-native`: Blitz for HTML and CSS, Vello on the CPU for pixels, winit for the window, QuickJS-NG for npm libraries. `App::run` installs it, and it draws the window unless `RUSTX_ENGINE=webview` |
+| `native-core` | **on** | the native engine, `rustx-native`: Blitz for HTML and CSS, Vello on the CPU for pixels, winit for the window. No JavaScript engine: enough for pages written in `.rsx`. `App::run` installs it, and it draws the window unless `RUSTX_ENGINE=webview` |
+| `js` | off | QuickJS-NG and the JavaScript DOM, for the npm components a `package.json` declares. An application that has a bundle and not this feature is refused at compile time: "this application has npm components (package.json) and was built without a JavaScript engine: add `features = ["js"]` to `rustx` in Cargo.toml" |
+| `webgl`, `audio` | off | WebGL 1 and 2, the Web Audio API. Each turns `js` on |
+| `native` | off | `native-core` with `js`, `webgl` and `audio`: everything a page of npm components can ask for |
+| `media` | off | `<video>` and `<audio>`, played by GStreamer (which must be installed). Turns `native` on |
+| `gpu` | off | Vello on wgpu where there is a GPU, the processor's painter otherwise |
 | `webview` | off | the system web view through wry and tao: WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux. Without it, no web view library is linked |
-| `parallel-paint` | off | turns `native` on, and lets Vello paint on every core but one. For large windows at full frame rate; each worker thread costs a few hundred KB |
+| `parallel-paint` | off | turns `native-core` on, and lets Vello paint on every core but one. For large windows at full frame rate; each worker thread costs a few hundred KB |
 
 With `native` and `webview` both on, the native engine draws, and
 `RUSTX_ENGINE=webview` switches to the web view for one run. With neither,
@@ -29,8 +40,11 @@ the window cannot open: the error says that no engine was set. See
 [engines](/docs/getting-started/engines).
 
 ```toml
-# the default: native only
-rustx = { package = "rustx-app", version = "0.5" }
+# the default: the native engine, pages in .rsx only
+rustx = { package = "rustx-app", version = "0.6" }
+
+# the native engine and npm components (what `rustx new` writes)
+rustx = { package = "rustx-app", version = "0.6", features = ["js"] }
 
 # webview only
 rustx = { package = "rustx-app", version = "0.5", default-features = false, features = ["webview"] }

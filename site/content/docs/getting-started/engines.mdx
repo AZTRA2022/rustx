@@ -10,7 +10,7 @@ changes is what draws the pixels and what runs the JavaScript.
 
 | | **native** (the default) | **webview** (opt-in) |
 |---|---|---|
-| Cargo feature of `rustx-app` | `native`, on by default | `webview` |
+| Cargo feature of `rustx-app` | `native-core`, on by default; `js` adds QuickJS for npm components | `webview` |
 | crate | `rustx-native` | `rustx-webview` with its `webview` feature (wry and tao) |
 | HTML and CSS | [Blitz](https://github.com/DioxusLabs/blitz): Stylo (Firefox's CSS engine) for style, Taffy for layout (block, flex, grid), Parley for text | the system's web view: WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux |
 | pixels | Vello, on the CPU, written into the window through `softbuffer` | the web view's own compositor |
@@ -63,11 +63,22 @@ rustx = { package = "rustx-app", path = "../../crates/rustx", default-features =
 
 [features]
 default = ["native"]
-# Drawn by rustx itself (Blitz + Vello), no webview linked.
-native = ["rustx/native"]
+# Drawn by rustx itself (Blitz + Vello), no webview linked. No npm
+# component here, so no JavaScript engine either.
+native = ["rustx/native-core"]
 # `cargo run --no-default-features --features webview`: the system webview.
 webview = ["rustx/webview"]
 ```
+
+What leaving the JavaScript engine out saves, measured on `apps/counter`
+(release, empty target directory, no compiler cache; 4-core Intel Haswell,
+Linux):
+
+| | `native` (with `js`, `webgl`, `audio`) | `native-core` (the default) |
+|---|---|---|
+| crates compiled | 419 | 338 |
+| cold release build | 12 min 16 s | 10 min 01 s |
+| program size | 47.1 MB | 36.1 MB |
 
 Every feature of every crate is listed on [Cargo features](/docs/tooling/features).
 

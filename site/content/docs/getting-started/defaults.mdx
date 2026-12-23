@@ -11,10 +11,10 @@ both are given.
 
 | | default | where it is set |
 |---|---|---|
-| the engine | **native** (Blitz, Vello on the CPU) | `default = ["native"]` in `crates/rustx/Cargo.toml` |
+| the engine | **native** (Blitz, Vello on the CPU) | `default = ["native-core"]` in `crates/rustx/Cargo.toml` |
 | the webview | not compiled in | `webview` is an opt-in feature of `rustx-app` |
 | `RUSTX_ENGINE` | unset: the native engine draws when it is compiled in | `crates/rustx-webview/src/engine.rs` |
-| JavaScript in the native engine | QuickJS-NG, started at the first library component a page mounts | `rustx-native`'s `js` feature, on by default |
+| JavaScript in the native engine | none by default; with `js`, QuickJS-NG, started at the first library component a page mounts | `rustx-app`'s `js` feature, off by default (`rustx new` turns it on) |
 | painting threads | one: the window's | `parallel-paint` is off |
 | accessibility tree (native) | off | `rustx-native`'s `a11y` feature is off |
 

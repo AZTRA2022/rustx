@@ -60,6 +60,20 @@ report.
   system's web view: either way there is nothing to fetch at run time.
 - Rust 1.88 or later is required.
 
+## To 0.7.0
+
+`rustx-app` now has `default = ["native-core"]`: the native engine without
+QuickJS, WebGL or Web Audio. A project with npm components (a `package.json`
+that declares libraries) adds `js`:
+
+```toml
+rustx = { package = "rustx-app", version = "0.7", features = ["js"] }
+```
+
+Forgetting it is a compile error that names the feature, not an empty page.
+A project that used WebGL or Web Audio writes `features = ["native"]`, which
+brings all three back.
+
 ## To 0.6.1
 
 Nothing to change: `version = "0.6"` takes it. New, off by default: the
