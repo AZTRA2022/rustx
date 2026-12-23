@@ -6,17 +6,23 @@
 //! machine it asks (`X-Code`), and an address that gets it wrong five
 //! times waits a minute. A path is resolved inside the served root, never
 //! through a hidden name (`.ssh`, `.config`) nor the kernel's folders.
+//!
+//! Deux routes se passent de code : `/api/hello` (qui je suis) et
+//! `/api/invite`, qui ne rend le code qu'une fois l'invitation acceptée par
+//! l'utilisateur (voir `invite.rs`). La découverte est dans `discovery.rs`.
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-pub const DISCOVERY_PORT: u16 = 7879;
+use crate::invite::{self, Answer, Invitation};
+use crate::store::Device;
 
 /// One entry of a shared folder.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Default)]
@@ -318,6 +324,7 @@ fn reply(stream: &mut TcpStream, status: u16, kind: &str, body: &[u8]) {
         400 => "Bad Request",
         403 => "Forbidden",
         404 => "Not Found",
+        408 => "Request Timeout",
         429 => "Too Many Requests",
         _ => "Error",
     };
@@ -338,14 +345,96 @@ pub struct Share {
     pub email: String,
 }
 
-fn share() -> &'static Mutex<Share> {
-    static SHARE: OnceLock<Mutex<Share>> = OnceLock::new();
-    SHARE.get_or_init(|| Mutex::new(Share::default()))
+/// Ce qu'on fait d'une invitation : la présenter (la réponse passe par
+/// `Invitation::answer`), dire qu'elle est close, et garder la machine qui a
+/// donné son code. Injectable : les tests répondent sans notification.
+pub struct Hooks {
+    pub ask: Box<dyn Fn(Invitation) + Send + Sync>,
+    pub settled: Box<dyn Fn(u64) + Send + Sync>,
+    pub paired: Box<dyn Fn(Device) + Send + Sync>,
+}
+
+/// Un serveur : ce qu'il sert et ce dont il se souvient. L'application en a
+/// un ([`node`]) ; un test en monte deux.
+pub struct Node {
+    pub share: Mutex<Share>,
+    wrong: Mutex<Vec<(IpAddr, u32, u64)>>,
+    limit: Mutex<invite::Limit>,
+    accepted: Mutex<invite::Accepted>,
+    pending: Mutex<Vec<(u64, Answer)>>,
+    next: AtomicU64,
+    /// Le temps laissé pour répondre à une invitation.
+    pub timeout: Duration,
+    hooks: Hooks,
+}
+
+impl Node {
+    pub fn new(share: Share, hooks: Hooks) -> Node {
+        Node {
+            share: Mutex::new(share),
+            wrong: Mutex::new(Vec::new()),
+            limit: Mutex::new(invite::Limit::default()),
+            accepted: Mutex::new(invite::Accepted::default()),
+            pending: Mutex::new(Vec::new()),
+            next: AtomicU64::new(0),
+            timeout: invite::TIMEOUT,
+            hooks,
+        }
+    }
+
+    /// Répondre à l'invitation `id`, si elle attend encore.
+    pub fn answer(&self, id: u64, accepted: bool) {
+        if let Some((_, a)) = self.pending.lock().unwrap().iter().find(|(i, _)| *i == id) {
+            a.give(accepted);
+        }
+    }
+}
+
+/// Le serveur de l'application : ses invitations passent par une
+/// notification du système et par la fenêtre.
+pub fn node() -> &'static Arc<Node> {
+    static NODE: OnceLock<Arc<Node>> = OnceLock::new();
+    NODE.get_or_init(|| {
+        let hooks = Hooks {
+            ask: Box::new(ask_user),
+            settled: Box::new(|id| done().lock().unwrap().push(Done::Settled { id })),
+            paired: Box::new(|device| done().lock().unwrap().push(Done::Paired { device })),
+        };
+        Arc::new(Node::new(Share::default(), hooks))
+    })
+}
+
+/// Montrer l'invitation dans la fenêtre et dans une notification avec ses
+/// deux boutons ; la première réponse compte.
+fn ask_user(inv: Invitation) {
+    done().lock().unwrap().push(Done::Asked { id: inv.id, name: inv.name.clone(), addr: inv.addr.clone() });
+    std::thread::spawn(move || {
+        use rustx::os::notify;
+        if !notify::can_ask() {
+            return;
+        }
+        let mut who = if inv.name.is_empty() { inv.addr.clone() } else { inv.name.clone() };
+        if !inv.email.is_empty() {
+            who = format!("{who} <{}>", inv.email);
+        }
+        let what = notify::What::new(format!("{who} vous invite"), format!("{who} ({}) veut s'associer à cet ordinateur. Accepter lui ouvre vos fichiers et vous ouvre les siens.", inv.addr));
+        // Fermée ou expirée : la fenêtre peut encore répondre, sinon le délai.
+        match notify::ask(what, &[notify::Action::new("accept", "Accepter"), notify::Action::new("refuse", "Refuser")]) {
+            Ok(Some(c)) if c == "accept" => inv.answer.give(true),
+            Ok(Some(c)) if c == "refuse" => inv.answer.give(false),
+            _ => {}
+        }
+    });
+}
+
+/// Répondre depuis la fenêtre.
+pub fn answer_invite(id: u64, accepted: bool) {
+    node().answer(id, accepted);
 }
 
 /// Change what is served, while it is served.
 pub fn set_share(s: Share) {
-    *share().lock().unwrap() = s;
+    *node().share.lock().unwrap() = s;
 }
 
 /// Files that came over the network: path, who sent it.
@@ -354,16 +443,10 @@ fn uploads() -> &'static Mutex<Vec<(String, String)>> {
     UPLOADS.get_or_init(|| Mutex::new(crate::store::read_pairs("received.tsv")))
 }
 
-/// Addresses that gave a wrong code: how many times, the last one when.
-fn wrong_codes() -> &'static Mutex<Vec<(IpAddr, u32, u64)>> {
-    static WRONG: OnceLock<Mutex<Vec<(IpAddr, u32, u64)>>> = OnceLock::new();
-    WRONG.get_or_init(|| Mutex::new(Vec::new()))
-}
-
 /// Six digits are a million guesses: five wrong in a row, and the address
-/// waits a minute before the next try.
-fn code_checks(from: IpAddr, given: &str, code: &str) -> Result<(), u16> {
-    let mut wrong = wrong_codes().lock().unwrap();
+/// waits a minute before the next try. `wrong`: addresses that gave a wrong
+/// code, how many times, the last one when.
+fn code_checks(wrong: &mut Vec<(IpAddr, u32, u64)>, from: IpAddr, given: &str, code: &str) -> Result<(), u16> {
     let at = wrong.iter().position(|w| w.0 == from);
     if let Some(i) = at
         && wrong[i].1 >= 5
@@ -382,23 +465,69 @@ fn code_checks(from: IpAddr, given: &str, code: &str) -> Result<(), u16> {
     Err(403)
 }
 
-fn handle(stream: TcpStream) {
+/// Un texte venu d'ailleurs, montré à l'utilisateur : court et sans contrôle.
+fn short(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).take(64).collect::<String>().trim().to_string()
+}
+
+/// Ce que la machine invitée rend quand elle accepte.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Default)]
+struct Welcome {
+    name: String,
+    email: String,
+    code: String,
+}
+
+/// `GET /api/invite` : présenter l'invitation, attendre la réponse, et ne
+/// rendre le code qu'à un « Accepter ».
+fn invited(node: &Node, stream: &mut TcpStream, from: IpAddr, get: &dyn Fn(&str) -> String) {
+    let port = get("port").parse::<u16>().unwrap_or(0);
+    if port == 0 {
+        return reply(stream, 400, "text/plain", b"no port");
+    }
+    if !node.limit.lock().unwrap().allow(from, now()) {
+        return reply(stream, 429, "text/plain", "Trop d'invitations depuis cette adresse : réessayez plus tard.".as_bytes());
+    }
+    let id = node.next.fetch_add(1, Ordering::Relaxed) + 1;
+    let answer = Answer::default();
+    node.pending.lock().unwrap().push((id, answer.clone()));
+    (node.hooks.ask)(Invitation { id, name: short(&get("name")), email: short(&get("email")), addr: SocketAddr::new(from, port).to_string(), answer: answer.clone() });
+    let got = answer.wait(node.timeout);
+    node.pending.lock().unwrap().retain(|(i, _)| *i != id);
+    node.limit.lock().unwrap().done(from);
+    (node.hooks.settled)(id);
+    match got {
+        Some(true) => {
+            node.accepted.lock().unwrap().add(from, now());
+            let s = node.share.lock().unwrap().clone();
+            json(stream, &Welcome { name: s.name, email: s.email, code: s.code });
+        }
+        Some(false) => reply(stream, 403, "text/plain", "Invitation refusée.".as_bytes()),
+        None => reply(stream, 408, "text/plain", "Pas de réponse à l'invitation.".as_bytes()),
+    }
+}
+
+fn handle(stream: TcpStream, node: &Node) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
     let Ok(clone) = stream.try_clone() else { return };
     let mut reader = BufReader::new(clone);
     let mut stream = stream;
     let Some(req) = read_request(&mut reader) else { return };
-    let s = share().lock().unwrap().clone();
+    let s = node.share.lock().unwrap().clone();
     if req.path == "/api/hello" {
         return json(&mut stream, &Hello { name: s.name, email: s.email });
     }
     let from = stream.peer_addr().map_or(IpAddr::from([0, 0, 0, 0]), |a| a.ip());
-    match code_checks(from, &req.code, &s.code) {
+    let get = |k: &str| req.query.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()).unwrap_or_default();
+    if req.path == "/api/invite" {
+        return invited(node, &mut stream, from, &get);
+    }
+    let checked = code_checks(&mut node.wrong.lock().unwrap(), from, &req.code, &s.code);
+    match checked {
         Ok(()) => {}
         Err(429) => return reply(&mut stream, 429, "text/plain", "Trop de codes faux : réessayez dans une minute.".as_bytes()),
         Err(_) => return reply(&mut stream, 403, "text/plain", b"wrong pairing code"),
     }
-    let get = |k: &str| req.query.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()).unwrap_or_default();
     let received = uploads().lock().unwrap().clone();
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/api/list") => match list(&s.root, &get("path"), &received) {
@@ -470,16 +599,36 @@ fn handle(stream: TcpStream) {
             crate::store::log("reçu", &name, &by, copied);
             json(&mut stream, &rel);
         }
+        // Le code de la machine qui a invité, juste après notre « Accepter ».
+        ("POST", "/api/paired") => {
+            if !node.accepted.lock().unwrap().take(from, now()) {
+                return reply(&mut stream, 403, "text/plain", "Aucune invitation acceptée depuis cette adresse.".as_bytes());
+            }
+            let (port, code) = (get("port").parse::<u16>().unwrap_or(0), get("code"));
+            if port == 0 || code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+                return reply(&mut stream, 400, "text/plain", b"bad port or code");
+            }
+            let addr = SocketAddr::new(from, port).to_string();
+            let name = short(&get("name"));
+            (node.hooks.paired)(Device { name: if name.is_empty() { addr.clone() } else { name }, addr, code, email: short(&get("email")) });
+            json(&mut stream, &true);
+        }
         _ => reply(&mut stream, 404, "text/plain", b"unknown"),
     }
 }
 
 /// Serve the root from `port`, or the next free one; the port it got.
 pub fn serve(port: u16) -> Option<u16> {
+    serve_node(port, node().clone())
+}
+
+/// Servir `node` depuis `port`, ou le suivant libre.
+pub fn serve_node(port: u16, node: Arc<Node>) -> Option<u16> {
     let (listener, port) = (port..port + 20).find_map(|p| TcpListener::bind(("0.0.0.0", p)).ok().map(|l| (l, p)))?;
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            std::thread::spawn(move || handle(stream));
+            let node = node.clone();
+            std::thread::spawn(move || handle(stream, &node));
         }
     });
     Some(port)
@@ -592,48 +741,30 @@ pub fn upload(addr: &str, code: &str, dir: &str, file: &Path, by: &str) -> Resul
     }
 }
 
-// ---- discovery -----------------------------------------------------------
+// ---- invitation, côté de celle qui invite ----------------------------------
 
-/// Machines heard on the network: address, name, when.
-fn heard() -> &'static Mutex<Vec<(String, String, u64)>> {
-    static HEARD: OnceLock<Mutex<Vec<(String, String, u64)>>> = OnceLock::new();
-    HEARD.get_or_init(|| Mutex::new(Vec::new()))
-}
-
-/// Say "here" every few seconds, and listen for the others.
-pub fn announce(port: u16) {
-    std::thread::spawn(move || {
-        let Ok(socket) = UdpSocket::bind(("0.0.0.0", 0)) else { return };
-        let _ = socket.set_broadcast(true);
-        loop {
-            let name = share().lock().unwrap().name.clone();
-            let _ = socket.send_to(format!("RXF1 {port} {name}").as_bytes(), ("255.255.255.255", DISCOVERY_PORT));
-            std::thread::sleep(Duration::from_secs(3));
-        }
-    });
-    std::thread::spawn(move || {
-        // Only one copy per machine can listen; the others still announce.
-        let Ok(socket) = UdpSocket::bind(("0.0.0.0", DISCOVERY_PORT)) else { return };
-        let mut buf = [0u8; 512];
-        while let Ok((n, from)) = socket.recv_from(&mut buf) {
-            let text = String::from_utf8_lossy(&buf[..n]).to_string();
-            let mut parts = text.splitn(3, ' ');
-            if parts.next() != Some("RXF1") {
-                continue;
-            }
-            let (Some(p), Some(name)) = (parts.next().and_then(|p| p.parse::<u16>().ok()), parts.next()) else { continue };
-            let addr = format!("{}:{p}", from.ip());
-            let mut all = heard().lock().unwrap();
-            all.retain(|(a, _, _)| *a != addr);
-            all.push((addr, name.to_string(), now()));
-        }
-    });
-}
-
-/// Who was heard in the last ten seconds.
-pub fn discovered() -> Vec<(String, String)> {
-    let fresh = now().saturating_sub(10);
-    heard().lock().unwrap().iter().filter(|(_, _, t)| *t >= fresh).map(|(a, n, _)| (a.clone(), n.clone())).collect()
+/// Inviter `addr` : attendre son « Accepter » (jusqu'à une minute), prendre
+/// son code, puis lui donner le nôtre. La machine ajoutée, ou pourquoi non.
+pub fn invite(addr: &str, me: &Share, my_port: u16) -> Result<Device, String> {
+    let target = format!("/api/invite?name={}&email={}&port={my_port}", encode(&me.name), encode(&me.email));
+    let (stream, mut reader) = ask(addr, "", "GET", &target, 0)?;
+    let _ = stream.set_read_timeout(Some(invite::TIMEOUT + Duration::from_secs(15)));
+    let (status, _) = read_head(&mut reader)?;
+    let mut body = Vec::new();
+    reader.read_to_end(&mut body).map_err(|e| e.to_string())?;
+    let welcome: Welcome = match status {
+        200 => serde_json::from_slice(&body).map_err(|e| e.to_string())?,
+        404 => return Err("Cette machine ne connaît pas les invitations : associez-la avec son code.".into()),
+        _ => return Err(String::from_utf8_lossy(&body).to_string()),
+    };
+    let target = format!("/api/paired?name={}&email={}&port={my_port}&code={}", encode(&me.name), encode(&me.email), encode(&me.code));
+    let (_stream, mut reader) = ask(addr, &welcome.code, "POST", &target, 0)?;
+    let (status, _) = read_head(&mut reader)?;
+    if status != 200 {
+        return Err("L'autre machine a accepté mais n'a pas pris notre code.".into());
+    }
+    let name = short(&welcome.name);
+    Ok(Device { name: if name.is_empty() { addr.to_string() } else { name }, addr: addr.to_string(), code: welcome.code, email: short(&welcome.email) })
 }
 
 // ---- jobs: the page asks, a thread answers ----------------------------------
@@ -648,6 +779,14 @@ pub enum Done {
     Fetched { name: String, result: Result<PathBuf, String> },
     Sent { name: String, to: String, result: Result<String, String> },
     Greeted { addr: String, result: Result<Hello, String> },
+    /// Notre invitation à `addr` a eu sa réponse.
+    Invited { addr: String, result: Result<Device, String> },
+    /// Une invitation reçue attend la réponse de l'utilisateur.
+    Asked { id: u64, name: String, addr: String },
+    /// Elle est close : répondue, d'ici ou par la notification, ou expirée.
+    Settled { id: u64 },
+    /// Une machine dont on a accepté l'invitation a donné son code.
+    Paired { device: Device },
 }
 
 fn done() -> &'static Mutex<Vec<Done>> {
@@ -696,12 +835,13 @@ mod tests {
     #[test]
     fn five_wrong_codes_make_an_address_wait() {
         let ip = IpAddr::from([10, 9, 8, 7]);
+        let mut wrong = Vec::new();
         for _ in 0..5 {
-            assert_eq!(code_checks(ip, "000000", "123456"), Err(403));
+            assert_eq!(code_checks(&mut wrong, ip, "000000", "123456"), Err(403));
         }
-        assert_eq!(code_checks(ip, "123456", "123456"), Err(429));
-        assert_eq!(code_checks(IpAddr::from([10, 9, 8, 6]), "123456", "123456"), Ok(()));
-        assert_eq!(code_checks(ip, "", ""), Err(429));
+        assert_eq!(code_checks(&mut wrong, ip, "123456", "123456"), Err(429));
+        assert_eq!(code_checks(&mut wrong, IpAddr::from([10, 9, 8, 6]), "123456", "123456"), Ok(()));
+        assert_eq!(code_checks(&mut wrong, ip, "", ""), Err(429));
     }
 
     #[test]
@@ -733,5 +873,71 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(root.with_extension("dl"));
         let _ = std::fs::remove_file(&local);
+    }
+
+    /// Deux serveurs sur 127.0.0.1 : l'un invite, l'autre répond par la
+    /// fonction donnée au lieu d'une notification.
+    fn pair_of_nodes(base: u16, answer: Option<bool>, timeout: Duration) -> (String, Share, u16, Arc<Mutex<Vec<Device>>>, Arc<Mutex<Vec<String>>>) {
+        let root = std::env::temp_dir().join(format!("rxf-invite-{}-{base}", std::process::id()));
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        let paired = Arc::new(Mutex::new(Vec::new()));
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let (p, a) = (paired.clone(), asked.clone());
+        let hooks = Hooks {
+            ask: Box::new(move |inv: Invitation| {
+                a.lock().unwrap().push(format!("{} {}", inv.name, inv.addr));
+                if let Some(yes) = answer {
+                    inv.answer.give(yes);
+                }
+            }),
+            settled: Box::new(|_| {}),
+            paired: Box::new(move |d| p.lock().unwrap().push(d)),
+        };
+        let mut b = Node::new(Share { root: root.clone(), code: "222222".into(), name: "Tour".into(), email: String::new() }, hooks);
+        b.timeout = timeout;
+        let b_port = serve_node(base, Arc::new(b)).unwrap();
+        let a_share = Share { root, code: "111111".into(), name: "Portable".into(), email: "a@example.com".into() };
+        let a_port = serve_node(base + 30, Arc::new(Node::new(a_share.clone(), Hooks { ask: Box::new(|_| {}), settled: Box::new(|_| {}), paired: Box::new(|_| {}) }))).unwrap();
+        (format!("127.0.0.1:{b_port}"), a_share, a_port, paired, asked)
+    }
+
+    #[test]
+    fn an_accepted_invitation_pairs_both_ways() {
+        let (b_addr, a_share, a_port, paired, asked) = pair_of_nodes(47_830, Some(true), Duration::from_secs(5));
+        // Sans invitation acceptée, même le bon code ne fait pas associer.
+        let early = format!("/api/paired?name=x&port={a_port}&code=111111");
+        let (_s, mut r) = ask(&b_addr, "222222", "POST", &early, 0).unwrap();
+        assert_eq!(read_head(&mut r).unwrap().0, 403);
+        let got = invite(&b_addr, &a_share, a_port).unwrap();
+        assert_eq!((got.name.as_str(), got.code.as_str(), got.addr.as_str()), ("Tour", "222222", b_addr.as_str()));
+        assert_eq!(*asked.lock().unwrap(), vec![format!("Portable 127.0.0.1:{a_port}")]);
+        let theirs = paired.lock().unwrap().clone();
+        assert_eq!(theirs, vec![Device { name: "Portable".into(), addr: format!("127.0.0.1:{a_port}"), code: "111111".into(), email: "a@example.com".into() }]);
+        // Le code reçu ouvre bien l'autre machine.
+        assert!(list_remote(&b_addr, &got.code, "").unwrap().iter().any(|e| e.name == "docs"));
+        // L'acceptation ne sert qu'une fois.
+        let (_s, mut r) = ask(&b_addr, "222222", "POST", &early, 0).unwrap();
+        assert_eq!(read_head(&mut r).unwrap().0, 403);
+    }
+
+    #[test]
+    fn a_refused_or_unanswered_invitation_gives_nothing() {
+        let (b_addr, a_share, a_port, paired, _) = pair_of_nodes(47_840, Some(false), Duration::from_secs(5));
+        assert_eq!(invite(&b_addr, &a_share, a_port), Err("Invitation refusée.".to_string()));
+        assert!(paired.lock().unwrap().is_empty());
+        let (b_addr, a_share, a_port, paired, _) = pair_of_nodes(47_850, None, Duration::from_millis(300));
+        assert_eq!(invite(&b_addr, &a_share, a_port), Err("Pas de réponse à l'invitation.".to_string()));
+        assert!(paired.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn invitations_from_one_address_are_limited() {
+        let (b_addr, a_share, a_port, _, asked) = pair_of_nodes(47_860, Some(false), Duration::from_secs(5));
+        for _ in 0..invite::PER_WINDOW {
+            assert!(invite(&b_addr, &a_share, a_port).is_err());
+        }
+        let refused = invite(&b_addr, &a_share, a_port).unwrap_err();
+        assert!(refused.starts_with("Trop d'invitations"), "{refused}");
+        assert_eq!(asked.lock().unwrap().len(), invite::PER_WINDOW);
     }
 }

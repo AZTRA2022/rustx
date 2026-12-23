@@ -34,7 +34,14 @@ let mut new_tag: String = String::new();
 let mut usage: Vec<Usage> = Vec::new();
 let mut usage_error: String = String::new();
 let mut activity: Vec<Transfer> = Vec::new();
-let mut heard: Vec<(String, String)> = Vec::new();
+let mut heard: Vec<Peer> = Vec::new();
+let mut peer_tick: u32 = 0;
+// Nos invitations en cours (adresses), et celle reçue qui attend une réponse.
+let mut inviting: Vec<String> = Vec::new();
+let mut invite_open: bool = false;
+let mut invite_id: u64 = 0;
+let mut invite_name: String = String::new();
+let mut invite_addr: String = String::new();
 let mut unreachable: Vec<(String, String)> = Vec::new();
 let mut pair_open: bool = false;
 let mut pair_addr: String = String::new();
@@ -69,6 +76,16 @@ fn Page() -> Element {
     async move {
         loop {
             rustx::time::sleep(std::time::Duration::from_millis(120)).await;
+            // Les machines du réseau, en direct : une lecture par seconde, et
+            // l'écran ne change que si la liste change.
+            peer_tick += 1;
+            if peer_tick >= 8 {
+                peer_tick = 0;
+                let now = peers();
+                if now != heard {
+                    heard = now;
+                }
+            }
             for done in take_done() {
                 match done {
                     Done::Listed { device, path: at, entries } => match entries {
@@ -146,6 +163,43 @@ fn Page() -> Element {
                         }
                         Err(problem) => pair_error = format!("{addr} ne répond pas : {problem}"),
                     },
+                    Done::Invited { addr, result } => {
+                        inviting = inviting.iter().filter(|a| **a != addr).cloned().collect();
+                        match result {
+                            Ok(added) => {
+                                let all = with_device(&devices, &added);
+                                toast = match save_devices(&all) {
+                                    Some(problem) => format!("Enregistrement impossible : {problem}"),
+                                    None => format!("{} a accepté : les deux machines sont associées.", added.name),
+                                };
+                                devices = all;
+                                ask_list(&added, "");
+                            }
+                            Err(problem) => toast = format!("Invitation à {addr} : {problem}"),
+                        }
+                        toast_tick = 0;
+                    }
+                    Done::Asked { id, name, addr } => {
+                        invite_id = id;
+                        invite_name = name;
+                        invite_addr = addr;
+                        invite_open = true;
+                    }
+                    Done::Settled { id } => {
+                        if id == invite_id {
+                            invite_open = false;
+                        }
+                    }
+                    Done::Paired { device } => {
+                        let all = with_device(&devices, &device);
+                        toast = match save_devices(&all) {
+                            Some(problem) => format!("Enregistrement impossible : {problem}"),
+                            None => format!("{} est associé.", device.name),
+                        };
+                        toast_tick = 0;
+                        devices = all;
+                        ask_list(&device, "");
+                    }
                 }
             }
         }
@@ -159,7 +213,6 @@ fn Page() -> Element {
                 let d = find(&machines(&me, &devices), &current);
                 ask_list(&d, &path);
                 ask_recent(&d);
-                heard = discovered();
             }
             if !toast.is_empty() {
                 toast_tick += 1;
@@ -211,6 +264,7 @@ fn Page() -> Element {
             </div>
         </div>
         {Pair()}
+        {InviteAsk()}
         {Send()}
         {Toast()}
     </div>;
@@ -908,28 +962,47 @@ fn Machines() -> Element {
 }
 
 fn Heard() -> Element {
-    let own = format!(":{}", port());
-    let others: Vec<(String, String)> = heard.iter().filter(|h| !h.0.ends_with(&own) && !devices.iter().any(|d| d.addr == h.0)).cloned().collect();
-    if others.is_empty() {
-        return <p className="mt-3 text-[13px] text-muted">Aucune autre machine entendue pour l’instant. Elles s’annoncent toutes les trois secondes.</p>;
+    if heard.is_empty() {
+        return <p className="mt-3 text-[13px] text-muted">Aucune autre machine entendue pour l’instant. Lancez l’explorateur sur un autre ordinateur du même réseau (Wi-Fi ou câble) : il apparaît ici en une seconde.</p>;
     }
     return <div className="mt-3 overflow-hidden rounded-[13px] border border-rule bg-[#161616]">
-        {others.iter().map(|(a, n)| HeardRow(a.clone(), n.clone())).collect::<Vec<_>>()}
+        {heard.iter().map(|p| HeardRow(p.clone())).collect::<Vec<_>>()}
     </div>;
 }
 
-fn HeardRow(addr: String, name: String) -> Element {
-    let a = addr.clone();
+fn HeardRow(p: Peer) -> Element {
+    let a = p.addr.clone();
+    let b = p.addr.clone();
+    let paired = is_paired(&devices, &p.addr);
+    let waiting = has(&inviting, &p.addr);
+    let state = if p.online { "en ligne".to_string() } else { quiet_label(p.quiet) };
+    let dot = if p.online { "text-[#3ecf6e]" } else { "text-[#5b5b5b]" };
+    let actions = if paired {
+        <span className="text-[12px] text-faint">Associée</span>
+    } else {
+        <div className="flex items-center gap-2">
+            <Button variant="secondary" className="h-8 rounded-lg text-[12px]" title="Associer avec le code de l’autre machine" onClick={move |_| {
+                pair_addr = a.clone();
+                pair_code = String::new();
+                pair_error = String::new();
+                pair_open = true;
+            }}>Code</Button>
+            <Button className="h-8 rounded-lg text-[12px]" disabled={waiting || !p.online} title="L’autre machine reçoit une notification : si elle accepte, chacune garde le code de l’autre" onClick={move |_| {
+                if !has(&inviting, &b) {
+                    inviting = toggled(&inviting, &b);
+                    ask_invite(&b);
+                    toast = "Invitation envoyée : en attente de la réponse (une minute au plus).".to_string();
+                    toast_tick = 0;
+                }
+            }}>{if waiting { "En attente…" } else { "Inviter" }}</Button>
+        </div>
+    };
     return <div className="flex h-[55px] items-center gap-3 border-t border-rule px-5 first:border-t-0">
-        {icon("IconOnline", 17, 2.0, "text-[#3ecf6e]")}
-        <span className="min-w-0 flex-1 truncate text-[14px] text-text">{name.clone()}</span>
-        <span className="text-[13px] text-muted">{addr.clone()}</span>
-        <Button variant="secondary" className="h-8 rounded-lg text-[12px]" onClick={move |_| {
-            pair_addr = a.clone();
-            pair_code = String::new();
-            pair_error = String::new();
-            pair_open = true;
-        }}>Associer</Button>
+        {icon("IconOnline", 17, 2.0, dot)}
+        <span className="min-w-0 flex-1 truncate text-[14px] text-text">{p.name.clone()}</span>
+        <span className="text-[12px] text-faint">{state}</span>
+        <span className="text-[13px] text-muted">{p.addr.clone()}</span>
+        {actions}
     </div>;
 }
 
@@ -1084,6 +1157,33 @@ fn Pair() -> Element {
                         ask_hello(&addr);
                     }
                 }}>Associer</Button>
+            </div>
+        </DialogContent>
+    </Dialog>;
+}
+
+/// Une invitation reçue : accepter ouvre nos fichiers à l'autre machine et
+/// nous ouvre les siens ; la notification du système pose la même question.
+fn InviteAsk() -> Element {
+    let who = if invite_name.is_empty() { invite_addr.clone() } else { invite_name.clone() };
+    return <Dialog open={invite_open} onOpenChange={move |given: rustx::Value| {
+        if !given.as_bool().unwrap_or(false) && invite_open {
+            answer_invite(invite_id, false);
+            invite_open = false;
+        }
+    }}>
+        <DialogContent className="left-[calc(50%-210px)] top-[calc(50%-120px)] w-[420px] max-w-[calc(100vw-2rem)] translate-x-0 translate-y-0 gap-0 rounded-2xl border border-rule bg-raise p-6 text-text sm:max-w-[420px]">
+            <DialogTitle className="text-[19px] font-medium">{format!("{who} vous invite")}</DialogTitle>
+            <DialogDescription className="mt-1 text-[13px] text-muted">{format!("{} ({}) veut s'associer à cet ordinateur. Accepter lui ouvre vos fichiers et vous ouvre les siens ; aucun code à saisir. Sans réponse en une minute, l'invitation tombe.", who, invite_addr)}</DialogDescription>
+            <div className="mt-6 flex justify-end gap-2">
+                <Button variant="secondary" className="h-10 rounded-lg text-[13px]" onClick={move |_| {
+                    answer_invite(invite_id, false);
+                    invite_open = false;
+                }}>Refuser</Button>
+                <Button className="h-10 rounded-lg text-[13px]" onClick={move |_| {
+                    answer_invite(invite_id, true);
+                    invite_open = false;
+                }}>Accepter</Button>
             </div>
         </DialogContent>
     </Dialog>;

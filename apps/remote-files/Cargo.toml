@@ -1,7 +1,8 @@
 [package]
 name = "remote-files"
 publish = false
-version.workspace = true
+# Sa propre version : le .deb la porte (fichiers_<version>_amd64.deb).
+version = "0.6.2"
 edition.workspace = true
 license.workspace = true
 authors = ["Remote Share contributors"]
@@ -11,3 +12,9 @@ description = "Remote Share : explorateur de fichiers entre les PC du réseau lo
 rustx = { package = "rustx-app", path = "../../crates/rustx", features = ["js", "parallel-paint"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Déjà dans l'arbre (Cargo.lock) : SO_REUSEPORT et l'interface du multicast.
+socket2 = { version = "0.6", features = ["all"] }
+
+[target.'cfg(unix)'.dependencies]
+# getifaddrs : les interfaces et leur masque.
+libc = "0.2"

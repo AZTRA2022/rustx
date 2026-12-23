@@ -5,13 +5,16 @@
 //!
 //! The page is `app/page.rsx`; this file holds what it computes.
 
+mod discovery;
 mod icons;
 mod index;
+mod invite;
 mod net;
 mod store;
 
 use std::sync::OnceLock;
 
+pub use discovery::Peer;
 pub use icons::{file_icon, FOLDER};
 pub use net::{Done, Entry, Hello, Usage};
 use rustx::{App, Config, ToValue};
@@ -112,8 +115,36 @@ pub fn take_done() -> Vec<Done> {
     net::take_done()
 }
 
-pub fn discovered() -> Vec<(String, String)> {
-    net::discovered()
+/// Les machines entendues sur le réseau local, en ligne d'abord.
+pub fn peers() -> Vec<Peer> {
+    discovery::peers()
+}
+
+/// Inviter la machine à `addr` : elle accepte ou refuse, et chacune garde le
+/// code de l'autre si elle accepte.
+pub fn ask_invite(addr: &str) {
+    let (addr, me) = (addr.to_string(), net::node().share.lock().unwrap().clone());
+    let my_port = port();
+    net::spawn(move || Done::Invited { result: net::invite(&addr, &me, my_port), addr });
+}
+
+/// Répondre depuis la fenêtre à l'invitation `id`.
+pub fn answer_invite(id: u64, accepted: bool) {
+    net::answer_invite(id, accepted);
+}
+
+/// `devices` avec `d` : une machine à la même adresse est remplacée.
+pub fn with_device(devices: &[Device], d: &Device) -> Vec<Device> {
+    devices.iter().filter(|x| x.addr != d.addr).cloned().chain([d.clone()]).collect()
+}
+
+pub fn is_paired(devices: &[Device], addr: &str) -> bool {
+    devices.iter().any(|d| d.addr == addr)
+}
+
+/// « il y a 12 s », « il y a 3 min ».
+pub fn quiet_label(secs: u64) -> String {
+    if secs < 60 { format!("vue il y a {secs} s") } else { format!("vue il y a {} min", secs / 60) }
 }
 
 pub fn pick_files() -> Vec<String> {
@@ -352,7 +383,7 @@ fn main() -> Result<(), rustx::Error> {
     index::keep(me.root.clone().into());
     if let Some(p) = net::serve(wanted) {
         let _ = PORT.set(p);
-        net::announce(p);
+        discovery::run(p, std::sync::Arc::new(|| net::node().share.lock().unwrap().name.clone()));
     }
     app.run()
 }
