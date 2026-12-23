@@ -57,6 +57,11 @@ parallel-paint = ["native-core", "rustx-native/parallel-paint"]
 # Paint on the GPU (Vello on wgpu) where there is one; the processor's
 # painter otherwise. `RUSTX_RENDERER=cpu|gpu` decides at run time.
 gpu = ["native-core", "rustx-native/gpu"]
+# The system tray icon on Linux (D-Bus, through zbus: 67 crates). Windows
+# and macOS have it either way.
+tray = ["rustx-os/tray"]
+# Global shortcuts under Wayland, through the desktop portal (zbus).
+shortcut-portal = ["rustx-os/shortcut-portal"]
 # The system webview draws the window instead, for pages that need a full
 # browser: `default-features = false, features = ["webview"]`. With both
 # features on, the native engine draws.

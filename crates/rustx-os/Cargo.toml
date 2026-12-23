@@ -11,6 +11,14 @@ description = "What the web cannot do: the clipboard, native dialogs, the tray, 
 keywords = ["clipboard", "notification", "tray", "dialog", "terminal"]
 categories = ["os", "os::windows-apis", "gui"]
 
+[features]
+# The system tray icon on Linux (a D-Bus StatusNotifierItem): pulls zbus,
+# 67 crates. Without it `tray::Icon::new` refuses and names this feature.
+tray = ["dep:zbus", "dep:png"]
+# Global shortcuts under Wayland, through the desktop portal (D-Bus, zbus).
+# X11 needs nothing more.
+shortcut-portal = ["dep:zbus"]
+
 [dependencies]
 # Reading the archive the updater downloads. Deflate only, and the zip
 # format itself is read in `unzip.rs`: the writer is in `rustx-cli`,
@@ -73,8 +81,8 @@ features = [
 x11rb = { version = "0.13", features = ["screensaver", "randr"] }
 # L'icône de barre système : StatusNotifierItem et dbusmenu sur le bus de
 # session (`linux/tray.rs`), et son image lue d'un `.ico` (entrées PNG).
-zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
-png = "0.18"
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"], optional = true }
+png = { version = "0.18", optional = true }
 
 # La fenêtre, la barre de menus et les raccourcis, sous macOS :
 # `objc2` seul, celui que winit utilise déjà sur macOS.

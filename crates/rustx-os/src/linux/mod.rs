@@ -37,12 +37,89 @@ pub mod shell;
 pub mod shortcut;
 // x11rb et zbus ne sont des dépendances que sous Linux : ce fichier ne
 // se compile pas ailleurs, même en vérification croisée.
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "shortcut-portal"))]
 pub mod shortcut_portal;
+// Built without `shortcut-portal`: no D-Bus (zbus) to reach the portal, so
+// Wayland refuses and names the feature; X11 is unchanged.
+#[cfg(all(target_os = "linux", not(feature = "shortcut-portal")))]
+pub mod shortcut_portal {
+    use crate::error::OsError;
+
+    pub struct Portal;
+
+    impl Portal {
+        pub fn listen(_modifiers: u32, _key: u32, _keys: &str) -> Result<Self, OsError> {
+            Err(super::without_feature("a global shortcut under Wayland", "shortcut-portal"))
+        }
+
+        pub fn pressed(&self) -> u64 {
+            0
+        }
+    }
+}
 pub mod system;
 pub mod terminal;
 // x11rb et zbus ne sont des dépendances que sous Linux : ce fichier ne
 // se compile pas ailleurs, même en vérification croisée.
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "tray"))]
 pub mod tray;
+// Built without `tray`: the icon is a D-Bus StatusNotifierItem, and zbus is
+// 67 crates an application that shows none should not compile.
+#[cfg(all(target_os = "linux", not(feature = "tray")))]
+pub mod tray {
+    use std::path::Path;
+
+    use crate::error::OsError;
+    use crate::notify::What;
+    use crate::tray::Item;
+
+    pub const AVAILABLE: bool = false;
+
+    pub fn shown() -> usize {
+        0
+    }
+
+    pub struct Icon;
+
+    fn refused() -> OsError {
+        super::without_feature("a system tray icon", "tray")
+    }
+
+    impl Icon {
+        pub fn new(_icon: &Path, _tooltip: &str) -> Result<Self, OsError> {
+            Err(refused())
+        }
+
+        pub fn menu(&self, _items: &[Item]) -> Result<(), OsError> {
+            Err(refused())
+        }
+
+        pub fn clicked(&self) -> Option<String> {
+            None
+        }
+
+        pub fn notify(&self, _what: &What) -> Result<(), OsError> {
+            Err(refused())
+        }
+    }
+}
+
+/// What an application asked of a capability it did not compile in.
+#[cfg(all(target_os = "linux", not(all(feature = "tray", feature = "shortcut-portal"))))]
+fn without_feature(what: &str, feature: &str) -> crate::error::OsError {
+    crate::error::OsError::Platform(format!(
+        "{what} needs rustx's `{feature}` feature: add `features = [\"{feature}\"]` to `rustx` in Cargo.toml"
+    ))
+}
 pub mod window;
+
+#[cfg(all(test, target_os = "linux", not(feature = "tray")))]
+mod without_tray {
+    #[test]
+    fn a_tray_icon_without_the_feature_names_it() {
+        let Err(refused) = super::tray::Icon::new(std::path::Path::new("icon.png"), "") else {
+            panic!("a tray icon was made without the `tray` feature");
+        };
+        assert!(refused.to_string().contains("features = [\"tray\"]"), "{refused}");
+    }
+}
