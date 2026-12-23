@@ -461,24 +461,34 @@ mod real {
     /// <https://invent.kde.org/plasma/kwin/-/blob/master/src/plugins/blur/blur.cpp>
     pub fn blur_behind(pane: Pane) -> Result<bool, OsError> {
         let (display, window) = target(pane)?;
-        let atom = display
-            .link
-            .intern_atom(true, b"_KDE_NET_WM_BLUR_BEHIND_REGION")
-            .map_err(complaint("asking for the blur atom"))?
-            .reply()
-            .map_err(complaint("asking for the blur atom"))?
-            .atom;
-        if atom == 0 {
-            return Ok(false);
+        let atom = |name: &[u8], only_if_exists: bool| -> Result<u32, OsError> {
+            Ok(display
+                .link
+                .intern_atom(only_if_exists, name)
+                .map_err(complaint("asking for the blur atom"))?
+                .reply()
+                .map_err(complaint("asking for the blur atom"))?
+                .atom)
+        };
+        // KWin registers its atom when its blur effect runs.
+        let kwin = atom(b"_KDE_NET_WM_BLUR_BEHIND_REGION", true)? != 0;
+        // Set anyway, with a marker holding 1: picom and compton match a
+        // rule on a value (`_RUSTX_BLUR_BEHIND@:32c = 1`), never on the
+        // empty region KWin reads as "the whole window".
+        for (name, value) in [
+            (&b"_KDE_NET_WM_BLUR_BEHIND_REGION"[..], &[][..]),
+            (&b"_RUSTX_BLUR_BEHIND"[..], &[1u32][..]),
+        ] {
+            let property = atom(name, false)?;
+            display
+                .link
+                .change_property32(PropMode::REPLACE, window, property, AtomEnum::CARDINAL, value)
+                .map_err(complaint("asking for a blur"))?
+                .check()
+                .map_err(complaint("asking for a blur"))?;
         }
-        display
-            .link
-            .change_property32(PropMode::REPLACE, window, atom, AtomEnum::CARDINAL, &[])
-            .map_err(complaint("asking for a blur"))?
-            .check()
-            .map_err(complaint("asking for a blur"))?;
         flush(display)?;
-        Ok(true)
+        Ok(kwin)
     }
 
     pub fn spread(pane: Pane, how: Spread) -> Result<(), OsError> {
