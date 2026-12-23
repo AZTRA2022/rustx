@@ -16,3 +16,6 @@ default = ["native"]
 native = ["rustx/native-core"]
 # `cargo run --no-default-features --features webview`: the system webview.
 webview = ["rustx/webview"]
+# `cargo run --no-default-features --features view`: rustx's own engine
+# (no Blitz, no Stylo), the prototype of the pure-Rust plan.
+view = ["rustx/view"]

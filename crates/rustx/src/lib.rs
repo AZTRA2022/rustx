@@ -1001,6 +1001,10 @@ impl App {
         // The native engine draws the window unless `RUSTX_ENGINE=webview`.
         #[cfg(feature = "native-core")]
         rustx_native::install();
+        // rustx's own engine, without Blitz or Stylo; the first installed wins,
+        // so with both the Blitz engine draws.
+        #[cfg(feature = "view")]
+        rustx_view::install();
         let outcome = self.inner.run();
         // A machine without the web view runtime: say so natively, install it
         // when allowed, and start again.

@@ -22,6 +22,8 @@ rustx-macros = { package = "rustx-macro", path = "../rustx-macros", version = "0
 rustx-os = { path = "../rustx-os", version = "0.6.1" }
 # The window drawn by rustx itself (Blitz + Vello), instead of the webview.
 rustx-native = { path = "../rustx-native", version = "0.6.1", optional = true, default-features = false }
+# rustx's own engine (no Blitz, no Stylo): a prototype, `features = ["view"]`.
+rustx-view = { path = "../rustx-view", version = "0.6.1", optional = true }
 # Reexporte, pas utilise : une page ecrit `rustx::time::sleep` et ne
 # nomme jamais tokio dans son `Cargo.toml`. C'est le meme runtime que
 # celui de `rustx-engine`, par la meme version du workspace.
@@ -57,6 +59,10 @@ parallel-paint = ["native-core", "rustx-native/parallel-paint"]
 # Paint on the GPU (Vello on wgpu) where there is one; the processor's
 # painter otherwise. `RUSTX_RENDERER=cpu|gpu` decides at run time.
 gpu = ["native-core", "rustx-native/gpu"]
+# rustx's own engine: its element tree, Taffy, Parley and Vello on the CPU,
+# without Blitz or Stylo. A prototype: inline styles, clicks, no text fields.
+# `default-features = false, features = ["view"]`.
+view = ["dep:rustx-view"]
 # The system tray icon on Linux (D-Bus, through zbus: 67 crates). Windows
 # and macOS have it either way.
 tray = ["rustx-os/tray"]

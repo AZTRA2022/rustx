@@ -1,0 +1,287 @@
+//! The page as rustx's runtime writes it: the commands of
+//! `rustx_webview::dom` (`["el", id, tag]`, `["ap", parent, child]`…)
+//! applied to an arena of nodes. No HTML parser, no DOM: elements, text,
+//! attributes and the events someone listens to.
+
+use std::collections::{HashMap, HashSet};
+
+use serde_json::Value as Json;
+
+pub type Id = usize;
+
+#[derive(Debug, Default)]
+pub struct Node {
+    /// Empty for a text node.
+    pub tag: String,
+    pub text: String,
+    pub attrs: Vec<(String, String)>,
+    pub children: Vec<Id>,
+    pub parent: Option<Id>,
+    /// The runtime's id for this node, which events are sent with.
+    pub runtime: u64,
+}
+
+impl Node {
+    pub fn attr(&self, name: &str) -> Option<&str> {
+        self.attrs.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
+    }
+
+    pub fn is_text(&self) -> bool {
+        self.tag.is_empty()
+    }
+}
+
+pub struct Tree {
+    nodes: Vec<Option<Node>>,
+    free: Vec<Id>,
+    by_runtime: HashMap<u64, Id>,
+    pub listening: HashSet<(u64, String)>,
+    pub root: Id,
+    pub title: Option<String>,
+}
+
+impl Tree {
+    /// `<html><body>` with an empty `<div id>` for each id the page's
+    /// `index.html` names: where the runtime mounts its pages.
+    pub fn new(ids: &[String]) -> Self {
+        let mut tree = Self {
+            nodes: Vec::new(),
+            free: Vec::new(),
+            by_runtime: HashMap::new(),
+            listening: HashSet::new(),
+            root: 0,
+            title: None,
+        };
+        tree.root = tree.make("html", "");
+        let body = tree.make("body", "");
+        tree.append(tree.root, body);
+        for id in ids {
+            let div = tree.make("div", "");
+            tree.get_mut(div).attrs.push(("id".into(), id.clone()));
+            tree.append(body, div);
+        }
+        tree
+    }
+
+    fn make(&mut self, tag: &str, text: &str) -> Id {
+        let node = Node { tag: tag.into(), text: text.into(), ..Default::default() };
+        match self.free.pop() {
+            Some(id) => {
+                self.nodes[id] = Some(node);
+                id
+            }
+            None => {
+                self.nodes.push(Some(node));
+                self.nodes.len() - 1
+            }
+        }
+    }
+
+    pub fn get(&self, id: Id) -> &Node {
+        self.nodes[id].as_ref().expect("a live node")
+    }
+
+    fn get_mut(&mut self, id: Id) -> &mut Node {
+        self.nodes[id].as_mut().expect("a live node")
+    }
+
+    pub fn body(&self) -> Id {
+        self.get(self.root).children[0]
+    }
+
+    fn by_id(&self, wanted: &str) -> Option<Id> {
+        let mut stack = vec![self.root];
+        while let Some(n) = stack.pop() {
+            if self.get(n).attr("id") == Some(wanted) {
+                return Some(n);
+            }
+            stack.extend(self.get(n).children.iter().copied());
+        }
+        None
+    }
+
+    fn detach(&mut self, child: Id) {
+        if let Some(parent) = self.get_mut(child).parent.take() {
+            self.get_mut(parent).children.retain(|&c| c != child);
+        }
+    }
+
+    fn append(&mut self, parent: Id, child: Id) {
+        self.detach(child);
+        self.get_mut(child).parent = Some(parent);
+        self.get_mut(parent).children.push(child);
+    }
+
+    fn insert_before(&mut self, parent: Id, child: Id, before: Id) {
+        self.detach(child);
+        self.get_mut(child).parent = Some(parent);
+        let kids = &mut self.get_mut(parent).children;
+        let at = kids.iter().position(|&c| c == before).unwrap_or(kids.len());
+        kids.insert(at, child);
+    }
+
+    /// A node and everything under it, gone for good.
+    fn drop_subtree(&mut self, id: Id) {
+        self.detach(id);
+        let mut stack = vec![id];
+        while let Some(n) = stack.pop() {
+            let node = self.nodes[n].take().expect("a live node");
+            self.by_runtime.retain(|_, v| *v != n);
+            self.listening.retain(|(r, _)| *r != node.runtime || node.runtime == 0);
+            stack.extend(node.children);
+            self.free.push(n);
+        }
+    }
+
+    fn node(&self, op: &Json, at: usize) -> Result<Id, String> {
+        let runtime = op.get(at).and_then(Json::as_u64).ok_or("no node id")?;
+        self.by_runtime.get(&runtime).copied().ok_or_else(|| format!("unknown node {runtime}"))
+    }
+
+    fn bind(&mut self, runtime: u64, id: Id) {
+        self.get_mut(id).runtime = runtime;
+        self.by_runtime.insert(runtime, id);
+    }
+
+    /// The node the runtime calls `runtime`.
+    pub fn of_runtime(&self, runtime: u64) -> Option<Id> {
+        self.by_runtime.get(&runtime).copied()
+    }
+
+    /// Apply the runtime's commands; returns how many changed the tree.
+    pub fn apply(&mut self, ops: &[Json]) -> usize {
+        let mut changed = 0;
+        for op in ops {
+            match self.apply_one(op) {
+                Ok(true) => changed += 1,
+                Ok(false) => {}
+                Err(why) => eprintln!("rustx-view: {why}: {op}"),
+            }
+        }
+        changed
+    }
+
+    fn apply_one(&mut self, op: &Json) -> Result<bool, String> {
+        let verb = op.get(0).and_then(Json::as_str).ok_or("not a command")?;
+        let runtime = op.get(1).and_then(Json::as_u64).unwrap_or(0);
+        let text = |at: usize| match op.get(at) {
+            Some(Json::String(s)) => s.clone(),
+            Some(Json::Null) | None => String::new(),
+            Some(other) => other.to_string(),
+        };
+        match verb {
+            "el" => {
+                let id = self.make(&text(2).to_ascii_lowercase(), "");
+                self.bind(runtime, id);
+            }
+            "tx" => {
+                let id = self.make("", &text(2));
+                self.bind(runtime, id);
+            }
+            "by" => {
+                let id = self.by_id(&text(2)).ok_or_else(|| format!("no element #{}", text(2)))?;
+                self.bind(runtime, id);
+            }
+            "st" | "td" => {
+                let id = self.node(op, 1)?;
+                if self.get(id).is_text() {
+                    self.get_mut(id).text = text(2);
+                } else {
+                    for c in self.get(id).children.clone() {
+                        self.drop_subtree(c);
+                    }
+                    let t = self.make("", &text(2));
+                    self.append(id, t);
+                }
+                if self.get(id).tag == "title" {
+                    self.title = Some(text(2));
+                }
+            }
+            "sa" | "sp" => {
+                let id = self.node(op, 1)?;
+                let (name, value) = (text(2), op.get(3));
+                let attrs = &mut self.get_mut(id).attrs;
+                attrs.retain(|(n, _)| *n != name);
+                match value {
+                    Some(Json::Bool(false)) | Some(Json::Null) => {}
+                    Some(Json::Bool(true)) => attrs.push((name, String::new())),
+                    _ => attrs.push((name, text(3))),
+                }
+            }
+            "ra" => {
+                let id = self.node(op, 1)?;
+                let name = text(2);
+                self.get_mut(id).attrs.retain(|(n, _)| *n != name);
+            }
+            "ap" => {
+                let (parent, child) = (self.node(op, 1)?, self.node(op, 2)?);
+                self.append(parent, child);
+            }
+            "ib" => {
+                let (parent, child) = (self.node(op, 1)?, self.node(op, 2)?);
+                match op.get(3).and_then(Json::as_u64).and_then(|b| self.by_runtime.get(&b).copied()) {
+                    Some(before) => self.insert_before(parent, child, before),
+                    None => self.append(parent, child),
+                }
+            }
+            "rm" => {
+                let Ok(id) = self.node(op, 1) else { return Ok(false) };
+                self.drop_subtree(id);
+            }
+            "dt" => {
+                let Ok(id) = self.node(op, 1) else { return Ok(false) };
+                self.detach(id);
+            }
+            "on" => {
+                self.listening.insert((runtime, text(2)));
+                return Ok(false);
+            }
+            // npm components need a JavaScript engine: this one has none.
+            "fm" | "fu" => {
+                eprintln!("rustx-view: an npm component was mounted, and this engine runs no JavaScript (build with the `js` feature and the Blitz engine)");
+                return Ok(false);
+            }
+            other => return Err(format!("unknown command `{other}`")),
+        }
+        Ok(true)
+    }
+
+    /// The nearest node at or above `id` that listens for `event`.
+    pub fn listener(&self, mut id: Id, event: &str) -> Option<(Id, u64)> {
+        loop {
+            let node = self.get(id);
+            if node.runtime != 0 && self.listening.contains(&(node.runtime, event.to_string())) {
+                return Some((id, node.runtime));
+            }
+            id = node.parent?;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn commands_build_and_change_the_tree() {
+        let mut t = Tree::new(&["app".into()]);
+        t.apply(&[
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "button"]),
+            json!(["tx", 3, "0"]),
+            json!(["ap", 2, 3]),
+            json!(["ap", 1, 2]),
+            json!(["sa", 2, "style", "color:red"]),
+            json!(["on", 2, "click"]),
+            json!(["st", 3, "1"]),
+        ]);
+        let button = t.of_runtime(2).unwrap();
+        assert_eq!(t.get(button).attr("style"), Some("color:red"));
+        assert_eq!(t.get(t.of_runtime(3).unwrap()).text, "1");
+        assert_eq!(t.listener(t.of_runtime(3).unwrap(), "click"), Some((button, 2)));
+        t.apply(&[json!(["rm", 2])]);
+        assert!(t.of_runtime(3).is_none());
+        assert!(t.get(t.of_runtime(1).unwrap()).children.is_empty());
+    }
+}
