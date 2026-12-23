@@ -171,23 +171,22 @@ at that point. See [awaiting a value](/docs/async/awaiting-a-value).
 let mut filter = String::from("rust");
 
 fn Page() -> Element {
-    let wanted = filter.clone();                          // read before: fine
-    let repos = api::search(wanted).await.unwrap_or_default();
-    // let again = filter.clone();                        // a read after: refused
+    let wanted = filter.clone();                                  // before: fine
+    let repos = api::search(wanted).await.unwrap_or_default();    // the chain runs in the future
+    // api::search(…).await.into_iter().filter(|r| r.contains(filter.as_str()))
+    //                                    ^ refused: `filter` is read after an `.await`
+    let shown = repos.iter().filter(|r| r.contains(filter.as_str())).count();  // once bound: fine
 
-    return <p>{repos.len()} repositories</p>;
+    return <div>
+        <input value={filter.clone()} onInput={move |event| filter = event.value} />
+        <p>{shown} of {repos.len()} repositories</p>
+    </div>;
 }
 ```
 
 <Mermaid chart={`
-flowchart TB
-  subgraph Cell["in the component, on the window thread"]
-    R1["let wanted = filter.clone()"]
-  end
-  subgraph Fut["after the .await, in the future"]
-    A1["repos: the answer,<br/>used to draw"]
-    A2["filter.clone()<br/>refused: no cell here"]
-  end
-  R1 --> AW([".await"]) --> A1
-  AW -.-> A2
-`} caption="Before the .await you are in the component; after it, what the page needs was copied in beforehand." />
+flowchart LR
+  R1["let wanted = filter.clone()<br/>window thread: a cell"] --> AW([".await"])
+  AW --> CH[".unwrap_or_default()…<br/>the chain, in the future:<br/>no cell, a page read is refused"]
+  CH --> B["let repos = …<br/>bound: back in the component,<br/>filter can be read again"]
+`} caption="Only the rest of the awaited expression leaves with the future; the next statement is drawn on the window thread." />
