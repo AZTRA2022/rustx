@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.1
+
+### Changed
+
+- **The first build runs `npm install`** when the application declares libraries in `package.json` and has no `node_modules` (a project `rustx new` just made, a fresh clone). It stopped and asked for it before.
+- **A window paints at its screen's rate**, read when it opens (30 to 240 Hz), instead of 60 at most: a 120 or 144 Hz screen shows a 120 fps camera or an animation at its rate.
+- **The camera keeps the rate asked**: on Linux, the format chosen is the first that gives the rate at the size asked (a webcam often gives 720p at 60 only in MJPEG). Measured: 59.6 to 60.2 pictures a second in a window from a 60 fps source.
+- **One `x11rb` in a build** (0.14, winit's), not two: `rustx-os` moves to 0.14, `rustx-view` takes the `rustx-softbuffer` fork, which is 0.4.9.
+
+### Added
+
+- Documentation: *Pictures, video and sound* (what to write for each kind of media) and *Data used everywhere* (an application's context, as React does with `useContext`, a store or TanStack Query).
+
 ## 0.7.0
 
 ### Changed
