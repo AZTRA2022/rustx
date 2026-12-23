@@ -4,6 +4,7 @@ import { mdxComponents } from "@/mdx-components"
 import { IconArrowLeft, IconArrowRight } from "@tabler/icons-react"
 import { findNeighbour } from "fumadocs-core/page-tree"
 
+import { withVersion } from "@/lib/rustx-version"
 import { source } from "@/lib/source"
 import { absoluteUrl } from "@/lib/utils"
 import { DocsCopyPage } from "@/components/docs-copy-page"
@@ -64,7 +65,8 @@ export default async function Page(props: {
   const doc = page.data
   const MDX = doc.body
   const neighbours = findNeighbour(source.pageTree, page.url)
-  const raw = await page.data.getText("raw")
+  // The Markdown a reader copies says the version, not the token.
+  const raw = withVersion(await page.data.getText("raw"))
 
   return (
     <div

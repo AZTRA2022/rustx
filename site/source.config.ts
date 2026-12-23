@@ -8,9 +8,31 @@ import rehypePrettyCode from "rehype-pretty-code"
 import { z } from "zod"
 
 import { transformers } from "@/lib/highlight-code"
+import { withVersion } from "@/lib/rustx-version"
+
+type MdNode = { type: string; value?: unknown; children?: MdNode[] }
+
+/**
+ * `{{rustx_version}}` (and `{{rustx_minor}}`) in a docs page become the
+ * version of the root Cargo.toml, so no page writes it out. Only in code,
+ * fenced or inline: in MDX prose, braces open an expression.
+ */
+function remarkRustxVersion() {
+  const walk = (node: MdNode) => {
+    if (
+      (node.type === "code" || node.type === "inlineCode" || node.type === "text") &&
+      typeof node.value === "string"
+    ) {
+      node.value = withVersion(node.value)
+    }
+    node.children?.forEach(walk)
+  }
+  return (tree: MdNode) => walk(tree)
+}
 
 export default defineConfig({
   mdxOptions: {
+    remarkPlugins: (plugins) => [...plugins, remarkRustxVersion],
     rehypePlugins: (plugins) => {
       plugins.shift()
       plugins.push([

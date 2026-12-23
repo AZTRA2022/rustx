@@ -6,6 +6,7 @@ import {
   PageHeaderDescription,
   PageHeaderHeading,
 } from "@/components/page-header"
+import { RUSTX_VERSION } from "@/lib/rustx-version"
 
 export const metadata: Metadata = {
   title: "FAQ",
@@ -19,7 +20,7 @@ const ANSWERS: Answer[] = [
   {
     question: "Is it ready for production?",
     paragraphs: [
-      "Not yet without care. The workspace is at 0.5.3 and the API may still change. The native engine, now the default, is run in CI on Linux against every example application; nobody has run it on Windows or macOS. The webview engine is written and measured on Windows and run on Ubuntu and macOS runners.",
+      `Not yet without care. The workspace is at ${RUSTX_VERSION} and the API may still change. The native engine, now the default, is run in CI on Linux against every example application; nobody has run it on Windows or macOS. The webview engine is written and measured on Windows and run on Ubuntu and macOS runners.`,
       "rustx package produces a folder, a .zip, a manifest with a digest per file, and the platform's installer; the application installs, updates and uninstalls itself. Signing is written for Windows and macOS; macOS notarisation has never been run against Apple's service.",
       "What has been tested is a set of real applications, written from the outside against the framework's sources. What is still open is on the what's left page, kept current.",
     ],

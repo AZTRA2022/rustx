@@ -5,7 +5,7 @@ description: "What a version number promises before 1.0, how to move a project t
 
 ## What a version says
 
-The workspace is at `0.6.1`, in `[workspace.package]` of the repository's
+The workspace is at `{{rustx_version}}`, in `[workspace.package]` of the repository's
 `Cargo.toml`, in one place for all nine crates (and the eight `rustx-taffy`,
 `rustx-blitz-*`, `rustx-vello-cpu`... forks the native engine is drawn with,
 which keep their own upstream versions). A `0.x` version says that
@@ -24,7 +24,7 @@ on, and the editor tools.
 **The library.** Change the version in the project's `Cargo.toml`:
 
 ```toml
-rustx = { package = "rustx-app", version = "0.5" }
+rustx = { package = "rustx-app", version = "{{rustx_version}}" }
 ```
 
 Then build. `rustx new` writes this line; if the number in your project is

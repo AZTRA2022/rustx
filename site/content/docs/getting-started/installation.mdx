@@ -47,7 +47,7 @@ Ten files, and a window:
 
 ```text
 my-app/
-  Cargo.toml          rustx = { package = "rustx-app", version = "0.6" }
+  Cargo.toml          rustx = { package = "rustx-app", version = "{{rustx_version}}" }
   src/main.rs         the window, in four lines
   app/page.rsx        the `/` page
   assets/readme.md    a note: what this folder is for
@@ -74,7 +74,7 @@ all the code is written as `rustx::`:
 
 ```toml
 [dependencies]
-rustx = { package = "rustx-app", version = "0.6" }
+rustx = { package = "rustx-app", version = "{{rustx_version}}" }
 ```
 
 The whole `main.rs`:

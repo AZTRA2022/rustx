@@ -121,7 +121,7 @@ flowchart LR
 The dependency `rustx new` writes:
 
 ```toml
-rustx = { package = "rustx-app", version = "0.6", features = ["js"] }
+rustx = { package = "rustx-app", version = "{{rustx_version}}", features = ["js"] }
 ```
 
 `rustx build` also reads these fields of `[package]`, to stamp the `.exe`:

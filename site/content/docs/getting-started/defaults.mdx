@@ -110,7 +110,7 @@ The values and how to change them: [fonts](/docs/getting-started/fonts),
 
 | file | default content |
 |---|---|
-| `Cargo.toml` | `rustx = { package = "rustx-app", version = "0.<minor of rustx-cli>", features = ["js"] }`, edition 2024, version `0.1.0` |
+| `Cargo.toml` | `rustx = { package = "rustx-app", version = "<version of rustx-cli: {{rustx_version}}>", features = ["js"] }`, edition 2024, version `0.1.0` |
 | `src/main.rs` | `Config::new("<Name>").size(900, 640)`, and `windows_subsystem = "windows"` in release builds so Windows opens no console |
 | `app/page.rsx` | a counter: `let mut clicks = 0;`, dark background `#0b0b10`, text `#f4f4f5`, a violet button `#7f5af0`, `system-ui, sans-serif` |
 | `assets/tailwind.css` | Tailwind 4 with `tw-animate-css`, shadcn/ui's variables at base colour zinc on `:root` and `.dark`, `--radius: 0.625rem` |

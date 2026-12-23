@@ -52,19 +52,19 @@ removed (see [upgrading](/docs/tooling/upgrading)). See
 
 ```toml
 # the default: the native engine, pages in .rsx only
-rustx = { package = "rustx-app", version = "0.6" }
+rustx = { package = "rustx-app", version = "{{rustx_version}}" }
 
 # the native engine and npm components (what `rustx new` writes)
-rustx = { package = "rustx-app", version = "0.6", features = ["js"] }
+rustx = { package = "rustx-app", version = "{{rustx_version}}", features = ["js"] }
 
 # everything a page of npm components can ask for: js, WebGL, Web Audio
-rustx = { package = "rustx-app", version = "0.6", features = ["native"] }
+rustx = { package = "rustx-app", version = "{{rustx_version}}", features = ["native"] }
 
 # painting on several cores
-rustx = { package = "rustx-app", version = "0.6", features = ["parallel-paint"] }
+rustx = { package = "rustx-app", version = "{{rustx_version}}", features = ["parallel-paint"] }
 
 # the experimental engine alone
-rustx = { package = "rustx-app", version = "0.6", default-features = false, features = ["view"] }
+rustx = { package = "rustx-app", version = "{{rustx_version}}", default-features = false, features = ["view"] }
 ```
 
 ## `rustx-native`
@@ -91,8 +91,8 @@ itself, beside `rustx`:
 
 ```toml
 [dependencies]
-rustx = { package = "rustx-app", version = "0.5" }
-rustx-native = { version = "0.5", features = ["a11y"] }
+rustx = { package = "rustx-app", version = "{{rustx_version}}" }
+rustx-native = { version = "{{rustx_version}}", features = ["a11y"] }
 ```
 
 Blitz itself is compiled with `svg`, `woff`, `system-fonts`, `scrollbars` and

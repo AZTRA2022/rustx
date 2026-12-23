@@ -36,8 +36,8 @@ The extension is built from the clone into a `.vsix`, then installed:
 cd editors/vscode
 npm ci
 npm run package                    # esbuild, minified, into dist/
-npx @vscode/vsce package           # writes rustx-framework-extension-0.5.0.vsix
-code --install-extension rustx-framework-extension-0.5.0.vsix
+npx @vscode/vsce package           # writes rustx-framework-extension-{{rustx_version}}.vsix
+code --install-extension rustx-framework-extension-{{rustx_version}}.vsix
 ```
 
 Then open a project and a `.rsx` file. What you should see:

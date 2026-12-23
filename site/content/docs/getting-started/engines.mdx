@@ -48,7 +48,7 @@ The default feature of `rustx-app` is the native engine without JavaScript.
 ```toml
 # Cargo.toml, as `rustx new` writes it
 [dependencies]
-rustx = { package = "rustx-app", version = "0.6", features = ["js"] }
+rustx = { package = "rustx-app", version = "{{rustx_version}}", features = ["js"] }
 ```
 
 An application written only in `.rsx` can drop `features = ["js"]`. One with
@@ -58,11 +58,11 @@ npm components and no `js` is refused at compile time.
 
 | what you want | `Cargo.toml` |
 |---|---|
-| the native engine, `.rsx` pages only (default) | `rustx = { package = "rustx-app", version = "0.6" }` |
-| the native engine with QuickJS, WebGL and Web Audio, for npm components | `rustx = { package = "rustx-app", version = "0.6", features = ["native"] }` |
-| native, painting on every core but one | `rustx = { package = "rustx-app", version = "0.6", features = ["parallel-paint"] }` |
-| native, painted on the GPU (Vello on wgpu: Vulkan, Metal, DirectX 12) where there is one, on the processor otherwise; for large, animated or much-scrolled windows. A larger program (about +35 MB) and more memory at rest | `rustx = { package = "rustx-app", version = "0.6", features = ["gpu"] }` |
-| the experimental view engine alone | `rustx = { package = "rustx-app", version = "0.6", default-features = false, features = ["view"] }` |
+| the native engine, `.rsx` pages only (default) | `rustx = { package = "rustx-app", version = "{{rustx_version}}" }` |
+| the native engine with QuickJS, WebGL and Web Audio, for npm components | `rustx = { package = "rustx-app", version = "{{rustx_version}}", features = ["native"] }` |
+| native, painting on every core but one | `rustx = { package = "rustx-app", version = "{{rustx_version}}", features = ["parallel-paint"] }` |
+| native, painted on the GPU (Vello on wgpu: Vulkan, Metal, DirectX 12) where there is one, on the processor otherwise; for large, animated or much-scrolled windows. A larger program (about +35 MB) and more memory at rest | `rustx = { package = "rustx-app", version = "{{rustx_version}}", features = ["gpu"] }` |
+| the experimental view engine alone | `rustx = { package = "rustx-app", version = "{{rustx_version}}", default-features = false, features = ["view"] }` |
 
 The repository's own example applications declare the choice as features of
 their own, so one `cargo run` flag switches them:
@@ -325,7 +325,7 @@ Off by default. With the `gpu` feature, a native window is painted by Vello on
 wgpu (Vulkan, Metal, DirectX 12) when the machine has a hardware GPU:
 
 ```toml
-rustx = { package = "rustx-app", version = "0.6", features = ["gpu"] }
+rustx = { package = "rustx-app", version = "{{rustx_version}}", features = ["gpu"] }
 ```
 
 Without one (a virtual machine, a remote desktop, a GPU wgpu only reaches

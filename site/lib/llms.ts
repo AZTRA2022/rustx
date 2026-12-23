@@ -1,6 +1,7 @@
 import type { Node, Root } from "fumadocs-core/page-tree"
 
 import { siteConfig } from "@/lib/config"
+import { withVersion } from "@/lib/rustx-version"
 import { source } from "@/lib/source"
 
 type DocPage = NonNullable<ReturnType<typeof source.getPage>>
@@ -56,7 +57,7 @@ export function mdUrl(page: DocPage): string {
 
 export async function pageMarkdown(page: DocPage): Promise<string> {
   const raw = await page.data.getText("raw")
-  const body = plain(raw)
+  const body = plain(withVersion(raw))
     // A link to a docs page points at its Markdown twin.
     .replace(
       /\]\((\/docs(?:\/[^)\s#]*)?)(#[^)\s]*)?\)/g,

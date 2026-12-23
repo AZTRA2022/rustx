@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { siteConfig } from "@/lib/config";
 import { highlightCode } from "@/lib/highlight-code";
+import { RUSTX_VERSION } from "@/lib/rustx-version";
 import { CopyButton } from "@/components/copy-button";
 import {
   PageActions,
@@ -69,17 +70,17 @@ const ARGUMENTS = [
 const OS = [
   {
     os: "Linux",
-    version: "0.5.3",
+    version: RUSTX_VERSION,
     logo: linux_logo,
   },
   {
     os: "Windows",
-    version: "0.5.3",
+    version: RUSTX_VERSION,
     logo: windows_logo,
   },
   {
     os: "MacOS",
-    version: "0.5.3",
+    version: RUSTX_VERSION,
     logo: apple_logo,
   },
 ];
