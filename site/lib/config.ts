@@ -8,6 +8,7 @@ export const siteConfig = {
     // `NEXT_PUBLIC_REPO_URL` replaces this link when the repository exists.
     repository: process.env.NEXT_PUBLIC_REPO_URL ?? "https://crates.io/crates/rustx-app",
     crates: "https://crates.io/crates/rustx-app",
+    discord: "https://discord.gg/ZWRmJqKsKG",
   },
   navItems: [
     { href: "/", label: "Home" },

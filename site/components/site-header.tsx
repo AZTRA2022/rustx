@@ -7,6 +7,8 @@ import { MobileNav } from "@/components/mobile-nav"
 import { NoiseTexture } from "@/components/magicui/noise-texture"
 import { ModeSwitcher } from "@/components/mode-switcher"
 import { Separator } from "@/components/ui/separator"
+import { Button } from "@/components/ui/button"
+import { IconBrandDiscord } from "@tabler/icons-react"
 
 export function SiteHeader() {
   const pageTree = source.pageTree
@@ -32,6 +34,11 @@ export function SiteHeader() {
             </div>
             <Separator orientation="vertical" className="ml-2 hidden lg:block" />
             <GitHubLink />
+            <Button asChild variant="ghost" size="icon" className="size-8">
+              <a href={siteConfig.links.discord} target="_blank" rel="noreferrer" aria-label="rustx on Discord">
+                <IconBrandDiscord className="size-4" aria-hidden />
+              </a>
+            </Button>
             <Separator orientation="vertical" />
             <ModeSwitcher />
           </div>

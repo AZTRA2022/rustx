@@ -17,6 +17,7 @@ export async function SiteFooter() {
             {[
               ...siteConfig.navItems.filter((item) => item.href !== "/"),
               { href: "/llms.txt", label: "llms.txt" },
+              { href: siteConfig.links.discord, label: "Discord" },
             ].map((item) => (
               <Link
                 key={item.href}
