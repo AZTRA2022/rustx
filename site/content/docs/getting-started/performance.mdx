@@ -37,6 +37,14 @@ time leaves out what the graphics chip does.
 - **Idle.** rustx draws only when something changed: no timer runs while
   the window is still. GPUI refreshes every 16 ms.
 
+<Mermaid chart={`
+xychart-beta
+  title "Memory once shown (RSS, MB)"
+  x-axis ["rustx native-core", "rustx native", "GPUI 0.3"]
+  y-axis "MB" 0 --> 120
+  bar [26.9, 28.8, 116]
+`} caption="The same counter, same machine: resident memory after the window is shown." />
+
 ## Latency: from a click to the screen
 
 `RUSTX_LATENCY_LOG=1` prints, for each click, key or wheel turn, where its
@@ -88,6 +96,14 @@ Scrolling by copy needs a backdrop of one colour and moves of whole device
 pixels; otherwise the window paints as before. `RUSTX_SCROLL_COPY=0` turns it
 off. A colour-only restyle is repainted, not laid out again.
 
+<Mermaid chart={`
+xychart-beta
+  title "Per-frame cost, before and now (ms)"
+  x-axis ["scroll 40 px, before", "scroll 40 px, now", "spinner resolve, before", "spinner resolve, now"]
+  y-axis "ms" 0 --> 4.5
+  bar [2.21, 0.63, 4.07, 0.45]
+`} caption="Against a 16.6 ms frame budget at 60 Hz." />
+
 Not done, because it did not pay on this machine: caching scrolled or
 animated subtrees as layers (textures). Recording the scene is 1 to 2 ms a
 frame, of a 16.6 ms budget; the GPU path has no hardware adapter here to
@@ -107,7 +123,17 @@ button's centre, and both windows read 200 at the end.
 
 ## What was found on the way
 
-Comparing the two found three costs in rustx, fixed since:
+Comparing the two found three costs in rustx, fixed since. Each sat at a
+different step of the frame:
+
+<Mermaid chart={`
+flowchart LR
+  E["events, timers,<br/>page scripts"] --> S["style (Stylo)"] --> L["layout (Taffy)"] --> R["raster (Vello CPU)"] --> P["present"]
+  F2["removed nodes kept in the node table:<br/>every frame walked them"] -.-> E
+  F3["a tooltip's ~150 geometry reads<br/>each re-ran layout"] -.-> L
+  F1["glyph atlas: one 64 MiB page<br/>at the first glyph"] -.-> R
+`} caption="Where the three costs were." />
+
 
 - Vello CPU's glyph atlas allocated a 4096×4096 page (64 MiB) at the first
   glyph drawn: the counter then took 90 MB. Pages are now 1024² and added as

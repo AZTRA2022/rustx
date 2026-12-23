@@ -95,3 +95,19 @@ fn Counter() -> Element {
 `async fn Page()` is refused outright. A component is asked for the screen as it
 is **right now**: if it could wait, the frame would wait with it. Work that waits is
 written in an `async` block or in a component `.await` — see [async](/docs/async).
+
+```rust
+async fn Page() -> Element { … }   // refused: the refusal names what to write
+```
+
+```rust title="app/notes/page.rsx"
+fn Page() -> Element {
+    // the component returns at once; the frame after the read draws the text
+    let text = tokio::fs::read_to_string("notes.txt").await.ok();
+
+    return match text {
+        Some(text) => <pre>{text}</pre>,
+        None => <p>loading…</p>,
+    };
+}
+```

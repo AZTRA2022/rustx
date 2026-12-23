@@ -164,6 +164,25 @@ same props. The handlers on them receive their arguments as a library gives
 them. The page in [shadcn/ui](/docs/javascript-libraries/shadcn) shows an
 `Input` bound to state the same way.
 
+```rust
+// app/profile/page.rsx, after `npx shadcn add input button label`
+let mut name = String::new();
+let mut saved = false;
+
+fn Page() -> Element {
+    return <form className="grid gap-3 max-w-sm" onSubmit={move |_| saved = !name.is_empty()}>
+        <Label>Name</Label>
+        <Input placeholder="Ada Lovelace" value={name.clone()}
+               onInput={move |event| name = event.value} />
+        <Button>Save</Button>
+        {if saved { <p>Saved.</p> } else { <></> }}
+    </form>;
+}
+```
+
+The `<input>` written by `Input` gives the same `event.value` as a plain
+`<input>`: the handler does not change when the tag does.
+
 ## A form library in a React component
 
 A component of your own written in TypeScript can use any library. React Hook

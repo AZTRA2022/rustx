@@ -79,6 +79,17 @@ Two folders appear in `target/`, and you do not need to read either to work:
 that is where esbuild and Tailwind know how to resolve `node_modules`. Both
 are output, not sources: the project's `.gitignore` ignores them.
 
+<Mermaid chart={`
+flowchart LR
+  A["app/counter/page.rsx"] -->|"rustx-compiler"| B["target/rustx-pages/…/page.rs<br/>+ position map"]
+  B -->|"rustc"| X[["the executable"]]
+  PJ["package.json<br/>components/"] -->|"esbuild"| J[".rustx/ bundle"]
+  TW["assets/tailwind.css"] -->|"Tailwind CLI"| C[".rustx/ sheet"]
+  J --> X
+  C --> X
+  X -->|"rustx dev copies"| D["target/rustx-dev/"]
+`} caption="Sources on the left, output on the right; the position map is what lets an error point at the .rsx line." />
+
 ## The package name
 
 The package is called `rustx-app` on crates.io, because `rustx` is

@@ -197,3 +197,27 @@ React's events, in their spelling: `onClick`, `onDoubleClick`,
 
 `onDoubleClick` becomes `dblclick` for the DOM; the others are the name
 without its `on`, in lowercase.
+
+```rust title="app/events/page.rsx"
+let mut log = String::from("nothing yet");
+
+fn Page() -> Element {
+    return <div tabindex="0" style={{ padding: "24px", border: "1px solid var(--rx-border)" }}
+        onMouseEnter={move |_| log = "pointer in".into()}
+        onMouseLeave={move |_| log = "pointer out".into()}
+        onDoubleClick={move |_| log = "double click".into()}
+        onContextMenu={move |_| log = "right click".into()}
+        onWheel={move |_| log = "wheel".into()}
+        onKeyDown={move |event| {
+            log = format!("key {}{}", if event.control { "Ctrl+" } else { "" }, event.key);
+        }}>
+        {log.clone()}
+    </div>;
+}
+```
+
+Hover, double-click, right-click, turn the wheel or press `Ctrl+S` in the box,
+and the text names what happened. Each name is the
+[DOM event](https://developer.mozilla.org/en-US/docs/Web/API/Element#events)
+of the same name; React's list is in its
+[event reference](https://react.dev/reference/react-dom/components/common#common-props).

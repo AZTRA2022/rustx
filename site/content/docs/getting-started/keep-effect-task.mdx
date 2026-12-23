@@ -106,6 +106,25 @@ An `effect` is where to **write** a state in reaction to a change: a
 component that computes its screen does not write it at the same time,
 and the compiler says so with these three words when one forgets.
 
+<Mermaid chart={`
+sequenceDiagram
+  participant F as frames
+  participant C as Panel()
+  F->>C: render 1 (first)
+  Note over C: keep(…) evaluates its expression<br/>effect(filter) runs: first value<br/>task(…) starts its thread
+  F->>C: render 2, filter unchanged
+  Note over C: keep hands back the same value<br/>effect skipped (PartialEq: equal)<br/>task still running, not restarted
+  F->>C: render 3, filter changed
+  Note over C: effect runs again
+  F->>C: the component leaves the tree
+  Note over C: the kept value is dropped<br/>the task's alive.get() turns false
+`} caption="Over the life of one instance: keep once, effect on change, task until it leaves." />
+
+The same pair in React is `useMemo` / `useRef` and `useEffect`: see
+[`useEffect`](https://react.dev/reference/react/useEffect). The difference is
+that `effect` watches one value you name, not a dependency array you keep in
+sync by hand.
+
 ## `task`
 
 `task(WORK)` starts a thread whose token is a cell of the component:

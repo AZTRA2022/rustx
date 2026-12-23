@@ -53,6 +53,30 @@ list, is caught or not depending on one file.
 The loop carries on in both cases: the process does not exit. See
 [loading and errors](/docs/the-router/loading-and-errors).
 
+```rust title="app/error.rsx"
+fn Error(why: String) -> Element {
+    return <main style={{ padding: "40px" }}>
+        <h1>Something went wrong</h1>
+        <pre>{why}</pre>
+        <button onClick={move |_| rustx::router::navigate("/")}>Back to the start</button>
+    </main>;
+}
+```
+
+```rust title="app/broken/page.rsx"
+let mut rows = vec![1, 2, 3];
+
+fn Page() -> Element {
+    // Index 5 does not exist: this panics while drawing.
+    let fifth = rows[5];
+    return <p>{fifth}</p>;
+}
+```
+
+Opening `/broken` shows *Something went wrong* with Rust's message under it
+(`index out of bounds: the len is 3 but the index is 5`); the layouts around
+the page are still drawn.
+
 `error.rsx` is optional on purpose. A caught panic becomes a screen, and a
 screen makes a bug easy to miss. Add one at the root of `app/` for a release,
 and leave it out while you develop if you want the terminal to be the first
@@ -71,6 +95,21 @@ Rust's own message, with the file and line, is printed before it. The window
 stays. **`error.rsx` is not involved**: it covers the drawing of the page, not
 its handlers. If the user needs to hear about a failure, the handler has to
 catch it itself, as in the first example.
+
+```rust
+<button onClick={move |_| {
+    // panics, is printed, and the window stays: nothing on screen changes
+    let n: u32 = "twelve".parse().unwrap();
+}}>Crash the handler</button>
+
+<button onClick={move |_| {
+    // the same failure, told to the user
+    problem = match "twelve".parse::<u32>() {
+        Ok(_) => String::new(),
+        Err(why) => format!("not a number: {why}"),
+    };
+}}>Tell the user</button>
+```
 
 ## A panic in a task
 
@@ -111,12 +150,48 @@ receives a thrown exception reading `internal error in '<name>'`. Return
 `Err(NativeError::new("…"))` to give the page a message of your own. See
 [the Rust bridge](/docs/javascript-libraries/rust-bridge).
 
+```rust
+register_native("parse_port", |arguments| {
+    let Some(Value::String(text)) = arguments.first() else {
+        return Err(NativeError::new("parse_port takes a string"));  // thrown with this text
+    };
+    let port: u16 = text.parse().map_err(|_| NativeError::new("not a port"))?;
+    Ok(Value::Number(port as f64))
+});
+```
+
+In the page's JavaScript, `parse_port("http")` throws `Error: not a port`,
+which a `try … catch` reads like any other.
+
 ## A freeze is not a panic
 
 A component that loops without end does not panic. After five seconds the
 watchdog prints which component has been drawing for how long. Nothing can
 interrupt it. Move that work into a task. See
 [where your code runs](/docs/getting-started/where-code-runs).
+
+```rust title="app/primes/page.rsx"
+let mut found = 0u64;
+
+fn Page() -> Element {
+    // Frozen: `while is_prime_search_running() { … }` here would never let the
+    // frame end. The same work on a thread posts its progress instead.
+    task(move |alive| {
+        let mut n = 2u64;
+        while alive.get() && n < 200_000 {
+            if (2..n).take_while(|d| d * d <= n).all(|d| n % d != 0) {
+                let count = n;
+                if alive.post(move || found = count).is_err() {
+                    break;
+                }
+            }
+            n += 1;
+        }
+    });
+
+    return <p>{"largest prime so far: "}{found}</p>;
+}
+```
 
 ## What is not caught
 
@@ -129,6 +204,15 @@ interrupt it. Move that work into a task. See
 - **A panic that aborts**, such as a double panic or `panic = "abort"` in your
   `Cargo.toml`, ends the process. The engine catches unwinding panics only.
 
+```toml
+# Cargo.toml: with this, every panic above ends the application instead
+[profile.release]
+panic = "abort"
+```
+
+See [`panic!` and unwinding in the Rust book](https://doc.rust-lang.org/book/ch09-01-unrecoverable-errors-with-panic.html)
+and [`Result`](https://doc.rust-lang.org/book/ch09-02-recoverable-errors-with-result.html).
+
 ## Summary
 
 | | | the user sees |
@@ -137,3 +221,17 @@ interrupt it. Move that work into a task. See
 | page draws and panics | `error.rsx` if present | its screen, or nothing new |
 | handler panics | contained by the engine | nothing. The terminal has the message |
 | task panics | contained by the engine | nothing. The terminal has the message |
+
+<Mermaid chart={`
+flowchart TD
+  F["something fails"] --> X{"expected?"}
+  X -->|"yes: a Result"| D["match it, keep it in state,<br/>draw a message"]
+  X -->|"no: a panic"| W{"where?"}
+  W -->|"while drawing a page"| E{"an error.rsx above?"}
+  E -->|"yes"| ES["its screen, layouts stay"]
+  E -->|"no"| FB["printed at the frame boundary"]
+  W -->|"in a handler"| H["printed, window stays"]
+  W -->|"in a task"| T["printed, the task ends silently"]
+  W -->|"in a native"| N["thrown in the page:<br/>internal error in 'name'"]
+  W -->|"in main, or an abort"| P["the process ends"]
+`} caption="Only error.rsx turns a panic into something the user sees; everything else is for you to draw." />
