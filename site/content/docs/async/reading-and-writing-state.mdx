@@ -41,6 +41,43 @@ write of a component that has already left.
 What follows from this, stated once: *a future that writes and then reads sees the
 old value until the frame that applies the write.*
 
+<Mermaid chart={`
+sequenceDiagram
+  participant B as async block (runtime thread)
+  participant V as page value: count = 4
+  participant Q as frame queue
+  participant F as window thread
+  B->>V: read count
+  V-->>B: 4 (direct, where it is)
+  B->>Q: count = 5 (posted, not applied)
+  B->>V: read count again
+  V-->>B: still 4
+  F->>Q: start of the next frame: drain
+  Q->>V: count = 5, the page is marked
+  F->>F: one render
+  B->>V: read count
+  V-->>B: 5
+`} caption="A read goes straight to the value; a write waits in the queue for the next frame." />
+
+If the block needs the value it has just written, it keeps its own copy:
+
+```rust
+let mut done = 0;
+
+fn Page() -> Element {
+    async move {
+        let mut mine = 0;            // the block's own count
+        for _ in 0..3 {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            mine += 1;
+            done = mine;             // posted; mine is already up to date
+        }
+    };
+
+    return <p>{done} of 3</p>;
+}
+```
+
 ## The three consequences
 
 - **a thousand writes in an `async` loop make one render**, because they dirty
@@ -54,6 +91,34 @@ old value until the frame that applies the write.*
   like a `let mut` written from a handler. The promotion rule
   does not change.
 
+The first one, in a page you can run:
+
+```rust title="app/burst/page.rsx"
+let mut written = 0;
+
+fn Page() -> Element {
+    async move {
+        let mut n = 0;
+        for _ in 0..1000 {
+            n += 1;
+            written = n;    // a thousand writes, posted in a row
+        }
+    };
+
+    return <p>{written} writes</p>;
+}
+```
+
+<Mermaid chart={`
+flowchart LR
+  W1["written = 1"] --> Q[("frame queue")]
+  W2["written = 2"] --> Q
+  W3["…"] --> Q
+  W4["written = 1000"] --> Q
+  Q -->|"drained at the start of the frame"| D["written is marked once"]
+  D --> R["one render: 1000 writes"]
+`} caption="The page draws 0 writes, then 1000 writes: nothing in between, no debounce to tune." />
+
 ## Two limits
 
 The value must be `Send + Sync` — this is what being read from another
@@ -64,6 +129,7 @@ And it must be a **page** value, declared at the top of the file. A
 refused in a block, and the refusal says where to declare it:
 
 ```rust
+let mut query = String::new();            // the page: readable from the block
 let mut results = Vec::<String>::new();   // the page: readable from the block
 
 fn Reload() -> Element {
@@ -100,3 +166,28 @@ In a `let … .await` written in the body of a component, what follows the
 `.await` leaves with the future, and runs next to the window. Reading a value
 of the page there is refused, for the same reason: there is no cell to read
 at that point. See [awaiting a value](/docs/async/awaiting-a-value).
+
+```rust title="app/repos/page.rsx"
+let mut filter = String::from("rust");
+
+fn Page() -> Element {
+    let wanted = filter.clone();                          // read before: fine
+    let repos = api::search(wanted).await.unwrap_or_default();
+    // let again = filter.clone();                        // a read after: refused
+
+    return <p>{repos.len()} repositories</p>;
+}
+```
+
+<Mermaid chart={`
+flowchart TB
+  subgraph Cell["in the component, on the window thread"]
+    R1["let wanted = filter.clone()"]
+  end
+  subgraph Fut["after the .await, in the future"]
+    A1["repos: the answer,<br/>used to draw"]
+    A2["filter.clone()<br/>refused: no cell here"]
+  end
+  R1 --> AW([".await"]) --> A1
+  AW -.-> A2
+`} caption="Before the .await you are in the component; after it, what the page needs was copied in beforehand." />

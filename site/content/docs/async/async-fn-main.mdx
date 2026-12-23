@@ -31,6 +31,36 @@ on the runtime. There is nothing else to know: no `#[tokio::main]` to write alon
   [a single instance](/docs/the-system/a-single-instance);
 - any check that must decide whether the application opens.
 
+```rust title="src/main.rs"
+use rustx::{App, Config};
+
+#[rustx::main]
+async fn main() -> Result<(), rustx::Error> {
+    // a check that decides whether the window opens at all
+    if tokio::fs::metadata("library").await.is_err() {
+        eprintln!("no library folder here: nothing to open");
+        return Ok(());
+    }
+
+    // a setting read before the size is chosen
+    let wide = tokio::fs::read_to_string("library/layout")
+        .await
+        .map(|text| text.trim() == "wide")
+        .unwrap_or(false);
+
+    let app = App::new(
+        Config::new("Library")
+            .size(if wide { 1280 } else { 900 }, 640)
+            .on_context_created(|| eprintln!("the page is about to be drawn")),
+    )?;
+
+    app.run()
+}
+```
+
+Started outside a folder that holds `library/`, the program prints its line and
+exits with status 0: no window ever appears.
+
 ## What does not belong there
 
 Opening a window. `window::open` can only be called from a page: the request
@@ -48,3 +78,20 @@ rustx::on_context_created(|| {
 
 It holds the message loop until the last window is closed. What must run for the
 life of the application runs in an `async` block of a page, or in a thread — not after `run()`.
+
+<Mermaid chart={`
+sequenceDiagram
+  participant M as async fn main
+  participant R as tokio runtime
+  participant A as App
+  participant P as app/page.rsx
+  M->>R: the attribute runs the body here
+  M->>M: read settings (.await)
+  M->>A: App::new(Config)
+  M->>A: app.run()
+  A->>P: open the window, draw the first page
+  Note over A,P: message loop: clicks, frames,<br/>async blocks of the pages
+  P->>A: last window closed
+  A-->>M: run() gives back its Result
+  Note over M: a line after run() runs<br/>with no window left to show it
+`} caption="Startup can wait; after run(), the window is already gone." />

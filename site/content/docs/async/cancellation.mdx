@@ -17,6 +17,19 @@ thing to know:
 
 Nothing to clean up by hand, and nothing to cancel by name.
 
+<Mermaid chart={`
+stateDiagram-v2
+  [*] --> Drawn: the component appears,<br/>task(…) starts the work
+  Drawn --> Drawn: frames, posts applied
+  Drawn --> Released: route changed, list shortened,<br/>condition false
+  state Released {
+    direction LR
+    Future: async block: dropped at its .await
+    Thread: thread: alive.get() is false,<br/>post gives Err(Cancelled)
+  }
+  Released --> [*]
+`} caption="The token is a cell of the component: when the cell goes, the work stops." />
+
 ```rust
 fn Preview(id: String) -> Element {
     // Leaving this screen is enough: the future is dropped in the middle of its
@@ -88,3 +101,29 @@ goes away: a thread sees `Err(PostError::WindowClosed)`, and a future is
 abandoned along with the process. What must survive is written when it
 changes, and not at the moment of leaving — see
 [closing](/docs/the-window/closing).
+
+<Mermaid chart={`
+sequenceDiagram
+  participant U as User
+  participant W as Window thread
+  participant T as Worker thread
+  participant R as tokio runtime
+  U->>W: closes the last window
+  W->>W: the message loop stops
+  T->>W: alive.post(…)
+  W-->>T: Err(PostError::WindowClosed): leave the loop
+  Note over R: a pending .await never resumes:<br/>the process ends around it
+`} caption="Nothing runs after the last window: save when the value changes, not on the way out." />
+
+Saving as it changes, in practice: the handler that changes the value writes it.
+
+```rust title="app/draft/page.rsx"
+let mut draft = rustx::data::read_text("draft.txt").ok().flatten().unwrap_or_default();
+
+fn Page() -> Element {
+    return <textarea value={draft.clone()} onInput={move |event| {
+        draft = event.value;
+        let _ = rustx::data::write_text("draft.txt", &draft);
+    }} />;
+}
+```

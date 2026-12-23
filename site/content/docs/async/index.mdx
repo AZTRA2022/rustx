@@ -30,6 +30,20 @@ Nothing goes around it. The compiler sees an `async` block that is a
 runtime. In JSX you do not wrap anything either, and the word `async`
 already said everything that a `task(…)` added.
 
+<Mermaid chart={`
+sequenceDiagram
+  participant F as Frame (window thread)
+  participant C as Panel()
+  participant R as tokio runtime
+  F->>C: draw
+  C->>R: async move { … } (a statement: handed over)
+  C-->>F: the list with 0 lines, at once
+  Note over R: load().await waits here,<br/>the window keeps drawing
+  R->>F: lines.push(answer) is posted
+  F->>C: next frame: the write is applied, draw again
+  C-->>F: the list with 1 lines
+`} caption="The component returns at once; the block runs next to it, and its write lands at the start of a later frame." />
+
 <Callout title="A block that is a value is left alone">
 `let held = async { … };` is a future that the component keeps, and what it does
 with it is its business. `task(async { … })` still works and means the same
@@ -70,7 +84,46 @@ Nothing here is a future of the framework. `reqwest`, `sqlx`, a `Future`
 from `std`, a timer, a library written this morning: if it awaits
 elsewhere, it awaits here.
 
+Here a child process from `tokio::process` and a plain `std` future, in the
+same block, with nothing in `Cargo.toml`:
+
+```rust title="app/about/page.rsx"
+let mut kernel = String::from("…");
+
+fn Page() -> Element {
+    async move {
+        // a future from std: ready at once
+        let label = std::future::ready("kernel").await;
+        // a future from tokio, through the facade
+        if let Ok(out) = tokio::process::Command::new("uname").arg("-r").output().await {
+            kernel = format!("{label}: {}", String::from_utf8_lossy(&out.stdout).trim());
+        }
+    };
+
+    return <p>{kernel.clone()}</p>;
+}
+```
+
+The window shows `…`, then `kernel: ` followed by what `uname -r` prints, a few
+milliseconds later. See the
+[Rust async book](https://rust-lang.github.io/async-book/) for what a future is,
+and [tokio's tutorial](https://tokio.rs/tokio/tutorial) for the runtime itself.
+
 ## The four things to know
+
+Which form to write depends on what the work does while it takes time:
+
+<Mermaid chart={`
+flowchart TD
+  Q{"What does the work do<br/>while it takes time?"}
+  Q -->|"waits: network, disk, timer"| W{"Does the component<br/>need its result to draw?"}
+  W -->|"yes, one value"| A["let x = work().await;<br/>in the body"]
+  W -->|"no, it writes state"| B["async move { … };<br/>a statement"]
+  Q -->|"computes: decode, scan, camera"| T["task(move |alive| { … })<br/>a real thread"]
+  A --> P1["awaiting a value"]
+  B --> P2["reading and writing state"]
+  T --> P3["worker threads"]
+`} caption="Waiting goes on the runtime, computing goes on a thread." />
 
 | | |
 |---|---|

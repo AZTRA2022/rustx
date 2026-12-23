@@ -42,6 +42,26 @@ signature.
 Both refusals are handled the same way: leave the loop. Nothing
 panics, and neither one is a fault.
 
+<Mermaid chart={`
+sequenceDiagram
+  participant T as task thread
+  participant Q as frame queue
+  participant F as window thread (owns the state)
+  loop while alive.get()
+    T->>T: let frame = stream.read()
+    T->>Q: alive.post(move || last = Some(frame))
+  end
+  F->>Q: start of frame: drain every job
+  Q->>F: last = Some(frame), the page is marked
+  F->>F: render once
+  Note over T,F: the component leaves: alive.get() is false,<br/>post answers Err(PostError::Cancelled)
+`} caption="The thread computes; only the window thread writes." />
+
+The same split exists in Rust's standard library as
+[`std::sync::mpsc`](https://doc.rust-lang.org/std/sync/mpsc/): the worker sends,
+the owner receives. Here the receiver is the frame, and what is sent is the
+write itself.
+
 ## Outside a component
 
 - `rustx::poster()` gives the same token, for code that is not in
@@ -67,11 +87,52 @@ A thread that posts at every camera frame does not trigger thirty renders a seco
 nothing: the work items are drained at the start of the frame, and the writes dirty
 the same value once. What costs is what the page draws, not the number of messages.
 
+```rust title="app/scan/page.rsx"
+let mut scanned = 0usize;
+
+fn Page() -> Element {
+    task(move |alive| {
+        for line in 1..=100_000usize {
+            // one post per line: a hundred thousand messages
+            if alive.post(move || scanned = line).is_err() {
+                return;
+            }
+        }
+    });
+
+    return <p>{scanned} lines scanned</p>;
+}
+```
+
+The paragraph jumps by thousands of lines from one frame to the next: each frame
+drains everything posted since the last one, and draws the number once.
+
 ## `task` also takes a future
 
 `task(async { … })` is the explicit form of the `async` block on the previous
 page, and means exactly the same thing. Both forms exist because both read well: one is
 short, the other has a name.
+
+```rust title="app/two-forms/page.rsx"
+let mut a = 0;
+let mut b = 0;
+
+fn Page() -> Element {
+    // the statement form
+    async move {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        a = 1;
+    };
+
+    // the named form: the same thing
+    task(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        b = 1;
+    });
+
+    return <p>{a} {b}</p>;
+}
+```
 
 ## From a handler
 
