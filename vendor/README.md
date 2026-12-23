@@ -8,6 +8,7 @@ published under their own names, with upstream's library names and versions:
 | taffy 0.16.1 | `rustx-taffy` | yes (below) |
 | blitz-dom 0.3.0-beta.7 | `rustx-blitz-dom` | yes (below) |
 | blitz-paint 0.3.0-beta.7 | `rustx-blitz-paint` | yes (below) |
+| softbuffer 0.4.8 | `rustx-softbuffer` | yes: `present_alpha(bool)` for see-through windows (see softbuffer/README.rustx.md) |
 | vello_cpu 0.5.0 | `rustx-vello-cpu` | yes (below) |
 | stylo_taffy, blitz-html, blitz-shell 0.3.0-beta.7 | `rustx-stylo-taffy`, `rustx-blitz-html`, `rustx-blitz-shell` | only their manifest: they depend on the forks above |
 | anyrender_vello_cpu 0.20.0 | `rustx-anyrender-vello-cpu` | only its manifest |

@@ -644,8 +644,8 @@ impl Config {
     ///
     /// Needs a compositor (on X11: Xfwm, KWin, Mutter, picom… with
     /// compositing on); without one the see-through parts are black.
-    /// shortcut: X11 only for now — softbuffer 0.4 presents Wayland and
-    /// macOS buffers without alpha, and Windows needs a layered window.
+    /// Verified on X11; Wayland (`Argb8888`), macOS (premultiplied
+    /// `CGImage`) and Windows (DWM) are built but untested on a machine.
     pub fn transparent(mut self) -> Self {
         self.plan.transparent = true;
         self
