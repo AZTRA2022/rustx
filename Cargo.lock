@@ -4109,6 +4109,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustx-ui"
+version = "0.6.1"
+
+[[package]]
 name = "rustx-vello-cpu"
 version = "0.5.0"
 dependencies = [
