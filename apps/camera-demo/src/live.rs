@@ -24,7 +24,13 @@ pub struct Live {
 
 impl Live {
     pub fn start() -> Live {
-        let request = Request::new(1280, 720).fps(30);
+        // 60 asked: a camera that cannot gives its fastest. `RUSTX_CAMERA_FPS`
+        // asks another rate.
+        let fps = std::env::var("RUSTX_CAMERA_FPS")
+            .ok()
+            .and_then(|f| f.parse().ok())
+            .unwrap_or(60);
+        let request = Request::new(1280, 720).fps(fps);
         let chosen = std::env::var("RUSTX_CAMERA").ok();
         let (camera, why) = match chosen.as_deref() {
             Some("test") => (camera::open(camera::TEST_PATTERN, request), None),

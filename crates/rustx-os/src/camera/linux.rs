@@ -91,6 +91,21 @@ const VIDIOC_DQBUF: c_ulong = ioc(READ | WRITE, 17, size_of::<Buffer>());
 const VIDIOC_STREAMON: c_ulong = ioc(WRITE, 18, size_of::<c_int>());
 const VIDIOC_STREAMOFF: c_ulong = ioc(WRITE, 19, size_of::<c_int>());
 const VIDIOC_S_PARM: c_ulong = ioc(READ | WRITE, 22, size_of::<StreamParm>());
+const VIDIOC_ENUM_FRAMEINTERVALS: c_ulong = ioc(READ | WRITE, 75, size_of::<FrmIvalEnum>());
+
+/// `v4l2_frmivalenum`: one frame interval a format offers at a size.
+#[repr(C)]
+struct FrmIvalEnum {
+    index: u32,
+    pixel_format: u32,
+    width: u32,
+    height: u32,
+    kind: u32,
+    /// Discrete: `[numerator, denominator]`; stepwise: min, max, step.
+    fractions: [u32; 6],
+    reserved: [u32; 2],
+}
+const FRMIVAL_TYPE_DISCRETE: u32 = 1;
 
 #[repr(C)]
 struct Capability {
@@ -283,12 +298,59 @@ fn formats(fd: c_int) -> Vec<u32> {
     found
 }
 
-/// Which of the formats offered to ask for, at this size.
-fn choose(offered: &[u32], request: Request) -> Option<u32> {
+/// The fastest rate `format` offers at `width`×`height`, if the driver says.
+fn fastest(fd: c_int, format: u32, width: u32, height: u32) -> Option<f32> {
+    let mut best: Option<f32> = None;
+    for index in 0..64 {
+        let mut e: FrmIvalEnum = zeroed();
+        e.index = index;
+        e.pixel_format = format;
+        e.width = width;
+        e.height = height;
+        if call(
+            fd,
+            VIDIOC_ENUM_FRAMEINTERVALS,
+            "VIDIOC_ENUM_FRAMEINTERVALS",
+            &mut e,
+        )
+        .is_err()
+        {
+            break;
+        }
+        // The shortest interval: a discrete one, or a range's minimum.
+        let [n, d, ..] = e.fractions;
+        if n > 0 {
+            let fps = d as f32 / n as f32;
+            best = Some(best.map_or(fps, |b| b.max(fps)));
+        }
+        if e.kind != FRMIVAL_TYPE_DISCRETE {
+            break;
+        }
+    }
+    best
+}
+
+/// Which of the formats offered to ask for, at this size. `rate` says the
+/// fastest a format goes at that size (`None`: the driver does not say).
+/// Raw pixels for small pictures and JPEG for large ones, as USB carries
+/// them; but a format that keeps the rate asked comes first: a webcam
+/// often gives 720p at 60 only in MJPEG, and YUYV at 10.
+fn choose(offered: &[u32], request: Request, rate: impl Fn(u32) -> Option<f32>) -> Option<u32> {
     let large = u64::from(request.width) * u64::from(request.height) > 640 * 480;
     let mjpeg = [MJPG, JPEG].into_iter().find(|f| offered.contains(f));
     let raw = [YUYV, RGB3].into_iter().find(|f| offered.contains(f));
-    if large { mjpeg.or(raw) } else { raw.or(mjpeg) }
+    let order: Vec<u32> = if large { [mjpeg, raw] } else { [raw, mjpeg] }
+        .into_iter()
+        .flatten()
+        .collect();
+    let keeps = |f: &u32| rate(*f).is_none_or(|fps| fps + 0.5 >= request.fps as f32);
+    order.iter().copied().find(keeps).or_else(|| {
+        // None keeps it: the one that comes closest.
+        order
+            .iter()
+            .copied()
+            .max_by(|a, b| rate(*a).unwrap_or(0.0).total_cmp(&rate(*b).unwrap_or(0.0)))
+    })
 }
 
 struct Mapped {
@@ -323,7 +385,10 @@ pub fn open(id: &str, request: Request) -> Result<Box<dyn Capture>, OsError> {
         )));
     }
     let offered = formats(fd);
-    let pixelformat = choose(&offered, request).ok_or_else(|| {
+    let pixelformat = choose(&offered, request, |f| {
+        fastest(fd, f, request.width, request.height)
+    })
+    .ok_or_else(|| {
         let names: Vec<String> = offered
             .iter()
             .map(|f| String::from_utf8_lossy(&f.to_le_bytes()).into_owned())
@@ -529,16 +594,49 @@ mod tests {
         assert_eq!(VIDIOC_DQBUF, 0xC058_5611);
         assert_eq!(VIDIOC_STREAMON, 0x4004_5612);
         assert_eq!(VIDIOC_S_PARM, 0xC0CC_5616);
+        assert_eq!(VIDIOC_ENUM_FRAMEINTERVALS, 0xC034_564B);
+    }
+
+    #[test]
+    fn a_format_that_keeps_the_rate_asked_comes_first() {
+        let both = [MJPG, YUYV];
+        // A webcam: 720p at 60 in MJPEG, 10 in YUYV; 480p at 30 in both.
+        let webcam = |f: u32| Some(if f == MJPG { 60.0 } else { 10.0 });
+        let small = Request::new(640, 480).fps(60);
+        assert_eq!(choose(&both, small, webcam), Some(MJPG));
+        assert_eq!(
+            choose(&both, Request::new(640, 480).fps(10), webcam),
+            Some(YUYV)
+        );
+        // Neither keeps it: the faster.
+        let slow = |f: u32| Some(if f == MJPG { 30.0 } else { 15.0 });
+        assert_eq!(
+            choose(&both, Request::new(640, 480).fps(60), slow),
+            Some(MJPG)
+        );
+        // 29.97 is 30.
+        let ntsc = |_| Some(29.97);
+        assert_eq!(
+            choose(&both, Request::new(640, 480).fps(30), ntsc),
+            Some(YUYV)
+        );
     }
 
     #[test]
     fn small_sizes_ask_for_yuyv_and_large_ones_for_mjpeg() {
         let both = [MJPG, YUYV];
-        assert_eq!(choose(&both, Request::new(640, 480)), Some(YUYV));
-        assert_eq!(choose(&both, Request::new(1280, 720)), Some(MJPG));
-        assert_eq!(choose(&[YUYV], Request::new(1920, 1080)), Some(YUYV));
-        assert_eq!(choose(&[MJPG], Request::new(320, 240)), Some(MJPG));
-        assert_eq!(choose(&[fourcc(b"GREY")], Request::default()), None);
+        let unknown = |_| None;
+        assert_eq!(choose(&both, Request::new(640, 480), unknown), Some(YUYV));
+        assert_eq!(choose(&both, Request::new(1280, 720), unknown), Some(MJPG));
+        assert_eq!(
+            choose(&[YUYV], Request::new(1920, 1080), unknown),
+            Some(YUYV)
+        );
+        assert_eq!(choose(&[MJPG], Request::new(320, 240), unknown), Some(MJPG));
+        assert_eq!(
+            choose(&[fourcc(b"GREY")], Request::default(), unknown),
+            None
+        );
         assert_eq!(fourcc(b"YUYV"), 0x5659_5559);
     }
 }
