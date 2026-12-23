@@ -56,13 +56,13 @@ pub fn download(
     use std::io::Write;
 
     let handle = std::fs::File::create(into).map_err(|error| {
-        OsError::Platform(format!("{} could not be written ({error})", into.display()))
+        OsError::Failed(format!("{} could not be written ({error})", into.display()))
     })?;
     let mut file = std::io::BufWriter::new(handle);
     let mut total = 0_u64;
     let answer = stream(url, agent, &mut |piece| {
         file.write_all(piece).map_err(|error| {
-            OsError::Platform(format!("{} could not be written ({error})", into.display()))
+            OsError::Failed(format!("{} could not be written ({error})", into.display()))
         })?;
         total += piece.len() as u64;
         progress(total);
@@ -76,7 +76,7 @@ pub fn download(
         return Err(why);
     }
     file.flush().map_err(|error| {
-        OsError::Platform(format!(
+        OsError::Failed(format!(
             "{} could not be finished ({error})",
             into.display()
         ))
@@ -155,7 +155,7 @@ fn stream_giving_up_after(
                 continue;
             }
             Err(error) => {
-                return Err(OsError::Platform(format!(
+                return Err(OsError::Failed(format!(
                     "`{client}` could not be run ({error})"
                 )));
             }
@@ -164,7 +164,7 @@ fn stream_giving_up_after(
         let mut body = child
             .stdout
             .take()
-            .ok_or_else(|| OsError::Platform(format!("`{client}` gave nothing to read from")))?;
+            .ok_or_else(|| OsError::Failed(format!("`{client}` gave nothing to read from")))?;
         let mut buffer = vec![0_u8; 64 * 1024];
         let mut read_error = None;
         loop {
@@ -177,7 +177,7 @@ fn stream_giving_up_after(
                     }
                 }
                 Err(error) => {
-                    read_error = Some(OsError::Platform(format!(
+                    read_error = Some(OsError::Failed(format!(
                         "the answer from {url} stopped early ({error})"
                     )));
                     break;
@@ -187,13 +187,13 @@ fn stream_giving_up_after(
 
         let finished = child
             .wait_with_output()
-            .map_err(|error| OsError::Platform(format!("`{client}` did not finish ({error})")))?;
+            .map_err(|error| OsError::Failed(format!("`{client}` did not finish ({error})")))?;
         if let Some(why) = read_error {
             return Err(why);
         }
         if !finished.status.success() {
             let said = String::from_utf8_lossy(&finished.stderr).trim().to_string();
-            return Err(OsError::Platform(format!(
+            return Err(OsError::Failed(format!(
                 "{url} was not fetched: {}",
                 if said.is_empty() {
                     match finished.status.code() {
@@ -217,7 +217,7 @@ fn stream_giving_up_after(
         return Ok(());
     }
 
-    Err(OsError::Platform(format!(
+    Err(OsError::Failed(format!(
         "neither {} is installed, and this platform's HTTP is one of them. Install \
          either, or do the request with an HTTP crate of your own and hand the bytes \
          to the updater.",
@@ -234,12 +234,12 @@ fn stream_giving_up_after(
 /// name rather than escaped.
 fn refuse_an_odd_url(url: &str) -> Result<(), OsError> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
-        return Err(OsError::Platform(format!(
+        return Err(OsError::Failed(format!(
             "`{url}` is not an http or https URL, and those are the two this fetches"
         )));
     }
     if url.contains('\n') || url.contains('\r') {
-        return Err(OsError::Platform(
+        return Err(OsError::Failed(
             "that URL holds a line break, which no URL does".to_string(),
         ));
     }

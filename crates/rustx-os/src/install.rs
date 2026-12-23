@@ -6,10 +6,10 @@
 //! |---|---|---|
 //! | Windows | `%LOCALAPPDATA%\Programs\<name>` | a Start menu shortcut and an "Apps & features" entry whose uninstall command is this binary with `--uninstall` |
 //! | macOS | `~/Applications/<name>.app` (the whole bundle) | the bundle itself |
-//! | Linux | `~/.local/share/<slug>/` | a `.desktop` entry, and a link in `~/.local/bin` |
+//! | Linux | `$XDG_DATA_HOME/<slug>/`, or `~/.local/share/<slug>/` | a `.desktop` entry beside it in `applications/`, and a link in `~/.local/bin` |
 //!
 //! Every path comes from the user's own folders (`LOCALAPPDATA`, `APPDATA`,
-//! `HOME`), so a test redirects them and touches nothing real.
+//! `HOME`, `XDG_DATA_HOME`), so a test redirects them and touches nothing real.
 
 use std::path::{Path, PathBuf};
 
@@ -65,7 +65,7 @@ fn display_name(name: &str) -> String {
 fn var(name: &str) -> Result<PathBuf, OsError> {
     std::env::var_os(name)
         .map(PathBuf::from)
-        .ok_or_else(|| OsError::Platform(format!("{name} is not set")))
+        .ok_or_else(|| OsError::Failed(format!("{name} is not set")))
 }
 
 /// The folder (Windows, Linux) or bundle (macOS) this application installs to.
@@ -79,7 +79,28 @@ pub fn destination(name: &str) -> Result<PathBuf, OsError> {
             .join("Applications")
             .join(format!("{}.app", display_name(name))))
     } else {
-        Ok(var("HOME")?.join(".local/share").join(slug(name)))
+        Ok(data_home()?.join(slug(name)))
+    }
+}
+
+/// Where a Linux user's applications keep their data: `$XDG_DATA_HOME`, or
+/// `~/.local/share` when it is not set. The install folder and the desktop
+/// entry both go there, as the generated `install.sh` already does.
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
+fn data_home() -> Result<PathBuf, OsError> {
+    data_home_of(std::env::var_os("XDG_DATA_HOME"), var("HOME"))
+}
+
+/// The XDG base directory rule: a value that is empty or relative is to be
+/// ignored, and the default used.
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
+fn data_home_of(
+    told: Option<std::ffi::OsString>,
+    home: Result<PathBuf, OsError>,
+) -> Result<PathBuf, OsError> {
+    match told.map(PathBuf::from) {
+        Some(path) if path.is_absolute() => Ok(path),
+        _ => Ok(home?.join(".local/share")),
     }
 }
 
@@ -137,6 +158,25 @@ const MARK: &str = if cfg!(target_os = "macos") {
     "rustx-install.txt"
 };
 
+/// Say in the install record that `version` is now what is installed, when
+/// the program in `program_dir` is an installed copy -- after an update
+/// from a release page replaced it in place. A program with no record
+/// beside it (a build in `target/`, a portable copy) is left alone: there
+/// is nothing installed to speak for. Whether the record was rewritten.
+pub fn record_version(program_dir: &Path, version: &str) -> bool {
+    // macOS: the program is in `<name>.app/Contents/MacOS/`, the record in
+    // `<name>.app/Contents/`.
+    let mark = if cfg!(target_os = "macos") {
+        match program_dir.parent() {
+            Some(contents) => contents.join("rustx-install.txt"),
+            None => return false,
+        }
+    } else {
+        program_dir.join(MARK)
+    };
+    mark.is_file() && std::fs::write(&mark, version).is_ok()
+}
+
 /// Copy a file, then check the copy by size and digest: a half-copied binary
 /// registered with the system is worse than a failed install.
 pub fn copy_verified(from: &Path, to: &Path) -> Result<(), OsError> {
@@ -186,7 +226,7 @@ pub fn install(app: &App, progress: &mut dyn FnMut(u8)) -> Result<PathBuf, OsErr
             .binary
             .ancestors()
             .find(|path| path.extension().is_some_and(|e| e == "app"))
-            .ok_or_else(|| OsError::Platform("this binary is not inside an .app bundle".into()))?;
+            .ok_or_else(|| OsError::Failed("this binary is not inside an .app bundle".into()))?;
         let _ = std::fs::remove_dir_all(&place);
         copy_tree(bundle, &place)?;
     } else {
@@ -286,7 +326,7 @@ fn register(_: &App, _: &Path, _: &Path) -> Result<(), OsError> {
 fn register(app: &App, place: &Path, target: &Path) -> Result<(), OsError> {
     let home = var("HOME")?;
     let slug = slug(&app.name);
-    let applications = home.join(".local/share/applications");
+    let applications = data_home()?.join("applications");
     std::fs::create_dir_all(&applications).map_err(|e| file(e, "the applications folder"))?;
     // The icon is copied beside the binary so the entry never names a temp folder.
     let icon = app
@@ -355,12 +395,9 @@ fn unregister(name: &str) {
             .status();
     }
     #[cfg(all(unix, not(target_os = "macos")))]
-    if let Ok(home) = var("HOME") {
+    if let (Ok(home), Ok(data)) = (var("HOME"), data_home()) {
         let slug = slug(name);
-        let _ = std::fs::remove_file(
-            home.join(".local/share/applications")
-                .join(format!("{slug}.desktop")),
-        );
+        let _ = std::fs::remove_file(data.join("applications").join(format!("{slug}.desktop")));
         let _ = std::fs::remove_file(home.join(".local/bin").join(&slug));
     }
     let _ = name;
@@ -390,6 +427,48 @@ fn delete_when_this_ends(_: &Path) -> Result<(), OsError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn xdg_data_home_is_where_it_installs_when_it_is_set_and_absolute() {
+        let home = || Ok(PathBuf::from("/home/someone"));
+        assert_eq!(
+            data_home_of(Some("/data/xdg".into()), home()).unwrap(),
+            PathBuf::from("/data/xdg")
+        );
+        for ignored in [None, Some("".into()), Some("relative/dir".into())] {
+            assert_eq!(
+                data_home_of(ignored, home()).unwrap(),
+                PathBuf::from("/home/someone/.local/share")
+            );
+        }
+        // Set, it does not need HOME at all.
+        assert!(data_home_of(Some("/x".into()), Err(OsError::Failed("no".into()))).is_ok());
+    }
+
+    /// After an update from a release page, the record of an installed copy
+    /// says the new version; a program with no record beside it gets none.
+    #[test]
+    fn an_update_rewrites_the_install_record_and_only_an_existing_one() {
+        let root = std::env::temp_dir().join(format!("rustx-record-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let program_dir = if cfg!(target_os = "macos") {
+            root.join("App.app/Contents/MacOS")
+        } else {
+            root.clone()
+        };
+        std::fs::create_dir_all(&program_dir).unwrap();
+        let mark = if cfg!(target_os = "macos") {
+            root.join("App.app/Contents/rustx-install.txt")
+        } else {
+            root.join(MARK)
+        };
+        assert!(!record_version(&program_dir, "0.2.0"));
+        assert!(!mark.exists(), "a record was made where there was none");
+        std::fs::write(&mark, "0.1.0").unwrap();
+        assert!(record_version(&program_dir, "0.2.0"));
+        assert_eq!(std::fs::read_to_string(&mark).unwrap(), "0.2.0");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn a_binary_under_opt_or_usr_was_installed_by_a_package() {

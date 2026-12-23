@@ -103,7 +103,7 @@ fn agent(app: &str) -> String {
 /// to guess at.
 pub fn latest(repository: &str, app: &str) -> Result<Option<Release>, OsError> {
     if repository.split('/').count() != 2 || repository.contains(' ') {
-        return Err(OsError::Platform(format!(
+        return Err(OsError::Failed(format!(
             "`{repository}` is not a repository. It is written `owner/name`, the way \
              the address bar writes it"
         )));
@@ -123,7 +123,7 @@ pub fn latest(repository: &str, app: &str) -> Result<Option<Release>, OsError> {
 /// proxy's HTML page is not "you have the latest version".
 fn release_of_answer(text: &str) -> Result<Option<Release>, OsError> {
     if string_field(text, "tag_name").is_none() {
-        return Err(OsError::Platform(
+        return Err(OsError::Failed(
             "the release page answered with something that is not a release".to_string(),
         ));
     }
@@ -143,7 +143,7 @@ pub fn fetch(
 ) -> Result<PathBuf, OsError> {
     let into = crate::data::cache(app)?.join("updates");
     std::fs::create_dir_all(&into).map_err(|error| {
-        OsError::Platform(format!("{} could not be made ({error})", into.display()))
+        OsError::Failed(format!("{} could not be made ({error})", into.display()))
     })?;
     let path = into.join(&release.asset);
     let expected = release.size;
@@ -155,7 +155,7 @@ pub fn fetch(
 
     if release.size > 0 && seen != release.size {
         let _ = std::fs::remove_file(&path);
-        return Err(OsError::Platform(format!(
+        return Err(OsError::Failed(format!(
             "the download stopped early: {seen} bytes of {}",
             release.size
         )));
@@ -173,12 +173,12 @@ pub fn fetch(
     };
     if let Some(expected) = &expected {
         let bytes = std::fs::read(&path).map_err(|error| {
-            OsError::Platform(format!("{} could not be read ({error})", path.display()))
+            OsError::Failed(format!("{} could not be read ({error})", path.display()))
         })?;
         let got = crate::digest::sha256_hex(&bytes);
         if !got.eq_ignore_ascii_case(expected) {
             let _ = std::fs::remove_file(&path);
-            return Err(OsError::Platform(format!(
+            return Err(OsError::Failed(format!(
                 "the download does not match the digest the release published \
                  (expected {expected}, got {got}). Nothing was installed"
             )));
@@ -227,7 +227,7 @@ pub fn stage(archive: &Path) -> Result<PathBuf, OsError> {
         let _ = std::fs::remove_dir_all(&into);
     }
     std::fs::create_dir_all(&into).map_err(|error| {
-        OsError::Platform(format!("{} could not be made ({error})", into.display()))
+        OsError::Failed(format!("{} could not be made ({error})", into.display()))
     })?;
     crate::unzip::into(archive, &into)?;
 
@@ -237,7 +237,7 @@ pub fn stage(archive: &Path) -> Result<PathBuf, OsError> {
     // what has to be moved is its contents.
     let mut entries: Vec<PathBuf> = std::fs::read_dir(&into)
         .map_err(|error| {
-            OsError::Platform(format!("{} could not be read ({error})", into.display()))
+            OsError::Failed(format!("{} could not be read ({error})", into.display()))
         })?
         .flatten()
         .map(|entry| entry.path())
@@ -273,14 +273,14 @@ pub fn apply(staged: &Path) -> Result<usize, OsError> {
         let to = into.join(relative);
         if let Some(parent) = to.parent() {
             std::fs::create_dir_all(parent).map_err(|error| {
-                OsError::Platform(format!("{} could not be made ({error})", parent.display()))
+                OsError::Failed(format!("{} could not be made ({error})", parent.display()))
             })?;
         }
         if to.exists() {
             let aside = aside(&to);
             let _ = std::fs::remove_file(&aside);
             std::fs::rename(&to, &aside).map_err(|error| {
-                OsError::Platform(format!(
+                OsError::Failed(format!(
                     "{} could not be moved out of the way ({error}). Is another copy of \
                      this application running?",
                     to.display()
@@ -288,7 +288,7 @@ pub fn apply(staged: &Path) -> Result<usize, OsError> {
             })?;
         }
         std::fs::rename(&from, &to).map_err(|error| {
-            OsError::Platform(format!(
+            OsError::Failed(format!(
                 "{} could not be put in place ({error})",
                 to.display()
             ))
@@ -340,14 +340,14 @@ pub fn restart() -> Result<(), OsError> {
     crate::refuse_when_headless("restart")?;
     let exe = std::env::current_exe()
         .map(unrenamed)
-        .map_err(|error| OsError::Platform(format!("this program's own path ({error})")))?;
+        .map_err(|error| OsError::Failed(format!("this program's own path ({error})")))?;
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     std::process::Command::new(&exe)
         .args(arguments)
         .current_dir(exe.parent().unwrap_or(Path::new(".")))
         .spawn()
         .map_err(|error| {
-            OsError::Platform(format!("{} could not be started ({error})", exe.display()))
+            OsError::Failed(format!("{} could not be started ({error})", exe.display()))
         })?;
     Ok(())
 }
@@ -387,14 +387,16 @@ pub fn from_github(
         return Ok(Outcome::UpToDate);
     }
     let archive = fetch(&release, app, progress)?;
-    install_archive(&archive)?;
+    install_archive(&archive, &release.version)?;
     Ok(Outcome::Installed(release))
 }
 
 /// [`stage`] then [`apply`], and the downloaded archive deleted either way.
 /// An archive that does not unpack leaves neither itself nor a half-unpacked
-/// `.rustx-update` folder behind.
-fn install_archive(archive: &Path) -> Result<(), OsError> {
+/// `.rustx-update` folder behind. An installed copy's record is then told
+/// the new version, so that the install pages do not offer to replace it
+/// with itself.
+fn install_archive(archive: &Path, version: &str) -> Result<(), OsError> {
     let staged = stage(archive);
     let _ = std::fs::remove_file(archive);
     let staged = match staged {
@@ -407,16 +409,19 @@ fn install_archive(archive: &Path) -> Result<(), OsError> {
         }
     };
     apply(&staged)?;
+    if let Ok(beside) = beside_the_program() {
+        crate::install::record_version(&beside, version);
+    }
     Ok(())
 }
 
 /// The directory the running program is in.
 fn beside_the_program() -> Result<PathBuf, OsError> {
     let exe = std::env::current_exe()
-        .map_err(|error| OsError::Platform(format!("this program's own path ({error})")))?;
+        .map_err(|error| OsError::Failed(format!("this program's own path ({error})")))?;
     exe.parent()
         .map(Path::to_path_buf)
-        .ok_or_else(|| OsError::Platform("this program is not in a directory".to_string()))
+        .ok_or_else(|| OsError::Failed("this program is not in a directory".to_string()))
 }
 
 /// The path the program was started from, before [`apply`] renamed it.
@@ -540,19 +545,8 @@ fn release_in(text: &str) -> Option<Release> {
     } else {
         &["linux"]
     };
-    let chosen = archives
-        .iter()
-        .find(|(name, ..)| {
-            let lowered = name.to_ascii_lowercase();
-            platform.iter().any(|word| lowered.contains(word))
-        })
-        .or_else(|| {
-            // One archive and no platform in its name: a project that
-            // publishes for one system. More than one, none of which
-            // names this system, is not something to guess at.
-            (archives.len() == 1).then(|| &archives[0])
-        })?;
-
+    let names: Vec<&str> = archives.iter().map(|(name, ..)| name.as_str()).collect();
+    let chosen = &archives[choose(&names, platform, std::env::consts::ARCH)?];
     // Two places a release says what the archive should hash to: a
     // `<archive>.sha256` asset beside it, which is the convention, and
     // a line of the notes, which is where a project that writes it by
@@ -576,6 +570,60 @@ fn release_in(text: &str) -> Option<Release> {
         sha256: chosen.3.clone().or_else(|| sha256_in(&notes, &chosen.0)),
         digest_url,
     })
+}
+
+/// Which archive is for this machine: its system, then its processor.
+///
+/// An archive that names this system is a candidate; one archive alone,
+/// naming no system, is a candidate too, which is what a project that
+/// publishes for one system has. Among the candidates, the one that
+/// names this processor (`x86_64`, `amd64`, `x64`; `aarch64`, `arm64`)
+/// wins, an archive that names none is taken next -- the names
+/// `rustx package` wrote before it wrote the processor -- and an archive
+/// built for another processor is never taken: an arm64 machine handed
+/// an x86_64 binary has been handed something that does not start.
+fn choose(names: &[&str], platform: &[&str], arch: &str) -> Option<usize> {
+    let lowered: Vec<String> = names.iter().map(|name| name.to_ascii_lowercase()).collect();
+    let mut candidates: Vec<usize> = (0..names.len())
+        .filter(|&at| platform.iter().any(|word| lowered[at].contains(word)))
+        .collect();
+    if candidates.is_empty() && names.len() == 1 {
+        candidates.push(0);
+    }
+    let ours = canonical_arch(arch);
+    candidates
+        .iter()
+        .copied()
+        .find(|&at| arch_named(&lowered[at]) == Some(ours))
+        .or_else(|| {
+            candidates
+                .iter()
+                .copied()
+                .find(|&at| arch_named(&lowered[at]).is_none())
+        })
+}
+
+/// The processor an archive's name says it is for, by the names release
+/// pages use for it, as `std::env::consts::ARCH` writes it.
+fn arch_named(lowered: &str) -> Option<&'static str> {
+    const NAMES: &[(&str, &[&str])] = &[
+        ("aarch64", &["aarch64", "arm64"]),
+        ("x86_64", &["x86_64", "x86-64", "amd64", "x64"]),
+        ("x86", &["i686", "i586", "i386", "x86"]),
+        ("arm", &["armv7", "armhf", "armv6"]),
+        ("riscv64", &["riscv64"]),
+        ("powerpc64", &["ppc64"]),
+        ("s390x", &["s390x"]),
+        ("loongarch64", &["loongarch64"]),
+    ];
+    NAMES
+        .iter()
+        .find(|(_, words)| words.iter().any(|word| lowered.contains(word)))
+        .map(|(arch, _)| *arch)
+}
+
+fn canonical_arch(arch: &str) -> &'static str {
+    arch_named(&arch.to_ascii_lowercase()).unwrap_or("unknown")
 }
 
 /// A sixty-four-character hexadecimal word in the notes, on a line that
@@ -783,6 +831,38 @@ mod tests {
         assert!(release_in(answer).is_none());
     }
 
+    /// The archive that names this machine's processor, whatever name
+    /// the release page gave it; one for another processor is refused
+    /// even when it is the only one for this system.
+    #[test]
+    fn the_archive_for_this_processor_is_chosen_and_another_processors_refused() {
+        let linux: &[&str] = &["linux"];
+        let both = [
+            "mon-app-1.0.0-linux-x86_64.zip",
+            "mon-app-1.0.0-linux-aarch64.zip",
+            "mon-app-1.0.0-windows-x86_64.zip",
+        ];
+        assert_eq!(super::choose(&both, linux, "x86_64"), Some(0));
+        assert_eq!(super::choose(&both, linux, "aarch64"), Some(1));
+        let other_names = ["app-linux-arm64.zip", "app-linux-amd64.zip"];
+        assert_eq!(super::choose(&other_names, linux, "x86_64"), Some(1));
+        assert_eq!(super::choose(&other_names, linux, "aarch64"), Some(0));
+        // Only an x86_64 archive: an arm64 machine gets nothing, not it.
+        let only = ["mon-app-1.0.0-linux-x86_64.zip"];
+        assert_eq!(super::choose(&only, linux, "aarch64"), None);
+        assert_eq!(super::choose(&only, linux, "x86_64"), Some(0));
+        // The names written before the processor was: still taken, after
+        // the one that names this processor.
+        let old = ["mon-app-1.0.0-linux.zip"];
+        assert_eq!(super::choose(&old, linux, "aarch64"), Some(0));
+        let mixed = ["mon-app-1.0.0-linux.zip", "mon-app-1.0.0-linux-aarch64.zip"];
+        assert_eq!(super::choose(&mixed, linux, "aarch64"), Some(1));
+        assert_eq!(super::choose(&mixed, linux, "x86_64"), Some(0));
+        // One archive naming no system is kept, unless it names another processor.
+        assert_eq!(super::choose(&["mon-app.zip"], linux, "x86_64"), Some(0));
+        assert_eq!(super::choose(&["mon-app-arm64.zip"], linux, "x86_64"), None);
+    }
+
     /// The comparison a string would get wrong, which is the one that
     /// matters: ten is not less than nine.
     #[test]
@@ -861,7 +941,7 @@ mod tests {
         let archive =
             std::env::temp_dir().join(format!("rustx-update-bad-{}.zip", std::process::id()));
         std::fs::write(&archive, b"not a zip").expect("written");
-        assert!(install_archive(&archive).is_err());
+        assert!(install_archive(&archive, "9.9.9").is_err());
         assert!(!archive.exists(), "the archive was left");
         let staging = beside_the_program()
             .expect("a directory")

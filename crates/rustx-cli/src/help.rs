@@ -32,6 +32,9 @@ pub fn text() -> String {
          \x20                     the folder and no archive\n\
          \x20 rustx package --out <dir>\n\
          \x20                     somewhere other than `dist/`\n\
+         \x20 rustx package --publish\n\
+         \x20                     then the .zip and its .sha256 on the GitHub release\n\
+         \x20                     v<version>, with `gh` (GH_REPO, or the git remote)\n\
          \x20 rustx --version     the version of this command line\n\
          \x20 rustx --help        this\n\
          \n\

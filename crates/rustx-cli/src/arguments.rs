@@ -30,6 +30,7 @@ pub enum Command {
         debug: bool,
         archive: bool,
         out: Option<String>,
+        publish: bool,
     },
     Help,
     /// `rustx --version`: the one question every command line is asked
@@ -129,7 +130,7 @@ fn with_a_profile(command: &str, rest: &[&str], make: impl Fn(bool) -> Command) 
     make(release)
 }
 
-/// `rustx package [--debug] [--no-zip] [--out <dir>]`.
+/// `rustx package [--debug] [--no-zip] [--out <dir>] [--publish]`.
 ///
 /// `--release` is not a flag here, it is the default: a package is what
 /// ships, and nobody ships a debug build of a browser engine by
@@ -138,6 +139,7 @@ fn with_a_profile(command: &str, rest: &[&str], make: impl Fn(bool) -> Command) 
 fn a_package(rest: &[&str]) -> Command {
     let mut debug = false;
     let mut archive = true;
+    let mut publish = false;
     let mut out: Option<String> = None;
     let mut expecting_out = false;
 
@@ -164,6 +166,7 @@ fn a_package(rest: &[&str]) -> Command {
                 );
             }
             "--no-zip" => archive = false,
+            "--publish" => publish = true,
             "--out" => expecting_out = true,
             other => return Command::Misused(about("package", other)),
         }
@@ -175,10 +178,18 @@ fn a_package(rest: &[&str]) -> Command {
                 .to_string(),
         );
     }
+    if publish && !archive {
+        return Command::Misused(
+            "`rustx package --publish` publishes the .zip, and `--no-zip` says not to \
+             write one. Drop one of the two."
+                .to_string(),
+        );
+    }
     Command::Package {
         debug,
         archive,
         out,
+        publish,
     }
 }
 

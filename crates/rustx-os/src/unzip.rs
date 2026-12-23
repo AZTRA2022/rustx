@@ -20,13 +20,13 @@ use crate::error::OsError;
 /// Unpack `archive` into `into`, and say how many files were written.
 pub fn into(archive: &Path, into: &Path) -> Result<usize, OsError> {
     let bytes = std::fs::read(archive).map_err(|error| {
-        OsError::Platform(format!("{} could not be read ({error})", archive.display()))
+        OsError::Failed(format!("{} could not be read ({error})", archive.display()))
     })?;
     let entries = entries_of(&bytes)?;
     let mut written = 0;
     for entry in entries {
         let Some(relative) = safe(&entry.name) else {
-            return Err(OsError::Platform(format!(
+            return Err(OsError::Failed(format!(
                 "`{}` in that archive would be written outside {}, so nothing was \
                  unpacked",
                 entry.name,
@@ -39,7 +39,7 @@ pub fn into(archive: &Path, into: &Path) -> Result<usize, OsError> {
         let path = into.join(relative);
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|error| {
-                OsError::Platform(format!("{} could not be made ({error})", parent.display()))
+                OsError::Failed(format!("{} could not be made ({error})", parent.display()))
             })?;
         }
         let body = body_of(&bytes, &entry)?;
@@ -48,14 +48,14 @@ pub fn into(archive: &Path, into: &Path) -> Result<usize, OsError> {
         let mut crc = flate2::Crc::new();
         crc.update(&body);
         if crc.sum() != entry.crc {
-            return Err(OsError::Platform(format!(
+            return Err(OsError::Failed(format!(
                 "`{}` in that archive is damaged (its CRC does not match), so it was \
                  not unpacked",
                 entry.name
             )));
         }
         std::fs::write(&path, &body).map_err(|error| {
-            OsError::Platform(format!("{} could not be written ({error})", path.display()))
+            OsError::Failed(format!("{} could not be written ({error})", path.display()))
         })?;
         // The Unix mode the archive carries, or the program an update
         // unpacks is not runnable and the restart after it fails.
@@ -64,7 +64,7 @@ pub fn into(archive: &Path, into: &Path) -> Result<usize, OsError> {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode & 0o777))
                 .map_err(|error| {
-                    OsError::Platform(format!(
+                    OsError::Failed(format!(
                         "{} could not be made runnable ({error})",
                         path.display()
                     ))
@@ -78,7 +78,7 @@ pub fn into(archive: &Path, into: &Path) -> Result<usize, OsError> {
 /// The names inside an archive, without unpacking it.
 pub fn names(archive: &Path) -> Result<Vec<String>, OsError> {
     let bytes = std::fs::read(archive).map_err(|error| {
-        OsError::Platform(format!("{} could not be read ({error})", archive.display()))
+        OsError::Failed(format!("{} could not be read ({error})", archive.display()))
     })?;
     Ok(entries_of(&bytes)?
         .into_iter()
@@ -115,7 +115,7 @@ fn entries_of(bytes: &[u8]) -> Result<Vec<Entry>, OsError> {
                 .map(|back| from - back)
         })
         .ok_or_else(|| {
-            OsError::Platform(
+            OsError::Failed(
                 "that file is not a zip archive: it has no end-of-directory record".to_string(),
             )
         })?;
@@ -133,16 +133,16 @@ fn entries_of(bytes: &[u8]) -> Result<Vec<Entry>, OsError> {
     // record before it.
     if count == u16::MAX as u64 || start == u32::MAX as u64 {
         let locator = end.checked_sub(20).ok_or_else(|| {
-            OsError::Platform("that archive says it is zip64 and has no locator".to_string())
+            OsError::Failed("that archive says it is zip64 and has no locator".to_string())
         })?;
         if bytes[locator..locator + 4] != [0x50, 0x4b, 0x06, 0x07] {
-            return Err(OsError::Platform(
+            return Err(OsError::Failed(
                 "that archive says it is zip64 and its locator is not there".to_string(),
             ));
         }
         let record = u64::from_le_bytes(eight(bytes, locator + 8)?) as usize;
         if bytes.get(record..record + 4) != Some(&[0x50, 0x4b, 0x06, 0x06]) {
-            return Err(OsError::Platform(
+            return Err(OsError::Failed(
                 "that archive's zip64 directory is not where it says".to_string(),
             ));
         }
@@ -169,7 +169,7 @@ fn entries_of(bytes: &[u8]) -> Result<Vec<Entry>, OsError> {
         let name = String::from_utf8_lossy(
             bytes
                 .get(at + 46..at + 46 + name_length)
-                .ok_or_else(|| OsError::Platform("that archive ends mid-name".to_string()))?,
+                .ok_or_else(|| OsError::Failed("that archive ends mid-name".to_string()))?,
         )
         .to_string();
         found.push(Entry {
@@ -192,7 +192,7 @@ fn entries_of(bytes: &[u8]) -> Result<Vec<Entry>, OsError> {
 fn body_of(bytes: &[u8], entry: &Entry) -> Result<Vec<u8>, OsError> {
     let at = entry.at as usize;
     if bytes.get(at..at + 4) != Some(&[0x50, 0x4b, 0x03, 0x04]) {
-        return Err(OsError::Platform(format!(
+        return Err(OsError::Failed(format!(
             "`{}` is not where that archive's directory says it is",
             entry.name
         )));
@@ -203,7 +203,7 @@ fn body_of(bytes: &[u8], entry: &Entry) -> Result<Vec<u8>, OsError> {
     let body = bytes
         .get(from..from + entry.stored as usize)
         .ok_or_else(|| {
-            OsError::Platform(format!("`{}` is cut short in that archive", entry.name))
+            OsError::Failed(format!("`{}` is cut short in that archive", entry.name))
         })?;
 
     match entry.method {
@@ -213,14 +213,14 @@ fn body_of(bytes: &[u8], entry: &Entry) -> Result<Vec<u8>, OsError> {
             flate2::read::DeflateDecoder::new(body)
                 .read_to_end(&mut out)
                 .map_err(|error| {
-                    OsError::Platform(format!(
+                    OsError::Failed(format!(
                         "`{}` could not be decompressed ({error})",
                         entry.name
                     ))
                 })?;
             Ok(out)
         }
-        other => Err(OsError::Platform(format!(
+        other => Err(OsError::Failed(format!(
             "`{}` is compressed with method {other}, which this reads nothing of. \
              `rustx package` writes stored and deflated entries only",
             entry.name
@@ -255,14 +255,14 @@ fn four(bytes: &[u8], at: usize) -> Result<[u8; 4], OsError> {
     bytes
         .get(at..at + 4)
         .and_then(|piece| piece.try_into().ok())
-        .ok_or_else(|| OsError::Platform("that archive ends mid-record".to_string()))
+        .ok_or_else(|| OsError::Failed("that archive ends mid-record".to_string()))
 }
 
 fn eight(bytes: &[u8], at: usize) -> Result<[u8; 8], OsError> {
     bytes
         .get(at..at + 8)
         .and_then(|piece| piece.try_into().ok())
-        .ok_or_else(|| OsError::Platform("that archive ends mid-record".to_string()))
+        .ok_or_else(|| OsError::Failed("that archive ends mid-record".to_string()))
 }
 
 #[cfg(test)]

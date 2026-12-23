@@ -45,7 +45,8 @@ fn main() {
             debug,
             archive,
             out,
-        } => package(debug, archive, out),
+            publish,
+        } => package(debug, archive, out, publish),
         arguments::Command::Build { release } => make_it(release, false),
         arguments::Command::Run { release } => make_it(release, true),
         arguments::Command::Dev => {
@@ -114,7 +115,7 @@ fn make(name: &str) -> i32 {
 ///
 /// One path on stdout -- the folder, or the archive when there is one
 /// -- because a script reads it; everything a person needs on stderr.
-fn package(debug: bool, archive: bool, out: Option<String>) -> i32 {
+fn package(debug: bool, archive: bool, out: Option<String>, publish: bool) -> i32 {
     let here = match here() {
         Ok(here) => here,
         Err(why) => {
@@ -126,6 +127,7 @@ fn package(debug: bool, archive: bool, out: Option<String>) -> i32 {
         debug,
         archive,
         out: out.map(PathBuf::from),
+        publish,
     };
     match rustx_cli::package::run(&here, &options) {
         Ok(packaged) => {
@@ -134,6 +136,18 @@ fn package(debug: bool, archive: bool, out: Option<String>) -> i32 {
                 None => println!("{}", packaged.directory.display()),
             }
             eprint!("{}", rustx_cli::package::says_what_it_made(&packaged));
+            if let (true, Some(archive)) = (publish, &packaged.archive) {
+                let version = rustx_cli::build::read(&here)
+                    .map(|read| read.about.version)
+                    .unwrap_or_default();
+                match rustx_cli::package::publish(&version, archive) {
+                    Ok(said) => eprintln!("rustx: {said}"),
+                    Err(why) => {
+                        eprintln!("rustx: {why}");
+                        return 1;
+                    }
+                }
+            }
             0
         }
         Err(why) => {

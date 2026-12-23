@@ -2,9 +2,9 @@
 //!
 //! What this answers, said plainly, because the documentation used to
 //! say "not written" for all of it: a rustx application is not one
-//! file in spirit, but on the system webview it carries no engine: the
-//! `.exe` the linker makes draws its window with the webview the system
-//! already has, so the folder holds the binary and the application's own
+//! file in spirit, but it carries no engine beside it: rustx's native
+//! engine is linked into the `.exe`, which draws its own window, so the
+//! folder holds the binary and the application's own
 //! `assets/`, which the runtime looks for beside the executable before
 //! it looks anywhere else.
 //!
@@ -32,6 +32,9 @@ pub struct Options {
     pub out: Option<PathBuf>,
     /// Also write the `.zip`.
     pub archive: bool,
+    /// Then put the `.zip` and its `.sha256` on a GitHub release, with
+    /// `gh`: what `Config::updates` reads.
+    pub publish: bool,
 }
 
 impl Default for Options {
@@ -40,6 +43,7 @@ impl Default for Options {
             debug: false,
             out: None,
             archive: true,
+            publish: false,
         }
     }
 }
@@ -56,6 +60,9 @@ pub struct Packaged {
     pub signed: Option<Result<String, String>>,
     /// The installer, or the reason there is not one.
     pub installer: installer::Made,
+    /// Whether `--publish` was asked: the hint about publishing by hand is
+    /// then not printed.
+    pub published: bool,
 }
 
 /// The name of the manifest this writes, and the updater reads.
@@ -67,11 +74,11 @@ pub fn run(project: &Path, options: &Options) -> Result<Packaged, String> {
     let read = build::read(project)?;
     let exe = build::run(release, project)?;
 
-    let folder = format!(
-        "{}-{}-{}",
-        slug(&read.about.name),
-        read.about.version,
-        std::env::consts::OS
+    let folder = release_name(
+        &slug(&read.about.name),
+        &read.about.version,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
     );
     let into = options
         .out
@@ -169,6 +176,7 @@ pub fn run(project: &Path, options: &Options) -> Result<Packaged, String> {
     };
 
     Ok(Packaged {
+        published: options.publish,
         installer: made,
         directory: into,
         archive,
@@ -178,7 +186,7 @@ pub fn run(project: &Path, options: &Options) -> Result<Packaged, String> {
     })
 }
 
-/// The binary: the system's webview is the engine, so nothing else of the
+/// The binary: the native engine is linked into it, so nothing else of the
 /// build directory travels.
 fn gather_beside(exe: &Path, into: &mut Vec<(String, PathBuf)>) -> Result<(), String> {
     let name = exe
@@ -576,6 +584,88 @@ pub fn slug(name: &str) -> String {
     }
 }
 
+/// `<slug>-<version>-<os>-<arch>`: the folder, and the archive's name.
+/// The processor is in it because the updater picks the archive by name,
+/// and an arm64 machine handed the x86_64 one is handed a program that
+/// does not start.
+pub fn release_name(slug: &str, version: &str, os: &str, arch: &str) -> String {
+    format!("{slug}-{version}-{os}-{arch}")
+}
+
+/// The tag a release of `version` is published under.
+pub fn tag_of(version: &str) -> String {
+    format!("v{}", version.trim_start_matches(['v', 'V']))
+}
+
+/// The `gh` command that publishes an archive and its digest: `gh release
+/// create` for a tag that has no release yet, `gh release upload
+/// --clobber` to add this system's archive to one that exists (the
+/// archive of another system, published from another machine). The
+/// repository is `gh`'s own choice: `GH_REPO`, else the git remote of the
+/// directory it is run in.
+pub fn publish_arguments(version: &str, files: &[PathBuf], exists: bool) -> Vec<String> {
+    let tag = tag_of(version);
+    let mut arguments: Vec<String> = vec!["release".into()];
+    if exists {
+        arguments.extend(["upload".into(), tag]);
+        arguments.extend(files.iter().map(|file| file.display().to_string()));
+        arguments.push("--clobber".into());
+    } else {
+        arguments.extend(["create".into(), tag.clone()]);
+        arguments.extend(files.iter().map(|file| file.display().to_string()));
+        arguments.extend([
+            "--title".into(),
+            tag,
+            "--notes".into(),
+            format!("Version {}.", version.trim_start_matches(['v', 'V'])),
+        ]);
+    }
+    arguments
+}
+
+/// Publish the archive and its `.sha256` on the release of `version`, with
+/// `gh` (logged in with `gh auth login`). Says what it did, or what to type
+/// by hand when it could not.
+pub fn publish(version: &str, archive: &Path) -> Result<String, String> {
+    let mut digest = archive.as_os_str().to_os_string();
+    digest.push(".sha256");
+    let files = vec![archive.to_path_buf(), PathBuf::from(digest)];
+    let by_hand = format!("gh {}", publish_arguments(version, &files, false).iter()
+        .map(|word| if word.contains(' ') { format!("'{word}'") } else { word.clone() })
+        .collect::<Vec<_>>()
+        .join(" "));
+    let tag = tag_of(version);
+    let exists = match std::process::Command::new("gh")
+        .args(["release", "view", &tag])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+    {
+        Ok(status) => status.success(),
+        Err(error) => {
+            return Err(format!(
+                "`gh` could not be started ({error}): install the GitHub command line \
+                 (https://cli.github.com), `gh auth login`, then run again, or publish \
+                 by hand:\n  {by_hand}"
+            ));
+        }
+    };
+    let status = std::process::Command::new("gh")
+        .args(publish_arguments(version, &files, exists))
+        .status()
+        .map_err(|error| format!("`gh` could not be started ({error})"))?;
+    if !status.success() {
+        return Err(format!(
+            "`gh` did not publish the release ({status}). By hand:\n  {by_hand}"
+        ));
+    }
+    Ok(format!(
+        "{} {tag}: {} and its .sha256",
+        if exists { "added to the release" } else { "published the release" },
+        archive.file_name().unwrap_or_default().to_string_lossy()
+    ))
+}
+
 /// `<archive>.sha256`, in `sha256sum`'s format: the file the updater looks
 /// for beside the archive on a release page. Without it the download is
 /// checked against nothing but its size.
@@ -617,6 +707,12 @@ pub fn says_what_it_made(packaged: &Packaged) -> String {
             "rustx: {}.sha256 (publish it beside the .zip: the updater checks the download against it)\n",
             archive.display()
         ));
+        if !packaged.published {
+            said.push_str(
+                "rustx: to publish both: `rustx package --publish`, or \
+                 `gh release create v<version> <the .zip> <the .zip>.sha256`\n",
+            );
+        }
     }
     match &packaged.signed {
         Some(Ok(how)) => said.push_str(&format!("rustx: {how}\n")),
@@ -779,6 +875,45 @@ mod tests {
             )
         );
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    /// The processor is in the name, in the words the updater reads back.
+    #[test]
+    fn the_archive_name_says_the_system_and_the_processor() {
+        assert_eq!(
+            release_name("mon-app", "1.2.3", "linux", "aarch64"),
+            "mon-app-1.2.3-linux-aarch64"
+        );
+        assert_eq!(
+            release_name("mon-app", "1.2.3", std::env::consts::OS, std::env::consts::ARCH),
+            format!("mon-app-1.2.3-{}-{}", std::env::consts::OS, std::env::consts::ARCH)
+        );
+    }
+
+    /// `--publish` is one `gh` command: create the release with both files,
+    /// or add both to the release of that tag when it exists.
+    #[test]
+    fn publishing_creates_the_release_or_adds_to_it() {
+        let files = [
+            PathBuf::from("dist/a-1.0.0-linux-x86_64.zip"),
+            PathBuf::from("dist/a-1.0.0-linux-x86_64.zip.sha256"),
+        ];
+        assert_eq!(
+            publish_arguments("1.0.0", &files, false),
+            [
+                "release", "create", "v1.0.0",
+                "dist/a-1.0.0-linux-x86_64.zip", "dist/a-1.0.0-linux-x86_64.zip.sha256",
+                "--title", "v1.0.0", "--notes", "Version 1.0.0.",
+            ]
+        );
+        assert_eq!(
+            publish_arguments("v1.0.0", &files, true),
+            [
+                "release", "upload", "v1.0.0",
+                "dist/a-1.0.0-linux-x86_64.zip", "dist/a-1.0.0-linux-x86_64.zip.sha256",
+                "--clobber",
+            ]
+        );
     }
 
     #[test]

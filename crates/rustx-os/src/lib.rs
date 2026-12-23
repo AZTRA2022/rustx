@@ -152,7 +152,7 @@ mod macos_also_compiles;
 pub(crate) fn refuse_when_headless(what: &str) -> Result<(), error::OsError> {
     if std::env::var_os("RUSTX_HEADLESS").is_some() {
         eprintln!("rustx headless: would {what}");
-        return Err(error::OsError::Platform(format!(
+        return Err(error::OsError::Failed(format!(
             "not in a headless run: {what}"
         )));
     }

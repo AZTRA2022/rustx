@@ -356,7 +356,8 @@ fn package_builds_the_release_and_zips_it_without_being_asked() {
         Command::Package {
             debug: false,
             archive: true,
-            out: None
+            out: None,
+            publish: false
         }
     );
 }
@@ -368,7 +369,8 @@ fn package_takes_debug_no_zip_and_an_output_directory() {
         Command::Package {
             debug: true,
             archive: true,
-            out: None
+            out: None,
+            publish: false
         }
     );
     assert_eq!(
@@ -376,7 +378,8 @@ fn package_takes_debug_no_zip_and_an_output_directory() {
         Command::Package {
             debug: false,
             archive: false,
-            out: None
+            out: None,
+            publish: false
         }
     );
     assert_eq!(
@@ -384,9 +387,29 @@ fn package_takes_debug_no_zip_and_an_output_directory() {
         Command::Package {
             debug: false,
             archive: true,
-            out: Some("build/windows".to_string())
+            out: Some("build/windows".to_string()),
+            publish: false
         }
     );
+}
+
+/// `--publish` puts the archive on the release; with `--no-zip` there is
+/// nothing to publish, and that is said rather than done.
+#[test]
+fn package_publish_needs_the_archive() {
+    assert_eq!(
+        read("package --publish"),
+        Command::Package {
+            debug: false,
+            archive: true,
+            out: None,
+            publish: true
+        }
+    );
+    let Command::Misused(said) = read("package --publish --no-zip") else {
+        panic!("`--publish --no-zip` was accepted");
+    };
+    assert!(said.contains("--no-zip"), "got {said}");
 }
 
 /// `--release` is what every developer will type, because `cargo` and

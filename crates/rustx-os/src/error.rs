@@ -19,6 +19,11 @@ pub enum OsError {
     Platform(String),
     /// A file that could not be written, and why.
     File(String),
+    /// Something this crate did that did not work -- a download, an
+    /// archive, an install -- said whole: it is not the system refusing,
+    /// and saying "the system refused" in front of "the download does not
+    /// match its digest" sends the reader to the wrong place.
+    Failed(String),
 }
 
 impl std::fmt::Display for OsError {
@@ -41,9 +46,23 @@ impl std::fmt::Display for OsError {
                 std::env::consts::OS
             ),
             Self::Platform(said) => write!(out, "the system refused: {said}"),
-            Self::File(said) => write!(out, "{said}"),
+            Self::File(said) | Self::Failed(said) => write!(out, "{said}"),
         }
     }
 }
 
 impl std::error::Error for OsError {}
+
+#[cfg(test)]
+mod tests {
+    use super::OsError;
+
+    /// Only what the system itself refused says so.
+    #[test]
+    fn a_failure_of_ours_is_not_said_to_be_the_systems_refusal() {
+        let ours = OsError::Failed("the download stopped early".into());
+        assert_eq!(ours.to_string(), "the download stopped early");
+        let theirs = OsError::Platform("access denied".into());
+        assert_eq!(theirs.to_string(), "the system refused: access denied");
+    }
+}

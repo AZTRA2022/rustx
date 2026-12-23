@@ -16,6 +16,7 @@ fn an_app_installs_itself_registers_and_is_removed() {
         std::env::set_var("LOCALAPPDATA", &local);
         std::env::set_var("APPDATA", &roam);
         std::env::set_var("HOME", &home);
+        std::env::set_var("XDG_DATA_HOME", root.join("xdg"));
     }
 
     // A binary to copy: inside an .app on macOS, which is what gets installed there.
@@ -48,10 +49,16 @@ fn an_app_installs_itself_registers_and_is_removed() {
     // Linux: the desktop entry names an icon that was copied into the install folder.
     if cfg!(all(unix, not(target_os = "macos"))) {
         let entry = std::fs::read_to_string(
-            home.join(".local/share/applications/rustx-install-test.desktop"),
+            root.join("xdg/applications/rustx-install-test.desktop"),
         )
         .expect("the desktop entry");
         assert!(entry.contains("Icon="), "{entry}");
+        // XDG_DATA_HOME is where it installs, and HOME's default is untouched.
+        assert_eq!(
+            install::destination(&app.name).unwrap(),
+            root.join("xdg/rustx-install-test")
+        );
+        assert!(!home.join(".local/share").exists());
         assert!(
             install::destination(&app.name)
                 .unwrap()
