@@ -311,6 +311,9 @@ Measured on a 4-core Linux laptop, release build, `apps/camera-demo`
 | the same, before: `image_url_fit(640)` (PNG, base64, `data:` URL, decode) | 8–10 pictures a second |
 | headless `play 5000`, that phone, `rustx::frame` | 29.9 painted a second, 14.2 ms a frame (paint 14.0, style and layout 0.2) |
 | headless `play 5000`, test pattern 1280×720, `rustx::frame` | 30.0 painted a second, 13.9 ms a frame (paint 13.8, style and layout 0.05) |
+| **60 a second**: test pattern 1280×720 at 60, a real window on a 60 Hz screen | **59.6–60.2 pictures a second** |
+| headless `play 5000`, test pattern 1280×720 at 60, `rustx::frame` | 59.3 painted a second, 9.0 ms a frame median, 29 ms worst |
+| a phone over USB (IP Webcam, Android 10) | 30 at most: the camera gives an app 30, its 120 is for recording only |
 | headless `play 5000`, test pattern 640×480, `image_url()` | 11.4 painted a second, 89 ms a frame (84 ms decode, style and layout) |
 | `image_url()` 640×480 RGBA | 6–11 ms |
 | microphone (cpal → ALSA → PipeWire, 48 kHz stereo) | opened in 147 ms, first samples 57 ms later |
@@ -321,6 +324,12 @@ which caps a preview near 10 pictures a second whatever the camera does.
 With `rustx::frame` a picture is the camera's own pixels; what is left is
 the paint of the preview's box (the 1280×720 picture scaled into
 640×360, about 14 ms), well inside the 33 ms a 30 fps camera gives.
+
+A window paints as often as its screen refreshes, read when it opens: 60
+times a second on a 60 Hz screen, 144 on a 144 Hz one (from 30 to 240).
+A camera at 60 is asked for 60 (`Request::fps(60)`); on Linux the format
+that keeps that rate at the size asked is chosen (a webcam often gives
+720p at 60 only in MJPEG). A camera that cannot gives its fastest.
 
 `headless` reproduces these numbers without a window:
 `RUSTX_CAMERA=test RUSTX_MICROPHONE=none RUSTX_HEADLESS="wait 1000; play 5000" cargo run --release -p camera-demo`

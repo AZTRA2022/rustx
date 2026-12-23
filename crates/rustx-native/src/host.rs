@@ -183,7 +183,11 @@ fn place(window: &dyn Window, p: &Placement) {
         .or_else(|| window.primary_monitor())
         .and_then(|m| {
             let at = m.position().unwrap_or_default();
-            let size = m.current_video_mode()?.size();
+            let mode = m.current_video_mode()?;
+            if let Some(rate) = mode.refresh_rate_millihertz() {
+                SCREEN_FRAME.store(frame_for(rate.get()).as_micros() as u64, Ordering::Relaxed);
+            }
+            let size = mode.size();
             Some((
                 at.x as f64 / k,
                 at.y as f64 / k,
@@ -225,10 +229,24 @@ fn place(window: &dyn Window, p: &Placement) {
     window.set_visible(true);
 }
 
-/// The shortest time between two paints of one window: 60 a second. An
-/// animation asks for a redraw after every paint; without this, it would
-/// paint (and run a script frame) as fast as the processor allows.
+/// The shortest time between two paints of one window, when the screen's
+/// rate is not known: 60 a second. An animation asks for a redraw after
+/// every paint; without this, it would paint (and run a script frame) as
+/// fast as the processor allows.
 const FRAME: Duration = Duration::from_micros(16_600);
+
+/// The screen's own frame, in microseconds, set when the window opens: a
+/// 120 or 144 Hz screen gets as many paints (a camera, an animation).
+static SCREEN_FRAME: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(FRAME.as_micros() as u64);
+
+/// The gap between paints on a screen refreshed `millihertz` times a
+/// thousand seconds: a little under its period, as `FRAME` is under 60's,
+/// so a paint is never a refresh late. From 30 to 240 Hz.
+fn frame_for(millihertz: u32) -> Duration {
+    let period = 1_000_000_000.0 / millihertz.max(1) as f64;
+    Duration::from_micros((period * 0.996).clamp(4_150.0, 33_200.0) as u64)
+}
 
 /// The gap between two paints of an animation that has changed no pixel
 /// for `STILL_AFTER` frames: one on an element nobody sees (clipped, under
@@ -252,7 +270,7 @@ impl Shell {
         if !self.urgent && still >= STILL_AFTER {
             STILL_GAP
         } else {
-            FRAME
+            Duration::from_micros(SCREEN_FRAME.load(Ordering::Relaxed))
         }
     }
 
@@ -605,5 +623,15 @@ mod tests {
             STILL_GAP,
             true
         ));
+    }
+
+    #[test]
+    fn the_gap_between_paints_follows_the_screen() {
+        assert_eq!(frame_for(60_000), FRAME);
+        assert_eq!(frame_for(59_940).as_micros(), 16_616);
+        assert_eq!(frame_for(144_000).as_micros(), 6_916);
+        // Out of range: 240 at most, 30 at least.
+        assert_eq!(frame_for(500_000).as_micros(), 4_150);
+        assert_eq!(frame_for(1_000).as_micros(), 33_200);
     }
 }
