@@ -44,7 +44,8 @@ enum Leaf {
     Field { runs: Vec<Run>, multiline: bool },
     Svg,
     Check,
-    Image,
+    /// An image, with its size in pixels when it could be read.
+    Image(Option<(f32, f32)>),
 }
 
 /// The field being typed in, and where its caret is.
@@ -116,6 +117,61 @@ pub struct View {
     markers: Vec<parley::Layout<Ink>>,
     fixed: Vec<NodeId>,
     pub background: Color,
+    /// The caret's half of its blink.
+    pub caret_on: bool,
+    /// Where `<img src="/x.png">` is read from.
+    pub root_dir: std::path::PathBuf,
+    images: HashMap<String, Option<peniko::ImageData>>,
+    /// An open `<select>`'s list.
+    pub menu: Option<Menu>,
+}
+
+/// A `<select>`'s options, drawn over the page while it is open.
+pub struct Menu {
+    pub select: Id,
+    /// Each option's value and whether it is disabled.
+    pub options: Vec<(String, bool)>,
+    labels: Vec<parley::Layout<Ink>>,
+    pub rect: Rect,
+    pub row: f64,
+    pub hover: Option<usize>,
+    pub chosen: Option<usize>,
+    pub scroll: f64,
+}
+
+/// An image file's pixels, straight RGBA: PNG or JPEG.
+pub fn decode_image(bytes: &[u8]) -> Option<peniko::ImageData> {
+    let (width, height, rgba) = if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+        decoder.set_transformations(png::Transformations::normalize_to_color8());
+        let mut reader = decoder.read_info().ok()?;
+        let mut buf = vec![0; reader.output_buffer_size()?];
+        let info = reader.next_frame(&mut buf).ok()?;
+        buf.truncate(info.buffer_size());
+        let rgba: Vec<u8> = match info.color_type {
+            png::ColorType::Rgba => buf,
+            png::ColorType::Rgb => buf.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+            png::ColorType::GrayscaleAlpha => buf.chunks_exact(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+            png::ColorType::Grayscale => buf.iter().flat_map(|&g| [g, g, g, 255]).collect(),
+            png::ColorType::Indexed => return None,
+        };
+        (info.width, info.height, rgba)
+    } else if bytes.starts_with(&[0xFF, 0xD8]) {
+        let options = zune_core::options::DecoderOptions::default().jpeg_set_out_colorspace(zune_core::colorspace::ColorSpace::RGBA);
+        let mut decoder = zune_jpeg::JpegDecoder::new_with_options(zune_core::bytestream::ZCursor::new(bytes), options);
+        let rgba = decoder.decode().ok()?;
+        let (w, h) = decoder.dimensions()?;
+        (w as u32, h as u32, rgba)
+    } else {
+        return None;
+    };
+    (rgba.len() == (width * height * 4) as usize).then(|| peniko::ImageData {
+        data: peniko::Blob::from(rgba),
+        format: peniko::ImageFormat::Rgba8,
+        alpha_type: peniko::ImageAlphaType::Alpha,
+        width,
+        height,
+    })
 }
 
 impl Default for View {
@@ -189,7 +245,8 @@ pub fn focusable(tree: &Tree, id: Id) -> bool {
         "input" => n.attr("type") != Some("hidden"),
         "textarea" | "select" | "button" => true,
         "a" => n.attr("href").is_some() || n.attr("tabindex").is_some(),
-        _ => n.attr("tabindex").is_some_and(|t| t != "-1"),
+        // `tabindex="-1"` takes focus from a click or a script, not from Tab.
+        _ => n.attr("tabindex").is_some() || n.attr("contenteditable").is_some_and(|c| c != "false"),
     }
 }
 
@@ -275,7 +332,51 @@ impl View {
             markers: Vec::new(),
             fixed: Vec::new(),
             background: Color::WHITE,
+            caret_on: true,
+            root_dir: std::path::PathBuf::from("."),
+            images: HashMap::new(),
+            menu: None,
         }
+    }
+
+    /// The image `src` names, read and decoded once.
+    fn image(&mut self, src: &str) -> Option<&peniko::ImageData> {
+        if !self.images.contains_key(src) {
+            let path = src.strip_prefix("file://").unwrap_or(src);
+            let path = std::path::Path::new(path);
+            // shortcut: no `data:` URLs and no network images; add both when an app needs them.
+            let file = if path.is_absolute() && path.exists() { path.to_path_buf() } else { self.root_dir.join(src.trim_start_matches('/')) };
+            let decoded = std::fs::read(file).ok().and_then(|b| decode_image(&b));
+            self.images.insert(src.to_string(), decoded);
+        }
+        self.images.get(src).and_then(Option::as_ref)
+    }
+
+    /// Restyle after the pointer or the focus moved. When no box changes
+    /// size or place, the boxes are only placed again; returns whether that
+    /// was enough, or a full layout is needed.
+    pub fn restyle_light(&mut self, tree: &Tree) -> bool {
+        if self.root.is_none() {
+            return false;
+        }
+        let old = std::mem::take(&mut self.styles);
+        self.restyle(tree);
+        // The root's window size is the layout's, not the sheets'.
+        if let (Some(Some(o)), Some(Some(n))) = (old.get(tree.root), self.styles.get_mut(tree.root)) {
+            n.layout = o.layout.clone();
+            n.clip = o.clip;
+            n.scroll = o.scroll;
+        }
+        let same = old.len() == self.styles.len()
+            && old.iter().zip(&self.styles).all(|(a, b)| match (a, b) {
+                (None, None) => true,
+                (Some(a), Some(b)) => same_box(a, b),
+                _ => false,
+            });
+        if same {
+            self.place(tree);
+        }
+        same
     }
 
     pub fn style(&self, id: Id) -> Option<&Computed> {
@@ -387,7 +488,14 @@ impl View {
                         texts[i] = Some((f32::NAN, l));
                         s
                     }
-                    Leaf::Svg | Leaf::Image => Size { width: 16.0, height: 16.0 },
+                    Leaf::Svg => Size { width: 16.0, height: 16.0 },
+                    // One side given: the other keeps the image's proportions.
+                    Leaf::Image(Some((w, h))) => match (known.width, known.height) {
+                        (Some(kw), None) => Size { width: kw, height: kw * h / w.max(1.0) },
+                        (None, Some(kh)) => Size { width: kh * w / h.max(1.0), height: kh },
+                        _ => Size { width: *w, height: *h },
+                    },
+                    Leaf::Image(None) => Size { width: 0.0, height: 0.0 },
                     Leaf::Check => Size { width: 13.0, height: 13.0 },
                 };
                 taffy::LayoutOutput::from_outer_size(Size { width: known.width.unwrap_or(content.width), height: known.height.unwrap_or(content.height) })
@@ -410,13 +518,15 @@ impl View {
         let layout = computed.layout.clone();
         match n.tag.as_str() {
             "svg" => return self.leaf(Leaf::Svg, with_attr_size(layout, n), node, false),
-            "img" | "canvas" | "video" => return self.leaf(Leaf::Image, with_attr_size(layout, n), node, false),
+            "img" | "canvas" | "video" => {
+                let size = n.attr("src").map(str::to_string).and_then(|src| self.image(&src).map(|d| (d.width as f32, d.height as f32)));
+                return self.leaf(Leaf::Image(size), with_attr_size(layout, n), node, false);
+            }
             "input" if is_check(tree, node) => return self.leaf(Leaf::Check, layout, node, false),
             "input" | "textarea" => {
                 let value = n.attr("value").map(str::to_string).unwrap_or_else(|| if n.tag == "textarea" { tree.text_of(node) } else { String::new() });
-                let mut st = computed.text.clone();
+                let st = computed.text.clone();
                 let shown = if value.is_empty() {
-                    st.color = st.color.multiply_alpha(0.45);
                     n.attr("placeholder").unwrap_or("").to_string()
                 } else if n.attr("type") == Some("password") {
                     "•".repeat(value.chars().count())
@@ -631,7 +741,7 @@ impl View {
                     }
                     Leaf::Svg => Content::Svg,
                     Leaf::Check => Content::Check,
-                    Leaf::Image => Content::Image,
+                    Leaf::Image(_) => Content::Image,
                 },
                 None => Content::Box,
             };
@@ -810,21 +920,107 @@ impl View {
     }
 
     /// Scroll the nearest box at or above `id` that can move by `delta`.
-    pub fn scroll_by(&mut self, tree: &Tree, mut id: Id, delta: Vec2) -> bool {
+    /// Returns the box that moved.
+    pub fn scroll_by(&mut self, tree: &Tree, mut id: Id, delta: Vec2) -> Option<Id> {
         loop {
             if let Some(max) = self.scroll_max.get(&id).copied() {
                 let off = self.scroll.entry(id).or_insert(Vec2::ZERO);
                 let next = Vec2::new((off.x + delta.x).clamp(0.0, max.x), (off.y + delta.y).clamp(0.0, max.y));
                 if next != *off {
                     *off = next;
-                    return true;
+                    return Some(id);
                 }
             }
-            match tree.get(id).parent {
-                Some(p) => id = p,
-                None => return false,
-            }
+            id = tree.get(id).parent?;
         }
+    }
+
+    /// The caret one line up (`-1`) or down (`1`) in a text area.
+    pub fn caret_line(&self, tree: &Tree, dir: f64) -> Option<usize> {
+        let e = self.edit.as_ref()?;
+        let len = tree.get(e.node).attr("value").map_or(0, str::len);
+        let (layout, _) = self.field_layout(e.node)?;
+        let g = parley::Cursor::from_byte_index(layout, e.caret.min(len), parley::Affinity::Downstream).geometry(layout, 1.0);
+        let y = (g.y0 + g.y1) / 2.0 + dir * g.height().max(1.0);
+        if y < 0.0 {
+            return Some(0);
+        }
+        if y > layout.height() as f64 {
+            return Some(len);
+        }
+        Some(parley::Cursor::from_point(layout, g.x0 as f32, y as f32).index().min(len))
+    }
+
+    /// Open `select`'s list under it (above it when there is no room).
+    pub fn open_menu(&mut self, tree: &Tree, select: Id) -> bool {
+        let (Some(r), Some(s)) = (self.rect_of(select), self.style(select).cloned()) else { return false };
+        let options: Vec<Id> = tree.descendants(select).into_iter().filter(|&o| tree.get(o).tag == "option").collect();
+        if options.is_empty() {
+            return false;
+        }
+        let value_of = |o: Id| tree.get(o).attr("value").map(str::to_string).unwrap_or_else(|| tree.text_of(o).trim().to_string());
+        let current = tree.get(select).attr("value").map(str::to_string);
+        let chosen = options
+            .iter()
+            .position(|&o| current.as_deref().is_some_and(|v| value_of(o) == v))
+            .or_else(|| options.iter().position(|&o| tree.get(o).attr("selected").is_some()))
+            .or(Some(0));
+        let labels: Vec<parley::Layout<Ink>> = options
+            .iter()
+            .map(|&o| {
+                let run = Run { text: tree.text_of(o).trim().to_string(), style: s.text.clone(), node: select };
+                text_layout(&mut self.fonts, &mut self.layouts, std::slice::from_ref(&run), None, Align::Start)
+            })
+            .collect();
+        let row = (s.text.line_px() as f64 + 10.0).max(26.0);
+        let widest = labels.iter().map(|l| l.width() as f64).fold(0.0, f64::max);
+        let (vw, vh) = (self.viewport.0 as f64, self.viewport.1 as f64);
+        let width = r.width().max(widest + 36.0).min(vw - 8.0);
+        let height = (row * options.len() as f64 + 8.0).min(vh - 16.0);
+        let y = if r.y1 + 2.0 + height <= vh { r.y1 + 2.0 } else { (r.y0 - 2.0 - height).max(8.0) };
+        let x = r.x0.min(vw - width - 4.0).max(4.0);
+        let options = options.iter().map(|&o| (value_of(o), tree.get(o).attr("disabled").is_some())).collect();
+        self.menu = Some(Menu { select, options, labels, rect: Rect::new(x, y, x + width, y + height), row, hover: chosen, chosen, scroll: 0.0 });
+        if let Some(m) = self.menu.as_mut() {
+            m.reveal(m.chosen.unwrap_or(0));
+        }
+        true
+    }
+
+    fn paint_menu(&self, scene: &mut impl PaintScene, base: Affine) {
+        let Some(m) = &self.menu else { return };
+        let s = self.style(m.select);
+        let bg = s.and_then(|s| s.background).filter(|c| c.components[3] > 0.5).unwrap_or(self.background);
+        let fg = s.map_or(Color::BLACK, |s| s.text.color);
+        let shape = RoundedRect::from_rect(m.rect, 8.0);
+        let corner = Vec2::new(8.0, 8.0);
+        let shadow = NonUniformRoundedRect::new(m.rect, NonUniformRoundedRectRadii { top_left: corner, top_right: corner, bottom_right: corner, bottom_left: corner });
+        scene.draw_box_shadow(base, &shadow, Vec2::new(0.0, 6.0), 0.0, 9.0, Color::from_rgba8(0, 0, 0, 90), anyrender::BoxShadowKind::Outset);
+        scene.fill(Fill::NonZero, base, bg, None, &shape, AntiAliasing::Enabled);
+        scene.stroke(&Stroke::new(1.0), base, fg.multiply_alpha(0.15), None, &shape, AntiAliasing::Enabled);
+        scene.push_clip_layer(Fill::NonZero, base, &shape);
+        for (i, label) in m.labels.iter().enumerate() {
+            let y = m.rect.y0 + 4.0 + i as f64 * m.row - m.scroll;
+            if y + m.row < m.rect.y0 || y > m.rect.y1 {
+                continue;
+            }
+            let row = Rect::new(m.rect.x0 + 4.0, y, m.rect.x1 - 4.0, y + m.row);
+            if m.hover == Some(i) {
+                scene.fill(Fill::NonZero, base, fg.multiply_alpha(0.12), None, &RoundedRect::from_rect(row, 5.0), AntiAliasing::Enabled);
+            }
+            if m.chosen == Some(i) {
+                let c = kurbo::Point::new(row.x0 + 12.0, row.center().y);
+                let mut tick = kurbo::BezPath::new();
+                tick.move_to((c.x - 4.0, c.y));
+                tick.line_to((c.x - 1.0, c.y + 3.0));
+                tick.line_to((c.x + 4.0, c.y - 3.5));
+                scene.stroke(&Stroke::new(1.6), base, fg, None, &tick, AntiAliasing::Enabled);
+            }
+            let fade = if m.options[i].1 { 0.4 } else { 1.0 };
+            let top = row.y0 + (m.row - label.height() as f64) / 2.0;
+            draw_text(scene, label, base * Affine::translate((row.x0 + 24.0, top)), 1.0, self, fade);
+        }
+        scene.pop_layer();
     }
 
     pub fn paint(&self, tree: &Tree, scene: &mut impl PaintScene, base: Affine) {
@@ -861,7 +1057,7 @@ impl View {
             match p.content {
                 Content::Text(i, at) => {
                     if let Some((_, layout)) = &self.texts[i] {
-                        draw_text(scene, layout, base * Affine::translate((at.x0, at.y0)), alpha, self);
+                        draw_text(scene, layout, base * Affine::translate((at.x0, at.y0)), alpha, self, 1.0);
                     }
                 }
                 Content::Field(i, at) => {
@@ -871,7 +1067,12 @@ impl View {
                 }
                 Content::Svg => draw_svg(scene, tree, p.node, p.rect, s, base, alpha),
                 Content::Check => draw_check(scene, tree, p.node, p.rect, base, alpha, s.text.accent),
-                Content::Image | Content::Box => {}
+                Content::Image => {
+                    if let Some(img) = tree.get(p.node).attr("src").and_then(|src| self.images.get(src)).and_then(Option::as_ref) {
+                        draw_image(scene, base, img, p.rect, s, alpha);
+                    }
+                }
+                Content::Box => {}
             }
             if let Some(m) = p.marker.and_then(|m| self.markers.get(m)) {
                 let x = p.rect.x0 - m.width() as f64 - 8.0;
@@ -879,7 +1080,7 @@ impl View {
                     Content::Text(_, at) => at.y0,
                     _ => p.rect.y0 + s.border_width(0),
                 };
-                draw_text(scene, m, base * Affine::translate((x, top)), alpha, self);
+                draw_text(scene, m, base * Affine::translate((x, top)), alpha, self, 1.0);
             }
             // A scroll box shows where it is: a thin thumb on its right.
             if !p.anonymous
@@ -896,6 +1097,7 @@ impl View {
         if current_clip.is_some() {
             scene.pop_layer();
         }
+        self.paint_menu(scene, base);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -919,8 +1121,11 @@ impl View {
                 });
             }
         }
-        draw_text(scene, layout, to, alpha, self);
-        if let Some(e) = edit {
+        // The placeholder: the field's color, fainter.
+        draw_text(scene, layout, to, alpha, self, if has_value { 1.0 } else { 0.45 });
+        if let Some(e) = edit
+            && self.caret_on
+        {
             let index = if has_value { e.caret } else { 0 };
             let g = parley::Cursor::from_byte_index(layout, index, parley::Affinity::Downstream).geometry(layout, 1.5);
             let caret = Rect::new(g.x0, g.y0, g.x1, g.y1);
@@ -931,6 +1136,75 @@ impl View {
 }
 
 /// A field's single line sits in the middle of its box.
+impl Menu {
+    /// The option under a point, if the point is on the list.
+    pub fn row_at(&self, x: f64, y: f64) -> Option<usize> {
+        if !self.rect.contains((x, y)) {
+            return None;
+        }
+        let i = ((y - self.rect.y0 - 4.0 + self.scroll) / self.row).floor();
+        (i >= 0.0 && (i as usize) < self.options.len()).then_some(i as usize)
+    }
+
+    /// Scroll the list so option `i` shows.
+    pub fn reveal(&mut self, i: usize) {
+        let top = i as f64 * self.row;
+        let inner = self.rect.height() - 8.0;
+        if top < self.scroll {
+            self.scroll = top;
+        } else if top + self.row > self.scroll + inner {
+            self.scroll = top + self.row - inner;
+        }
+    }
+
+    /// The next option that is not disabled, `dir` away from the hovered one.
+    pub fn step(&mut self, dir: i32) {
+        let n = self.options.len() as i32;
+        let mut i = self.hover.map_or(if dir > 0 { -1 } else { n }, |h| h as i32);
+        loop {
+            i += dir;
+            if i < 0 || i >= n {
+                return;
+            }
+            if !self.options[i as usize].1 {
+                self.hover = Some(i as usize);
+                self.reveal(i as usize);
+                return;
+            }
+        }
+    }
+}
+
+/// Two styles that lay out alike: only colors, shadows, transforms or the
+/// like differ.
+fn same_box(a: &Computed, b: &Computed) -> bool {
+    let (x, y) = (&a.text, &b.text);
+    a.layout == b.layout
+        && a.hidden == b.hidden
+        && a.inline == b.inline
+        && a.contents == b.contents
+        && a.order == b.order
+        && a.fixed == b.fixed
+        && a.list_marker == b.list_marker
+        && a.scroll == b.scroll
+        && a.clip == b.clip
+        && a.ellipsis == b.ellipsis
+        && x.font_size == y.font_size
+        && x.font_weight == y.font_weight
+        && x.font_family == y.font_family
+        && x.line_height == y.line_height
+        && x.letter_spacing == y.letter_spacing
+        && x.monospace == y.monospace
+        && x.italic == y.italic
+        && x.align == y.align
+        && x.nowrap == y.nowrap
+        && x.pre == y.pre
+        && x.upper == y.upper
+        && x.tabular == y.tabular
+        && x.underline == y.underline
+        && x.strike == y.strike
+}
+
 fn field_origin(layout: &parley::Layout<Ink>, at: Rect) -> (f64, f64) {
     let h = layout.height() as f64;
     let y = if layout.lines().count() <= 1 { at.y0 + ((at.height() - h) / 2.0).max(0.0) } else { at.y0 };
@@ -1045,14 +1319,21 @@ fn paint_box(scene: &mut impl PaintScene, base: Affine, p: &Placed, s: &Computed
     }
 }
 
-fn draw_text(scene: &mut impl PaintScene, layout: &parley::Layout<Ink>, at: Affine, alpha: f32, view: &View) {
+fn draw_text(scene: &mut impl PaintScene, layout: &parley::Layout<Ink>, at: Affine, alpha: f32, view: &View, fade: f32) {
     for line in layout.lines() {
         let m = line.metrics();
         for item in line.items() {
             let PositionedLayoutItem::GlyphRun(g) = item else { continue };
             let run = g.run();
             let ink = g.style().brush;
-            if ink.color.components[3] <= 0.0 {
+            // The color the element has now: a hover that changes only colors
+            // repaints without laying the text out again.
+            let color = match view.style(ink.node) {
+                Some(s) if s.text.invisible => continue,
+                Some(s) => s.text.color.multiply_alpha(fade),
+                None => ink.color,
+            };
+            if color.components[3] <= 0.0 {
                 continue;
             }
             // An inline element's own background, behind its glyphs.
@@ -1084,7 +1365,7 @@ fn draw_text(scene: &mut impl PaintScene, layout: &parley::Layout<Ink>, at: Affi
                 bytemuck::cast_slice(run.normalized_coords()),
                 kurbo::Vec2::ZERO,
                 Fill::NonZero,
-                ink.color,
+                color,
                 alpha,
                 at,
                 None,
@@ -1095,7 +1376,7 @@ fn draw_text(scene: &mut impl PaintScene, layout: &parley::Layout<Ink>, at: Affi
             let size = run.font_size() as f64;
             let (x0, x1) = (g.offset() as f64, (g.offset() + g.advance()) as f64);
             let baseline = g.baseline() as f64;
-            let ink_color = ink.color.multiply_alpha(alpha);
+            let ink_color = color.multiply_alpha(alpha);
             if style.underline.is_some() {
                 let y = baseline + size * 0.12;
                 let t = (size / 14.0).max(1.0);
@@ -1108,6 +1389,31 @@ fn draw_text(scene: &mut impl PaintScene, layout: &parley::Layout<Ink>, at: Affi
             }
         }
     }
+}
+
+fn draw_image(scene: &mut impl PaintScene, base: Affine, img: &peniko::ImageData, rect: Rect, s: &Computed, alpha: f32) {
+    let (iw, ih) = (img.width.max(1) as f64, img.height.max(1) as f64);
+    let (w, h) = (rect.width(), rect.height());
+    let (sx, sy) = match s.fit {
+        style::Fit::Fill => (w / iw, h / ih),
+        style::Fit::Cover => {
+            let k = (w / iw).max(h / ih);
+            (k, k)
+        }
+        style::Fit::Contain => {
+            let k = (w / iw).min(h / ih);
+            (k, k)
+        }
+    };
+    let (x, y) = (rect.x0 + (w - iw * sx) / 2.0, rect.y0 + (h - ih * sy) / 2.0);
+    let limit = w.min(h) / 2.0;
+    let [a, b, c, d] = s.radii.map(|r| r.min(limit));
+    let shape = RoundedRect::from_rect(rect, kurbo::RoundedRectRadii::new(a, b, c, d));
+    scene.push_clip_layer(Fill::NonZero, base, &shape);
+    let quality = if sx < 1.0 { peniko::ImageQuality::High } else { peniko::ImageQuality::Medium };
+    let brush = peniko::ImageBrush { image: img, sampler: peniko::ImageSampler { quality, alpha, ..Default::default() } };
+    scene.draw_image(brush, base * Affine::translate((x, y)) * Affine::scale_non_uniform(sx, sy));
+    scene.pop_layer();
 }
 
 fn draw_check(scene: &mut impl PaintScene, tree: &Tree, id: Id, rect: Rect, base: Affine, alpha: f32, accent: Option<Color>) {
@@ -1233,6 +1539,102 @@ mod tests {
     }
 
     #[test]
+    fn a_select_opens_its_list_and_steps_past_disabled_options() {
+        let tree = page(&[
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "select"]),
+            json!(["sa", 2, "value", "b"]),
+            json!(["el", 3, "option"]),
+            json!(["sa", 3, "value", "a"]),
+            json!(["tx", 4, "Alpha"]),
+            json!(["el", 5, "option"]),
+            json!(["sa", 5, "value", "b"]),
+            json!(["tx", 6, "Beta"]),
+            json!(["el", 7, "option"]),
+            json!(["sa", 7, "disabled", ""]),
+            json!(["tx", 8, "Gamma"]),
+            json!(["el", 9, "option"]),
+            json!(["tx", 10, "Delta"]),
+            json!(["ap", 3, 4]),
+            json!(["ap", 5, 6]),
+            json!(["ap", 7, 8]),
+            json!(["ap", 9, 10]),
+            json!(["ap", 2, 3]),
+            json!(["ap", 2, 5]),
+            json!(["ap", 2, 7]),
+            json!(["ap", 2, 9]),
+            json!(["ap", 1, 2]),
+        ]);
+        let mut view = View::new();
+        view.layout(&tree, (400.0, 300.0));
+        let select = tree.of_runtime(2).unwrap();
+        assert!(view.open_menu(&tree, select));
+        let m = view.menu.as_mut().unwrap();
+        assert_eq!(m.chosen, Some(1));
+        m.step(1);
+        // Gamma is disabled; an option without a value is its text.
+        assert_eq!(m.hover, Some(3));
+        assert_eq!(m.options[3].0, "Delta");
+        let (x, y) = (m.rect.x0 + 10.0, m.rect.y0 + 4.0 + m.row * 0.5);
+        assert_eq!(m.row_at(x, y), Some(0));
+        assert_eq!(m.row_at(m.rect.x1 + 5.0, y), None);
+    }
+
+    #[test]
+    fn a_hover_that_changes_only_colors_is_not_laid_out_again() {
+        let tree = page(&[json!(["by", 1, "app"]), json!(["el", 2, "button"]), json!(["sa", 2, "class", "b"]), json!(["tx", 3, "Go"]), json!(["ap", 2, 3]), json!(["ap", 1, 2])]);
+        let mut view = View::new();
+        view.sheet.add(".b:hover{color:red;background:#eee} .b:active{padding:20px}");
+        view.layout(&tree, (400.0, 300.0));
+        let b = tree.of_runtime(2).unwrap();
+        view.state.hover = vec![b];
+        assert!(view.restyle_light(&tree));
+        assert_eq!(view.style(b).unwrap().text.color, Color::from_rgb8(255, 0, 0));
+        view.state.active = vec![b];
+        assert!(!view.restyle_light(&tree));
+    }
+
+    #[test]
+    fn a_png_is_decoded_to_straight_rgba() {
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut bytes, 2, 1);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder.set_depth(png::BitDepth::Eight);
+            encoder.write_header().unwrap().write_image_data(&[255, 0, 0, 0, 0, 255]).unwrap();
+        }
+        let img = decode_image(&bytes).unwrap();
+        assert_eq!((img.width, img.height), (2, 1));
+        assert_eq!(img.data.data(), &[255, 0, 0, 255, 0, 0, 255, 255]);
+        assert!(decode_image(b"not an image").is_none());
+    }
+
+    #[test]
+    fn a_table_row_lays_its_cells_side_by_side() {
+        let tree = page(&[
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "table"]),
+            json!(["el", 3, "tr"]),
+            json!(["el", 4, "td"]),
+            json!(["tx", 5, "File"]),
+            json!(["el", 6, "td"]),
+            json!(["tx", 7, "User"]),
+            json!(["ap", 4, 5]),
+            json!(["ap", 6, 7]),
+            json!(["ap", 3, 4]),
+            json!(["ap", 3, 6]),
+            json!(["ap", 2, 3]),
+            json!(["ap", 1, 2]),
+        ]);
+        let mut view = View::new();
+        view.sheet.add(crate::UA);
+        view.layout(&tree, (400.0, 300.0));
+        let (a, b) = (view.rect_of(tree.of_runtime(4).unwrap()).unwrap(), view.rect_of(tree.of_runtime(6).unwrap()).unwrap());
+        assert_eq!(a.y0, b.y0);
+        assert!(b.x0 >= a.x1 - 0.5);
+    }
+
+    #[test]
     fn a_button_is_laid_out_and_a_click_on_its_text_finds_it() {
         let tree = page(&[
             json!(["by", 1, "app"]),
@@ -1286,7 +1688,7 @@ mod tests {
         view.layout(&tree, (400.0, 300.0));
         let (outer, inner) = (tree.of_runtime(2).unwrap(), tree.of_runtime(3).unwrap());
         assert_eq!(view.scroll_max.get(&outer), Some(&Vec2::new(0.0, 200.0)));
-        assert!(view.scroll_by(&tree, inner, Vec2::new(0.0, 500.0)));
+        assert_eq!(view.scroll_by(&tree, inner, Vec2::new(0.0, 500.0)), Some(outer));
         view.place(&tree);
         assert_eq!(view.rect_of(inner).map(|r| r.y0), Some(-200.0));
         // Clipped by its scroll box: a point below it is not inside.

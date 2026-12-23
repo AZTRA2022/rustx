@@ -69,6 +69,22 @@ n'est pas triviale. Statut : **corrigé** ou **ouvert** (avec la raison).
 | B-033 | view | `display: contents` créait une boîte. | lecture | Ses enfants sont mis à la place de l'élément. | corrigé |
 | B-034 | view | La propriété `order` des éléments flex et grid était ignorée. | lecture | Les enfants sont triés par `order`, de façon stable. | corrigé |
 | B-035 | view | Les côtés de bordure de couleurs différentes sortaient des coins arrondis. | lecture | Les bandes sont coupées par la forme arrondie. | corrigé |
+| B-036 | view | La couleur du texte était figée dans les mises en page parley : un survol qui ne changeait qu'une couleur refaisait toute la mise en page (Taffy et parley, 80 ms en debug). | mesure | La couleur est lue sur le style au dessin ; `restyle_light` replace seulement les boîtes quand aucune ne change de taille. | corrigé |
+| B-037 | tree | Les slots d'éléments retirés sont réutilisés : le focus, le défilement et le survol d'un élément supprimé passaient au nouvel élément du même slot. | lecture | `Tree::freed`, vidé par le moteur à chaque frame. | corrigé |
+| B-038 | lib | `<select>` n'avait pas de liste : impossible de choisir une option à la souris. | lecture | Liste dessinée par-dessus la page, souris, molette et clavier. | corrigé |
+| B-039 | lib | Un lien `a[href]` ne faisait rien au clic ni sur Entrée. | lecture | Page de l'app par le routeur, navigateur du système pour `http`, `mailto` et `tel`, défilement pour `#id`. | corrigé |
+| B-040 | view | `<img>` n'était pas dessiné et prenait 16 × 16 px. | lecture | Décodage PNG et JPEG, taille propre de l'image, `object-fit`, coins arrondis. | corrigé |
+| B-041 | view | Les tableaux étaient des blocs : chaque cellule sur sa propre ligne. | lecture | Règles de l'agent utilisateur : `tr` en ligne flex, cellules de même largeur. | corrigé |
+| B-042 | view | Un élément `tabindex="-1"` (menu, dialogue) ne prenait pas le focus au clic. | lecture | Focusable au clic, exclu de Tab. | corrigé |
+| B-043 | lib | L'ordre des `tabindex` positifs était ignoré. | lecture | Les positifs d'abord, dans leur ordre. | corrigé |
+| B-044 | lib | Dans un `textarea`, Haut et Bas faisaient défiler la page au lieu de déplacer le curseur. | lecture | `View::caret_line` avec la géométrie de parley. | corrigé |
+| B-045 | lib | L'événement `scroll` allait à l'élément sous le pointeur, pas à la boîte qui défile. | lecture | `scroll_by` rend la boîte qui a bougé. | corrigé |
+| B-046 | css | `:focus-visible` valait `:focus` : les anneaux `focus-visible:` de Tailwind s'affichaient au clic, et la navigation au clavier n'avait aucun repère par défaut. | lecture | Focus donné par le clavier suivi dans `State` ; anneau par défaut de l'agent utilisateur. | corrigé |
+| B-047 | lib | `prefers-color-scheme` ne suivait pas le thème du système. | lecture | Thème lu à l'ouverture et suivi par `ThemeChanged`. | corrigé |
+| B-048 | lib | 20 dessins complets à l'ouverture de la fenêtre (2,3 s de CPU en debug). | mesure | 6 dessins suffisent sous X11 sans compositeur. | corrigé |
+| B-049 | lib | `autofocus` était ignoré. | lecture | Le premier élément `autofocus` qui apparaît prend le focus, une fois. | corrigé |
+| B-050 | lib | Dans `input type=number`, Haut et Bas ne changeaient pas la valeur. | lecture | Pas de `step`, bornes `min` et `max`. | corrigé |
+| B-051 | lib | Une liste `select` restait ouverte quand la fenêtre perdait le focus. | lecture | Fermée au changement de focus de la fenêtre. | corrigé |
 
 ## Mises à jour
 
@@ -94,3 +110,15 @@ n'est pas triviale. Statut : **corrigé** ou **ouvert** (avec la raison).
 | U-018 | style | `border-top-left-radius` et les trois autres coins. | fait |
 | U-019 | view | Coupure des clips et des transformations : un clip garde la transformation de la boîte qui le pose. | fait |
 | U-020 | style | `white-space: pre-wrap`, `pre-line` et `break-spaces` gardent les espaces. | fait |
+| U-021 | lib | Annuler et rétablir dans les champs (Ctrl+Z, Ctrl+Y, Ctrl+Maj+Z), la frappe continue groupée en une étape. | fait |
+| U-022 | lib | Triple clic : toute la valeur du champ. | fait |
+| U-023 | lib | Zones de déplacement de fenêtre : `data-drag-region` et `data-tauri-drag-region`. | fait |
+| U-024 | lib | Clignotement du curseur à 530 ms, arrêté quand la fenêtre n'a pas le focus. | fait |
+| U-025 | view | Images JPEG (zune-jpeg) et PNG (png, déjà dans l'arbre de dépendances par vello_cpu). | fait |
+| U-026 | style | `object-fit: fill`, `contain`, `cover`, `scale-down`. | fait |
+| U-027 | lib | Clavier du `select` : les flèches changent la valeur, Alt+Bas, Entrée ou Espace ouvrent la liste, Début et Fin dans la liste. | fait |
+| U-028 | lib | Molette dans la liste d'un `select` longue. | fait |
+| U-029 | view | Une image dont un seul côté est donné garde ses proportions. | fait |
+| U-030 | view | `contenteditable` prend le focus. | fait |
+| U-031 | lib | Thème du système suivi en direct. | fait |
+| U-032 | view | Options désactivées sautées et grisées dans la liste du `select`. | fait |

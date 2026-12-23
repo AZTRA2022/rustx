@@ -4843,6 +4843,7 @@ dependencies = [
  "kurbo",
  "parley",
  "peniko",
+ "png 0.18.1",
  "rustx-anyrender-vello-cpu",
  "rustx-os",
  "rustx-taffy",
@@ -4850,6 +4851,8 @@ dependencies = [
  "serde_json",
  "softbuffer",
  "winit",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]

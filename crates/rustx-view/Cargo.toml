@@ -21,3 +21,7 @@ kurbo = "0.13.1"
 peniko = "0.6"
 softbuffer = "0.4"
 winit = "=0.31.0-beta.5"
+# Already in the tree through vello_cpu: images cost no new crate.
+png = "0.18"
+zune-jpeg = "=0.5.15"
+zune-core = "0.5"

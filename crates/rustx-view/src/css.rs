@@ -40,6 +40,8 @@ enum Simple {
     Attr { name: String, op: AttrOp, value: String, fold: bool },
     Hover,
     Focus,
+    /// Focus the keyboard gave, or a text field's.
+    FocusVisible,
     FocusWithin,
     Active,
     Checked,
@@ -224,6 +226,8 @@ impl Media {
 pub struct State {
     pub hover: Vec<Id>,
     pub focus: Option<Id>,
+    /// The keyboard moved the focus (Tab), not the pointer.
+    pub focus_visible: bool,
     pub active: Vec<Id>,
 }
 
@@ -607,7 +611,8 @@ fn parse_compound(text: &str, spec: &mut (u16, u16, u16), stateful: &mut bool) -
                 rest = after;
                 let simple = match name.as_str() {
                     "hover" => Simple::Hover,
-                    "focus" | "focus-visible" => Simple::Focus,
+                    "focus" => Simple::Focus,
+                    "focus-visible" => Simple::FocusVisible,
                     "focus-within" => Simple::FocusWithin,
                     "active" => Simple::Active,
                     "checked" => Simple::Checked,
@@ -654,7 +659,7 @@ fn parse_compound(text: &str, spec: &mut (u16, u16, u16), stateful: &mut bool) -
                 if !matches!(simple, Simple::Is(_) | Simple::Not(_)) {
                     spec.1 += 1;
                 }
-                *stateful |= matches!(simple, Simple::Hover | Simple::Focus | Simple::FocusWithin | Simple::Active);
+                *stateful |= matches!(simple, Simple::Hover | Simple::Focus | Simple::FocusVisible | Simple::FocusWithin | Simple::Active);
                 out.push(simple);
             }
             _ => return None,
@@ -724,6 +729,7 @@ fn simple_matches(s: &Simple, tree: &Tree, id: Id, state: &State) -> bool {
         Simple::Hover => state.hover.contains(&id),
         Simple::Active => state.active.contains(&id),
         Simple::Focus => state.focus == Some(id),
+        Simple::FocusVisible => state.focus == Some(id) && (state.focus_visible || matches!(n.tag.as_str(), "input" | "textarea" | "select") || n.attr("contenteditable").is_some()),
         Simple::FocusWithin => {
             let mut at = state.focus;
             while let Some(f) = at {

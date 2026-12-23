@@ -42,7 +42,11 @@ use crate::view::{Edit, View};
 static SHEETS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// The user-agent rules that are not element defaults in `style`.
-const UA: &str = "body{margin:8px} html{color:var(--rx-fg,#000)}";
+pub(crate) const UA: &str = "body{margin:8px} html{color:var(--rx-fg,#000)}
+    table{display:flex;flex-direction:column;border-spacing:0} thead,tbody,tfoot{display:flex;flex-direction:column}
+    tr{display:flex} td,th{flex:1 1 0;padding:1px} th{font-weight:bold;text-align:center}
+    :focus-visible{outline:2px solid #3b82f6;outline-offset:1px}
+    input:focus-visible,textarea:focus-visible,select:focus-visible{outline-offset:0}";
 
 /// Make `App::run` start this engine.
 pub fn install() {
@@ -136,8 +140,16 @@ fn key_name(key: &Key) -> String {
 #[derive(Default, Clone, Copy)]
 struct Dirty {
     layout: bool,
+    /// Hover, press or focus moved: restyled, laid out only if a box changed.
+    style: bool,
     place: bool,
     paint: bool,
+}
+
+impl Dirty {
+    fn any(&self) -> bool {
+        self.layout || self.style || self.place || self.paint
+    }
 }
 
 struct Engine {
@@ -165,6 +177,13 @@ struct Engine {
     scale: f64,
     early: u32,
     cursor: style::Cursor,
+    blink_from: Instant,
+    window_focused: bool,
+    /// Each field's earlier values and caret, for undo, and what undo took back.
+    history: HashMap<Id, (Vec<(String, usize)>, Vec<(String, usize)>)>,
+    last_typed: Instant,
+    /// Elements focused once for their `autofocus`.
+    autofocused: std::collections::HashSet<Id>,
 }
 
 impl Engine {
@@ -195,6 +214,38 @@ impl Engine {
         if self.tree.version != self.version {
             self.version = self.tree.version;
             self.dirty.layout = true;
+        }
+        // Slots freed this frame may hold new elements already: nothing of
+        // the old ones may stick to them.
+        for id in std::mem::take(&mut self.tree.freed) {
+            self.view.scroll.remove(&id);
+            self.view.scroll_max.remove(&id);
+            self.history.remove(&id);
+            self.autofocused.remove(&id);
+            if self.view.state.focus == Some(id) {
+                self.view.state.focus = None;
+                self.view.edit = None;
+            }
+            if self.view.menu.as_ref().is_some_and(|m| m.select == id) {
+                self.view.menu = None;
+            }
+            self.view.state.hover.retain(|&h| h != id);
+            self.view.state.active.retain(|&a| a != id);
+            if self.pressed_on == Some(id) {
+                self.pressed_on = None;
+            }
+        }
+        // `autofocus`: the first such element to appear takes the keyboard.
+        if self.view.state.focus.is_none()
+            && self.dirty.layout
+            && let Some(a) = self
+                .tree
+                .descendants(self.tree.root)
+                .into_iter()
+                .find(|&n| !self.tree.get(n).is_text() && self.tree.get(n).attr("autofocus").is_some() && !self.autofocused.contains(&n) && view::focusable(&self.tree, n))
+        {
+            self.autofocused.insert(a);
+            self.focus(Some(a));
         }
         // The focused or edited node may be gone.
         if let Some(e) = &self.view.edit
@@ -312,6 +363,9 @@ impl Engine {
         let _ = surface.resize(NonZeroU32::new(w).unwrap(), NonZeroU32::new(h).unwrap());
         let started = Instant::now();
         let viewport = ((w as f64 / scale) as f32, (h as f64 / scale) as f32);
+        if self.dirty.style && !self.dirty.layout && !self.view.restyle_light(&self.tree) {
+            self.dirty.layout = true;
+        }
         if self.dirty.layout {
             self.view.layout(&self.tree, viewport);
             self.view.follow_caret(&self.tree);
@@ -358,6 +412,15 @@ impl Engine {
     }
 
     fn pointer_moved(&mut self) {
+        if let Some(m) = self.view.menu.as_mut() {
+            let row = m.row_at(self.pointer.0, self.pointer.1).filter(|&i| !m.options[i].1);
+            if row.is_some() && row != m.hover {
+                m.hover = row;
+                self.dirty.paint = true;
+                self.redraw();
+            }
+            return;
+        }
         let hit = self.view.hit(&self.tree, self.pointer.0, self.pointer.1);
         let chain = self.chain(hit);
         if chain != self.view.state.hover {
@@ -371,7 +434,7 @@ impl Engine {
                 self.send_only(n, "mouseenter");
             }
             if self.view.sheet.stateful {
-                self.dirty.layout = true;
+                self.dirty.style = true;
                 self.redraw();
             }
             self.set_cursor(hit);
@@ -450,8 +513,15 @@ impl Engine {
             self.send(t, "focusin", json!({}));
         }
         self.ime(self.view.edit.is_some());
-        self.dirty.layout = true;
+        self.blink();
+        self.dirty.style = true;
         self.redraw();
+    }
+
+    /// The caret shows again, from the start of its blink.
+    fn blink(&mut self) {
+        self.blink_from = Instant::now();
+        self.view.caret_on = true;
     }
 
     fn ime(&self, on: bool) {
@@ -470,11 +540,19 @@ impl Engine {
 
     /// Every element Tab can reach, in document order.
     fn tab_order(&self) -> Vec<Id> {
-        self.tree
+        let tabindex = |n: Id| self.tree.get(n).attr("tabindex").and_then(|t| t.trim().parse::<i32>().ok()).unwrap_or(0);
+        let mut order: Vec<Id> = self
+            .tree
             .descendants(self.tree.root)
             .into_iter()
-            .filter(|&n| !self.tree.get(n).is_text() && view::focusable(&self.tree, n) && self.view.rect_of(n).is_some())
-            .collect()
+            .filter(|&n| !self.tree.get(n).is_text() && view::focusable(&self.tree, n) && tabindex(n) >= 0 && self.view.rect_of(n).is_some())
+            .collect();
+        // Positive `tabindex` first, in its order; then the rest, in the document's.
+        order.sort_by_key(|&n| match tabindex(n) {
+            0 => i32::MAX,
+            t => t,
+        });
+        order
     }
 
     /// Replace the selection in the field being edited with `text`.
@@ -499,6 +577,39 @@ impl Engine {
 
     fn set_value(&mut self, e: Edit, value: String) {
         let node = e.node;
+        let old = self.tree.get(node).attr("value").unwrap_or("").to_string();
+        if old != value {
+            // Typing in one go is one step to undo.
+            let now = Instant::now();
+            let (undo, redo) = self.history.entry(node).or_default();
+            if now.duration_since(self.last_typed) > Duration::from_millis(600) || undo.is_empty() || value.ends_with(' ') {
+                let caret = self.view.edit.as_ref().filter(|x| x.node == node).map_or(old.len(), |x| x.caret);
+                undo.push((old, caret));
+                if undo.len() > 200 {
+                    undo.remove(0);
+                }
+            }
+            redo.clear();
+            self.last_typed = now;
+        }
+        self.put_value(e, value);
+    }
+
+    /// Ctrl+Z (`back`) or Ctrl+Y: the field's value one step back or forth.
+    fn undo(&mut self, mut e: Edit, back: bool) {
+        let current = self.tree.get(e.node).attr("value").unwrap_or("").to_string();
+        let Some((undo, redo)) = self.history.get_mut(&e.node) else { return };
+        let (from, to) = if back { (undo, redo) } else { (redo, undo) };
+        let Some((value, caret)) = from.pop() else { return };
+        to.push((current, e.caret));
+        e.caret = caret.min(value.len());
+        e.anchor = e.caret;
+        self.put_value(e, value);
+    }
+
+    fn put_value(&mut self, e: Edit, value: String) {
+        let node = e.node;
+        self.blink();
         self.tree.set_attr(node, "value", Some(&value));
         self.view.edit = Some(e);
         self.send(node, "input", json!({ "value": value }));
@@ -578,7 +689,32 @@ impl Engine {
                 self.type_text("\n");
                 return true;
             }
+            Key::Named(k @ (NamedKey::ArrowUp | NamedKey::ArrowDown)) if multiline => {
+                let dir = if *k == NamedKey::ArrowUp { -1.0 } else { 1.0 };
+                let Some(to) = self.view.caret_line(&self.tree, dir) else { return false };
+                moved(&mut e, to);
+            }
+            Key::Named(k @ (NamedKey::ArrowUp | NamedKey::ArrowDown)) if self.tree.get(e.node).attr("type") == Some("number") => {
+                let n = self.tree.get(e.node);
+                let read = |a: &str| n.attr(a).and_then(|v| v.parse::<f64>().ok());
+                let step = read("step").unwrap_or(1.0);
+                let next = value.trim().parse::<f64>().unwrap_or(0.0) + if *k == NamedKey::ArrowUp { step } else { -step };
+                let next = next.max(read("min").unwrap_or(f64::MIN)).min(read("max").unwrap_or(f64::MAX));
+                let text = if next.fract() == 0.0 { format!("{next}") } else { format!("{next:.4}").trim_end_matches('0').to_string() };
+                e.caret = text.len();
+                e.anchor = e.caret;
+                self.set_value(e, text);
+                return true;
+            }
             Key::Character(c) if control => match c.to_lowercase().as_str() {
+                "z" => {
+                    self.undo(e, !shift);
+                    return true;
+                }
+                "y" => {
+                    self.undo(e, false);
+                    return true;
+                }
                 "a" => {
                     e.anchor = 0;
                     e.caret = value.len();
@@ -615,6 +751,7 @@ impl Engine {
         }
         self.view.edit = Some(e);
         self.view.follow_caret(&self.tree);
+        self.blink();
         self.dirty.paint = true;
         self.redraw();
         true
@@ -674,8 +811,40 @@ impl Engine {
             return;
         }
         self.send(target, "keydown", json!({ "key": name }));
+        if self.menu_key(&key) {
+            return;
+        }
         if self.edit_key(&key, text.as_deref()) {
             return;
+        }
+        // A closed select: the arrows choose, Space, Enter or Alt+Down open it.
+        if self.tree.get(target).tag == "select" && self.view.state.focus == Some(target) {
+            match &key {
+                Key::Named(NamedKey::ArrowDown) if self.modifiers.alt_key() => {
+                    self.open_menu(target);
+                    return;
+                }
+                Key::Named(k @ (NamedKey::ArrowUp | NamedKey::ArrowDown)) => {
+                    if self.view.open_menu(&self.tree, target)
+                        && let Some(mut m) = self.view.menu.take()
+                    {
+                        m.step(if *k == NamedKey::ArrowUp { -1 } else { 1 });
+                        if let Some(i) = m.hover.filter(|&i| Some(i) != m.chosen) {
+                            self.choose(target, m.options[i].0.clone());
+                        }
+                    }
+                    return;
+                }
+                Key::Named(NamedKey::Enter) => {
+                    self.open_menu(target);
+                    return;
+                }
+                Key::Character(c) if c == " " => {
+                    self.open_menu(target);
+                    return;
+                }
+                _ => {}
+            }
         }
         match key {
             Key::Named(NamedKey::Tab) => {
@@ -691,6 +860,7 @@ impl Engine {
                     (None, true) => order[order.len() - 1],
                 };
                 self.focus(Some(next));
+                self.view.state.focus_visible = true;
                 self.scroll_into_view(next);
             }
             Key::Named(NamedKey::Enter) => {
@@ -700,6 +870,7 @@ impl Engine {
                     self.submit(target);
                 } else if matches!(tag.as_str(), "button" | "a") || self.tree.get(target).attr("role") == Some("button") {
                     self.send(target, "click", json!({}));
+                    self.follow_link(target);
                 }
             }
             Key::Character(c) if c == " " => {
@@ -736,11 +907,91 @@ impl Engine {
         }
     }
 
+    fn open_menu(&mut self, select: Id) {
+        if self.tree.get(select).attr("disabled").is_none() && self.view.open_menu(&self.tree, select) {
+            self.dirty.paint = true;
+            self.redraw();
+        }
+    }
+
+    fn close_menu(&mut self) {
+        if self.view.menu.take().is_some() {
+            self.dirty.paint = true;
+            self.redraw();
+        }
+    }
+
+    /// A select's value chosen: written, and `input` and `change` sent.
+    fn choose(&mut self, select: Id, value: String) {
+        self.tree.set_attr(select, "value", Some(&value));
+        self.send(select, "input", json!({ "value": value }));
+        self.send(select, "change", json!({ "value": value }));
+        self.dirty.layout = true;
+        self.redraw();
+    }
+
+    /// Keys while a select's list is open; returns whether they were its.
+    fn menu_key(&mut self, key: &Key) -> bool {
+        let Some(m) = self.view.menu.as_mut() else { return false };
+        match key {
+            Key::Named(NamedKey::ArrowDown) => m.step(1),
+            Key::Named(NamedKey::ArrowUp) => m.step(-1),
+            Key::Named(NamedKey::Home) => {
+                m.hover = None;
+                m.step(1);
+            }
+            Key::Named(NamedKey::End) => {
+                m.hover = None;
+                m.step(-1);
+            }
+            Key::Named(NamedKey::Enter) => {
+                let picked = m.hover.filter(|&i| !m.options[i].1).map(|i| (m.select, m.options[i].0.clone()));
+                self.close_menu();
+                if let Some((select, value)) = picked {
+                    self.choose(select, value);
+                }
+                return true;
+            }
+            Key::Character(c) if c == " " => {
+                let picked = m.hover.filter(|&i| !m.options[i].1).map(|i| (m.select, m.options[i].0.clone()));
+                self.close_menu();
+                if let Some((select, value)) = picked {
+                    self.choose(select, value);
+                }
+                return true;
+            }
+            Key::Named(NamedKey::Escape | NamedKey::Tab) => {
+                self.close_menu();
+                return true;
+            }
+            _ => return true,
+        }
+        self.dirty.paint = true;
+        self.redraw();
+        true
+    }
+
+    /// A link's default action: a page of the app, or the system's browser.
+    fn follow_link(&mut self, from: Id) {
+        let Some(a) = self.chain(Some(from)).into_iter().find(|&n| self.tree.get(n).tag == "a") else { return };
+        let Some(href) = self.tree.get(a).attr("href").map(str::to_string) else { return };
+        if let Some(anchor) = href.strip_prefix('#') {
+            if let Some(t) = self.tree.descendants(self.tree.root).into_iter().find(|&n| !anchor.is_empty() && self.tree.get(n).attr("id") == Some(anchor)) {
+                self.scroll_into_view(t);
+            }
+        } else if href.contains("://") || href.starts_with("mailto:") || href.starts_with("tel:") {
+            let _ = rustx_os::shell::open_url(&href);
+        } else if !href.is_empty() && !href.starts_with("javascript:") {
+            rustx_webview::router::navigate(href);
+        }
+    }
+
     fn scroll(&mut self, node: Id, delta: Vec2) {
-        if self.view.scroll_by(&self.tree, node, delta) {
+        if let Some(scroller) = self.view.scroll_by(&self.tree, node, delta) {
             self.dirty.place = true;
             self.redraw();
-            self.send(node, "scroll", json!({}));
+            // `scroll` goes to the box that moved, as in the DOM.
+            self.send(scroller, "scroll", json!({}));
         }
     }
 
@@ -763,9 +1014,37 @@ impl Engine {
             MouseButton::Right => 2,
             _ => 3,
         };
+        // An open list takes the click: an option, or a click away that closes it.
+        if let Some(m) = &self.view.menu {
+            if pressed {
+                let picked = m.row_at(self.pointer.0, self.pointer.1).filter(|&i| !m.options[i].1).map(|i| (m.select, m.options[i].0.clone()));
+                let inside = m.rect.contains((self.pointer.0, self.pointer.1));
+                if inside && picked.is_none() {
+                    return;
+                }
+                self.close_menu();
+                if let Some((select, value)) = picked {
+                    self.choose(select, value);
+                }
+                self.pressed_on = None;
+            }
+            return;
+        }
         let Some(n) = hit else { return };
         let extra = json!({ "button": index });
         if pressed {
+            // A drag region moves the window, as `data-tauri-drag-region` does.
+            if index == 0
+                && self.focus_target(n).is_none()
+                && self.chain(Some(n)).iter().any(|&a| {
+                    let el = self.tree.get(a);
+                    el.attr("data-drag-region").is_some() || el.attr("data-tauri-drag-region").is_some()
+                })
+                && let Some(w) = &self.window
+            {
+                let _ = w.drag_window();
+                return;
+            }
             self.send(n, "mousedown", extra.clone());
             self.send(n, "pointerdown", extra);
             if index == 0 {
@@ -773,6 +1052,7 @@ impl Engine {
                 self.view.state.active = self.chain(hit);
                 let target = self.focus_target(n);
                 self.focus(target);
+                self.view.state.focus_visible = false;
                 if let Some(t) = target
                     && self.view.edit.as_ref().is_some_and(|e| e.node == t)
                     && let Some(i) = self.view.field_index(&self.tree, t, self.pointer.0, self.pointer.1)
@@ -786,7 +1066,7 @@ impl Engine {
                     self.dirty.paint = true;
                 }
                 if self.view.sheet.stateful {
-                    self.dirty.layout = true;
+                    self.dirty.style = true;
                 }
                 self.redraw();
             } else if index == 2 {
@@ -804,7 +1084,7 @@ impl Engine {
         if !self.view.state.active.is_empty() {
             self.view.state.active.clear();
             if self.view.sheet.stateful {
-                self.dirty.layout = true;
+                self.dirty.style = true;
                 self.redraw();
             }
         }
@@ -822,6 +1102,10 @@ impl Engine {
         }
         self.activate(target);
         self.send(target, "click", json!({ "button": 0 }));
+        self.follow_link(target);
+        if let Some(select) = self.chain(Some(target)).into_iter().find(|&a| self.tree.get(a).tag == "select") {
+            self.open_menu(select);
+        }
         // A submit button submits its form.
         if let Some(b) = self.chain(Some(target)).into_iter().find(|&a| self.tree.get(a).tag == "button")
             && matches!(self.tree.get(b).attr("type"), None | Some("submit"))
@@ -845,6 +1129,13 @@ impl Engine {
                 self.view.edit = Some(Edit { anchor: start, caret: end, ..e });
                 self.dirty.paint = true;
             }
+        } else if count == 3
+            && let Some(e) = self.view.edit.clone()
+        {
+            // Triple click: the whole value.
+            let len = self.tree.get(e.node).attr("value").map_or(0, str::len);
+            self.view.edit = Some(Edit { anchor: 0, caret: len, ..e });
+            self.dirty.paint = true;
         }
     }
 }
@@ -861,6 +1152,8 @@ impl ApplicationHandler for Engine {
         let window: Arc<dyn Window> = Arc::from(event_loop.create_window(attributes).expect("a window"));
         let context = softbuffer::Context::new(window.clone()).expect("a display");
         self.surface = Some(softbuffer::Surface::new(&context, window.clone()).expect("a surface"));
+        // `prefers-color-scheme` follows the system.
+        self.view.dark = window.theme() == Some(winit::window::Theme::Dark);
         self.window = Some(window);
         if let Some(ids) = self.ids.take() {
             rustx_webview::engine::ready(ids);
@@ -883,7 +1176,20 @@ impl ApplicationHandler for Engine {
             }
             // X11 without a compositor keeps no copy of the window: shown,
             // uncovered or focused again, it is painted again.
-            WindowEvent::Focused(_) | WindowEvent::Occluded(false) => self.dirty.paint = true,
+            WindowEvent::Focused(focused) => {
+                self.window_focused = focused;
+                self.blink();
+                if !focused {
+                    self.close_menu();
+                }
+                self.dirty.paint = true;
+            }
+            WindowEvent::Occluded(false) => self.dirty.paint = true,
+            WindowEvent::ThemeChanged(theme) => {
+                self.view.dark = theme == winit::window::Theme::Dark;
+                self.dirty.layout = true;
+            }
+            WindowEvent::Ime(Ime::Preedit(text, _)) if text.is_empty() => {}
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
             WindowEvent::PointerMoved { position, .. } => {
                 let scale = self.window.as_ref().map_or(1.0, |w| w.scale_factor());
@@ -905,7 +1211,11 @@ impl ApplicationHandler for Engine {
                 };
                 // Shift turns a wheel sideways.
                 let d = if self.modifiers.shift_key() && d.x == 0.0 { Vec2::new(d.y, 0.0) } else { d };
-                if let Some(n) = self.view.hit(&self.tree, self.pointer.0, self.pointer.1) {
+                if let Some(m) = self.view.menu.as_mut() {
+                    let max = (m.row * m.options.len() as f64 + 8.0 - m.rect.height()).max(0.0);
+                    m.scroll = (m.scroll + d.y).clamp(0.0, max);
+                    self.dirty.paint = true;
+                } else if let Some(n) = self.view.hit(&self.tree, self.pointer.0, self.pointer.1) {
                     self.send(n, "wheel", json!({ "delta_x": d.x, "delta_y": d.y }));
                     self.scroll(n, d);
                 }
@@ -917,7 +1227,7 @@ impl ApplicationHandler for Engine {
             WindowEvent::Ime(Ime::Commit(text)) => self.type_text(&text),
             _ => {}
         }
-        if self.dirty.layout || self.dirty.place || self.dirty.paint {
+        if self.dirty.any() {
             self.redraw();
         }
     }
@@ -933,7 +1243,15 @@ impl ApplicationHandler for Engine {
         self.frame();
         // The first frames after the window opens: it may not be on screen yet.
         self.early = self.early.saturating_sub(1);
-        if self.dirty.layout || self.dirty.place || self.dirty.paint || self.early > 0 {
+        // The caret blinks, at the usual 530 ms.
+        if self.view.edit.is_some() && self.window_focused {
+            let on = (self.blink_from.elapsed().as_millis() / 530).is_multiple_of(2);
+            if on != self.view.caret_on {
+                self.view.caret_on = on;
+                self.dirty.paint = true;
+            }
+        }
+        if self.dirty.any() || self.early > 0 {
             self.redraw();
         }
     }
@@ -981,9 +1299,15 @@ fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
         version: 0,
         size: (0, 0),
         scale: 1.0,
-        early: 20,
+        early: 6,
         cursor: style::Cursor::Default,
+        blink_from: Instant::now(),
+        window_focused: true,
+        history: HashMap::new(),
+        last_typed: Instant::now(),
+        autofocused: std::collections::HashSet::new(),
     };
+    engine.view.root_dir = engine.config.root.clone();
     engine.load_sheets();
     event_loop.run_app(Box::new(engine)).map_err(|e| HostError(format!("the window could not run: {e}")))?;
     std::process::exit(0)

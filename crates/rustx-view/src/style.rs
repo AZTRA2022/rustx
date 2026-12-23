@@ -145,6 +145,7 @@ pub struct Computed {
     /// `display: contents`: its children are its parent's.
     pub contents: bool,
     pub order: i32,
+    pub fit: Fit,
     pub outline: Option<(f64, Color)>,
     pub scroll: (bool, bool),
     pub clip: bool,
@@ -154,6 +155,14 @@ pub struct Computed {
     pub backdrop_blur: bool,
     pub fill: Option<String>,
     pub stroke: Option<String>,
+}
+
+/// `object-fit`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fit {
+    Fill,
+    Contain,
+    Cover,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -740,6 +749,7 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
         outline_offset: 0.0,
         contents: false,
         order: 0,
+        fit: Fit::Fill,
         outline: None,
         scroll: (false, false),
         clip: false,
@@ -1272,6 +1282,13 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
                 "rotate" => c.transform.extend(transforms(&format!("rotate({value})"), fs, viewport)),
                 "outline-offset" => c.outline_offset = px(value, fs, viewport).unwrap_or(0.0) as f64,
                 "order" => c.order = value.parse().unwrap_or(0),
+                "object-fit" => {
+                    c.fit = match value {
+                        "cover" => Fit::Cover,
+                        "contain" | "scale-down" => Fit::Contain,
+                        _ => Fit::Fill,
+                    }
+                }
                 "font-variant-numeric" => text.tabular = value.contains("tabular-nums"),
                 "accent-color" => text.accent = color(value, text.color),
                 "outline" => {

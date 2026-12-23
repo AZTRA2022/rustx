@@ -34,6 +34,8 @@ impl Node {
 pub struct Tree {
     nodes: Vec<Option<Node>>,
     free: Vec<Id>,
+    /// Slots freed since the engine last looked: what it keeps by id must go.
+    pub freed: Vec<Id>,
     by_runtime: HashMap<u64, Id>,
     pub listening: HashSet<(u64, String)>,
     pub root: Id,
@@ -51,6 +53,7 @@ impl Tree {
         let mut tree = Self {
             nodes: Vec::new(),
             free: Vec::new(),
+            freed: Vec::new(),
             by_runtime: HashMap::new(),
             listening: HashSet::new(),
             root: 0,
@@ -188,6 +191,7 @@ impl Tree {
             }
             stack.extend(node.children);
             self.free.push(n);
+            self.freed.push(n);
         }
         if !gone.is_empty() {
             self.listening.retain(|(r, _)| !gone.contains(r));
@@ -355,5 +359,15 @@ mod tests {
         t.apply(&[json!(["rm", 2])]);
         assert!(t.of_runtime(3).is_none());
         assert!(t.get(t.of_runtime(1).unwrap()).children.is_empty());
+    }
+
+    #[test]
+    fn a_freed_slot_is_reported_before_it_is_reused() {
+        let mut t = Tree::new(&["app".into()]);
+        t.apply(&[json!(["by", 1, "app"]), json!(["el", 2, "div"]), json!(["ap", 1, 2])]);
+        let old = t.of_runtime(2).unwrap();
+        t.freed.clear();
+        t.apply(&[json!(["rm", 2]), json!(["el", 3, "p"])]);
+        assert!(t.freed.contains(&old));
     }
 }
