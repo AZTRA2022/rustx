@@ -148,7 +148,19 @@ fn stream_giving_up_after(
         }
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
 
-        let mut child = match command.spawn() {
+        // EAGAIN (os error 35 on macOS): the system had no process to
+        // spare for a moment, as on a loaded machine. Asked again, shortly.
+        let mut spawned = command.spawn();
+        for _ in 0..5 {
+            match &spawned {
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    spawned = command.spawn();
+                }
+                _ => break,
+            }
+        }
+        let mut child = match spawned {
             Ok(child) => child,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 missing.push(client);

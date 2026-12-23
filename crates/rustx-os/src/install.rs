@@ -499,7 +499,7 @@ mod tests {
         for ignored in [None, Some("".into()), Some("relative/dir".into())] {
             assert_eq!(
                 data_home_of(ignored, home()).unwrap(),
-                PathBuf::from("/home/someone/.local/share")
+                PathBuf::from("/home/someone").join(".local/share")
             );
         }
         // Set, it does not need HOME at all.
