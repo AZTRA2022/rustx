@@ -11,6 +11,8 @@ publish = false
 [dependencies]
 rustx-webview.workspace = true
 rustx-os.workspace = true
+# The rich text editor's document and commands (`<rx-editor>`).
+rustx-ui = { path = "../rustx-ui", version = "0.6.1" }
 serde_json = "1"
 bytemuck = "1"
 # Without `float_layout`: the same features as Blitz, so a build with both

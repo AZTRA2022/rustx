@@ -478,6 +478,19 @@ impl Editor {
             .collect()
     }
 
+    /// The selected text, a line a block.
+    pub fn selected_text(&self) -> String {
+        self.ranges().into_iter().map(|(i, r)| self.blocks[i].text()[r].to_string()).collect::<Vec<_>>().join("\n")
+    }
+
+    /// Delete the selection, as one undo step.
+    pub fn delete_selected(&mut self) {
+        if !self.selection.is_collapsed() {
+            self.record(Step::Other);
+            self.delete_selection();
+        }
+    }
+
     /// Whether the selection (or the caret's marks) has `m`.
     pub fn has_mark(&self, m: Mark) -> bool {
         if self.selection.is_collapsed() {
@@ -622,7 +635,7 @@ impl Editor {
         let mut list = BlockKind::Bullet;
         let mut current: Option<Block> = None;
         let mut rest = html;
-        let mut flush = |current: &mut Option<Block>, blocks: &mut Vec<Block>| {
+        let flush = |current: &mut Option<Block>, blocks: &mut Vec<Block>| {
             if let Some(mut b) = current.take() {
                 b.normalize();
                 blocks.push(b);
@@ -877,6 +890,15 @@ mod tests {
         assert_eq!(e.to_html(), html);
         let e = Editor::from_html("<div>one<br>two</div><p><b>bold</b> and <i>it</i></p>");
         assert_eq!(e.to_html(), "<p>one</p><p>two</p><p><strong>bold</strong> and <em>it</em></p>");
+    }
+
+    #[test]
+    fn the_selection_is_copied_as_lines_and_cut() {
+        let mut e = Editor::from_text("abc\ndef");
+        e.select(Pos::new(0, 1), Pos::new(1, 2));
+        assert_eq!(e.selected_text(), "bc\nde");
+        e.delete_selected();
+        assert_eq!(e.text(), "af");
     }
 
     #[test]

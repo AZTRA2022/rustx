@@ -147,9 +147,13 @@ pub fn svg() -> &'static [&'static str] {
     SVG
 }
 
+/// Elements rustx's own engine draws, beyond HTML: `<rx-editor>`, a
+/// rich text editor (rustx-ui's document; `value` is its HTML).
+const RUSTX: &[&str] = &["rx-editor"];
+
 /// Is this a tag the framework knows how to build?
 pub fn is_known(name: &str) -> bool {
-    HTML.contains(&name) || SVG.contains(&name)
+    HTML.contains(&name) || SVG.contains(&name) || RUSTX.contains(&name)
 }
 
 /// Does this look like a component rather than an element?

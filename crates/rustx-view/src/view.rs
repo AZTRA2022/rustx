@@ -46,6 +46,8 @@ enum Leaf {
     Check,
     /// An image, with its size in pixels when it could be read.
     Image(Option<(f32, f32)>),
+    /// A rich text editor (`<rx-editor>`), its document in `View::rich`.
+    Rich { node: Id, base: Inherited },
 }
 
 /// The field being typed in, and where its caret is.
@@ -76,6 +78,8 @@ pub enum Content {
     Svg,
     Check,
     Image,
+    /// A rich text editor, its content box at `0`.
+    Rich(Rect),
 }
 
 /// One drawn box, in window coordinates.
@@ -128,6 +132,8 @@ pub struct View {
     pub scroll: HashMap<Id, Vec2>,
     pub scroll_max: HashMap<Id, Vec2>,
     pub edit: Option<Edit>,
+    /// Each `<rx-editor>`'s document, laid out.
+    pub rich: HashMap<Id, crate::rich::Rich>,
     taffy: TaffyTree<usize>,
     root: Option<NodeId>,
     owners: HashMap<NodeId, (Id, bool)>,
@@ -285,7 +291,7 @@ pub fn focusable(tree: &Tree, id: Id) -> bool {
     }
     match n.tag.as_str() {
         "input" => n.attr("type") != Some("hidden"),
-        "textarea" | "select" | "button" => true,
+        "textarea" | "select" | "button" | "rx-editor" => true,
         "a" => n.attr("href").is_some() || n.attr("tabindex").is_some(),
         // `tabindex="-1"` takes focus from a click or a script, not from Tab.
         _ => n.attr("tabindex").is_some() || n.attr("contenteditable").is_some_and(|c| c != "false"),
@@ -366,6 +372,7 @@ impl View {
             scroll: HashMap::new(),
             scroll_max: HashMap::new(),
             edit: None,
+            rich: HashMap::new(),
             taffy: TaffyTree::new(),
             root: None,
             owners: HashMap::new(),
@@ -518,8 +525,8 @@ impl View {
         let t_build = t0.elapsed();
         self.texts.clear();
         self.texts.resize_with(self.leaves.len(), || None);
-        let (fonts, layouts, leaves, texts, keys, shaped) = (&mut self.fonts, &mut self.layouts, &self.leaves, &mut self.texts, &self.keys, &mut self.shaped);
-        let mut shape = |i: usize, runs: &[Run], width: Option<f32>, align: Align| match shaped.remove(&keys[i]) {
+        let (fonts, layouts, leaves, texts, keys, shaped, rich) = (&mut self.fonts, &mut self.layouts, &self.leaves, &mut self.texts, &self.keys, &mut self.shaped, &mut self.rich);
+        let mut shape = |fonts: &mut FontContext, layouts: &mut LayoutContext<Ink>, i: usize, runs: &[Run], width: Option<f32>, align: Align| match shaped.remove(&keys[i]) {
             Some(mut l) => {
                 l.set_alignment(to_parley(align), AlignmentOptions::default());
                 l.break_all_lines(width);
@@ -553,7 +560,7 @@ impl View {
                                 }
                                 l
                             }
-                            None => &mut texts[i].insert((f32::NAN, shape(i, runs, width, *align))).1,
+                            None => &mut texts[i].insert((f32::NAN, shape(fonts, layouts, i, runs, width, *align))).1,
                         };
                         let s = Size { width: l.width().ceil(), height: l.height().ceil() };
                         texts[i].as_mut().unwrap().0 = width.unwrap_or(f32::INFINITY);
@@ -568,7 +575,7 @@ impl View {
                                 l.break_all_lines(width);
                                 l
                             }
-                            None => &mut texts[i].insert((f32::NAN, shape(i, runs, width, Align::Start))).1,
+                            None => &mut texts[i].insert((f32::NAN, shape(fonts, layouts, i, runs, width, Align::Start))).1,
                         };
                         let s = Size { width: 150.0, height: if *multiline { l.height().max(line * 2.0) } else { line.ceil() } };
                         s
@@ -582,6 +589,11 @@ impl View {
                     },
                     Leaf::Image(None) => Size { width: 0.0, height: 0.0 },
                     Leaf::Check => Size { width: 13.0, height: 13.0 },
+                    Leaf::Rich { node, base } => {
+                        let width = known.width.or(available(available_space.width).filter(|w| *w > 0.0)).unwrap_or(400.0);
+                        let height = rich.get_mut(node).map_or(0.0, |r| r.layout(fonts, layouts, base, width)) as f32;
+                        Size { width, height }
+                    }
                 };
                 Size { width: known.width.unwrap_or(content.width), height: known.height.unwrap_or(content.height) }
                 })
@@ -618,6 +630,20 @@ impl View {
                 return self.leaf(Leaf::Image(size), with_attr_size(layout, n), node, false);
             }
             "input" if is_check(tree, node) => return self.leaf(Leaf::Check, layout, node, false),
+            "rx-editor" => {
+                // The page's `value`, read again only when the page changed
+                // it to something other than what the editor last sent.
+                let value = n.attr("value").unwrap_or("");
+                let r = self.rich.entry(node).or_insert_with(|| crate::rich::Rich::new(value));
+                if r.seen != value {
+                    if r.html != value {
+                        *r = crate::rich::Rich::new(value);
+                    }
+                    r.seen = value.to_string();
+                }
+                let base = computed.text.clone();
+                return self.leaf(Leaf::Rich { node, base }, layout, node, false);
+            }
             "input" | "textarea" => {
                 let value = n.attr("value").map(str::to_string).unwrap_or_else(|| if n.tag == "textarea" { tree.text_of(node) } else { String::new() });
                 let st = computed.text.clone();
@@ -905,6 +931,13 @@ impl View {
                     Leaf::Svg => Content::Svg,
                     Leaf::Check => Content::Check,
                     Leaf::Image(_) => Content::Image,
+                    Leaf::Rich { node, base } => {
+                        let w = content_box.width() as f32;
+                        if let Some(r) = self.rich.get_mut(node) {
+                            r.layout(&mut self.fonts, &mut self.layouts, base, w);
+                        }
+                        Content::Rich(content_box)
+                    }
                 },
                 None => Content::Box,
             };
@@ -1081,6 +1114,31 @@ impl View {
     }
 
     /// Where in a field's value a point falls.
+    /// The document position in `<rx-editor>` `id` under the window point.
+    pub fn rich_hit(&self, id: Id, x: f64, y: f64) -> Option<rustx_ui::editor::Pos> {
+        let at = self.rich_origin(id)?;
+        Some(self.rich.get(&id)?.hit(x - at.0, y - at.1))
+    }
+
+    /// Where `<rx-editor>` `id`'s content box starts, in the window.
+    pub fn rich_origin(&self, id: Id) -> Option<(f64, f64)> {
+        self.placed.iter().find(|p| p.node == id).and_then(|p| match p.content {
+            Content::Rich(at) => Some((at.x0, at.y0)),
+            _ => None,
+        })
+    }
+
+    /// Lay `<rx-editor>` `id` out again after an edit; whether its height
+    /// changed (the page around it then moves).
+    pub fn rich_changed(&mut self, id: Id) -> bool {
+        let Some(base) = self.style(id).map(|s| s.text.clone()) else { return true };
+        let Some(r) = self.rich.get_mut(&id) else { return true };
+        let before = r.height;
+        let width = r.width();
+        r.layout(&mut self.fonts, &mut self.layouts, &base, width);
+        (r.height - before).abs() > 0.5
+    }
+
     pub fn field_index(&self, tree: &Tree, id: Id, x: f64, y: f64) -> Option<usize> {
         let value = tree.get(id).attr("value").unwrap_or("");
         if value.is_empty() {
@@ -1316,6 +1374,16 @@ impl View {
                 Content::Image => {
                     if let Some(img) = tree.get(p.node).attr("src").and_then(|src| self.images.get(src)).and_then(Option::as_ref) {
                         draw_image(scene, base, img, p.rect, s, alpha);
+                    }
+                }
+                Content::Rich(at) => {
+                    if let Some(r) = self.rich.get(&p.node) {
+                        let focused = self.state.focus == Some(p.node);
+                        scene.push_clip_layer(Fill::NonZero, base, &p.rect);
+                        let window = Rect::new(0.0, 0.0, self.viewport.0 as f64, self.viewport.1 as f64);
+                        let visible = base.transform_rect_bbox(p.rect).intersect(window);
+                        r.paint(scene, base * Affine::translate((at.x0, at.y0)), visible, &s.text, focused, self.caret_on, self);
+                        scene.pop_layer();
                     }
                 }
                 Content::Box => {}
@@ -1563,6 +1631,11 @@ fn paint_box(scene: &mut impl PaintScene, base: Affine, p: &Placed, s: &Computed
         let grow = s.outline_offset + w / 2.0;
         scene.stroke(&Stroke::new(w), base, fade(col), None, &rounded(rect.inflate(grow, grow), grow), AntiAliasing::Enabled);
     }
+}
+
+/// Text in its own colors (`rich::INK`), at full opacity.
+pub(crate) fn draw_text_at(scene: &mut impl PaintScene, layout: &parley::Layout<Ink>, at: Affine, view: &View) {
+    draw_text(scene, layout, at, 1.0, view, 1.0);
 }
 
 fn draw_text(scene: &mut impl PaintScene, layout: &parley::Layout<Ink>, at: Affine, alpha: f32, view: &View, fade: f32) {

@@ -4144,6 +4144,7 @@ dependencies = [
  "rustx-anyrender-vello-cpu",
  "rustx-os",
  "rustx-taffy",
+ "rustx-ui",
  "rustx-webview",
  "serde_json",
  "softbuffer",

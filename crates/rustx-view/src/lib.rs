@@ -17,6 +17,7 @@ mod damage;
 #[cfg(feature = "gpu")]
 mod gpu;
 pub mod headless;
+mod rich;
 pub mod style;
 pub mod tree;
 pub mod view;
@@ -174,6 +175,8 @@ struct Engine {
     pointer: (f64, f64),
     pressed_on: Option<Id>,
     selecting: bool,
+    /// The `<rx-editor>` focused last: the one toolbar buttons act on.
+    last_rich: Option<Id>,
     modifiers: ModifiersState,
     last_click: Option<(Instant, Id, u32)>,
     seq: u64,
@@ -214,6 +217,7 @@ impl Engine {
             pointer: (-1.0, -1.0),
             pressed_on: None,
             selecting: false,
+            last_rich: None,
             modifiers: ModifiersState::empty(),
             last_click: None,
             seq: 0,
@@ -541,6 +545,18 @@ impl Engine {
         if let Some(n) = hit {
             self.send(n, "mousemove", json!({}));
         }
+        // Dragging across a rich text editor selects.
+        if self.selecting
+            && let Some(node) = self.rich_focus()
+            && let Some(p) = self.view.rich_hit(node, self.pointer.0, self.pointer.1)
+            && let Some(r) = self.view.rich.get_mut(&node)
+            && r.editor.selection.focus != p
+        {
+            let anchor = r.editor.selection.anchor;
+            r.editor.select(anchor, p);
+            self.dirty.paint = true;
+            self.redraw();
+        }
         // Dragging across a field selects.
         if self.selecting
             && let Some(e) = self.view.edit.clone()
@@ -611,7 +627,10 @@ impl Engine {
             self.send(t, "focus", json!({}));
             self.send(t, "focusin", json!({}));
         }
-        self.ime(self.view.edit.is_some());
+        if let Some(t) = target.filter(|t| self.view.rich.contains_key(t)) {
+            self.last_rich = Some(t);
+        }
+        self.ime(self.view.edit.is_some() || self.rich_focus().is_some());
         self.blink();
         self.dirty.style = true;
         self.redraw();
@@ -656,6 +675,10 @@ impl Engine {
 
     /// Replace the selection in the field being edited with `text`.
     fn type_text(&mut self, text: &str) {
+        if let Some(node) = self.rich_focus() {
+            self.rich_do(node, |e| e.commit(text));
+            return;
+        }
         let Some(mut e) = self.view.edit.clone() else { return };
         let node = self.tree.get(e.node);
         let mut value = node.attr("value").unwrap_or("").to_string();
@@ -714,6 +737,145 @@ impl Engine {
         self.send(node, "input", json!({ "value": value }));
         self.dirty.layout = true;
         self.redraw();
+    }
+
+    /// The focused `<rx-editor>`, if one is.
+    fn rich_focus(&self) -> Option<Id> {
+        self.view.state.focus.filter(|f| self.view.rich.contains_key(f))
+    }
+
+    /// Run `f` on `<rx-editor>` `node`'s document. A change of the document
+    /// sends `input` with its HTML; the editor alone is laid out again, and
+    /// the page only if its height changed.
+    fn rich_do(&mut self, node: Id, f: impl FnOnce(&mut rustx_ui::editor::Editor)) {
+        let Some(r) = self.view.rich.get_mut(&node) else { return };
+        let (version, selection, preedit) = (r.editor.version, r.editor.selection, r.editor.preedit.clone());
+        f(&mut r.editor);
+        let changed = r.editor.version != version;
+        if changed {
+            r.html = r.editor.to_html();
+        }
+        let html = changed.then(|| r.html.clone());
+        let moved = r.editor.selection != selection;
+        let relaid = changed || r.editor.preedit != preedit;
+        if relaid && self.view.rich_changed(node) {
+            self.dirty.layout = true;
+        }
+        if let Some(value) = html {
+            self.send(node, "input", json!({ "value": value }));
+        }
+        if relaid || moved {
+            self.blink();
+            self.dirty.paint = true;
+            self.redraw();
+        }
+    }
+
+    /// A toolbar button's `data-rx-command`, on the editor it names
+    /// (`data-rx-for`, an id) or the one focused last.
+    fn rich_command(&mut self, button: Id) {
+        use rustx_ui::editor::{BlockKind, Mark};
+        let el = self.tree.get(button);
+        let command = el.attr("data-rx-command").unwrap_or("").to_string();
+        let href = el.attr("data-rx-href").map(str::to_string);
+        let named = el.attr("data-rx-for").and_then(|id| self.tree.descendants(self.tree.root).into_iter().find(|&n| self.tree.get(n).attr("id") == Some(id)));
+        let Some(node) = named.or(self.last_rich).filter(|n| self.view.rich.contains_key(n)) else { return };
+        self.rich_do(node, |e| match command.as_str() {
+            "bold" => e.toggle_mark(Mark::Bold),
+            "italic" => e.toggle_mark(Mark::Italic),
+            "underline" => e.toggle_mark(Mark::Underline),
+            "code" => e.toggle_mark(Mark::Code),
+            "h1" => e.set_block(BlockKind::Heading(1)),
+            "h2" => e.set_block(BlockKind::Heading(2)),
+            "h3" => e.set_block(BlockKind::Heading(3)),
+            "paragraph" => e.set_block(BlockKind::Paragraph),
+            "bullet" => e.set_block(BlockKind::Bullet),
+            "ordered" => e.set_block(BlockKind::Ordered),
+            "quote" => e.set_block(BlockKind::Quote),
+            "codeblock" => e.set_block(BlockKind::Code),
+            "undo" => {
+                e.undo();
+            }
+            "redo" => {
+                e.redo();
+            }
+            "link" => e.set_link(href.as_deref().filter(|h| !h.is_empty())),
+            _ => {}
+        });
+        if self.view.state.focus != Some(node) {
+            self.focus(Some(node));
+        }
+    }
+
+    /// Keys the focused `<rx-editor>` handles; returns whether it did.
+    fn rich_key(&mut self, key: &Key, text: Option<&str>) -> bool {
+        use rustx_ui::editor::{Mark, Pos};
+        let Some(node) = self.rich_focus() else { return false };
+        let shift = self.modifiers.shift_key();
+        let control = self.modifiers.control_key() || self.modifiers.meta_key();
+        let Some(r) = self.view.rich.get(&node) else { return false };
+        let sel = r.editor.selection;
+        let block_len = |b: usize| r.editor.blocks[b].len();
+        // Where the caret goes, for keys that only move it.
+        let to = match key {
+            Key::Named(n @ (NamedKey::ArrowUp | NamedKey::ArrowDown)) => Some(r.vertical(sel.focus, *n == NamedKey::ArrowDown)),
+            Key::Named(NamedKey::Home) if control => Some(Pos::new(0, 0)),
+            Key::Named(NamedKey::End) if control => Some(Pos::new(r.editor.blocks.len() - 1, block_len(r.editor.blocks.len() - 1))),
+            Key::Named(NamedKey::Home) => Some(Pos::new(sel.focus.block, 0)),
+            Key::Named(NamedKey::End) => Some(Pos::new(sel.focus.block, block_len(sel.focus.block))),
+            _ => None,
+        };
+        if let Some(p) = to {
+            self.rich_do(node, |e| e.select(if shift { sel.anchor } else { p }, p));
+            return true;
+        }
+        match key {
+            Key::Named(NamedKey::Backspace) => self.rich_do(node, |e| e.delete_backward()),
+            Key::Named(NamedKey::Delete) => self.rich_do(node, |e| e.delete_forward()),
+            Key::Named(NamedKey::Enter) => self.rich_do(node, |e| e.enter()),
+            Key::Named(k @ (NamedKey::ArrowLeft | NamedKey::ArrowRight)) => {
+                let right = *k == NamedKey::ArrowRight;
+                self.rich_do(node, |e| e.move_horizontal(right, shift));
+            }
+            Key::Character(c) if control => match c.to_lowercase().as_str() {
+                "b" => self.rich_do(node, |e| e.toggle_mark(Mark::Bold)),
+                "i" => self.rich_do(node, |e| e.toggle_mark(Mark::Italic)),
+                "u" => self.rich_do(node, |e| e.toggle_mark(Mark::Underline)),
+                "e" => self.rich_do(node, |e| e.toggle_mark(Mark::Code)),
+                "a" => self.rich_do(node, |e| e.select_all()),
+                "z" if shift => self.rich_do(node, |e| {
+                    e.redo();
+                }),
+                "z" => self.rich_do(node, |e| {
+                    e.undo();
+                }),
+                "y" => self.rich_do(node, |e| {
+                    e.redo();
+                }),
+                "c" | "x" => {
+                    let cut = c.to_lowercase() == "x";
+                    let text = r.editor.selected_text();
+                    if !text.is_empty() {
+                        let _ = rustx_os::clipboard::set_text(&text);
+                        if cut {
+                            self.rich_do(node, |e| e.delete_selected());
+                        }
+                    }
+                }
+                "v" => {
+                    if let Ok(t) = rustx_os::clipboard::text() {
+                        self.rich_do(node, |e| e.insert_text(&t));
+                    }
+                }
+                _ => return false,
+            },
+            Key::Named(NamedKey::Tab | NamedKey::Escape) => return false,
+            _ => match text.filter(|t| !t.is_empty() && !t.chars().any(char::is_control)) {
+                Some(t) if !control => self.rich_do(node, |e| e.insert_text(t)),
+                _ => return false,
+            },
+        }
+        true
     }
 
     /// Keys a focused field handles; returns whether it did.
@@ -911,6 +1073,9 @@ impl Engine {
         }
         self.send(target, "keydown", json!({ "key": name }));
         if self.menu_key(&key) {
+            return;
+        }
+        if self.rich_key(&key, text.as_deref()) {
             return;
         }
         if self.edit_key(&key, text.as_deref()) {
@@ -1148,7 +1313,21 @@ impl Engine {
                 self.pressed_on = Some(n);
                 self.view.state.active = self.chain(hit);
                 let target = self.focus_target(n);
-                self.focus(target);
+                // A rich text toolbar button leaves the focus in the editor.
+                let command = self.chain(Some(n)).into_iter().any(|a| self.tree.get(a).attr("data-rx-command").is_some());
+                if !command {
+                    self.focus(target);
+                }
+                if let Some(t) = target.filter(|t| !command && self.view.rich.contains_key(t))
+                    && let Some(p) = self.view.rich_hit(t, self.pointer.0, self.pointer.1)
+                    && let Some(r) = self.view.rich.get_mut(&t)
+                {
+                    let anchor = if self.modifiers.shift_key() { r.editor.selection.anchor } else { p };
+                    r.editor.select(anchor, p);
+                    self.selecting = true;
+                    self.blink();
+                    self.dirty.paint = true;
+                }
                 self.view.state.focus_visible = false;
                 if let Some(t) = target
                     && self.view.edit.as_ref().is_some_and(|e| e.node == t)
@@ -1200,6 +1379,9 @@ impl Engine {
         self.activate(target);
         self.send(target, "click", json!({ "button": 0 }));
         self.follow_link(target);
+        if let Some(b) = self.chain(Some(target)).into_iter().find(|&a| self.tree.get(a).attr("data-rx-command").is_some()) {
+            self.rich_command(b);
+        }
         if let Some(select) = self.chain(Some(target)).into_iter().find(|&a| self.tree.get(a).tag == "select") {
             self.open_menu(select);
         }
@@ -1297,6 +1479,10 @@ impl ApplicationHandler for Engine {
             WindowEvent::ThemeChanged(theme) => {
                 self.view.dark = theme == winit::window::Theme::Dark;
                 self.dirty.layout = true;
+            }
+            WindowEvent::Ime(Ime::Preedit(text, _)) if self.rich_focus().is_some() => {
+                let node = self.rich_focus().unwrap_or_default();
+                self.rich_do(node, |e| e.set_preedit(&text));
             }
             WindowEvent::Ime(Ime::Preedit(text, _)) if text.is_empty() => {}
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),

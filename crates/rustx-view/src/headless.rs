@@ -148,6 +148,9 @@ impl Session {
         if matches!(n.tag.as_str(), "input" | "textarea" | "select") {
             return Ok(n.attr("value").unwrap_or("").to_string());
         }
+        if let Some(r) = self.engine.view.rich.get(&id) {
+            return Ok(r.editor.to_html());
+        }
         Ok(self.engine.tree.text_of(id))
     }
 
@@ -186,7 +189,7 @@ impl Session {
         if self.engine.view.state.focus != Some(id) {
             self.click(selector)?;
         }
-        if self.engine.view.edit.as_ref().map(|e| e.node) != Some(id) {
+        if self.engine.view.edit.as_ref().map(|e| e.node) != Some(id) && !self.engine.view.rich.contains_key(&id) {
             return Err(format!("`{selector}` takes no text"));
         }
         Ok(())
