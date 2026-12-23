@@ -1,15 +1,20 @@
-//! The tree laid out (Taffy, Parley for text) and drawn (an anyrender scene,
-//! rasterised by Vello on the CPU).
+//! The tree styled (`css`, `style`), laid out (Taffy, Parley for text) and
+//! drawn (an anyrender scene, rasterised by Vello on the CPU).
+//!
+//! A layout keeps its Taffy tree: scrolling only places the boxes again,
+//! and a frame where nothing changed draws nothing.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 
-use anyrender::PaintScene;
-use kurbo::{Affine, BezPath, Rect, RoundedRect, Stroke};
-use parley::{FontContext, FontFamily, FontWeight, LayoutContext, LineHeight, PositionedLayoutItem, StyleProperty};
+use anyrender::{AntiAliasing, NonUniformRoundedRect, NonUniformRoundedRectRadii, PaintScene};
+use kurbo::{Affine, BezPath, Rect, RoundedRect, Stroke, Vec2};
+use parley::{Alignment, AlignmentOptions, FontContext, FontFamily, FontStyle, FontWeight, LayoutContext, LineHeight, PositionedLayoutItem, StyleProperty};
 use peniko::{Color, Fill};
 use taffy::prelude::*;
 
-use crate::style::{self, Computed, Inherited};
+use crate::css::{Sheet, State};
+use crate::style::{self, Align, Computed, Inherited};
 use crate::tree::{Id, Tree};
 
 /// A text brush: the run's color, and the element events go to.
@@ -26,6 +31,7 @@ impl Default for Ink {
 }
 
 /// A piece of text in one style, inside a block of text.
+#[derive(Clone)]
 struct Run {
     text: String,
     style: Inherited,
@@ -34,28 +40,79 @@ struct Run {
 
 /// What a Taffy leaf holds.
 enum Leaf {
-    Text(Vec<Run>),
-    Svg(Id),
+    Text { runs: Vec<Run>, align: Align, nowrap: bool },
+    Field { runs: Vec<Run>, multiline: bool },
+    Svg,
+    Check,
+    Image,
+}
+
+/// The field being typed in, and where its caret is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Edit {
+    pub node: Id,
+    /// Byte offsets into the field's value.
+    pub caret: usize,
+    pub anchor: usize,
+    /// How far the text is pushed left so the caret stays in view.
+    pub shift: f64,
+}
+
+impl Edit {
+    pub fn selection(&self) -> std::ops::Range<usize> {
+        self.caret.min(self.anchor)..self.caret.max(self.anchor)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Content {
+    /// Its background and borders only.
+    Box,
+    /// The text of leaf `0`, its content box at `1`.
+    Text(usize, Rect),
+    /// A field's text (leaf `0`); its box is painted too.
+    Field(usize, Rect),
+    Svg,
+    Check,
+    Image,
 }
 
 /// One drawn box, in window coordinates.
 pub struct Placed {
     pub node: Id,
     pub rect: Rect,
-    pub style: Computed,
-    content: Content,
-}
-
-enum Content {
-    Box,
-    Text(parley::Layout<Ink>, Rect),
-    Svg,
+    /// Where it may draw: the clipping boxes above it, intersected.
+    pub clip: Option<Rect>,
+    pub alpha: f32,
+    pub content: Content,
+    /// Anonymous text: the element's text without its box.
+    pub anonymous: bool,
+    pub marker: Option<usize>,
+    order: (i32, u8),
 }
 
 pub struct View {
     fonts: FontContext,
     layouts: LayoutContext<Ink>,
+    pub sheet: Sheet,
+    pub state: State,
+    pub dark: bool,
+    pub viewport: (f32, f32),
+    /// Each element's style, by node id; `None` for text and hidden nodes.
+    pub styles: Vec<Option<Computed>>,
     pub placed: Vec<Placed>,
+    /// Scroll offsets, and how far each scroll box can go.
+    pub scroll: HashMap<Id, Vec2>,
+    pub scroll_max: HashMap<Id, Vec2>,
+    pub edit: Option<Edit>,
+    taffy: TaffyTree<usize>,
+    root: Option<NodeId>,
+    owners: HashMap<NodeId, (Id, bool)>,
+    leaves: Vec<Leaf>,
+    texts: Vec<Option<(f32, parley::Layout<Ink>)>>,
+    markers: Vec<parley::Layout<Ink>>,
+    fixed: Vec<NodeId>,
+    pub background: Color,
 }
 
 impl Default for View {
@@ -64,12 +121,14 @@ impl Default for View {
     }
 }
 
-fn text_layout(fonts: &mut FontContext, layouts: &mut LayoutContext<Ink>, runs: &[Run], width: Option<f32>) -> parley::Layout<Ink> {
+/// The user-agent sheet's rules that are not element defaults in `style`.
+const UA: &str = "body{margin:8px} html{color:var(--rx-fg,#000)}";
+
+fn text_layout(fonts: &mut FontContext, layouts: &mut LayoutContext<Ink>, runs: &[Run], width: Option<f32>, align: Align) -> parley::Layout<Ink> {
     let text: String = runs.iter().map(|r| r.text.as_str()).collect();
-    let first = runs.first().map(|r| &r.style);
     let mut b = layouts.ranged_builder(fonts, &text, 1.0, true);
-    if let Some(s) = first {
-        push_style(&mut b, s, runs[0].node, None);
+    if let Some(r) = runs.first() {
+        push_style(&mut b, &r.style, r.node, None);
     }
     let mut at = 0;
     for r in runs {
@@ -78,22 +137,34 @@ fn text_layout(fonts: &mut FontContext, layouts: &mut LayoutContext<Ink>, runs: 
         at += r.text.len();
     }
     let mut layout = b.build(&text);
+    layout.set_alignment(to_parley(align), AlignmentOptions::default());
     layout.break_all_lines(width);
     layout
 }
 
+fn to_parley(align: Align) -> Alignment {
+    match align {
+        Align::Start => Alignment::Start,
+        Align::Center => Alignment::Center,
+        Align::End => Alignment::End,
+    }
+}
+
 fn push_style(b: &mut parley::RangedBuilder<'_, Ink>, s: &Inherited, node: Id, range: Option<std::ops::Range<usize>>) {
-    let family = if s.monospace { "ui-monospace, monospace".to_string() } else { s.font_family.clone() };
-    let props: [StyleProperty<'static, Ink>; 6] = [
+    let family = if s.monospace { "ui-monospace, \"DejaVu Sans Mono\", monospace".to_string() } else { s.font_family.clone() };
+    let props: [StyleProperty<'static, Ink>; 9] = [
         StyleProperty::FontFamily(FontFamily::Source(Cow::Owned(family))),
         StyleProperty::FontSize(s.font_size),
         StyleProperty::FontWeight(FontWeight::new(s.font_weight)),
+        StyleProperty::FontStyle(if s.italic { FontStyle::Italic } else { FontStyle::Normal }),
         StyleProperty::LetterSpacing(s.letter_spacing),
         StyleProperty::LineHeight(match s.line_height {
             Some(h) => LineHeight::Absolute(h),
             None => LineHeight::FontSizeRelative(1.2),
         }),
-        StyleProperty::Brush(Ink { color: s.color, node }),
+        StyleProperty::Underline(s.underline),
+        StyleProperty::Strikethrough(s.strike),
+        StyleProperty::Brush(Ink { color: if s.invisible { Color::TRANSPARENT } else { s.color }, node }),
     ];
     for p in props {
         match &range {
@@ -103,102 +174,479 @@ fn push_style(b: &mut parley::RangedBuilder<'_, Ink>, s: &Inherited, node: Id, r
     }
 }
 
+/// Whether an element takes the keyboard.
+pub fn focusable(tree: &Tree, id: Id) -> bool {
+    let n = tree.get(id);
+    if n.attr("disabled").is_some() {
+        return false;
+    }
+    match n.tag.as_str() {
+        "input" => n.attr("type") != Some("hidden"),
+        "textarea" | "select" | "button" => true,
+        "a" => n.attr("href").is_some() || n.attr("tabindex").is_some(),
+        _ => n.attr("tabindex").is_some_and(|t| t != "-1"),
+    }
+}
+
+/// Fields whose value is typed: text inputs and text areas.
+pub fn editable(tree: &Tree, id: Id) -> bool {
+    let n = tree.get(id);
+    if n.attr("disabled").is_some() || n.attr("readonly").is_some() {
+        return false;
+    }
+    match n.tag.as_str() {
+        "textarea" => true,
+        "input" => !matches!(n.attr("type").unwrap_or("text"), "checkbox" | "radio" | "button" | "submit" | "reset" | "hidden" | "range" | "color" | "file" | "image"),
+        _ => false,
+    }
+}
+
+pub fn is_check(tree: &Tree, id: Id) -> bool {
+    let n = tree.get(id);
+    n.tag == "input" && matches!(n.attr("type"), Some("checkbox" | "radio"))
+}
+
+/// HTML's white space: runs of it are one space; none at a block's end.
+fn collapse(runs: &mut Vec<Run>) {
+    let mut last_space = true;
+    for r in runs.iter_mut() {
+        let mut out = String::with_capacity(r.text.len());
+        for ch in r.text.chars() {
+            if ch == '\n' && r.text == "\n" {
+                out.push('\n');
+                last_space = true;
+            } else if ch.is_whitespace() && ch != '\u{a0}' {
+                if !last_space {
+                    out.push(' ');
+                }
+                last_space = true;
+            } else {
+                out.push(ch);
+                last_space = false;
+            }
+        }
+        if r.style.upper {
+            out = out.to_uppercase();
+        }
+        r.text = out;
+    }
+    if let Some(last) = runs.iter_mut().rev().find(|r| !r.text.is_empty())
+        && last.text.ends_with(' ')
+    {
+        last.text.pop();
+    }
+    runs.retain(|r| !r.text.is_empty());
+}
+
 impl View {
     pub fn new() -> Self {
-        Self { fonts: FontContext::new(), layouts: LayoutContext::new(), placed: Vec::new() }
+        let mut sheet = Sheet::parse(&rustx_webview::base::css_with(false));
+        sheet.add(UA);
+        Self {
+            fonts: FontContext::new(),
+            layouts: LayoutContext::new(),
+            sheet,
+            state: State::default(),
+            dark: false,
+            viewport: (0.0, 0.0),
+            styles: Vec::new(),
+            placed: Vec::new(),
+            scroll: HashMap::new(),
+            scroll_max: HashMap::new(),
+            edit: None,
+            taffy: TaffyTree::new(),
+            root: None,
+            owners: HashMap::new(),
+            leaves: Vec::new(),
+            texts: Vec::new(),
+            markers: Vec::new(),
+            fixed: Vec::new(),
+            background: Color::WHITE,
+        }
     }
 
-    /// Lay the tree out for a window of `size` and record what to draw.
+    pub fn style(&self, id: Id) -> Option<&Computed> {
+        self.styles.get(id).and_then(Option::as_ref)
+    }
+
+    /// Every element's style, from the root down.
+    fn restyle(&mut self, tree: &Tree) {
+        self.styles.clear();
+        self.styles.resize_with(tree.capacity(), || None);
+        let mut stack = vec![(tree.root, Inherited::default())];
+        let mut decls: Vec<&str> = Vec::new();
+        while let Some((id, parent)) = stack.pop() {
+            let n = tree.get(id);
+            if n.is_text() {
+                continue;
+            }
+            decls.clear();
+            self.sheet.matching(tree, id, &self.state, self.viewport.0, self.dark, &mut decls);
+            if let Some(inline) = n.attr("style") {
+                decls.push(inline);
+            }
+            let mut c = style::compute(&n.tag, &decls, &parent, self.viewport);
+            if n.attr("hidden").is_some() || (n.tag == "input" && n.attr("type") == Some("hidden")) {
+                c.hidden = true;
+            }
+            if is_check(tree, id) {
+                c.layout.size = Size { width: length(13.0), height: length(13.0) };
+                c.layout.padding = taffy::Rect::zero();
+                c.layout.border = taffy::Rect::zero();
+                c.layout.margin = taffy::Rect { left: length(4.0), right: length(3.0), top: length(3.0), bottom: length(3.0) };
+                c.text.cursor = style::Cursor::Default;
+                c.background = None;
+            }
+            if c.hidden {
+                continue;
+            }
+            for &child in n.children.iter().rev() {
+                stack.push((child, c.text.clone()));
+            }
+            self.styles[id] = Some(c);
+        }
+    }
+
+    /// Restyle and lay the tree out for a window of `size` CSS pixels.
     pub fn layout(&mut self, tree: &Tree, size: (f32, f32)) {
-        let mut taffy: TaffyTree<usize> = TaffyTree::new();
-        let mut leaves: Vec<Leaf> = Vec::new();
-        let mut styled: Vec<(taffy::NodeId, Id, Computed)> = Vec::new();
+        self.viewport = size;
+        self.restyle(tree);
+        self.taffy = TaffyTree::new();
+        self.owners.clear();
+        self.leaves.clear();
+        self.fixed.clear();
+        let mut root_style = self.styles[tree.root].clone().unwrap_or_else(|| style::compute("html", &[], &Inherited::default(), size));
+        root_style.layout.size = Size { width: length(size.0), height: length(size.1) };
+        root_style.layout.overflow = taffy::Point { x: taffy::Overflow::Hidden, y: taffy::Overflow::Scroll };
+        root_style.layout.scrollbar_width = 0.0;
+        root_style.clip = true;
+        root_style.scroll = (false, true);
+        self.styles[tree.root] = Some(root_style);
+        let root = self.build(tree, tree.root);
+        for f in self.fixed.clone() {
+            let _ = self.taffy.add_child(root, f);
+        }
+        self.root = Some(root);
+        // The canvas: the root's background, else body's (CSS propagates it).
         let body = tree.body();
-        let root_style = style::compute("body", "margin:0;min-height:100vh", &Inherited::default(), size);
-        let root = build(tree, body, root_style, &mut taffy, &mut leaves, &mut styled, size);
-        let (fonts, layouts) = (&mut self.fonts, &mut self.layouts);
-        let _ = taffy.compute_layout_with_measure(
+        self.background = self
+            .style(tree.root)
+            .and_then(|s| s.background)
+            .or_else(|| self.style(body).and_then(|s| s.background))
+            .unwrap_or(if self.dark { Color::BLACK } else { Color::WHITE });
+        self.texts.clear();
+        self.texts.resize_with(self.leaves.len(), || None);
+        let (fonts, layouts, leaves, texts) = (&mut self.fonts, &mut self.layouts, &self.leaves, &mut self.texts);
+        let _ = self.taffy.compute_layout_with_measure(
             root,
             Size { width: AvailableSpace::Definite(size.0), height: AvailableSpace::Definite(size.1) },
             |input, _node, ctx, _style| {
-                let Some(&mut i) = ctx else { return taffy::LayoutOutput::from_outer_size(Size::ZERO) };
-                match &leaves[i] {
-                    Leaf::Text(runs) => {
-                        let width = input.known_dimensions.width.or(match input.available_space.width {
-                            AvailableSpace::Definite(w) => Some(w),
-                            AvailableSpace::MinContent => Some(0.0),
-                            AvailableSpace::MaxContent => None,
-                        });
-                        let l = text_layout(fonts, layouts, runs, width);
-                        taffy::LayoutOutput::from_outer_size(Size {
-                            width: input.known_dimensions.width.unwrap_or(l.width().ceil()),
-                            height: input.known_dimensions.height.unwrap_or(l.height().ceil()),
-                        })
+                let known = input.known_dimensions;
+                // An empty box: the size its style gives, nothing of its own.
+                let Some(&mut i) = ctx else { return taffy::LayoutOutput::from_outer_size(Size { width: known.width.unwrap_or(0.0), height: known.height.unwrap_or(0.0) }) };
+                let available = |a: AvailableSpace| match a {
+                    AvailableSpace::Definite(w) => Some(w),
+                    AvailableSpace::MinContent => Some(0.0),
+                    AvailableSpace::MaxContent => None,
+                };
+                let content = match &leaves[i] {
+                    Leaf::Text { runs, align, nowrap } => {
+                        let width = if *nowrap { None } else { known.width.or(available(input.available_space.width)) };
+                        let l = text_layout(fonts, layouts, runs, width, *align);
+                        let s = Size { width: l.width().ceil(), height: l.height().ceil() };
+                        texts[i] = Some((width.unwrap_or(f32::INFINITY), l));
+                        s
                     }
-                    Leaf::Svg(n) => {
-                        let node = tree.get(*n);
-                        let w = node.attr("width").and_then(|v| v.parse().ok()).unwrap_or(16.0);
-                        let h = node.attr("height").and_then(|v| v.parse().ok()).unwrap_or(16.0);
-                        taffy::LayoutOutput::from_outer_size(Size { width: w, height: h })
+                    Leaf::Field { runs, multiline } => {
+                        let line = runs.first().map_or(16.0, |r| r.style.line_height.unwrap_or(r.style.font_size * 1.2));
+                        let l = text_layout(fonts, layouts, runs, if *multiline { known.width } else { None }, Align::Start);
+                        let s = Size { width: 150.0, height: if *multiline { l.height().max(line * 2.0) } else { line.ceil() } };
+                        texts[i] = Some((f32::NAN, l));
+                        s
                     }
-                }
+                    Leaf::Svg | Leaf::Image => Size { width: 16.0, height: 16.0 },
+                    Leaf::Check => Size { width: 13.0, height: 13.0 },
+                };
+                taffy::LayoutOutput::from_outer_size(Size { width: known.width.unwrap_or(content.width), height: known.height.unwrap_or(content.height) })
             },
         );
-        // Absolute positions, in tree order.
-        self.placed.clear();
-        let mut origin = std::collections::HashMap::new();
-        origin.insert(root, (0.0f64, 0.0f64));
-        let mut order = vec![root];
-        while let Some(t) = order.pop() {
-            let l = taffy.layout(t).expect("laid out");
-            let (px, py) = origin[&t];
-            let (x, y) = (px + l.location.x as f64, py + l.location.y as f64);
-            for &c in taffy.children(t).unwrap_or_default().iter().rev() {
-                origin.insert(c, (x, y));
-                order.push(c);
-            }
-            origin.insert(t, (x - l.location.x as f64, y - l.location.y as f64));
-            let rect = Rect::new(x, y, x + l.size.width as f64, y + l.size.height as f64);
-            let ctx = taffy.get_node_context(t).copied();
-            let Some(&(_, node, ref computed)) = styled.iter().find(|(n, _, _)| *n == t) else { continue };
-            let content = match ctx.map(|i| &leaves[i]) {
-                Some(Leaf::Text(runs)) => {
-                    let pad = (l.padding.left + l.border.left) as f64;
-                    let top = (l.padding.top + l.border.top) as f64;
-                    let inner = l.size.width - l.padding.left - l.padding.right - l.border.left - l.border.right;
-                    let layout = text_layout(&mut self.fonts, &mut self.layouts, runs, Some(inner.max(0.0) + 0.5));
-                    Content::Text(layout, Rect::new(x + pad, y + top, x + pad + inner as f64, rect.y1))
-                }
-                Some(Leaf::Svg(_)) => Content::Svg,
-                None => Content::Box,
-            };
-            self.placed.push(Placed { node, rect, style: computed.clone(), content });
-        }
-        // Positioned layers above: stable, so tree order stays within one.
-        self.placed.sort_by_key(|p| p.style.z_index);
+        self.place(tree);
     }
 
-    /// The deepest drawn element under a point.
+    fn leaf(&mut self, leaf: Leaf, style: Style, node: Id, anonymous: bool) -> NodeId {
+        self.leaves.push(leaf);
+        let t = self.taffy.new_leaf_with_context(style, self.leaves.len() - 1).expect("taffy");
+        self.owners.insert(t, (node, anonymous));
+        t
+    }
+
+    /// The tree under `node` into Taffy nodes; returns the node made.
+    fn build(&mut self, tree: &Tree, node: Id) -> NodeId {
+        let n = tree.get(node);
+        let computed = self.styles[node].as_ref().expect("styled");
+        let layout = computed.layout.clone();
+        match n.tag.as_str() {
+            "svg" => return self.leaf(Leaf::Svg, with_attr_size(layout, n), node, false),
+            "img" | "canvas" | "video" => return self.leaf(Leaf::Image, with_attr_size(layout, n), node, false),
+            "input" if is_check(tree, node) => return self.leaf(Leaf::Check, layout, node, false),
+            "input" | "textarea" => {
+                let value = n.attr("value").map(str::to_string).unwrap_or_else(|| if n.tag == "textarea" { tree.text_of(node) } else { String::new() });
+                let mut st = computed.text.clone();
+                let shown = if value.is_empty() {
+                    st.color = st.color.multiply_alpha(0.45);
+                    n.attr("placeholder").unwrap_or("").to_string()
+                } else if n.attr("type") == Some("password") {
+                    "•".repeat(value.chars().count())
+                } else {
+                    value
+                };
+                let runs = vec![Run { text: shown, style: st, node }];
+                let multiline = n.tag == "textarea";
+                return self.leaf(Leaf::Field { runs, multiline }, layout, node, false);
+            }
+            "select" => {
+                // The chosen option's label, and an arrow.
+                let value = n.attr("value").map(str::to_string);
+                let options: Vec<Id> = tree.descendants(node).into_iter().filter(|&o| tree.get(o).tag == "option").collect();
+                let value_of = |o: Id| tree.get(o).attr("value").map(str::to_string).unwrap_or_else(|| tree.text_of(o));
+                let chosen = options
+                    .iter()
+                    .find(|&&o| value.as_deref().is_some_and(|v| value_of(o) == v))
+                    .or_else(|| options.iter().find(|&&o| tree.get(o).attr("selected").is_some()))
+                    .or(options.first());
+                let label = chosen.map(|&o| tree.text_of(o)).unwrap_or_default();
+                let runs = vec![Run { text: format!("{label}  ▾"), style: computed.text.clone(), node }];
+                return self.leaf(Leaf::Text { runs, align: Align::Start, nowrap: true }, layout, node, false);
+            }
+            _ => {}
+        }
+        let container = computed.layout.display != Display::Block;
+        let text = computed.text.clone();
+        // A block whose children all flow as text is one Parley layout.
+        if !container && !n.children.is_empty() && n.children.iter().all(|&c| self.flows(tree, c)) {
+            let mut runs = Vec::new();
+            self.collect_runs(tree, node, &mut runs);
+            collapse(&mut runs);
+            let (align, nowrap) = (text.align, text.nowrap);
+            if runs.is_empty() {
+                let t = self.taffy.new_leaf(layout).expect("taffy");
+                self.owners.insert(t, (node, false));
+                return t;
+            }
+            return self.leaf(Leaf::Text { runs, align, nowrap }, layout, node, false);
+        }
+        let mut kids = Vec::new();
+        let mut pending: Vec<Run> = Vec::new();
+        let children = n.children.clone();
+        for c in children {
+            let is_text = tree.get(c).is_text();
+            if !is_text && self.styles[c].is_none() {
+                continue;
+            }
+            // In a flex or grid container every element is an item of its own.
+            if is_text || (!container && self.flows(tree, c)) {
+                if is_text {
+                    pending.push(Run { text: tree.get(c).text.clone(), style: text.clone(), node });
+                } else {
+                    self.collect_runs(tree, c, &mut pending);
+                }
+                continue;
+            }
+            self.flush(&mut pending, &mut kids, node, &text);
+            let fixed = self.styles[c].as_ref().is_some_and(|s| s.fixed);
+            let t = self.build(tree, c);
+            if fixed {
+                self.fixed.push(t);
+            } else {
+                kids.push(t);
+            }
+        }
+        self.flush(&mut pending, &mut kids, node, &text);
+        let t = self.taffy.new_with_children(layout, &kids).expect("taffy");
+        self.owners.insert(t, (node, false));
+        t
+    }
+
+    fn flush(&mut self, pending: &mut Vec<Run>, kids: &mut Vec<NodeId>, node: Id, text: &Inherited) {
+        collapse(pending);
+        if pending.iter().all(|r| r.text.trim().is_empty()) {
+            pending.clear();
+            return;
+        }
+        let runs = std::mem::take(pending);
+        let t = self.leaf(Leaf::Text { runs, align: text.align, nowrap: text.nowrap }, Style::default(), node, true);
+        kids.push(t);
+    }
+
+    /// Whether a node flows as text in its parent's line: text, or an inline
+    /// element with nothing but text-flowing children.
+    fn flows(&self, tree: &Tree, id: Id) -> bool {
+        let n = tree.get(id);
+        if n.is_text() {
+            return true;
+        }
+        let Some(s) = self.style(id) else { return true };
+        s.inline
+            && !s.fixed
+            && s.layout.position != Position::Absolute
+            && !matches!(n.tag.as_str(), "svg" | "img" | "input" | "textarea" | "select" | "button")
+            && n.children.iter().all(|&c| self.flows(tree, c))
+    }
+
+    fn collect_runs(&self, tree: &Tree, id: Id, runs: &mut Vec<Run>) {
+        let n = tree.get(id);
+        let Some(s) = self.style(id) else { return };
+        if n.tag == "br" {
+            runs.push(Run { text: "\n".into(), style: s.text.clone(), node: id });
+            return;
+        }
+        for &c in &n.children {
+            let child = tree.get(c);
+            if child.is_text() {
+                runs.push(Run { text: child.text.clone(), style: s.text.clone(), node: id });
+            } else {
+                self.collect_runs(tree, c, runs);
+            }
+        }
+    }
+
+    /// Absolute boxes from the last layout, with the scroll offsets now.
+    pub fn place(&mut self, tree: &Tree) {
+        self.placed.clear();
+        self.scroll_max.clear();
+        self.markers.clear();
+        let Some(root) = self.root else { return };
+        let fixed: std::collections::HashSet<NodeId> = self.fixed.iter().copied().collect();
+        // (taffy node, parent origin, clip, alpha, stacking order)
+        let mut stack: Vec<(NodeId, Vec2, Option<Rect>, f32, (i32, u8))> = vec![(root, Vec2::ZERO, None, 1.0, (0, 0))];
+        while let Some((t, origin, clip, alpha, order)) = stack.pop() {
+            let Some(&(node, anonymous)) = self.owners.get(&t) else { continue };
+            let Some(s) = self.styles[node].as_ref() else { continue };
+            let l = *self.taffy.layout(t).expect("laid out");
+            let (origin, clip) = if fixed.contains(&t) { (Vec2::ZERO, None) } else { (origin, clip) };
+            let x = origin.x + l.location.x as f64;
+            let y = origin.y + l.location.y as f64;
+            let rect = Rect::new(x, y, x + l.size.width as f64, y + l.size.height as f64);
+            let alpha = if anonymous { alpha } else { alpha * s.opacity };
+            let positioned = s.fixed || s.layout.position == Position::Absolute;
+            let order = if anonymous {
+                order
+            } else if s.z_index != 0 {
+                (s.z_index, 1)
+            } else if positioned {
+                (order.0, 1)
+            } else {
+                order
+            };
+            let content_box = Rect::new(
+                x + (l.border.left + l.padding.left) as f64,
+                y + (l.border.top + l.padding.top) as f64,
+                x + (l.size.width - l.border.right - l.padding.right) as f64,
+                y + (l.size.height - l.border.bottom - l.padding.bottom) as f64,
+            );
+            let content = match self.taffy.get_node_context(t).copied() {
+                Some(i) => match &self.leaves[i] {
+                    Leaf::Text { runs, align, nowrap } => {
+                        let w = content_box.width() as f32;
+                        let fresh = self.texts[i].as_ref().is_some_and(|(at, _)| (*at - w).abs() <= 0.5 || (*nowrap && at.is_infinite()));
+                        if !fresh {
+                            let width = if *nowrap { None } else { Some(w + 0.5) };
+                            let layout = text_layout(&mut self.fonts, &mut self.layouts, runs, width, *align);
+                            self.texts[i] = Some((w, layout));
+                        }
+                        // Centered or right-aligned text is aligned in its box, not its widest line.
+                        if fresh
+                            && *align != Align::Start
+                            && let Some((_, layout)) = self.texts[i].as_mut()
+                        {
+                            layout.set_alignment(to_parley(*align), AlignmentOptions::default());
+                            layout.break_all_lines(if *nowrap { None } else { Some(w + 0.5) });
+                        }
+                        Content::Text(i, content_box)
+                    }
+                    Leaf::Field { multiline, runs } => {
+                        if *multiline {
+                            let layout = text_layout(&mut self.fonts, &mut self.layouts, runs, Some(content_box.width() as f32), Align::Start);
+                            self.texts[i] = Some((content_box.width() as f32, layout));
+                        }
+                        Content::Field(i, content_box)
+                    }
+                    Leaf::Svg => Content::Svg,
+                    Leaf::Check => Content::Check,
+                    Leaf::Image => Content::Image,
+                },
+                None => Content::Box,
+            };
+            // A list item's marker, hung to the left of its first line.
+            let mut marker = None;
+            if !anonymous
+                && s.list_marker
+                && let Some(parent) = tree.get(node).parent
+            {
+                let p = tree.get(parent);
+                let index = p.children.iter().filter(|&&c| tree.get(c).tag == "li").position(|&c| c == node).unwrap_or(0);
+                let label = if p.tag == "ol" { format!("{}.", index + 1) } else { "•".to_string() };
+                let run = Run { text: label, style: s.text.clone(), node };
+                self.markers.push(text_layout(&mut self.fonts, &mut self.layouts, &[run], None, Align::Start));
+                marker = Some(self.markers.len() - 1);
+            }
+            self.placed.push(Placed { node, rect, clip, alpha, content, anonymous, marker, order });
+            // What the children see: this box's clip and its scroll.
+            let mut child_clip = clip;
+            let mut child_origin = Vec2::new(x, y);
+            if !anonymous && s.clip {
+                let pad = Rect::new(x + l.border.left as f64, y + l.border.top as f64, rect.x1 - l.border.right as f64, rect.y1 - l.border.bottom as f64);
+                child_clip = Some(match clip {
+                    Some(c) => c.intersect(pad),
+                    None => pad,
+                });
+                let (sx, sy) = s.scroll;
+                if sx || sy {
+                    let inner = Vec2::new((l.size.width - l.border.left - l.border.right) as f64, (l.size.height - l.border.top - l.border.bottom) as f64);
+                    let max = Vec2::new(
+                        if sx { (l.scrollable_overflow_rect.right() as f64 + l.padding.right as f64 - inner.x - l.border.left as f64).max(0.0) } else { 0.0 },
+                        if sy { (l.scrollable_overflow_rect.bottom() as f64 + l.padding.bottom as f64 - inner.y - l.border.top as f64).max(0.0) } else { 0.0 },
+                    );
+                    self.scroll_max.insert(node, max);
+                    let off = self.scroll.entry(node).or_insert(Vec2::ZERO);
+                    off.x = off.x.clamp(0.0, max.x);
+                    off.y = off.y.clamp(0.0, max.y);
+                    child_origin -= *off;
+                }
+            }
+            if let Ok(kids) = self.taffy.children(t) {
+                for &c in kids.iter().rev() {
+                    stack.push((c, child_origin, child_clip, alpha, order));
+                }
+            }
+        }
+        // Positioned layers above: stable, so tree order stays within one.
+        self.placed.sort_by_key(|p| p.order);
+    }
+
+    /// The deepest element under a point that takes the pointer.
     pub fn hit(&self, _tree: &Tree, x: f64, y: f64) -> Option<Id> {
         let p = kurbo::Point::new(x, y);
         for placed in self.placed.iter().rev() {
-            if !placed.rect.contains(p) {
+            if !placed.rect.contains(p) || placed.clip.is_some_and(|c| !c.contains(p)) {
                 continue;
             }
-            if let Content::Text(layout, at) = &placed.content {
+            let Some(s) = self.style(placed.node) else { continue };
+            if s.no_pointer || s.text.invisible {
+                continue;
+            }
+            if let Content::Text(i, at) = placed.content
+                && let Some((_, layout)) = &self.texts[i]
+            {
                 // The run under the point, so a click on a `<span>` is its own.
                 for line in layout.lines() {
+                    let m = line.metrics();
                     for item in line.items() {
                         if let PositionedLayoutItem::GlyphRun(g) = item {
-                            let m = line.metrics();
-                            let r = Rect::new(
-                                at.x0 + g.offset() as f64,
-                                at.y0 + m.block_min_coord as f64,
-                                at.x0 + (g.offset() + g.advance()) as f64,
-                                at.y0 + m.block_max_coord as f64,
-                            );
-                            if r.contains(p) {
-                                return Some(g.style().brush.node);
+                            let r = Rect::new(at.x0 + g.offset() as f64, at.y0 + m.block_min_coord as f64, at.x0 + (g.offset() + g.advance()) as f64, at.y0 + m.block_max_coord as f64);
+                            let node = g.style().brush.node;
+                            if r.contains(p) && self.style(node).is_some_and(|s| !s.no_pointer) {
+                                return Some(node);
                             }
                         }
                     }
@@ -209,136 +657,276 @@ impl View {
         None
     }
 
-    pub fn paint(&self, tree: &Tree, scene: &mut impl PaintScene, background: Color, base: Affine) {
-        let (w, h) = self.placed.first().map_or((0.0, 0.0), |p| (p.rect.width(), p.rect.height()));
-        scene.fill(Fill::NonZero, base, background, None, &Rect::new(0.0, 0.0, w.max(1e4), h.max(1e4)), anyrender::AntiAliasing::Enabled);
+    /// The element's border box, as last placed.
+    pub fn rect_of(&self, id: Id) -> Option<Rect> {
+        self.placed.iter().find(|p| p.node == id && !p.anonymous).map(|p| p.rect)
+    }
+
+    /// The text field's layout, if `id` is one: for the caret's position.
+    fn field_layout(&self, id: Id) -> Option<(&parley::Layout<Ink>, Rect)> {
+        let placed = self.placed.iter().find(|p| p.node == id)?;
+        let Content::Field(i, at) = placed.content else { return None };
+        self.texts[i].as_ref().map(|(_, l)| (l, at))
+    }
+
+    /// Where in a field's value a point falls.
+    pub fn field_index(&self, tree: &Tree, id: Id, x: f64, y: f64) -> Option<usize> {
+        let value = tree.get(id).attr("value").unwrap_or("");
+        if value.is_empty() {
+            return Some(0);
+        }
+        let (layout, at) = self.field_layout(id)?;
+        let shift = self.edit.as_ref().filter(|e| e.node == id).map_or(0.0, |e| e.shift);
+        let (ox, oy) = field_origin(layout, at);
+        let c = parley::Cursor::from_point(layout, (x - ox + shift) as f32, (y - oy) as f32);
+        Some(c.index().min(value.len()))
+    }
+
+    /// Keep the caret of the field being edited inside its box.
+    pub fn follow_caret(&mut self, tree: &Tree) {
+        let Some(edit) = self.edit.clone() else { return };
+        if tree.get(edit.node).attr("type") == Some("password") {
+            return;
+        }
+        let Some((layout, at)) = self.field_layout(edit.node) else { return };
+        let caret = parley::Cursor::from_byte_index(layout, edit.caret, parley::Affinity::Downstream).geometry(layout, 1.0);
+        let width = at.width();
+        let mut shift = edit.shift;
+        if caret.x0 - shift > width - 2.0 {
+            shift = caret.x0 - width + 2.0;
+        }
+        if caret.x0 - shift < 0.0 {
+            shift = caret.x0;
+        }
+        let max = (layout.width() as f64 - width + 2.0).max(0.0);
+        if let Some(e) = self.edit.as_mut() {
+            e.shift = shift.clamp(0.0, max);
+        }
+    }
+
+    /// Scroll the nearest box at or above `id` that can move by `delta`.
+    pub fn scroll_by(&mut self, tree: &Tree, mut id: Id, delta: Vec2) -> bool {
+        loop {
+            if let Some(max) = self.scroll_max.get(&id).copied() {
+                let off = self.scroll.entry(id).or_insert(Vec2::ZERO);
+                let next = Vec2::new((off.x + delta.x).clamp(0.0, max.x), (off.y + delta.y).clamp(0.0, max.y));
+                if next != *off {
+                    *off = next;
+                    return true;
+                }
+            }
+            match tree.get(id).parent {
+                Some(p) => id = p,
+                None => return false,
+            }
+        }
+    }
+
+    pub fn paint(&self, tree: &Tree, scene: &mut impl PaintScene, base: Affine) {
+        let (w, h) = (self.viewport.0 as f64, self.viewport.1 as f64);
+        scene.fill(Fill::NonZero, base, self.background, None, &Rect::new(0.0, 0.0, w, h), AntiAliasing::Enabled);
+        let window = Rect::new(0.0, 0.0, w, h);
+        let mut current_clip: Option<Rect> = None;
         for p in &self.placed {
-            let s = &p.style;
-            if s.opacity < 1.0 {
-                scene.push_layer(Fill::NonZero, peniko::BlendMode::default(), s.opacity, base, &p.rect, None, None);
+            let Some(s) = self.style(p.node) else { continue };
+            // Outside the window or its clip: nothing to draw.
+            let visible = p.clip.map_or(window, |c| c.intersect(window));
+            if visible.intersect(p.rect.inflate(30.0, 30.0)).is_zero_area() && p.marker.is_none() {
+                continue;
             }
-            let radius = s.radius.min(p.rect.width() / 2.0).min(p.rect.height() / 2.0);
-            let shape = RoundedRect::from_rect(p.rect, radius);
-            if let Some(bg) = s.background {
-                scene.fill(Fill::NonZero, base, bg, None, &shape, anyrender::AntiAliasing::Enabled);
+            if p.clip != current_clip {
+                if current_clip.is_some() {
+                    scene.pop_layer();
+                }
+                if let Some(c) = p.clip {
+                    scene.push_clip_layer(Fill::NonZero, base, &c);
+                }
+                current_clip = p.clip;
             }
-            let bw = match s.layout.border.top.into_raw().tag() == taffy::CompactLength::LENGTH_TAG {
-                true => s.layout.border.top.into_raw().value() as f64,
-                false => 0.0,
-            };
-            if bw > 0.0 {
-                let inset = RoundedRect::from_rect(p.rect.inset(-bw / 2.0), (radius - bw / 2.0).max(0.0));
-                scene.stroke(&Stroke::new(bw), base, s.border_color, None, &inset, anyrender::AntiAliasing::Enabled);
+            let alpha = p.alpha;
+            if alpha <= 0.0 {
+                continue;
             }
-            match &p.content {
-                Content::Text(layout, at) => draw_text(scene, layout, base * Affine::translate((at.x0, at.y0))),
-                Content::Svg => draw_svg(scene, tree, p.node, p.rect, s, base),
-                Content::Box => {}
+            if !p.anonymous {
+                paint_box(scene, base, p, s, alpha);
             }
-            if s.opacity < 1.0 {
+            match p.content {
+                Content::Text(i, at) => {
+                    if let Some((_, layout)) = &self.texts[i] {
+                        draw_text(scene, layout, base * Affine::translate((at.x0, at.y0)), alpha, self);
+                    }
+                }
+                Content::Field(i, at) => {
+                    if let Some((_, layout)) = &self.texts[i] {
+                        self.paint_field(scene, tree, p.node, layout, at, base, alpha, s);
+                    }
+                }
+                Content::Svg => draw_svg(scene, tree, p.node, p.rect, s, base, alpha),
+                Content::Check => draw_check(scene, tree, p.node, p.rect, base, alpha),
+                Content::Image | Content::Box => {}
+            }
+            if let Some(m) = p.marker.and_then(|m| self.markers.get(m)) {
+                let x = p.rect.x0 - m.width() as f64 - 8.0;
+                let top = match p.content {
+                    Content::Text(_, at) => at.y0,
+                    _ => p.rect.y0 + s.border_width(0),
+                };
+                draw_text(scene, m, base * Affine::translate((x, top)), alpha, self);
+            }
+            // A scroll box shows where it is: a thin thumb on its right.
+            if !p.anonymous
+                && let (Some(max), Some(off)) = (self.scroll_max.get(&p.node), self.scroll.get(&p.node))
+                && max.y > 0.5
+            {
+                let track = p.rect.height() - 4.0;
+                let thumb = (track * track / (track + max.y)).max(24.0);
+                let y0 = p.rect.y0 + 2.0 + (track - thumb) * (off.y / max.y);
+                let bar = RoundedRect::new(p.rect.x1 - 6.0, y0, p.rect.x1 - 2.0, y0 + thumb, 2.0);
+                scene.fill(Fill::NonZero, base, Color::from_rgba8(128, 128, 128, 110), None, &bar, AntiAliasing::Enabled);
+            }
+        }
+        if current_clip.is_some() {
+            scene.pop_layer();
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn paint_field(&self, scene: &mut impl PaintScene, tree: &Tree, node: Id, layout: &parley::Layout<Ink>, at: Rect, base: Affine, alpha: f32, s: &Computed) {
+        let edit = self.edit.as_ref().filter(|e| e.node == node);
+        let shift = edit.map_or(0.0, |e| e.shift);
+        let (ox, oy) = field_origin(layout, at);
+        scene.push_clip_layer(Fill::NonZero, base, &at.inflate(1.0, 1.0));
+        let to = base * Affine::translate((ox - shift, oy));
+        let has_value = tree.get(node).attr("value").is_some_and(|v| !v.is_empty());
+        if let Some(e) = edit {
+            let sel = e.selection();
+            if has_value && !sel.is_empty() {
+                let selection = parley::Selection::new(
+                    parley::Cursor::from_byte_index(layout, sel.start, parley::Affinity::Downstream),
+                    parley::Cursor::from_byte_index(layout, sel.end, parley::Affinity::Downstream),
+                );
+                selection.geometry_with(layout, |b, _| {
+                    let r = Rect::new(b.x0, b.y0, b.x1, b.y1);
+                    scene.fill(Fill::NonZero, to, Color::from_rgba8(0x33, 0x8c, 0xff, 0x66), None, &r, AntiAliasing::Enabled);
+                });
+            }
+        }
+        draw_text(scene, layout, to, alpha, self);
+        if let Some(e) = edit {
+            let index = if has_value { e.caret } else { 0 };
+            let g = parley::Cursor::from_byte_index(layout, index, parley::Affinity::Downstream).geometry(layout, 1.5);
+            let caret = Rect::new(g.x0, g.y0, g.x1, g.y1);
+            scene.fill(Fill::NonZero, to, s.text.color.with_alpha(1.0).multiply_alpha(alpha), None, &caret, AntiAliasing::Enabled);
+        }
+        scene.pop_layer();
+    }
+}
+
+/// A field's single line sits in the middle of its box.
+fn field_origin(layout: &parley::Layout<Ink>, at: Rect) -> (f64, f64) {
+    let h = layout.height() as f64;
+    let y = if layout.lines().count() <= 1 { at.y0 + ((at.height() - h) / 2.0).max(0.0) } else { at.y0 };
+    (at.x0, y)
+}
+
+/// `width` and `height` attributes, when the style says nothing.
+fn with_attr_size(mut layout: Style, n: &crate::tree::Node) -> Style {
+    let read = |a: &str| n.attr(a).and_then(|v| v.trim_end_matches("px").parse::<f32>().ok());
+    if layout.size.width == Dimension::auto()
+        && let Some(w) = read("width")
+    {
+        layout.size.width = length(w);
+    }
+    if layout.size.height == Dimension::auto()
+        && let Some(h) = read("height")
+    {
+        layout.size.height = length(h);
+    }
+    layout
+}
+
+fn radii(r: f64) -> NonUniformRoundedRectRadii {
+    let v = Vec2::new(r, r);
+    NonUniformRoundedRectRadii { top_left: v, top_right: v, bottom_right: v, bottom_left: v }
+}
+
+fn paint_box(scene: &mut impl PaintScene, base: Affine, p: &Placed, s: &Computed, alpha: f32) {
+    let fade = |c: Color| c.multiply_alpha(alpha);
+    let rect = p.rect;
+    let radius = s.radius.min(rect.width() / 2.0).min(rect.height() / 2.0).max(0.0);
+    let shape = RoundedRect::from_rect(rect, radius);
+    if let Some(sh) = &s.shadow
+        && sh.color.components[3] > 0.0
+    {
+        let shape = NonUniformRoundedRect::new(rect, radii(radius));
+        scene.draw_box_shadow(base, &shape, Vec2::new(sh.x, sh.y), sh.spread, sh.blur / 2.0, fade(sh.color), anyrender::BoxShadowKind::Outset);
+    }
+    if let Some(bg) = s.background
+        && bg.components[3] > 0.0
+    {
+        scene.fill(Fill::NonZero, base, fade(bg), None, &shape, AntiAliasing::Enabled);
+    }
+    if let Some(g) = &s.gradient {
+        let rad = (g.angle - 90.0).to_radians();
+        let (dx, dy) = (rad.cos(), rad.sin());
+        let half = (rect.width() * dx.abs() + rect.height() * dy.abs()) / 2.0;
+        let c = rect.center();
+        let start = kurbo::Point::new(c.x - dx * half, c.y - dy * half);
+        let end = kurbo::Point::new(c.x + dx * half, c.y + dy * half);
+        let stops: Vec<peniko::ColorStop> = g.stops.iter().map(|(at, col)| peniko::ColorStop::from((*at, fade(*col)))).collect();
+        let grad = peniko::Gradient::new_linear(start, end).with_stops(stops.as_slice());
+        scene.fill(Fill::NonZero, base, &grad, None, &shape, AntiAliasing::Enabled);
+    }
+    let widths = [s.border_width(0), s.border_width(1), s.border_width(2), s.border_width(3)];
+    if widths.iter().any(|w| *w > 0.0) {
+        let same = widths.iter().all(|w| *w == widths[0]) && s.border_colors.iter().all(|c| *c == s.border_colors[0]);
+        if same {
+            let bw = widths[0];
+            let inset = RoundedRect::from_rect(rect.inset(-bw / 2.0), (radius - bw / 2.0).max(0.0));
+            scene.stroke(&Stroke::new(bw), base, fade(s.border_colors[0]), None, &inset, AntiAliasing::Enabled);
+        } else {
+            // Sides of their own: each a band along its edge, inside the
+            // rounded shape so corners stay round.
+            if radius > 0.0 {
+                scene.push_clip_layer(Fill::NonZero, base, &shape);
+            }
+            let bands = [
+                Rect::new(rect.x0, rect.y0, rect.x1, rect.y0 + widths[0]),
+                Rect::new(rect.x1 - widths[1], rect.y0, rect.x1, rect.y1),
+                Rect::new(rect.x0, rect.y1 - widths[2], rect.x1, rect.y1),
+                Rect::new(rect.x0, rect.y0, rect.x0 + widths[3], rect.y1),
+            ];
+            for (i, band) in bands.iter().enumerate() {
+                if widths[i] > 0.0 && s.border_colors[i].components[3] > 0.0 {
+                    scene.fill(Fill::NonZero, base, fade(s.border_colors[i]), None, band, AntiAliasing::Enabled);
+                }
+            }
+            if radius > 0.0 {
                 scene.pop_layer();
             }
         }
     }
-}
-
-/// The tree under `node` into Taffy nodes; returns the node made.
-fn build(
-    tree: &Tree,
-    node: Id,
-    computed: Computed,
-    taffy: &mut TaffyTree<usize>,
-    leaves: &mut Vec<Leaf>,
-    styled: &mut Vec<(taffy::NodeId, Id, Computed)>,
-    viewport: (f32, f32),
-) -> taffy::NodeId {
-    let n = tree.get(node);
-    if n.tag == "svg" {
-        leaves.push(Leaf::Svg(node));
-        let t = taffy.new_leaf_with_context(computed.layout.clone(), leaves.len() - 1).expect("taffy");
-        styled.push((t, node, computed));
-        return t;
-    }
-    // A block whose children all flow as text is one Parley layout.
-    let all_inline = n.children.iter().all(|&c| flows(tree, c, &computed.text, viewport));
-    if all_inline && !n.children.is_empty() && computed.layout.display == Display::Block {
-        let mut runs = Vec::new();
-        collect_runs(tree, node, &computed.text, viewport, &mut runs);
-        leaves.push(Leaf::Text(runs));
-        let t = taffy.new_leaf_with_context(computed.layout.clone(), leaves.len() - 1).expect("taffy");
-        styled.push((t, node, computed));
-        return t;
-    }
-    let mut kids = Vec::new();
-    let mut pending: Vec<Run> = Vec::new();
-    let flush = |pending: &mut Vec<Run>, kids: &mut Vec<taffy::NodeId>, taffy: &mut TaffyTree<usize>, leaves: &mut Vec<Leaf>, styled: &mut Vec<(taffy::NodeId, Id, Computed)>| {
-        if pending.iter().all(|r| r.text.trim().is_empty()) {
-            pending.clear();
-            return;
-        }
-        let anonymous = style::compute("span", "", &computed.text, viewport);
-        leaves.push(Leaf::Text(std::mem::take(pending)));
-        let t = taffy.new_leaf_with_context(Style::default(), leaves.len() - 1).expect("taffy");
-        styled.push((t, node, Computed { background: None, radius: 0.0, ..anonymous }));
-        kids.push(t);
-    };
-    for &c in &n.children {
-        if flows(tree, c, &computed.text, viewport) {
-            collect_runs(tree, c, &computed.text, viewport, &mut pending);
-            continue;
-        }
-        flush(&mut pending, &mut kids, taffy, leaves, styled);
-        let child = tree.get(c);
-        let cs = style::compute(&child.tag, child.attr("style").unwrap_or(""), &computed.text, viewport);
-        if cs.hidden {
-            continue;
-        }
-        kids.push(build(tree, c, cs, taffy, leaves, styled, viewport));
-    }
-    flush(&mut pending, &mut kids, taffy, leaves, styled);
-    let t = taffy.new_with_children(computed.layout.clone(), &kids).expect("taffy");
-    styled.push((t, node, computed));
-    t
-}
-
-/// Whether a node flows as text in its parent's line: text, or an inline
-/// element with nothing but text-flowing children.
-fn flows(tree: &Tree, id: Id, parent: &Inherited, viewport: (f32, f32)) -> bool {
-    let n = tree.get(id);
-    if n.is_text() {
-        return true;
-    }
-    let s = style::compute(&n.tag, n.attr("style").unwrap_or(""), parent, viewport);
-    s.inline && !s.hidden && n.tag != "svg" && n.children.iter().all(|&c| flows(tree, c, &s.text, viewport))
-}
-
-fn collect_runs(tree: &Tree, id: Id, parent: &Inherited, viewport: (f32, f32), runs: &mut Vec<Run>) {
-    let n = tree.get(id);
-    if n.is_text() {
-        runs.push(Run { text: n.text.clone(), style: parent.clone(), node: n.parent.unwrap_or(id) });
-        return;
-    }
-    let s = style::compute(&n.tag, n.attr("style").unwrap_or(""), parent, viewport);
-    if s.hidden {
-        return;
-    }
-    for &c in &n.children {
-        let before = runs.len();
-        collect_runs(tree, c, &s.text, viewport, runs);
-        for r in &mut runs[before..] {
-            if tree.get(r.node).is_text() || r.node == id {
-                r.node = id;
-            }
-        }
+    if let Some((w, col)) = s.outline {
+        let out = RoundedRect::from_rect(rect.inflate(w / 2.0, w / 2.0), radius + w / 2.0);
+        scene.stroke(&Stroke::new(w), base, fade(col), None, &out, AntiAliasing::Enabled);
     }
 }
 
-fn draw_text(scene: &mut impl PaintScene, layout: &parley::Layout<Ink>, at: Affine) {
+fn draw_text(scene: &mut impl PaintScene, layout: &parley::Layout<Ink>, at: Affine, alpha: f32, view: &View) {
     for line in layout.lines() {
+        let m = line.metrics();
         for item in line.items() {
             let PositionedLayoutItem::GlyphRun(g) = item else { continue };
             let run = g.run();
             let ink = g.style().brush;
+            if ink.color.components[3] <= 0.0 {
+                continue;
+            }
+            // An inline element's own background, behind its glyphs.
+            if let Some(bg) = view.style(ink.node).filter(|s| s.inline).and_then(|s| s.background) {
+                let r = Rect::new(g.offset() as f64 - 2.0, m.block_min_coord as f64, (g.offset() + g.advance()) as f64 + 2.0, m.block_max_coord as f64);
+                scene.fill(Fill::NonZero, at, bg.multiply_alpha(alpha), None, &RoundedRect::from_rect(r, 3.0), AntiAliasing::Enabled);
+            }
             scene.draw_glyphs(
                 run.font(),
                 run.font_size(),
@@ -347,53 +935,138 @@ fn draw_text(scene: &mut impl PaintScene, layout: &parley::Layout<Ink>, at: Affi
                 kurbo::Vec2::ZERO,
                 Fill::NonZero,
                 ink.color,
-                1.0,
+                alpha,
                 at,
                 None,
                 g.positioned_glyphs().map(|p| anyrender::Glyph { id: p.id as _, x: p.x, y: p.y }),
-                anyrender::AntiAliasing::Enabled,
+                AntiAliasing::Enabled,
             );
+            let style = g.style();
+            let size = run.font_size() as f64;
+            let (x0, x1) = (g.offset() as f64, (g.offset() + g.advance()) as f64);
+            let baseline = g.baseline() as f64;
+            let ink_color = ink.color.multiply_alpha(alpha);
+            if style.underline.is_some() {
+                let y = baseline + size * 0.12;
+                let t = (size / 14.0).max(1.0);
+                scene.fill(Fill::NonZero, at, ink_color, None, &Rect::new(x0, y, x1, y + t), AntiAliasing::Enabled);
+            }
+            if style.strikethrough.is_some() {
+                let y = baseline - size * 0.3;
+                let t = (size / 14.0).max(1.0);
+                scene.fill(Fill::NonZero, at, ink_color, None, &Rect::new(x0, y, x1, y + t), AntiAliasing::Enabled);
+            }
         }
     }
 }
 
-/// `<svg viewBox><path d/></svg>`: the paths, filled or stroked as the
-/// element and its paths say, scaled from the view box to the box.
-fn draw_svg(scene: &mut impl PaintScene, tree: &Tree, id: Id, rect: Rect, s: &Computed, base: Affine) {
+fn draw_check(scene: &mut impl PaintScene, tree: &Tree, id: Id, rect: Rect, base: Affine, alpha: f32) {
+    let n = tree.get(id);
+    let checked = n.attr("checked").is_some();
+    let accent = Color::from_rgb8(0x00, 0x70, 0xf3).multiply_alpha(alpha);
+    let edge = Color::from_rgb8(0x76, 0x76, 0x76).multiply_alpha(alpha);
+    let white = Color::WHITE.multiply_alpha(alpha);
+    if n.attr("type") == Some("radio") {
+        let c = kurbo::Circle::new(rect.center(), rect.width() / 2.0 - 0.5);
+        scene.fill(Fill::NonZero, base, white, None, &c, AntiAliasing::Enabled);
+        scene.stroke(&Stroke::new(1.0), base, if checked { accent } else { edge }, None, &c, AntiAliasing::Enabled);
+        if checked {
+            scene.fill(Fill::NonZero, base, accent, None, &kurbo::Circle::new(rect.center(), rect.width() / 4.0), AntiAliasing::Enabled);
+        }
+        return;
+    }
+    let shape = RoundedRect::from_rect(rect.inset(-0.5), 2.0);
+    if checked {
+        scene.fill(Fill::NonZero, base, accent, None, &shape, AntiAliasing::Enabled);
+        let mut tick = BezPath::new();
+        tick.move_to((rect.x0 + rect.width() * 0.22, rect.y0 + rect.height() * 0.52));
+        tick.line_to((rect.x0 + rect.width() * 0.42, rect.y0 + rect.height() * 0.72));
+        tick.line_to((rect.x0 + rect.width() * 0.78, rect.y0 + rect.height() * 0.3));
+        scene.stroke(&Stroke::new(1.8).with_caps(kurbo::Cap::Round), base, white, None, &tick, AntiAliasing::Enabled);
+    } else {
+        scene.fill(Fill::NonZero, base, white, None, &shape, AntiAliasing::Enabled);
+        scene.stroke(&Stroke::new(1.0), base, edge, None, &shape, AntiAliasing::Enabled);
+    }
+}
+
+/// `<svg viewBox>` and its shapes (`path`, `circle`, `rect`, `line`,
+/// `polyline`, `polygon`, `ellipse`), filled or stroked as they say,
+/// scaled from the view box to the box.
+fn draw_svg(scene: &mut impl PaintScene, tree: &Tree, id: Id, rect: Rect, s: &Computed, base: Affine, alpha: f32) {
     let svg = tree.get(id);
-    let view: Vec<f64> = svg
-        .attr("viewBox")
-        .map(|v| v.split([' ', ',']).filter_map(|p| p.parse().ok()).collect())
-        .unwrap_or_default();
+    let view: Vec<f64> = svg.attr("viewBox").map(|v| v.split([' ', ',']).filter_map(|p| p.parse().ok()).collect()).unwrap_or_default();
     let (vx, vy, vw, vh) = match view.as_slice() {
-        [a, b, c, d] => (*a, *b, *c, *d),
-        _ => (0.0, 0.0, rect.width(), rect.height()),
+        [a, b, c, d] if *c > 0.0 && *d > 0.0 => (*a, *b, *c, *d),
+        _ => (0.0, 0.0, rect.width().max(1.0), rect.height().max(1.0)),
     };
-    let to_box = base * Affine::translate((rect.x0, rect.y0)) * Affine::scale_non_uniform(rect.width() / vw, rect.height() / vh) * Affine::translate((-vx, -vy));
+    let scale = (rect.width() / vw).min(rect.height() / vh);
+    let (ox, oy) = (rect.x0 + (rect.width() - vw * scale) / 2.0, rect.y0 + (rect.height() - vh * scale) / 2.0);
+    let to_box = base * Affine::translate((ox, oy)) * Affine::scale(scale) * Affine::translate((-vx, -vy));
     let current = s.text.color;
     let paint_of = |v: Option<&str>| -> Option<Color> {
         match v {
             None | Some("none") => None,
-            Some(v) => style::color(v, current),
+            Some(v) => style::color(v, current).map(|c| c.multiply_alpha(alpha)),
         }
     };
-    let fill = paint_of(svg.attr("fill").or(Some("black")));
-    let stroke = paint_of(svg.attr("stroke"));
-    let width: f64 = svg.attr("stroke-width").or(svg.attr("strokeWidth")).and_then(|v| v.parse().ok()).unwrap_or(1.0);
-    let mut stack: Vec<Id> = svg.children.clone();
-    while let Some(c) = stack.pop() {
+    let root_fill = svg.attr("fill").or(s.fill.as_deref()).or(Some("black"));
+    let root_stroke = svg.attr("stroke").or(s.stroke.as_deref());
+    let root_width: f64 = svg.attr("stroke-width").and_then(|v| v.parse().ok()).unwrap_or(1.0);
+    // Children inherit fill, stroke and its width from their group.
+    let mut stack: Vec<(Id, Option<&str>, Option<&str>, f64)> = svg.children.iter().rev().map(|&c| (c, root_fill, root_stroke, root_width)).collect();
+    while let Some((c, fill, stroke, width)) = stack.pop() {
         let child = tree.get(c);
-        stack.extend(child.children.iter().copied());
-        let Some(d) = child.attr("d") else { continue };
-        let Ok(path) = BezPath::from_svg(d) else { continue };
-        let fill = if child.attr("fill").is_some() { paint_of(child.attr("fill")) } else { fill };
-        let stroke = if child.attr("stroke").is_some() { paint_of(child.attr("stroke")) } else { stroke };
-        if let Some(f) = fill {
-            scene.fill(Fill::NonZero, to_box, f, None, &path, anyrender::AntiAliasing::Enabled);
+        if child.is_text() {
+            continue;
         }
-        if let Some(sc) = stroke {
+        let fill = child.attr("fill").or(fill);
+        let stroke = child.attr("stroke").or(stroke);
+        let width = child.attr("stroke-width").and_then(|v| v.parse().ok()).unwrap_or(width);
+        for &g in child.children.iter().rev() {
+            stack.push((g, fill, stroke, width));
+        }
+        let num = |a: &str| child.attr(a).and_then(|v| v.trim_end_matches("px").parse::<f64>().ok()).unwrap_or(0.0);
+        let path: BezPath = match child.tag.as_str() {
+            "path" => match child.attr("d").map(BezPath::from_svg) {
+                Some(Ok(p)) => p,
+                _ => continue,
+            },
+            "circle" => kurbo::Shape::to_path(&kurbo::Circle::new((num("cx"), num("cy")), num("r")), 0.1),
+            "ellipse" => kurbo::Shape::to_path(&kurbo::Ellipse::new((num("cx"), num("cy")), (num("rx"), num("ry")), 0.0), 0.1),
+            "rect" => {
+                let r = Rect::new(num("x"), num("y"), num("x") + num("width"), num("y") + num("height"));
+                kurbo::Shape::to_path(&RoundedRect::from_rect(r, num("rx").max(num("ry"))), 0.1)
+            }
+            "line" => {
+                let mut p = BezPath::new();
+                p.move_to((num("x1"), num("y1")));
+                p.line_to((num("x2"), num("y2")));
+                p
+            }
+            "polyline" | "polygon" => {
+                let v: Vec<f64> = child.attr("points").unwrap_or("").split([' ', ',']).filter_map(|p| p.parse().ok()).collect();
+                let mut p = BezPath::new();
+                for (i, pt) in v.chunks_exact(2).enumerate() {
+                    if i == 0 {
+                        p.move_to((pt[0], pt[1]));
+                    } else {
+                        p.line_to((pt[0], pt[1]));
+                    }
+                }
+                if child.tag == "polygon" {
+                    p.close_path();
+                }
+                p
+            }
+            _ => continue,
+        };
+        let closed = !matches!(child.tag.as_str(), "line" | "polyline");
+        if closed && let Some(f) = paint_of(fill) {
+            scene.fill(Fill::NonZero, to_box, f, None, &path, AntiAliasing::Enabled);
+        }
+        if let Some(sc) = paint_of(stroke) {
             let style = Stroke::new(width).with_caps(kurbo::Cap::Round).with_join(kurbo::Join::Round);
-            scene.stroke(&style, to_box, sc, None, &path, anyrender::AntiAliasing::Enabled);
+            scene.stroke(&style, to_box, sc, None, &path, AntiAliasing::Enabled);
         }
     }
 }
@@ -403,10 +1076,15 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn page(ops: &[serde_json::Value]) -> Tree {
+        let mut tree = Tree::new(&["app".into()]);
+        tree.apply(ops);
+        tree
+    }
+
     #[test]
     fn a_button_is_laid_out_and_a_click_on_its_text_finds_it() {
-        let mut tree = Tree::new(&["app".into()]);
-        tree.apply(&[
+        let tree = page(&[
             json!(["by", 1, "app"]),
             json!(["el", 2, "div"]),
             json!(["sa", 2, "style", "display:flex;gap:10px;padding:20px"]),
@@ -419,12 +1097,77 @@ mod tests {
             json!(["on", 3, "click"]),
         ]);
         let mut view = View::new();
+        view.sheet.add("body{margin:0}");
         view.layout(&tree, (400.0, 300.0));
         let button = tree.of_runtime(3).unwrap();
-        let placed = view.placed.iter().find(|p| p.node == button).unwrap();
-        assert_eq!(placed.rect, Rect::new(20.0, 20.0, 120.0, 60.0));
+        assert_eq!(view.rect_of(button), Some(Rect::new(20.0, 20.0, 120.0, 60.0)));
         let hit = view.hit(&tree, 70.0, 40.0).unwrap();
         assert_eq!(tree.listener(hit, "click"), Some((button, 3)));
         assert_eq!(view.hit(&tree, 300.0, 250.0).and_then(|n| tree.listener(n, "click")), None);
+    }
+
+    #[test]
+    fn sheets_style_by_class_and_hover_restyles() {
+        let tree = page(&[json!(["by", 1, "app"]), json!(["el", 2, "div"]), json!(["sa", 2, "class", "card"]), json!(["ap", 1, 2])]);
+        let mut view = View::new();
+        view.sheet.add("body{margin:0} .card{width:50px;height:20px;background:#f00} .card:hover{width:70px}");
+        view.layout(&tree, (400.0, 300.0));
+        let card = tree.of_runtime(2).unwrap();
+        assert_eq!(view.rect_of(card).map(|r| r.width()), Some(50.0));
+        assert_eq!(view.style(card).and_then(|s| s.background), Some(Color::from_rgb8(255, 0, 0)));
+        view.state.hover = vec![card];
+        view.layout(&tree, (400.0, 300.0));
+        assert_eq!(view.rect_of(card).map(|r| r.width()), Some(70.0));
+    }
+
+    #[test]
+    fn a_scroll_box_scrolls_its_children_and_clamps() {
+        let tree = page(&[
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "div"]),
+            json!(["sa", 2, "style", "height:100px;overflow-y:auto"]),
+            json!(["el", 3, "div"]),
+            json!(["sa", 3, "style", "height:300px;flex-shrink:0"]),
+            json!(["ap", 2, 3]),
+            json!(["ap", 1, 2]),
+        ]);
+        let mut view = View::new();
+        view.sheet.add("body{margin:0}");
+        view.layout(&tree, (400.0, 300.0));
+        let (outer, inner) = (tree.of_runtime(2).unwrap(), tree.of_runtime(3).unwrap());
+        assert_eq!(view.scroll_max.get(&outer), Some(&Vec2::new(0.0, 200.0)));
+        assert!(view.scroll_by(&tree, inner, Vec2::new(0.0, 500.0)));
+        view.place(&tree);
+        assert_eq!(view.rect_of(inner).map(|r| r.y0), Some(-200.0));
+        // Clipped by its scroll box: a point below it is not inside.
+        assert_ne!(view.hit(&tree, 10.0, 150.0), Some(inner));
+    }
+
+    #[test]
+    fn a_fixed_box_is_placed_against_the_window() {
+        let tree = page(&[
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "div"]),
+            json!(["sa", 2, "style", "margin:40px"]),
+            json!(["el", 3, "div"]),
+            json!(["sa", 3, "style", "position:fixed;top:0;right:0;width:30px;height:10px"]),
+            json!(["ap", 2, 3]),
+            json!(["ap", 1, 2]),
+        ]);
+        let mut view = View::new();
+        view.layout(&tree, (400.0, 300.0));
+        assert_eq!(view.rect_of(tree.of_runtime(3).unwrap()), Some(Rect::new(370.0, 0.0, 400.0, 10.0)));
+    }
+
+    #[test]
+    fn white_space_collapses_as_html_does() {
+        let s = Inherited::default();
+        let mut runs = vec![
+            Run { text: "  a   b ".into(), style: s.clone(), node: 0 },
+            Run { text: " c  ".into(), style: s, node: 0 },
+        ];
+        collapse(&mut runs);
+        let text: String = runs.iter().map(|r| r.text.as_str()).collect();
+        assert_eq!(text, "a b c");
     }
 }

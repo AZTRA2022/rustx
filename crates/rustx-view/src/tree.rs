@@ -38,6 +38,10 @@ pub struct Tree {
     pub listening: HashSet<(u64, String)>,
     pub root: Id,
     pub title: Option<String>,
+    /// Bumped by every change, so a frame knows whether to lay out again.
+    pub version: u64,
+    /// The text of `<style>` elements the runtime wrote, when it changed.
+    pub styles_changed: bool,
 }
 
 impl Tree {
@@ -51,6 +55,8 @@ impl Tree {
             listening: HashSet::new(),
             root: 0,
             title: None,
+            version: 0,
+            styles_changed: false,
         };
         tree.root = tree.make("html", "");
         let body = tree.make("body", "");
@@ -79,6 +85,54 @@ impl Tree {
 
     pub fn get(&self, id: Id) -> &Node {
         self.nodes[id].as_ref().expect("a live node")
+    }
+
+    /// The parent of a live node; `None` for the root or a freed slot.
+    pub fn parent_of(&self, id: Id) -> Option<Id> {
+        self.nodes.get(id).and_then(Option::as_ref).and_then(|n| n.parent)
+    }
+
+    /// How many slots the arena has: every id is below it.
+    pub fn capacity(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// The text under a node, in order.
+    pub fn text_of(&self, id: Id) -> String {
+        let mut out = String::new();
+        let mut stack = vec![id];
+        while let Some(n) = stack.pop() {
+            let node = self.get(n);
+            out.push_str(&node.text);
+            stack.extend(node.children.iter().rev());
+        }
+        out
+    }
+
+    /// Every node under `id`, in document order.
+    pub fn descendants(&self, id: Id) -> Vec<Id> {
+        let mut out = Vec::new();
+        let mut stack: Vec<Id> = self.get(id).children.iter().rev().copied().collect();
+        while let Some(n) = stack.pop() {
+            out.push(n);
+            stack.extend(self.get(n).children.iter().rev());
+        }
+        out
+    }
+
+    /// Change an attribute from the engine's side (a field typed in, a box ticked).
+    pub fn set_attr(&mut self, id: Id, name: &str, value: Option<&str>) {
+        let attrs = &mut self.get_mut(id).attrs;
+        attrs.retain(|(n, _)| n != name);
+        if let Some(v) = value {
+            attrs.push((name.to_string(), v.to_string()));
+        }
+        self.version += 1;
+    }
+
+    /// The text of every `<style>` element, in document order.
+    pub fn style_text(&self) -> String {
+        self.descendants(self.root).into_iter().filter(|&n| self.get(n).tag == "style").map(|n| self.text_of(n)).collect::<Vec<_>>().join("\n")
     }
 
     fn get_mut(&mut self, id: Id) -> &mut Node {
@@ -124,13 +178,21 @@ impl Tree {
     fn drop_subtree(&mut self, id: Id) {
         self.detach(id);
         let mut stack = vec![id];
+        let mut gone = HashSet::new();
         while let Some(n) = stack.pop() {
             let node = self.nodes[n].take().expect("a live node");
-            self.by_runtime.retain(|_, v| *v != n);
-            self.listening.retain(|(r, _)| *r != node.runtime || node.runtime == 0);
+            // By key: retaining over the whole map was quadratic in a page's size.
+            if node.runtime != 0 && self.by_runtime.get(&node.runtime) == Some(&n) {
+                self.by_runtime.remove(&node.runtime);
+                gone.insert(node.runtime);
+            }
             stack.extend(node.children);
             self.free.push(n);
         }
+        if !gone.is_empty() {
+            self.listening.retain(|(r, _)| !gone.contains(r));
+        }
+        self.version += 1;
     }
 
     fn node(&self, op: &Json, at: usize) -> Result<Id, String> {
@@ -153,7 +215,10 @@ impl Tree {
         let mut changed = 0;
         for op in ops {
             match self.apply_one(op) {
-                Ok(true) => changed += 1,
+                Ok(true) => {
+                    changed += 1;
+                    self.version += 1;
+                }
                 Ok(false) => {}
                 Err(why) => eprintln!("rustx-view: {why}: {op}"),
             }
@@ -196,6 +261,10 @@ impl Tree {
                 if self.get(id).tag == "title" {
                     self.title = Some(text(2));
                 }
+                let parent_tag = self.get(id).parent.map(|p| self.get(p).tag.clone());
+                if self.get(id).tag == "style" || parent_tag.as_deref() == Some("style") {
+                    self.styles_changed = true;
+                }
             }
             "sa" | "sp" => {
                 let id = self.node(op, 1)?;
@@ -216,6 +285,9 @@ impl Tree {
             "ap" => {
                 let (parent, child) = (self.node(op, 1)?, self.node(op, 2)?);
                 self.append(parent, child);
+                if self.get(child).tag == "style" || self.get(parent).tag == "style" {
+                    self.styles_changed = true;
+                }
             }
             "ib" => {
                 let (parent, child) = (self.node(op, 1)?, self.node(op, 2)?);

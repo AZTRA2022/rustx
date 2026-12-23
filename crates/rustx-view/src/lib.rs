@@ -1,38 +1,57 @@
 //! rustx's own native engine: the runtime's commands applied to an element
-//! tree of its own (`tree`), styled from inline declarations (`style`), laid
-//! out by Taffy and Parley and drawn by Vello on the CPU (`view`), in a
-//! winit window through softbuffer. No Blitz, no Stylo, no JavaScript.
+//! tree of its own (`tree`), styled from style sheets and inline
+//! declarations (`css`, `style`), laid out by Taffy and Parley and drawn by
+//! Vello on the CPU (`view`), in a winit window through softbuffer. No
+//! Blitz, no Stylo, no JavaScript.
 //!
-//! shortcut: a prototype (phase 3, task 1 of the pure-Rust plan): inline
-//! styles only, no style sheets, focus, keyboard, text fields, scrolling or
-//! accessibility yet. Measured against the Blitz engine before going further.
+//! Events: pointer (move, down, up, click, double click, context menu,
+//! enter, leave), wheel and scrolling, keyboard with focus and Tab, typing
+//! in fields with a caret, selection, the clipboard and IME, check boxes,
+//! labels, forms. A frame lays out again only
+//! when the tree or what the style sheets react to changed, and draws only
+//! when something did.
 
+pub mod css;
 pub mod style;
 pub mod tree;
 pub mod view;
 mod window;
 
+use std::collections::HashMap;
 use std::convert::Infallible;
 use std::num::NonZeroU32;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use anyrender::ImageRenderer;
 use anyrender_vello_cpu::VelloCpuImageRenderer;
+use kurbo::Vec2;
 use rustx_webview::host::{Config, Hooks, HostError};
-use serde_json::json;
+use serde_json::{Value as Json, json};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ButtonSource, ElementState, MouseButton, WindowEvent};
+use winit::event::{ButtonSource, ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Window, WindowAttributes, WindowId};
 
-use crate::tree::Tree;
-use crate::view::View;
+use crate::tree::{Id, Tree};
+use crate::view::{Edit, View};
 
-/// Make `App::run` start this engine unless `RUSTX_ENGINE=webview`.
+/// Style sheets given before the window opens (the application's, built).
+static SHEETS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The user-agent rules that are not element defaults in `style`.
+const UA: &str = "body{margin:8px} html{color:var(--rx-fg,#000)}";
+
+/// Make `App::run` start this engine.
 pub fn install() {
     rustx_webview::engine::set_runner(run);
+}
+
+/// A style sheet every page of the window gets.
+pub fn add_stylesheet(css: &str) {
+    SHEETS.lock().unwrap_or_else(|p| p.into_inner()).push(css.to_string());
 }
 
 /// The ids of the page's elements (`<div id="app">`), where pages mount.
@@ -49,14 +68,76 @@ pub fn page_ids(html: &str) -> Vec<String> {
     ids
 }
 
-/// The page laid out and painted into RGBA bytes, as a window would show it.
+/// The style sheets a document carries: its `<style>` text, and the files
+/// its `<link rel="stylesheet">` name, read from `root`.
+pub fn page_sheets(html: &str, root: &std::path::Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = html;
+    while let Some(at) = rest.find("<style") {
+        let Some(open) = rest[at..].find('>') else { break };
+        let body = &rest[at + open + 1..];
+        let Some(end) = body.find("</style>") else { break };
+        out.push(body[..end].to_string());
+        rest = &body[end..];
+    }
+    let mut rest = html;
+    while let Some(at) = rest.find("<link") {
+        let tag_end = rest[at..].find('>').map_or(rest.len(), |e| at + e);
+        let tag = &rest[at..tag_end];
+        if tag.contains("stylesheet")
+            && let Some(h) = tag.find("href=\"")
+        {
+            let href = &tag[h + 6..];
+            let href = &href[..href.find('"').unwrap_or(href.len())];
+            if !href.starts_with("http")
+                && let Ok(text) = std::fs::read_to_string(root.join(href.trim_start_matches('/')))
+            {
+                out.push(text);
+            }
+        }
+        rest = &rest[tag_end..];
+    }
+    out
+}
+
+/// A view with rustx's base sheet, the user-agent rules and `sheets`.
+pub fn sheet_with(sheets: &[String]) -> css::Sheet {
+    let mut sheet = css::Sheet::parse(&rustx_webview::base::css_with(false));
+    sheet.add(UA);
+    for s in sheets {
+        sheet.add(s);
+    }
+    sheet
+}
+
 /// The page laid out in CSS pixels and painted at `scale` device pixels each.
 pub fn render(tree: &Tree, view: &mut View, renderer: &mut VelloCpuImageRenderer, physical: (u32, u32), scale: f64, out: &mut Vec<u8>) {
     view.layout(tree, ((physical.0 as f64 / scale) as f32, (physical.1 as f64 / scale) as f32));
+    paint(tree, view, renderer, physical, scale, out);
+}
+
+fn paint(tree: &Tree, view: &View, renderer: &mut VelloCpuImageRenderer, physical: (u32, u32), scale: f64, out: &mut Vec<u8>) {
     out.resize((physical.0 * physical.1 * 4) as usize, 0);
     renderer.resize(physical.0, physical.1);
     renderer.reset();
-    renderer.render(|scene| view.paint(tree, scene, peniko::Color::WHITE, kurbo::Affine::scale(scale)), out);
+    renderer.render(|scene| view.paint(tree, scene, kurbo::Affine::scale(scale)), out);
+}
+
+/// The DOM's name for a key.
+fn key_name(key: &Key) -> String {
+    match key {
+        Key::Character(c) => c.to_string(),
+        Key::Named(n) => format!("{n:?}"),
+        _ => "Unidentified".into(),
+    }
+}
+
+/// What a frame must redo.
+#[derive(Default, Clone, Copy)]
+struct Dirty {
+    layout: bool,
+    place: bool,
+    paint: bool,
 }
 
 struct Engine {
@@ -70,36 +151,151 @@ struct Engine {
     renderer: VelloCpuImageRenderer,
     pixels: Vec<u8>,
     pointer: (f64, f64),
-    pressed_on: Option<tree::Id>,
+    pressed_on: Option<Id>,
+    selecting: bool,
+    modifiers: ModifiersState,
+    last_click: Option<(Instant, Id, u32)>,
+    seq: u64,
+    /// The last input event sent for a field, by runtime id: an older value
+    /// the runtime writes back must not undo what was typed since.
+    typed: HashMap<u64, u64>,
+    dirty: Dirty,
+    version: u64,
+    size: (u32, u32),
+    scale: f64,
     early: u32,
+    cursor: style::Cursor,
 }
 
 impl Engine {
     /// One rustx frame: the runtime runs, its commands are applied.
-    fn frame(&mut self) -> bool {
+    fn frame(&mut self) {
         rustx_webview::engine::frame_begun();
         (self.tick)();
-        let ops = rustx_webview::engine::take_ops();
-        let changed = self.tree.apply(&ops) > 0;
-        if std::env::var_os("RUSTX_VIEW_DEBUG").is_some() && !ops.is_empty() {
-            eprintln!("rustx-view: {} ops, changed {changed}", ops.len());
+        let mut ops = rustx_webview::engine::take_ops();
+        // A value written back for a field, older than what was typed since.
+        ops.retain(|op| {
+            if op.get(0).and_then(Json::as_str) == Some("sp")
+                && op.get(2).and_then(Json::as_str) == Some("value")
+                && let (Some(node), Some(ack)) = (op.get(1).and_then(Json::as_u64), op.get(4).and_then(Json::as_u64))
+                && let Some(&sent) = self.typed.get(&node)
+            {
+                return ack >= sent;
+            }
+            true
+        });
+        if self.tree.apply(&ops) > 0 {
+            if let Some(t) = self.tree.title.take() {
+                rustx_webview::window::set_title(&t);
+            }
+            if std::mem::take(&mut self.tree.styles_changed) {
+                self.load_sheets();
+            }
         }
-        if changed && let Some(t) = self.tree.title.take() {
-            rustx_webview::window::set_title(&t);
+        if self.tree.version != self.version {
+            self.version = self.tree.version;
+            self.dirty.layout = true;
         }
-        changed
+        // The focused or edited node may be gone.
+        if let Some(e) = &self.view.edit
+            && !self.alive(e.node)
+        {
+            self.view.edit = None;
+        }
+        if let Some(f) = self.view.state.focus
+            && !self.alive(f)
+        {
+            self.view.state.focus = None;
+        }
     }
 
-    fn send(&self, node: tree::Id, name: &str) {
-        let Some((target, runtime)) = self.tree.listener(node, name) else { return };
-        let _ = target;
-        let record = json!({
+    fn alive(&self, id: Id) -> bool {
+        let mut at = Some(id);
+        let mut steps = 0;
+        while let Some(n) = at {
+            if n == self.tree.root {
+                return true;
+            }
+            steps += 1;
+            if steps > 10_000 {
+                return false;
+            }
+            at = self.tree.parent_of(n);
+        }
+        false
+    }
+
+    /// The page's sheets, again: a `<style>` the runtime wrote changed.
+    fn load_sheets(&mut self) {
+        let mut sheets = SHEETS.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        sheets.push(self.tree.style_text());
+        self.view.sheet = sheet_with(&sheets);
+        self.dirty.layout = true;
+    }
+
+    fn record(&self, name: &str, node: Id, extra: &Json) -> Json {
+        let n = self.tree.get(node);
+        let rect = self.view.rect_of(node).unwrap_or_default();
+        let mut r = json!({
             "kind": name, "x": self.pointer.0, "y": self.pointer.1,
-            "button": 0, "value": "", "key": "", "checked": false,
-            "shift": false, "control": false, "alt": false, "meta": false,
+            "local_x": self.pointer.0 - rect.x0, "local_y": self.pointer.1 - rect.y0,
+            "width": rect.width(), "height": rect.height(),
+            "button": 0, "delta_x": 0.0, "delta_y": 0.0,
+            "value": n.attr("value").unwrap_or(""), "id": n.attr("id").unwrap_or(""),
+            "key": "", "checked": n.attr("checked").is_some(),
+            "shift": self.modifiers.shift_key(), "control": self.modifiers.control_key(),
+            "alt": self.modifiers.alt_key(), "meta": self.modifiers.meta_key(),
         });
-        if let Ok(value) = rustx_webview::protocol::json_to_value(&record, 0) {
-            rustx_webview::engine::event(runtime, name, &value, 0);
+        if let (Some(o), Json::Object(e)) = (r.as_object_mut(), extra) {
+            o.extend(e.clone());
+        }
+        r
+    }
+
+    /// Send `name` to every element at or above `node` that listens for it,
+    /// nearest first, as the DOM bubbles. Returns whether any listened.
+    fn send(&mut self, node: Id, name: &str, extra: Json) -> bool {
+        let mut at = Some(node);
+        let mut any = false;
+        let target_id = self.tree.get(node).attr("id").unwrap_or("").to_string();
+        let target_value = self.tree.get(node).attr("value").unwrap_or("").to_string();
+        while let Some(n) = at {
+            let runtime = self.tree.get(n).runtime;
+            if runtime != 0 && self.tree.listening.contains(&(runtime, name.to_string())) {
+                let mut record = self.record(name, n, &extra);
+                record["current_id"] = Json::from(self.tree.get(n).attr("id").unwrap_or(""));
+                record["id"] = Json::from(target_id.clone());
+                if extra.get("value").is_none() {
+                    record["value"] = Json::from(target_value.clone());
+                }
+                self.seq += 1;
+                if matches!(name, "input" | "change") {
+                    self.typed.insert(runtime, self.seq);
+                }
+                if let Ok(value) = rustx_webview::protocol::json_to_value(&record, 0) {
+                    rustx_webview::engine::event(runtime, name, &value, self.seq);
+                }
+                any = true;
+            }
+            at = self.tree.parent_of(n);
+        }
+        any
+    }
+
+    /// An event for one element only, as `mouseenter` is.
+    fn send_only(&mut self, node: Id, name: &str) {
+        let runtime = self.tree.get(node).runtime;
+        if runtime != 0 && self.tree.listening.contains(&(runtime, name.to_string())) {
+            let record = self.record(name, node, &json!({}));
+            if let Ok(value) = rustx_webview::protocol::json_to_value(&record, 0) {
+                rustx_webview::engine::event(runtime, name, &value, 0);
+            }
+        }
+    }
+
+    fn redraw(&self) {
+        if let Some(w) = &self.window {
+            w.request_redraw();
         }
     }
 
@@ -108,11 +304,32 @@ impl Engine {
         let size = window.surface_size();
         let (w, h) = (size.width.max(1), size.height.max(1));
         let scale = window.scale_factor();
+        if (w, h) != self.size || scale != self.scale {
+            self.size = (w, h);
+            self.scale = scale;
+            self.dirty.layout = true;
+        }
         let _ = surface.resize(NonZeroU32::new(w).unwrap(), NonZeroU32::new(h).unwrap());
-        let started = std::time::Instant::now();
-        render(&self.tree, &mut self.view, &mut self.renderer, (w, h), scale, &mut self.pixels);
+        let started = Instant::now();
+        let viewport = ((w as f64 / scale) as f32, (h as f64 / scale) as f32);
+        if self.dirty.layout {
+            self.view.layout(&self.tree, viewport);
+            self.view.follow_caret(&self.tree);
+        } else if self.dirty.place {
+            self.view.place(&self.tree);
+        }
+        let laid = started.elapsed();
+        paint(&self.tree, &self.view, &mut self.renderer, (w, h), scale, &mut self.pixels);
+        self.dirty = Dirty::default();
         if std::env::var_os("RUSTX_FRAME_LOG").is_some() {
-            eprintln!("rustx-view frame: {:.2} ms, {} boxes, {}x{}", started.elapsed().as_secs_f64() * 1000.0, self.view.placed.len(), w, h);
+            eprintln!(
+                "rustx-view frame: {:.2} ms (layout {:.2}), {} boxes, {}x{}",
+                started.elapsed().as_secs_f64() * 1000.0,
+                laid.as_secs_f64() * 1000.0,
+                self.view.placed.len(),
+                w,
+                h
+            );
         }
         let Ok(mut buffer) = surface.buffer_mut() else { return };
         for (px, rgba) in buffer.iter_mut().zip(self.pixels.chunks_exact(4)) {
@@ -126,6 +343,508 @@ impl Engine {
                 ppm.extend_from_slice(&p[..3]);
             }
             let _ = std::fs::write(path, ppm);
+        }
+    }
+
+    /// The node and its ancestors: what `:hover` and `:active` match.
+    fn chain(&self, node: Option<Id>) -> Vec<Id> {
+        let mut out = Vec::new();
+        let mut at = node;
+        while let Some(n) = at {
+            out.push(n);
+            at = self.tree.parent_of(n);
+        }
+        out
+    }
+
+    fn pointer_moved(&mut self) {
+        let hit = self.view.hit(&self.tree, self.pointer.0, self.pointer.1);
+        let chain = self.chain(hit);
+        if chain != self.view.state.hover {
+            let old = std::mem::replace(&mut self.view.state.hover, chain.clone());
+            for &n in old.iter().filter(|n| !chain.contains(n)) {
+                if self.alive(n) {
+                    self.send_only(n, "mouseleave");
+                }
+            }
+            for &n in chain.iter().filter(|n| !old.contains(n)) {
+                self.send_only(n, "mouseenter");
+            }
+            if self.view.sheet.stateful {
+                self.dirty.layout = true;
+                self.redraw();
+            }
+            self.set_cursor(hit);
+        }
+        if let Some(n) = hit {
+            self.send(n, "mousemove", json!({}));
+        }
+        // Dragging across a field selects.
+        if self.selecting
+            && let Some(e) = self.view.edit.clone()
+            && let Some(i) = self.view.field_index(&self.tree, e.node, self.pointer.0, self.pointer.1)
+        {
+            if let Some(edit) = self.view.edit.as_mut() {
+                edit.caret = i;
+            }
+            self.view.follow_caret(&self.tree);
+            self.dirty.paint = true;
+            self.redraw();
+        }
+    }
+
+    fn set_cursor(&mut self, hit: Option<Id>) {
+        let mut cursor = hit.and_then(|n| self.view.style(n).map(|s| s.text.cursor)).unwrap_or_default();
+        if let Some(n) = hit
+            && cursor == style::Cursor::Default
+            && view::editable(&self.tree, n)
+        {
+            cursor = style::Cursor::Text;
+        }
+        if cursor == self.cursor {
+            return;
+        }
+        self.cursor = cursor;
+        use winit::cursor::CursorIcon as C;
+        let icon = match cursor {
+            style::Cursor::Default => C::Default,
+            style::Cursor::Pointer => C::Pointer,
+            style::Cursor::Text => C::Text,
+            style::Cursor::Move => C::Move,
+            style::Cursor::NotAllowed => C::NotAllowed,
+            style::Cursor::Grab => C::Grab,
+            style::Cursor::ResizeRow => C::RowResize,
+            style::Cursor::ResizeCol => C::ColResize,
+        };
+        if let Some(w) = &self.window {
+            w.set_cursor(icon.into());
+        }
+    }
+
+    /// The nearest element at or above `node` that takes the keyboard.
+    fn focus_target(&self, node: Id) -> Option<Id> {
+        self.chain(Some(node)).into_iter().find(|&n| view::focusable(&self.tree, n))
+    }
+
+    fn focus(&mut self, target: Option<Id>) {
+        if self.view.state.focus == target {
+            return;
+        }
+        if let Some(old) = self.view.state.focus
+            && self.alive(old)
+        {
+            if self.view.edit.as_ref().is_some_and(|e| e.node == old) {
+                self.send(old, "change", json!({}));
+            }
+            self.send(old, "blur", json!({}));
+            self.send(old, "focusout", json!({}));
+        }
+        self.view.state.focus = target;
+        self.view.edit = None;
+        if let Some(t) = target {
+            if view::editable(&self.tree, t) {
+                let len = self.tree.get(t).attr("value").map_or(0, str::len);
+                self.view.edit = Some(Edit { node: t, caret: len, anchor: len, shift: 0.0 });
+            }
+            self.send(t, "focus", json!({}));
+            self.send(t, "focusin", json!({}));
+        }
+        self.ime(self.view.edit.is_some());
+        self.dirty.layout = true;
+        self.redraw();
+    }
+
+    fn ime(&self, on: bool) {
+        use winit::window::{ImeCapabilities, ImeEnableRequest, ImeRequest, ImeRequestData};
+        let Some(w) = &self.window else { return };
+        let request = if on {
+            match ImeEnableRequest::new(ImeCapabilities::new(), ImeRequestData::default()) {
+                Some(r) => ImeRequest::Enable(r),
+                None => return,
+            }
+        } else {
+            ImeRequest::Disable
+        };
+        let _ = w.request_ime_update(request);
+    }
+
+    /// Every element Tab can reach, in document order.
+    fn tab_order(&self) -> Vec<Id> {
+        self.tree
+            .descendants(self.tree.root)
+            .into_iter()
+            .filter(|&n| !self.tree.get(n).is_text() && view::focusable(&self.tree, n) && self.view.rect_of(n).is_some())
+            .collect()
+    }
+
+    /// Replace the selection in the field being edited with `text`.
+    fn type_text(&mut self, text: &str) {
+        let Some(mut e) = self.view.edit.clone() else { return };
+        let node = self.tree.get(e.node);
+        let mut value = node.attr("value").unwrap_or("").to_string();
+        let max = node.attr("maxlength").and_then(|m| m.parse::<usize>().ok());
+        let text: String = if node.tag == "textarea" { text.to_string() } else { text.replace(['\n', '\r'], " ") };
+        let sel = e.selection();
+        let sel = sel.start.min(value.len())..sel.end.min(value.len());
+        if let Some(max) = max
+            && value.chars().count() - value[sel.clone()].chars().count() + text.chars().count() > max
+        {
+            return;
+        }
+        value.replace_range(sel.clone(), &text);
+        e.caret = sel.start + text.len();
+        e.anchor = e.caret;
+        self.set_value(e, value);
+    }
+
+    fn set_value(&mut self, e: Edit, value: String) {
+        let node = e.node;
+        self.tree.set_attr(node, "value", Some(&value));
+        self.view.edit = Some(e);
+        self.send(node, "input", json!({ "value": value }));
+        self.dirty.layout = true;
+        self.redraw();
+    }
+
+    /// Keys a focused field handles; returns whether it did.
+    fn edit_key(&mut self, key: &Key, text: Option<&str>) -> bool {
+        let Some(mut e) = self.view.edit.clone() else { return false };
+        let value = self.tree.get(e.node).attr("value").unwrap_or("").to_string();
+        e.caret = e.caret.min(value.len());
+        e.anchor = e.anchor.min(value.len());
+        let multiline = self.tree.get(e.node).tag == "textarea";
+        let shift = self.modifiers.shift_key();
+        let control = self.modifiers.control_key() || self.modifiers.meta_key();
+        let prev = |i: usize| value[..i].char_indices().next_back().map_or(0, |(p, _)| p);
+        let next = |i: usize| value[i..].chars().next().map_or(i, |c| i + c.len_utf8());
+        let word_left = |i: usize| {
+            let t = value[..i].trim_end();
+            t.rfind(char::is_whitespace).map_or(0, |p| p + 1)
+        };
+        let word_right = |i: usize| {
+            let rest = &value[i..];
+            let skip = rest.len() - rest.trim_start().len();
+            let rest = &rest[skip..];
+            i + skip + rest.find(char::is_whitespace).unwrap_or(rest.len())
+        };
+        let moved = |e: &mut Edit, to: usize| {
+            e.caret = to;
+            if !shift {
+                e.anchor = to;
+            }
+        };
+        let remove = |this: &mut Self, mut e: Edit, range: std::ops::Range<usize>| {
+            if range.is_empty() {
+                return;
+            }
+            let mut v = value.clone();
+            v.replace_range(range.clone(), "");
+            e.caret = range.start;
+            e.anchor = range.start;
+            this.set_value(e, v);
+        };
+        match key {
+            Key::Named(NamedKey::ArrowLeft) => {
+                let sel = e.selection();
+                let to = if !shift && !sel.is_empty() { sel.start } else if control { word_left(e.caret) } else { prev(e.caret) };
+                moved(&mut e, to);
+            }
+            Key::Named(NamedKey::ArrowRight) => {
+                let sel = e.selection();
+                let to = if !shift && !sel.is_empty() { sel.end } else if control { word_right(e.caret) } else { next(e.caret) };
+                moved(&mut e, to);
+            }
+            Key::Named(NamedKey::Home) => {
+                let to = if multiline { value[..e.caret].rfind('\n').map_or(0, |p| p + 1) } else { 0 };
+                moved(&mut e, to);
+            }
+            Key::Named(NamedKey::End) => {
+                let to = if multiline { value[e.caret..].find('\n').map_or(value.len(), |p| e.caret + p) } else { value.len() };
+                moved(&mut e, to);
+            }
+            Key::Named(NamedKey::Backspace) => {
+                let sel = e.selection();
+                let range = if !sel.is_empty() { sel } else if control { word_left(e.caret)..e.caret } else { prev(e.caret)..e.caret };
+                remove(self, e, range);
+                return true;
+            }
+            Key::Named(NamedKey::Delete) => {
+                let sel = e.selection();
+                let range = if !sel.is_empty() { sel } else if control { e.caret..word_right(e.caret) } else { e.caret..next(e.caret) };
+                remove(self, e, range);
+                return true;
+            }
+            Key::Named(NamedKey::Enter) if multiline => {
+                self.type_text("\n");
+                return true;
+            }
+            Key::Character(c) if control => match c.to_lowercase().as_str() {
+                "a" => {
+                    e.anchor = 0;
+                    e.caret = value.len();
+                }
+                "c" | "x" => {
+                    let sel = e.selection();
+                    if !sel.is_empty() && self.tree.get(e.node).attr("type") != Some("password") {
+                        let _ = rustx_os::clipboard::set_text(&value[sel]);
+                        if c.eq_ignore_ascii_case("x") {
+                            self.type_text("");
+                        }
+                    }
+                    return true;
+                }
+                "v" => {
+                    if let Ok(t) = rustx_os::clipboard::text() {
+                        self.type_text(&t);
+                    }
+                    return true;
+                }
+                _ => return false,
+            },
+            _ => {
+                if let Some(t) = text
+                    && !control
+                    && !t.is_empty()
+                    && !t.chars().any(char::is_control)
+                {
+                    self.type_text(t);
+                    return true;
+                }
+                return false;
+            }
+        }
+        self.view.edit = Some(e);
+        self.view.follow_caret(&self.tree);
+        self.dirty.paint = true;
+        self.redraw();
+        true
+    }
+
+    /// A click's effect on form controls: a box ticked, a label's field.
+    fn activate(&mut self, node: Id) {
+        // A label acts on its field: the one it names, or the one inside it.
+        let label = self.chain(Some(node)).into_iter().find(|&n| self.tree.get(n).tag == "label");
+        let mut target = node;
+        if !view::is_check(&self.tree, node)
+            && let Some(l) = label
+        {
+            let named = self.tree.get(l).attr("for").map(str::to_string);
+            let inner = self.tree.descendants(l).into_iter().find(|&d| matches!(self.tree.get(d).tag.as_str(), "input" | "textarea" | "select"));
+            let by_id = named.and_then(|id| self.tree.descendants(self.tree.root).into_iter().find(|&d| self.tree.get(d).attr("id") == Some(id.as_str())));
+            if let Some(f) = by_id.or(inner) {
+                target = f;
+                if !view::is_check(&self.tree, f) {
+                    self.focus(Some(f));
+                }
+            }
+        }
+        if view::is_check(&self.tree, target) && self.tree.get(target).attr("disabled").is_none() {
+            let radio = self.tree.get(target).attr("type") == Some("radio");
+            let checked = self.tree.get(target).attr("checked").is_some();
+            if radio && checked {
+                return;
+            }
+            if radio && let Some(name) = self.tree.get(target).attr("name").map(str::to_string) {
+                for other in self.tree.descendants(self.tree.root) {
+                    if other != target && self.tree.get(other).attr("name") == Some(name.as_str()) && view::is_check(&self.tree, other) {
+                        self.tree.set_attr(other, "checked", None);
+                    }
+                }
+            }
+            self.tree.set_attr(target, "checked", if checked { None } else { Some("") });
+            let now = !checked;
+            self.send(target, "input", json!({ "checked": now }));
+            self.send(target, "change", json!({ "checked": now }));
+            self.dirty.layout = true;
+            self.redraw();
+        }
+    }
+
+    fn submit(&mut self, from: Id) {
+        if let Some(form) = self.chain(Some(from)).into_iter().find(|&n| self.tree.get(n).tag == "form") {
+            self.send(form, "submit", json!({}));
+        }
+    }
+
+    fn key(&mut self, key: Key, text: Option<String>, pressed: bool) {
+        let target = self.view.state.focus.unwrap_or_else(|| self.tree.body());
+        let name = key_name(&key);
+        if !pressed {
+            self.send(target, "keyup", json!({ "key": name }));
+            return;
+        }
+        self.send(target, "keydown", json!({ "key": name }));
+        if self.edit_key(&key, text.as_deref()) {
+            return;
+        }
+        match key {
+            Key::Named(NamedKey::Tab) => {
+                let order = self.tab_order();
+                if order.is_empty() {
+                    return;
+                }
+                let at = self.view.state.focus.and_then(|f| order.iter().position(|&n| n == f));
+                let next = match (at, self.modifiers.shift_key()) {
+                    (Some(i), false) => order[(i + 1) % order.len()],
+                    (Some(i), true) => order[(i + order.len() - 1) % order.len()],
+                    (None, false) => order[0],
+                    (None, true) => order[order.len() - 1],
+                };
+                self.focus(Some(next));
+                self.scroll_into_view(next);
+            }
+            Key::Named(NamedKey::Enter) => {
+                let tag = self.tree.get(target).tag.clone();
+                if tag == "input" {
+                    self.send(target, "change", json!({}));
+                    self.submit(target);
+                } else if matches!(tag.as_str(), "button" | "a") || self.tree.get(target).attr("role") == Some("button") {
+                    self.send(target, "click", json!({}));
+                }
+            }
+            Key::Character(c) if c == " " => {
+                if view::is_check(&self.tree, target) {
+                    self.activate(target);
+                    self.send(target, "click", json!({}));
+                } else if self.tree.get(target).tag == "button" {
+                    self.send(target, "click", json!({}));
+                } else if self.view.state.focus.is_none() {
+                    let page = self.view.viewport.1 as f64 * 0.8;
+                    let under = self.view.hit(&self.tree, self.pointer.0, self.pointer.1).unwrap_or(target);
+                    self.scroll(under, Vec2::new(0.0, page));
+                }
+            }
+            Key::Named(NamedKey::Escape) => {
+                if self.view.state.focus.is_some() {
+                    self.focus(None);
+                }
+            }
+            Key::Named(n @ (NamedKey::PageDown | NamedKey::PageUp | NamedKey::ArrowDown | NamedKey::ArrowUp | NamedKey::Home | NamedKey::End)) => {
+                let page = self.view.viewport.1 as f64 * 0.8;
+                let dy = match n {
+                    NamedKey::PageDown => page,
+                    NamedKey::PageUp => -page,
+                    NamedKey::ArrowDown => 40.0,
+                    NamedKey::ArrowUp => -40.0,
+                    NamedKey::Home => -1e9,
+                    _ => 1e9,
+                };
+                let under = self.view.hit(&self.tree, self.pointer.0, self.pointer.1).unwrap_or(target);
+                self.scroll(under, Vec2::new(0.0, dy));
+            }
+            _ => {}
+        }
+    }
+
+    fn scroll(&mut self, node: Id, delta: Vec2) {
+        if self.view.scroll_by(&self.tree, node, delta) {
+            self.dirty.place = true;
+            self.redraw();
+            self.send(node, "scroll", json!({}));
+        }
+    }
+
+    /// Scroll the boxes around `node` so it can be seen.
+    fn scroll_into_view(&mut self, node: Id) {
+        let Some(r) = self.view.rect_of(node) else { return };
+        let h = self.view.viewport.1 as f64;
+        if r.y0 < 0.0 {
+            self.scroll(node, Vec2::new(0.0, r.y0 - 8.0));
+        } else if r.y1 > h {
+            self.scroll(node, Vec2::new(0.0, r.y1 - h + 8.0));
+        }
+    }
+
+    fn button(&mut self, pressed: bool, button: MouseButton) {
+        let hit = self.view.hit(&self.tree, self.pointer.0, self.pointer.1);
+        let index = match button {
+            MouseButton::Left => 0,
+            MouseButton::Middle => 1,
+            MouseButton::Right => 2,
+            _ => 3,
+        };
+        let Some(n) = hit else { return };
+        let extra = json!({ "button": index });
+        if pressed {
+            self.send(n, "mousedown", extra.clone());
+            self.send(n, "pointerdown", extra);
+            if index == 0 {
+                self.pressed_on = Some(n);
+                self.view.state.active = self.chain(hit);
+                let target = self.focus_target(n);
+                self.focus(target);
+                if let Some(t) = target
+                    && self.view.edit.as_ref().is_some_and(|e| e.node == t)
+                    && let Some(i) = self.view.field_index(&self.tree, t, self.pointer.0, self.pointer.1)
+                    && let Some(e) = self.view.edit.as_mut()
+                {
+                    e.caret = i;
+                    if !self.modifiers.shift_key() {
+                        e.anchor = i;
+                    }
+                    self.selecting = true;
+                    self.dirty.paint = true;
+                }
+                if self.view.sheet.stateful {
+                    self.dirty.layout = true;
+                }
+                self.redraw();
+            } else if index == 2 {
+                self.send(n, "contextmenu", json!({ "button": 2 }));
+            }
+            return;
+        }
+        self.send(n, "mouseup", extra.clone());
+        self.send(n, "pointerup", extra);
+        if index != 0 {
+            return;
+        }
+        self.selecting = false;
+        let pressed_on = self.pressed_on.take();
+        if !self.view.state.active.is_empty() {
+            self.view.state.active.clear();
+            if self.view.sheet.stateful {
+                self.dirty.layout = true;
+                self.redraw();
+            }
+        }
+        // A click: down and up on the same element, or one inside the other.
+        let Some(down) = pressed_on else { return };
+        let target = if self.chain(Some(n)).contains(&down) {
+            down
+        } else if self.chain(Some(down)).contains(&n) {
+            n
+        } else {
+            return;
+        };
+        if self.chain(Some(target)).iter().any(|&a| matches!(self.tree.get(a).tag.as_str(), "button" | "input" | "select" | "textarea") && self.tree.get(a).attr("disabled").is_some()) {
+            return;
+        }
+        self.activate(target);
+        self.send(target, "click", json!({ "button": 0 }));
+        // A submit button submits its form.
+        if let Some(b) = self.chain(Some(target)).into_iter().find(|&a| self.tree.get(a).tag == "button")
+            && matches!(self.tree.get(b).attr("type"), None | Some("submit"))
+        {
+            self.submit(b);
+        }
+        let now = Instant::now();
+        let count = match self.last_click {
+            Some((at, node, c)) if node == target && now.duration_since(at) < Duration::from_millis(450) => c + 1,
+            _ => 1,
+        };
+        self.last_click = Some((now, target, count));
+        if count == 2 {
+            self.send(target, "dblclick", json!({ "button": 0 }));
+            // Double click in a field: the word under the pointer.
+            if let Some(e) = self.view.edit.clone() {
+                let value = self.tree.get(e.node).attr("value").unwrap_or("").to_string();
+                let caret = e.caret.min(value.len());
+                let start = value[..caret].rfind(|c: char| !c.is_alphanumeric()).map_or(0, |p| p + 1);
+                let end = value[caret..].find(|c: char| !c.is_alphanumeric()).map_or(value.len(), |p| caret + p);
+                self.view.edit = Some(Edit { anchor: start, caret: end, ..e });
+                self.dirty.paint = true;
+            }
         }
     }
 }
@@ -147,9 +866,7 @@ impl ApplicationHandler for Engine {
             rustx_webview::engine::ready(ids);
         }
         self.frame();
-        if let Some(w) = &self.window {
-            w.request_redraw();
-        }
+        self.redraw();
     }
 
     fn window_event(&mut self, event_loop: &dyn ActiveEventLoop, _id: WindowId, event: WindowEvent) {
@@ -161,39 +878,47 @@ impl ApplicationHandler for Engine {
                 }
             }
             WindowEvent::RedrawRequested => self.paint(),
+            WindowEvent::SurfaceResized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                self.dirty.layout = true;
+            }
             // X11 without a compositor keeps no copy of the window: shown,
             // uncovered or focused again, it is painted again.
-            WindowEvent::SurfaceResized(_) | WindowEvent::Focused(_) | WindowEvent::Occluded(false) => {
-                if let Some(w) = &self.window {
-                    w.request_redraw();
-                }
-            }
+            WindowEvent::Focused(_) | WindowEvent::Occluded(false) => self.dirty.paint = true,
+            WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
             WindowEvent::PointerMoved { position, .. } => {
                 let scale = self.window.as_ref().map_or(1.0, |w| w.scale_factor());
                 self.pointer = (position.x / scale, position.y / scale);
+                self.pointer_moved();
             }
-            WindowEvent::PointerButton { state, button: ButtonSource::Mouse(MouseButton::Left), .. } => {
-                let hit = self.view.hit(&self.tree, self.pointer.0, self.pointer.1);
-                match state {
-                    ElementState::Pressed => {
-                        self.pressed_on = hit;
-                        if let Some(n) = hit {
-                            self.send(n, "mousedown");
-                        }
-                    }
-                    ElementState::Released => {
-                        if let Some(n) = hit {
-                            self.send(n, "mouseup");
-                            if self.pressed_on.is_some() {
-                                self.send(n, "click");
-                            }
-                        }
-                        self.pressed_on = None;
-                    }
+            WindowEvent::PointerLeft { .. } => {
+                self.pointer = (-1.0, -1.0);
+                self.pointer_moved();
+            }
+            WindowEvent::PointerButton { state, button: ButtonSource::Mouse(b), .. } => {
+                self.button(state == ElementState::Pressed, b);
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let d = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => Vec2::new(-x as f64 * 48.0, -y as f64 * 48.0),
+                    MouseScrollDelta::PixelDelta(p) => Vec2::new(-p.x / self.scale.max(1.0), -p.y / self.scale.max(1.0)),
+                    _ => Vec2::ZERO,
+                };
+                // Shift turns a wheel sideways.
+                let d = if self.modifiers.shift_key() && d.x == 0.0 { Vec2::new(d.y, 0.0) } else { d };
+                if let Some(n) = self.view.hit(&self.tree, self.pointer.0, self.pointer.1) {
+                    self.send(n, "wheel", json!({ "delta_x": d.x, "delta_y": d.y }));
+                    self.scroll(n, d);
                 }
-                rustx_webview::host::wake();
             }
+            WindowEvent::KeyboardInput { event, .. } => {
+                let text = event.text.as_ref().map(|t| t.to_string());
+                self.key(event.logical_key.clone(), text, event.state == ElementState::Pressed);
+            }
+            WindowEvent::Ime(Ime::Commit(text)) => self.type_text(&text),
             _ => {}
+        }
+        if self.dirty.layout || self.dirty.place || self.dirty.paint {
+            self.redraw();
         }
     }
 
@@ -205,13 +930,11 @@ impl ApplicationHandler for Engine {
             event_loop.exit();
             return;
         }
-        let changed = self.frame();
+        self.frame();
         // The first frames after the window opens: it may not be on screen yet.
         self.early = self.early.saturating_sub(1);
-        if (changed || self.early > 0)
-            && let Some(w) = &self.window
-        {
-            w.request_redraw();
+        if self.dirty.layout || self.dirty.place || self.dirty.paint || self.early > 0 {
+            self.redraw();
         }
     }
 }
@@ -219,10 +942,12 @@ impl ApplicationHandler for Engine {
 fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
     let html = match &config.document {
         Some(d) => d.clone(),
-        None => std::fs::read_to_string(config.root.join(config.entry.trim_start_matches('/')))
-            .unwrap_or_else(|_| "<body><div id=\"app\"></div></body>".to_string()),
+        None => std::fs::read_to_string(config.root.join(config.entry.trim_start_matches('/'))).unwrap_or_else(|_| "<body><div id=\"app\"></div></body>".to_string()),
     };
     let ids = page_ids(&html);
+    for sheet in page_sheets(&html, &config.root) {
+        add_stylesheet(&sheet);
+    }
     window::install();
     let event_loop = EventLoop::new().map_err(|e| HostError(format!("no event loop: {e}")))?;
     event_loop.set_control_flow(ControlFlow::Wait);
@@ -235,7 +960,7 @@ fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
             rustx_webview::host::wake();
         }
     });
-    let engine = Engine {
+    let mut engine = Engine {
         tree: Tree::new(&ids),
         view: View::new(),
         tick: hooks.on_tick,
@@ -245,13 +970,22 @@ fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
         surface: None,
         renderer: VelloCpuImageRenderer::new(1, 1),
         pixels: Vec::new(),
-        pointer: (0.0, 0.0),
+        pointer: (-1.0, -1.0),
         pressed_on: None,
+        selecting: false,
+        modifiers: ModifiersState::empty(),
+        last_click: None,
+        seq: 0,
+        typed: HashMap::new(),
+        dirty: Dirty { layout: true, ..Default::default() },
+        version: 0,
+        size: (0, 0),
+        scale: 1.0,
         early: 20,
+        cursor: style::Cursor::Default,
     };
-    event_loop
-        .run_app(Box::new(engine))
-        .map_err(|e| HostError(format!("the window could not run: {e}")))?;
+    engine.load_sheets();
+    event_loop.run_app(Box::new(engine)).map_err(|e| HostError(format!("the window could not run: {e}")))?;
     std::process::exit(0)
 }
 
@@ -262,5 +996,22 @@ mod tests {
     #[test]
     fn the_page_names_where_pages_mount() {
         assert_eq!(page_ids("<head><meta id=\"x\"></head><body><div id=\"app\"></div></body>"), ["app"]);
+    }
+
+    #[test]
+    fn a_document_names_its_sheets() {
+        let dir = std::env::temp_dir().join(format!("rustx-view-sheets-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("app.css"), ".a{color:red}").unwrap();
+        let sheets = page_sheets("<head><style>.b{x:y}</style><link rel=\"stylesheet\" href=\"/app.css\"></head>", &dir);
+        assert_eq!(sheets, [".b{x:y}", ".a{color:red}"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn keys_are_named_as_the_dom_names_them() {
+        assert_eq!(key_name(&Key::Named(NamedKey::Enter)), "Enter");
+        assert_eq!(key_name(&Key::Character(" ".into())), " ");
+        assert_eq!(key_name(&Key::Character("a".into())), "a");
     }
 }
