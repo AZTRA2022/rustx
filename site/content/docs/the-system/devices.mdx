@@ -74,7 +74,11 @@ cloning. See [keep, effect, task](/docs/getting-started/keep-effect-task).
 
 ## Who reads them
 
-The camera, the microphone and the screen are **read** afterwards by the web view —
+In the native engine, Rust reads them: [`rustx::os::camera`](/docs/the-system/camera-and-microphone)
+for the webcam's pictures and `rustx::os::microphone` for the level and the
+samples, end to end in [camera and microphone](/docs/the-system/camera-and-microphone).
+
+With the webview engine, the camera, the microphone and the screen can also be **read** by the page —
 `getUserMedia`, `getDisplayMedia` — with the system's permissions.
 This is the same code as on the web, and there is no layer to learn on top of it:
 
@@ -159,7 +163,7 @@ desktop, a rectangle, or a window — which `getDisplayMedia` cannot do:
 it asks permission every time, returns a stream rather than an image,
 and cannot aim at a region.
 
-Audio playback and recording are not written either; the page's own Web
-Audio API is the tool. What rustx adds is the two questions the page
+Listening to a microphone is [`rustx::os::microphone`](/docs/the-system/camera-and-microphone);
+playback is the page's own Web Audio API. What rustx adds is the two questions the page
 cannot answer — which devices exist, and how loud the machine is. See
 [sound](/docs/the-system/sound).

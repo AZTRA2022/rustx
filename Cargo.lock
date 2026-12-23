@@ -620,6 +620,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "camera-demo"
+version = "0.6.1"
+dependencies = [
+ "rustx-app",
+ "rustx-os",
+]
+
+[[package]]
 name = "capture"
 version = "0.6.1"
 dependencies = [
@@ -4040,12 +4048,14 @@ dependencies = [
 name = "rustx-os"
 version = "0.6.1"
 dependencies = [
+ "cpal",
  "flate2",
  "objc2 0.6.5",
  "png 0.18.1",
  "windows",
  "x11rb 0.13.2",
  "zbus",
+ "zune-jpeg",
 ]
 
 [[package]]

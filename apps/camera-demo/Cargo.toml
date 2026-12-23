@@ -1,0 +1,15 @@
+[package]
+name = "camera-demo"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The webcam in a page, a microphone level meter, and a photo kept in the application's data."
+
+[dependencies]
+rustx = { package = "rustx-app", path = "../../crates/rustx", default-features = false, features = ["native-core"] }
+# The camera and the microphone are in rustx-os, reached as `rustx::os`.
+# Naming it here turns its features on for the whole build: `camera`
+# decodes MJPEG frames (only needed for `Frame::rgba`), `microphone`
+# brings cpal (libasound on Linux).
+rustx-os = { path = "../../crates/rustx-os", features = ["camera", "microphone"] }

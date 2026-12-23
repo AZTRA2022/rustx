@@ -125,11 +125,13 @@ moving the system slider; to follow that, poll it in a `task`.
 
 ## What is not here
 
-No playback and no recording. rustx plays no sound and captures none:
-the page already has the Web Audio API, `<audio>`, `MediaRecorder` and
-`getUserMedia`, and those are the right tools. This module is for the
-two questions the page cannot answer — what exists, and how loud the
-machine is.
+No playback here. This module is for the two questions the page cannot
+answer — what exists, and how loud the machine is. Playback is the
+page's Web Audio API and `<audio>`.
+
+Listening to a microphone — its level, its samples — is
+[`rustx::os::microphone`](/docs/the-system/camera-and-microphone), next
+to the camera.
 
 ## Platforms
 

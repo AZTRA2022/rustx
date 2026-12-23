@@ -18,12 +18,21 @@ tray = ["dep:zbus", "dep:png"]
 # Global shortcuts under Wayland, through the desktop portal (D-Bus, zbus).
 # X11 needs nothing more.
 shortcut-portal = ["dep:zbus"]
+# The camera's MJPEG frames as RGBA (`camera::Frame::rgba`), by
+# zune-jpeg, already in the tree through `image`. Opening a camera and
+# showing its frames in a page needs nothing more than the default.
+camera = ["dep:zune-jpeg"]
+# Listening to a microphone (`microphone::open`), through cpal: ALSA on
+# Linux (links libasound), WASAPI on Windows, CoreAudio on macOS.
+microphone = ["dep:cpal"]
 
 [dependencies]
 # Reading the archive the updater downloads. Deflate only, and the zip
 # format itself is read in `unzip.rs`: the writer is in `rustx-cli`,
 # and between them they are the two halves of `rustx package`.
 flate2 = "1"
+zune-jpeg = { version = "0.5", optional = true }
+cpal = { version = "0.18", optional = true }
 
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.62"

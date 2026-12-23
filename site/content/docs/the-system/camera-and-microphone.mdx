@@ -1,0 +1,336 @@
+---
+title: "Camera and microphone"
+description: "Show the webcam in a page, measure the microphone, and take a photo: rustx::os::camera and rustx::os::microphone, end to end."
+---
+
+[Devices](/docs/the-system/devices) says what is plugged in. This page
+**reads** it: the camera's pictures in an `<img>`, the microphone's level
+and samples, from Rust, in the native engine (no webview, no
+`getUserMedia`).
+
+<figure className="my-6">
+  <img src="/images/docs/camera-demo.png" alt="The camera-demo example: colour bars in a 640 by 480 preview, a level meter under it, and a blue Take a photo button" />
+  <figcaption className="text-muted-foreground text-sm">`apps/camera-demo` showing the synthetic camera (`TEST_PATTERN`): no real camera is ever filmed for this documentation.</figcaption>
+</figure>
+
+<Mermaid chart={`
+flowchart LR
+  C["camera<br/>V4L2 · Media Foundation"] -->|"YUYV / MJPEG / RGB32"| T["capture thread<br/>(rustx-camera)"]
+  T -->|"latest Frame only"| K["Camera::frame()"]
+  K -->|"image_url(): JPEG as is,<br/>or PNG from RGBA"| P["task in the page"]
+  M["microphone<br/>cpal: ALSA · WASAPI · CoreAudio"] -->|"f32, mixed to mono"| B["bounded buffer<br/>(10 s)"]
+  B -->|"level() · take()"| P
+  P -->|"alive.post(...)"| UI["&lt;img src&gt; and the meter<br/>(interface thread)"]
+`} caption="One thread per device; the page's task turns each frame into an img source and posts it to the interface thread." />
+
+## The whole example
+
+`apps/camera-demo` in the repository is this page, running. Four files:
+
+### `Cargo.toml`
+
+```toml
+[dependencies]
+rustx = { package = "rustx-app", path = "../../crates/rustx", default-features = false, features = ["native-core"] }
+# rustx-os is what rustx::os is; naming it turns its features on.
+rustx-os = { path = "../../crates/rustx-os", features = ["camera", "microphone"] }
+```
+
+| feature | brings | needed for |
+|---|---|---|
+| *(none)* | nothing | opening a camera, its frames, `image_url()`, PNG |
+| `camera` | `zune-jpeg` (already in the tree) | `Frame::rgba()` on a camera that sends MJPEG |
+| `microphone` | `cpal` (links `libasound` on Linux) | `microphone::open`, `microphones()` |
+
+### `src/main.rs`: the Config
+
+```rust
+mod live;
+
+use rustx::{App, Config};
+
+#[rustx::main]
+fn main() -> Result<(), rustx::Error> {
+    let app = App::new(
+        Config::new("Camera")
+            .size(720, 640)
+            // What `rustx package` turns into the macOS usage strings.
+            .permissions(&["camera", "microphone"]),
+    )?;
+    app.run()
+}
+```
+
+### `src/live.rs`: the devices
+
+```rust
+use std::time::Duration;
+use rustx::os::camera::{self, Camera, Request};
+use rustx::os::microphone::{self, Microphone};
+
+pub struct Live {
+    pub camera: Camera,
+    pub microphone: Option<Microphone>,
+}
+
+impl Live {
+    pub fn start() -> Live {
+        let request = Request::new(640, 480).fps(30);
+        // No camera (or macOS, not written yet): the synthetic one.
+        let camera = camera::open_default(request)
+            .or_else(|_| camera::open(camera::TEST_PATTERN, request))
+            .expect("the test pattern always opens");
+        let microphone = microphone::open_default().ok();
+        Live { camera, microphone }
+    }
+
+    /// The next frame, as an <img src>.
+    pub fn next(&self) -> Option<String> {
+        let frame = self.camera.frame(Duration::from_millis(500)).ok()?;
+        frame.image_url_fit(640).ok()   // shrunk if the camera sent more
+    }
+
+    /// 0 to 1, on a dB scale where -60 dBFS is 0.
+    pub fn level(&self) -> f32 {
+        let Some(mic) = &self.microphone else { return 0.0 };
+        let _ = mic.take(); // samples nobody reads here
+        ((microphone::decibels(mic.level()) + 60.0) / 60.0).clamp(0.0, 1.0)
+    }
+}
+```
+
+### `app/page.rsx`: the page
+
+```rust
+let mut picture = String::new();
+let mut level = 0.0f32;
+let mut saved = String::new();
+
+fn Preview() -> Element {
+    task(move |alive| {
+        let live = crate::live::Live::start();
+        while alive.get() {
+            let meter = live.level();
+            if let Some(url) = live.next() {
+                if alive.post(move || { picture = url; level = meter; }).is_err() {
+                    break;
+                }
+            }
+        }
+    });
+
+    let bar = format!("width:{:.0}%;height:100%;background:#22c55e;", level * 100.0);
+    return <div>
+        <img width="640" height="480" src={picture.clone()} />
+        <div style={{ height: "10px", background: "#26292e" }}><div style={bar}></div></div>
+    </div>;
+}
+
+fn Page() -> Element {
+    return <main>
+        {Preview()}
+        <button onClick={move |_| {
+            saved = match crate::live::photo() {
+                Ok(path) => format!("Saved {path}"),
+                Err(error) => format!("Not saved: {error}"),
+            };
+        }}>Take a photo</button>
+        <p>{saved.clone()}</p>
+    </main>;
+}
+```
+
+The photo is the frame on screen, written with
+[`rustx::data`](/docs/the-system/app-data): `Frame::file()` hands back
+the camera's own JPEG when it sent one (no re-encoding) or a PNG.
+
+```rust
+let (bytes, extension) = frame.file()?;            // ("…", "jpg" | "png")
+rustx::data::write(&format!("photo-{stamp}.{extension}"), &bytes)?;
+```
+
+Leaving the page ends the `task`, which drops `Live`: the camera and the
+microphone are closed without a line of cleanup. The real example also
+posts a frame only once the previous one has reached the page, so a slow
+frame drops a picture rather than queueing it.
+
+## `rustx::os::camera`
+
+```rust
+pub fn cameras() -> Vec<Device>;                         // what can capture
+pub fn open(id: &str, request: Request) -> Result<Camera, OsError>;
+pub fn open_default(request: Request) -> Result<Camera, OsError>;
+pub const TEST_PATTERN: &str = "rustx:test-pattern";     // opens everywhere
+
+Request::new(1280, 720).fps(30)                          // default 640×480 at 30
+
+impl Camera {
+    fn format(&self) -> Format;      // what the camera agreed: size, fps, source format
+    fn frame(&self, timeout: Duration) -> Result<Frame, OsError>; // the next unseen frame
+    fn latest(&self) -> Option<Frame>;
+    fn fps(&self) -> f32;            // what actually arrives
+    fn stop(self);                   // dropping it does the same
+}
+
+pub struct Frame { pub width: u32, pub height: u32, pub index: u64, pub captured: Instant, pub pixels: Pixels }
+impl Frame {
+    fn rgba(&self) -> Result<Arc<Vec<u8>>, OsError>;  // MJPEG decoded with the `camera` feature
+    fn jpeg(&self) -> Option<&[u8]>;
+    fn png(&self) -> Result<Vec<u8>, OsError>;
+    fn file(&self) -> Result<(Vec<u8>, &'static str), OsError>;
+    fn image_url(&self) -> Result<String, OsError>;   // data: URL for <img src>
+    fn image_url_fit(&self, max_width: u32) -> Result<String, OsError>; // shrunk first
+}
+```
+
+The capture runs on its own thread and keeps **only the latest frame**:
+`frame()` waits for one newer than the last it returned, and a frame
+nobody asked for in time is replaced, never queued. `index` shows the gap.
+
+The size is a request: the camera answers with the nearest it has, and
+`format()` says what was agreed. On Linux, 640×480 and below are asked in
+YUYV (converted to RGBA on the capture thread), larger sizes in MJPEG,
+which a USB 2 camera only delivers at full rate compressed; the JPEG is
+handed to the page as it came, with the standard Huffman tables put back
+when the camera left them out.
+
+## `rustx::os::microphone`
+
+```rust
+pub fn microphones() -> Result<Vec<Input>, OsError>;    // default first
+pub fn open(id: &str) -> Result<Microphone, OsError>;
+pub fn open_default() -> Result<Microphone, OsError>;
+
+impl Microphone {
+    fn level(&self) -> f32;        // RMS of the last 50 ms, 0..=1
+    fn peak(&self) -> f32;
+    fn take(&self) -> Vec<f32>;    // mono samples since the last call (10 s kept at most)
+    fn sample_rate(&self) -> u32;
+    fn ended(&self) -> Option<String>;  // unplugged, say
+}
+
+pub fn rms(samples: &[f32]) -> f32;
+pub fn peak(samples: &[f32]) -> f32;
+pub fn decibels(level: f32) -> f32;     // dBFS, floor -100
+```
+
+The stream runs at the input's own default rate and format; whatever it
+is (i16, i32, f32…) arrives as `f32` in `-1.0..=1.0`, mixed to mono.
+
+## Per platform
+
+| | camera | microphone | permission |
+|---|---|---|---|
+| **Linux** | V4L2 `ioctl`s and `mmap`, no crate | cpal → ALSA (PulseAudio/PipeWire through their ALSA plugin) | read/write on `/dev/videoN`: group `video` |
+| **Windows** | Media Foundation source reader, RGB32 | cpal → WASAPI | Settings › Privacy › Camera / Microphone, per application |
+| **macOS** | not written yet: `open` refuses, `TEST_PATTERN` works | cpal → CoreAudio | asked on first use; `Info.plist` must explain why |
+
+<Callout type="warn" title="macOS ends an application that does not say why">
+An application that touches the camera or the microphone without
+`NSCameraUsageDescription` / `NSMicrophoneUsageDescription` in its
+`Info.plist` is killed by the system on first use. `rustx package`
+writes both when the Config names them:
+`Config::new("…").permissions(&["camera", "microphone"])`. The same
+list feeds the built-in [permissions screen](/docs/tooling/system-screens), and [packaging](/docs/tooling/packaging) covers the bundle, which
+explains each permission before the system asks.
+</Callout>
+
+The Windows camera is compiled (`cargo check --target
+x86_64-pc-windows-gnu`) and has not run on a real camera yet. The Linux
+capture code is tested against the kernel's own structure sizes and
+`ioctl` numbers; the conversions (YUYV, RGB, BGRX, MJPEG tables, PNG,
+base64) and the RMS arithmetic are unit-tested on every machine.
+
+## How fast
+
+In the native engine, an `<img>` whose `src` changes every frame is
+decoded and painted like any image: a PNG data URL (from YUYV or the test
+pattern, stored without compression) or the camera's own JPEG.
+Measured on a 4-core Linux laptop, release build:
+
+| what | measured |
+|---|---|
+| opening (V4L2, 1280×720 YUYV, a phone through v4l2loopback) | 0.3–5 ms; first frame 7–18 ms after |
+| frames arriving from it (30 fps sent) | 24.5–27 fps |
+| age of a frame when `frame()` returns it | 19–31 ms |
+| stop and reopen | first frame of the new capture 7–48 ms after `open` |
+| `image_url()` 640×480 RGBA | 6–11 ms |
+| `image_url_fit(640)` of a 1280×720 frame | 3.8 ms (40 ms unshrunk) |
+| `apps/camera-demo`, test pattern 640×480, headless `bench 120` | median frame 72 ms (68 ms style, layout and image decode, 4.6 ms paint): **about 12–15 pictures a second shown**, camera at 30 |
+| microphone (cpal → ALSA → PipeWire, 48 kHz stereo) | opened in 147 ms, first samples 57 ms later |
+
+The camera side keeps up with 30 fps; what limits the preview is the
+round trip through an image file — PNG, base64, URL, decode — that every
+`<img>` takes, about 60 ms a 640×480 frame. Prefer 640×480 (or
+`image_url_fit`) for a preview, and a camera that sends MJPEG, whose
+frames are a tenth of the size.
+
+{/* shortcut: frames go through an img data URL; a direct RGBA image handle in the native engine would skip the encode and decode. */}
+
+## Using a phone as the camera
+
+A machine with no webcam can borrow a phone's: the phone's video is
+written into a **virtual V4L2 camera** made by
+[v4l2loopback](https://github.com/umlaeute/v4l2loopback), and
+`rustx::os::camera` reads it like any other `/dev/videoN` (Linux).
+
+```sh
+# Once, as root: a virtual camera at /dev/video10.
+sudo modprobe v4l2loopback video_nr=10 card_label="Phone camera" exclusive_caps=1
+```
+
+With `exclusive_caps=1` (what Chrome and most programs need) the device
+advertises *capture* only while a producer is writing into it:
+`camera::cameras()` asks the device each time it is called, so the phone
+appears in the list as soon as its stream starts, and an empty list
+before that is not permanent.
+
+**Android 12 and later — scrcpy.** [scrcpy](https://github.com/Genymobile/scrcpy)
+2.2+ streams the phone's camera itself, over USB or Wi-Fi, straight into
+the loopback device:
+
+```sh
+adb pair PHONE_IP:PAIRING_PORT          # once: Developer options › Wireless debugging › Pair
+adb connect PHONE_IP:PORT
+scrcpy --video-source=camera --camera-facing=back --camera-size=1280x720 \
+       --v4l2-sink=/dev/video10 --no-video-playback --no-audio
+```
+
+See scrcpy's [camera](https://github.com/Genymobile/scrcpy/blob/master/doc/camera.md)
+and [v4l2](https://github.com/Genymobile/scrcpy/blob/master/doc/v4l2.md) pages.
+The camera source needs Android 12: older phones refuse it.
+
+**Older Android — IP Webcam.** The *IP Webcam* app serves the camera as
+MJPEG over HTTP; `ffmpeg` turns it into YUYV for the loopback device:
+
+```sh
+ffmpeg -f mjpeg -i http://PHONE_IP:8080/video \
+       -vf format=yuyv422 -f v4l2 /dev/video10
+# Over USB instead of Wi-Fi:
+adb forward tcp:8080 tcp:8080     # then http://127.0.0.1:8080/video
+```
+
+<Callout type="warn" title="IP Webcam is open to the whole network">
+Unless a login and password are set in the app, anybody on the same
+Wi-Fi can open `http://PHONE_IP:8080/video` and watch. Set them (and
+use `http://user:password@PHONE_IP:8080/video` in the ffmpeg line), or
+use the USB forward, or stop the server when done.
+</Callout>
+
+**iPhone.** There is no scrcpy for iOS: apps such as
+[DroidCam](https://www.dev47apps.com/) or [Camo](https://reincubate.com/camo/)
+install a virtual camera on the computer (v4l2loopback on Linux,
+a camera extension on Windows and macOS), which then lists like a
+webcam.
+
+Measured on such a setup (an Android phone over Wi-Fi, IP Webcam →
+ffmpeg → v4l2loopback, 1280×720 YUYV): see the table above.
+
+## Further reading
+
+- [V4L2 video capture](https://www.kernel.org/doc/html/latest/userspace-api/media/v4l/capture.html) and [streaming I/O (memory mapping)](https://www.kernel.org/doc/html/latest/userspace-api/media/v4l/mmap.html), the Linux kernel documentation.
+- [cpal](https://docs.rs/cpal), the cross-platform audio I/O crate.
+- [v4l2loopback](https://github.com/umlaeute/v4l2loopback), virtual V4L2 devices; [scrcpy camera mirroring](https://github.com/Genymobile/scrcpy/blob/master/doc/camera.md).
+- [Media Foundation: Using the Source Reader to process media data](https://learn.microsoft.com/en-us/windows/win32/medfound/processing-media-data-with-the-source-reader) and [Video capture](https://learn.microsoft.com/en-us/windows/win32/medfound/audio-video-capture-in-media-foundation).
+- [AVFoundation: Capture setup](https://developer.apple.com/documentation/avfoundation/capture_setup) and [Requesting authorization to capture and save media](https://developer.apple.com/documentation/avfoundation/requesting-authorization-to-capture-and-save-media).
+- [JPEG, ITU T.81 Annex K](https://www.w3.org/Graphics/JPEG/itu-t81.pdf): the standard Huffman tables MJPEG frames leave out.
