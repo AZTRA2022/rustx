@@ -751,8 +751,9 @@ impl<Rend: WindowRenderer> View<Rend> {
                             };
                         }
 
-                        // Alt keyboard shortcuts
-                        if alt {
+                        // Alt keyboard shortcuts: the engine's own devtools, so a
+                        // debug build's. A shipped application's Alt+D is its own.
+                        if alt && cfg!(debug_assertions) {
                             match key_code {
                                 KeyCode::KeyD => {
                                     let mut inner = self.doc.inner_mut();

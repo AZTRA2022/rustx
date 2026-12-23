@@ -192,7 +192,18 @@ fn manifest(name: &str) -> String {
          # `rustx` is taken there. The library is called `rustx`, so the\n\
          # code and the documentation write `rustx::` as if nothing had\n\
          # happened.\n\
-         rustx = {{ package = \"rustx-app\", version = \"{wanted}\" }}\n"
+         rustx = {{ package = \"rustx-app\", version = \"{wanted}\" }}\n\n\
+         # The framework's 500 crates optimised and without debug\n\
+         # information, this application's own code not: unoptimised,\n\
+         # QuickJS and Stylo made a key cost 275 ms instead of 75 and a\n\
+         # start 2.6 s instead of 0.7; with debug information the linker\n\
+         # wrote 800 MB. A saved page still rebuilds in 3 to 4 s; the\n\
+         # first build is longer (17 min on 4 cores instead of 5).\n\
+         [profile.dev]\n\
+         debug = \"line-tables-only\"\n\n\
+         [profile.dev.package.\"*\"]\n\
+         opt-level = 2\n\
+         debug = false\n"
     )
 }
 

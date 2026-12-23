@@ -161,6 +161,32 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
                 }
             })
             .collect();
+        // A `fn` two opened modules export: an item of the pages' own shadows
+        // both globs, so `let clock = …` is a binding again, and a call names
+        // the modules in the type it asks for.
+        let modules: Vec<String> = rustx_compiler::build::modules_with_cfg_of(&manifest)
+            .into_iter()
+            .map(|(module, _)| module)
+            .collect();
+        let ambiguous: Vec<TokenStream2> =
+            rustx_compiler::build::functions_in_several(&manifest, &modules)
+                .into_iter()
+                .map(|(name, by)| {
+                    let function = proc_macro2::Ident::new(&name, proc_macro2::Span::call_site());
+                    let says = proc_macro2::Ident::new(
+                        &format!("{name}_is_in_{}_write_its_module_path", by.join("_and_")),
+                        proc_macro2::Span::call_site(),
+                    );
+                    quote! {
+                        #[allow(non_camel_case_types, dead_code)]
+                        pub(crate) struct #says;
+                        #[allow(dead_code)]
+                        pub(crate) fn #function(_: #says) -> ! {
+                            unreachable!()
+                        }
+                    }
+                })
+                .collect();
 
         let prelude = if routed {
             quote! {
@@ -194,6 +220,7 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
                     #![allow(non_snake_case, unused_braces, clippy::needless_return, clippy::useless_vec, clippy::type_complexity, clippy::redundant_closure)]
                     pub(crate) use super::*;
                     #(#opened)*
+                    #(#ambiguous)*
                     pub(crate) use rustx::Element;
                     pub(crate) use rustx::state::with_key;
                     // Ce que le code engendré nomme. Importé ici, par la

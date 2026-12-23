@@ -71,6 +71,8 @@
   }
   // Selects whose option on show may have changed (htmlClasses.Select).
   const selects = new Set();
+  // The MutationObservers observing something (see `mutated`).
+  const observing = new Set();
   function flush() {
     if (selects.size) {
       for (const s of selects) if (s.isConnected) s._mark();
@@ -210,9 +212,12 @@
       if (!fn) return;
       const capture = typeof options === "boolean" ? options : !!(options && options.capture);
       const once = !!(options && options.once);
+      const signal = options && typeof options === "object" ? options.signal : null;
+      if (signal && signal.aborted) return;
       const list = ((this._listeners ||= {})[type] ||= []);
       if (list.some((l) => l.fn === fn && l.capture === capture)) return;
       list.push({ fn, capture, once });
+      if (signal) signal.addEventListener("abort", () => this.removeEventListener(type, fn, capture), { once: true });
       if (!listenedTypes.has(type)) {
         listenedTypes.add(type);
         host.listen(type);
@@ -632,7 +637,12 @@
         for (const c of child.childNodes.slice()) this.insertBefore(c, before);
         return child;
       }
-      if (child.parentNode) child.parentNode._detach(child);
+      if (child.parentNode) {
+        const from = child.parentNode;
+        if (observing.size) mutated("childList", from, { removed: [child], prev: child.previousSibling, next: child.nextSibling });
+        from._detach(child);
+      }
+      if (observing.size) mutated("childList", this, { added: [child], prev: before && before.parentNode === this ? before.previousSibling : this.lastChild, next: before && before.parentNode === this ? before : null });
       if (before && before.parentNode === this) {
         this.childNodes.splice(this.childNodes.indexOf(before), 0, child);
         emit(["ib", this._id, child._id, before._id]);
@@ -651,6 +661,7 @@
     }
     removeChild(child) {
       if (child.parentNode !== this) throw new Error("NotFoundError: not a child");
+      if (observing.size) mutated("childList", this, { removed: [child], prev: child.previousSibling, next: child.nextSibling });
       this._detach(child);
       emit(["dt", child._id]); // detached, kept: it may be inserted again
       return child;
@@ -692,9 +703,16 @@
     }
     compareDocumentPosition(other) {
       if (other === this) return 0;
-      if (this.contains(other)) return 20;
-      if (other.contains(this)) return 10;
-      return 4;
+      const chain = (n) => { const up = []; for (; n; n = n.parentNode) up.unshift(n); return up; };
+      const a = chain(this), b = chain(other);
+      // Two trees: disconnected, in an order that stays the same.
+      if (a[0] !== b[0]) return 1 | 32 | (this._id < other._id ? 4 : 2);
+      let i = 0;
+      while (i < a.length && i < b.length && a[i] === b[i]) i++;
+      if (i === a.length) return 20; // contained by, following
+      if (i === b.length) return 10; // contains, preceding
+      const siblings = a[i - 1].childNodes;
+      return siblings.indexOf(b[i]) > siblings.indexOf(a[i]) ? 4 : 2;
     }
   }
   Node.ELEMENT_NODE = 1; Node.TEXT_NODE = 3; Node.COMMENT_NODE = 8; Node.DOCUMENT_NODE = 9; Node.DOCUMENT_FRAGMENT_NODE = 11;
@@ -707,12 +725,19 @@
     }
     get data() { return this._data; }
     set data(v) {
+      const old = this._data;
       this._data = String(v);
+      if (observing.size) mutated("characterData", this, { old });
       if (this.nodeType === 3) emit(["td", this._id, this._data]);
     }
     get nodeValue() { return this._data; }
     set nodeValue(v) { this.data = v; }
     get length() { return this._data.length; }
+    substringData(at, count) { return this._data.substr(at, count); }
+    appendData(text) { this.data = this._data + text; }
+    insertData(at, text) { this.replaceData(at, 0, text); }
+    deleteData(at, count) { this.replaceData(at, count, ""); }
+    replaceData(at, count, text) { this.data = this._data.slice(0, at) + String(text) + this._data.slice(at + count); }
   }
   class Text extends CharacterData {
     constructor(data) {
@@ -720,6 +745,12 @@
       emit(["tx", this._id, this._data]);
     }
     get wholeText() { return this._data; }
+    splitText(at) {
+      const rest = document.createTextNode(this._data.slice(at));
+      this.data = this._data.slice(0, at);
+      if (this.parentNode) this.parentNode.insertBefore(rest, this.nextSibling);
+      return rest;
+    }
   }
   class Comment extends CharacterData {
     constructor(data) {
@@ -836,6 +867,18 @@
   // Properties that are state, not attributes: written with `sp`.
   const LIVE = new Set(["value", "checked", "selected", "indeterminate"]);
 
+  // A click on a file field that the page did not prevent opens the system's
+  // file dialog (host.pickFiles, which waits for the answer); the choice
+  // lands in `files` with `input` then `change`, as in a browser.
+  function pickFilesFor(el) {
+    if (el.localName !== "input" || el.type !== "file" || el.disabled) return;
+    let chosen;
+    try { chosen = JSON.parse(host.pickFiles(el.multiple, el.accept)); } catch (_) { return; }
+    if (!chosen.length) { el.dispatchEvent(new Event("cancel", { bubbles: false })); return; }
+    el._files = new FileList(chosen.map((f) => new DroppedFile(f)));
+    el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
   class Element extends Node {
     constructor(name, ns, id) {
       const local = ns === SVG_NS ? name : String(name).toLowerCase();
@@ -862,12 +905,14 @@
     }
     _setAttr(name, value, fromStyle) {
       value = String(value);
+      if (observing.size) mutated("attributes", this, { name, old: this._attrs.has(name) ? this._attrs.get(name) : null });
       this._attrs.set(name, value);
       if (name === "style" && !fromStyle && this._style) this._style._parse(value);
       emit(["sa", this._id, name, value]);
     }
     _removeAttr(name, fromStyle) {
       if (!this._attrs.has(name)) return;
+      if (observing.size) mutated("attributes", this, { name, old: this._attrs.get(name) });
       this._attrs.delete(name);
       if (name === "style" && !fromStyle && this._style) this._style._parse("");
       emit(["ra", this._id, name]);
@@ -955,6 +1000,9 @@
     set src(v) { this.setAttribute("src", v); }
     get tabIndex() { const t = this.getAttribute("tabindex"); return t === null ? (/^(a|button|input|select|textarea)$/.test(this.localName) ? 0 : -1) : Number(t); }
     set tabIndex(v) { this.setAttribute("tabindex", v); }
+    get isContentEditable() { return !!editingHost(this); }
+    get contentEditable() { const v = this.getAttribute("contenteditable"); return v === null ? "inherit" : v === "" ? "true" : v; }
+    set contentEditable(v) { if (v === "inherit") this.removeAttribute("contenteditable"); else this.setAttribute("contenteditable", v); }
     get hidden() { return this.hasAttribute("hidden"); }
     set hidden(v) { this.toggleAttribute("hidden", !!v); }
     get title() { return this.getAttribute("title") || ""; }
@@ -1025,8 +1073,16 @@
       if (document._active === this) setActive(null);
     }
     click() {
-      this.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      if (this.disabled) return;
+      if (this.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }))) pickFilesFor(this);
     }
+    // <input type=file>: what the person chose in the system's dialog.
+    get files() { return this.localName === "input" && this.type === "file" ? (this._files ||= new FileList([])) : null; }
+    set files(list) { if (list instanceof FileList) this._files = list; }
+    get accept() { return this.getAttribute("accept") || ""; }
+    set accept(v) { this.setAttribute("accept", v); }
+    get multiple() { return this.hasAttribute("multiple"); }
+    set multiple(v) { this.toggleAttribute("multiple", !!v); }
     matches(selector) { return matches(this, selector); }
     closest(selector) {
       for (let n = this; n && n.nodeType === 1; n = n.parentNode) if (matches(n, selector)) return n;
@@ -1663,7 +1719,13 @@
     }
     setAttribute(name, value) {
       super.setAttribute(name, value);
-      if (name === "src") { this._failed = null; if (value) { pendingImages.set(this, host.now()); host.wake(0); } }
+      if (name === "src") {
+        this._failed = null;
+        // The window reads files and data: URLs, not the page's blobs.
+        const blob = blobURLs.get(String(value));
+        if (blob) emit(["sa", this._id, "src", dataURLOf(blob)]);
+        if (value) { pendingImages.set(this, host.now()); host.wake(0); }
+      }
     }
   };
   // How long a picture of the application's own files may take to decode
@@ -2096,8 +2158,14 @@
     createComment(data) { return new Comment(data); }
     createDocumentFragment() { return new DocumentFragment(); }
     createEvent() { return new Event(""); }
-    createRange() {
-      return { setStart() {}, setEnd() {}, selectNodeContents() {}, collapse() {}, getBoundingClientRect: () => ({ x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 }), getClientRects: () => [], commonAncestorContainer: document.body };
+    createRange() { return new Range(); }
+    caretPositionFromPoint(x, y) {
+      const at = pointAt(x, y);
+      return at && { offsetNode: at[0], offset: at[1], getClientRect: () => new Range()._at(at[0], at[1]).getBoundingClientRect() };
+    }
+    caretRangeFromPoint(x, y) {
+      const at = pointAt(x, y);
+      return at && new Range()._at(at[0], at[1]);
     }
     createTreeWalker(root, whatToShow, filter) { return new TreeWalker(root, whatToShow, filter); }
     createNodeIterator(root, whatToShow, filter) { return new NodeIterator(root, whatToShow, filter); }
@@ -2127,7 +2195,7 @@
     get activeElement() { return this._active || this.body; }
     get defaultView() { return g; }
     get scrollingElement() { return this.documentElement; }
-    getSelection() { return g.getSelection(); }
+    getSelection() { return selection; }
     elementFromPoint(x, y) { return elementsAt(x, y)[0] || null; }
     elementsFromPoint(x, y) { return elementsAt(x, y); }
     hasFocus() { return true; }
@@ -2537,6 +2605,462 @@
       return n;
     }
     detach() {}
+  }
+
+  // -------------------------------------------- mutations, ranges, editing
+  // MutationObserver: what the page's own DOM calls did, delivered after
+  // the script that did it, as a browser delivers it. ProseMirror reads
+  // the text typed into a `contenteditable` from these records.
+  class MutationObserver {
+    constructor(callback) { this._callback = callback; this._targets = []; this._records = []; }
+    observe(target, init = {}) {
+      const options = {
+        childList: !!init.childList,
+        attributes: init.attributes ?? (!!init.attributeOldValue || !!init.attributeFilter),
+        characterData: init.characterData ?? !!init.characterDataOldValue,
+        subtree: !!init.subtree,
+        attributeOldValue: !!init.attributeOldValue,
+        characterDataOldValue: !!init.characterDataOldValue,
+        attributeFilter: init.attributeFilter ? Array.from(init.attributeFilter) : null,
+      };
+      this._targets = this._targets.filter(([t]) => t !== target);
+      this._targets.push([target, options]);
+      observing.add(this);
+    }
+    disconnect() { this._targets = []; this._records = []; observing.delete(this); }
+    takeRecords() { const records = this._records; this._records = []; return records; }
+  }
+  let deliveryQueued = false;
+  function deliverMutations() {
+    deliveryQueued = false;
+    for (const observer of Array.from(observing)) {
+      const records = observer.takeRecords();
+      if (records.length) try { observer._callback(records, observer); } catch (e) { reportError(e); }
+    }
+  }
+  function mutated(type, target, { added = [], removed = [], prev = null, next = null, name = null, old = null }) {
+    // The caret drawn on the page is the window's, not the document's.
+    if (target._internal || added[0]?._internal || removed[0]?._internal) return;
+    for (const observer of observing) {
+      for (const [watched, o] of observer._targets) {
+        if (watched !== target && !(o.subtree && watched.contains(target))) continue;
+        if (type === "childList" ? !o.childList : type === "attributes" ? !o.attributes || (o.attributeFilter && !o.attributeFilter.includes(name)) : !o.characterData) continue;
+        const keepOld = type === "attributes" ? o.attributeOldValue : type === "characterData" ? o.characterDataOldValue : false;
+        observer._records.push({ type, target, addedNodes: added, removedNodes: removed, previousSibling: prev, nextSibling: next, attributeName: name, attributeNamespace: null, oldValue: keepOld ? old : null });
+        if (!deliveryQueued) { deliveryQueued = true; Promise.resolve().then(deliverMutations); }
+        break;
+      }
+    }
+  }
+
+  // A boundary point: a node and an offset in it (UTF-16 units in text, a
+  // child index in an element).
+  const isData = (n) => n.nodeType === 3 || n.nodeType === 8;
+  const indexIn = (n) => (n.parentNode ? n.parentNode.childNodes.indexOf(n) : 0);
+  const lengthOf = (n) => (isData(n) ? n._data.length : n.childNodes.length);
+  // -1, 0 or 1: where (a, ao) is against (b, bo) in the document.
+  function comparePoints(a, ao, b, bo) {
+    if (a === b) return ao === bo ? 0 : ao < bo ? -1 : 1;
+    for (let c = b; c.parentNode; c = c.parentNode) if (c.parentNode === a) return indexIn(c) < ao ? 1 : -1;
+    for (let c = a; c.parentNode; c = c.parentNode) if (c.parentNode === b) return indexIn(c) < bo ? -1 : 1;
+    return a.compareDocumentPosition(b) & 4 ? -1 : 1;
+  }
+  // The caret's box at a point, `[x, y, height]`, read from the layout.
+  function caretBox(node, offset) {
+    if (!node) return null;
+    flush();
+    if (node.nodeType === 3) {
+      const box = host.caretRect(node._id, offset);
+      if (box.length) return box;
+    } else if (node.nodeType === 1) {
+      const after = node.childNodes[offset], before = node.childNodes[offset - 1];
+      if (after && after.nodeType === 3) return caretBox(after, 0);
+      if (before && before.nodeType === 3) return caretBox(before, before._data.length);
+      if (after && after.nodeType === 1 && after.localName !== "br") return caretBox(after, 0);
+      if (before && before.nodeType === 1 && before.localName !== "br") return caretBox(before, lengthOf(before));
+      const box = host.caretRect(node._id, 0);
+      if (box.length) return box;
+    }
+    const element = node.nodeType === 1 ? node : node.parentNode;
+    if (!element || !element.getBoundingClientRect) return null;
+    const r = element.getBoundingClientRect();
+    return [r.left, r.top, Math.min(r.height, 20) || 16];
+  }
+  // The text position under a point, as the page's nodes.
+  function pointAt(x, y) {
+    flush();
+    const at = host.caretAt(x, y);
+    const node = at.length && nodeById(at[0]);
+    return node ? [node, at[1]] : null;
+  }
+
+  class Range {
+    constructor() { this.startContainer = this.endContainer = document; this.startOffset = this.endOffset = 0; }
+    _at(node, offset) { this.startContainer = this.endContainer = node; this.startOffset = this.endOffset = offset; return this; }
+    get collapsed() { return this.startContainer === this.endContainer && this.startOffset === this.endOffset; }
+    get commonAncestorContainer() {
+      let n = this.startContainer;
+      while (n && !n.contains(this.endContainer)) n = n.parentNode;
+      return n || document;
+    }
+    setStart(node, offset) {
+      this.startContainer = node; this.startOffset = offset;
+      if (comparePoints(node, offset, this.endContainer, this.endOffset) > 0 || this.endContainer === document) this.collapse(true);
+    }
+    setEnd(node, offset) {
+      this.endContainer = node; this.endOffset = offset;
+      if (comparePoints(this.startContainer, this.startOffset, node, offset) > 0 || this.startContainer === document) this.collapse(false);
+    }
+    setStartBefore(n) { this.setStart(n.parentNode, indexIn(n)); }
+    setStartAfter(n) { this.setStart(n.parentNode, indexIn(n) + 1); }
+    setEndBefore(n) { this.setEnd(n.parentNode, indexIn(n)); }
+    setEndAfter(n) { this.setEnd(n.parentNode, indexIn(n) + 1); }
+    selectNode(n) { this.setStartBefore(n); this.setEnd(n.parentNode, indexIn(n) + 1); }
+    selectNodeContents(n) { this._at(n, 0); this.endOffset = lengthOf(n); }
+    collapse(toStart) {
+      if (toStart) { this.endContainer = this.startContainer; this.endOffset = this.startOffset; }
+      else { this.startContainer = this.endContainer; this.startOffset = this.endOffset; }
+    }
+    cloneRange() {
+      const r = new Range();
+      r.startContainer = this.startContainer; r.startOffset = this.startOffset;
+      r.endContainer = this.endContainer; r.endOffset = this.endOffset;
+      return r;
+    }
+    compareBoundaryPoints(how, other) {
+      const [a, ao] = how === 0 || how === 3 ? [this.startContainer, this.startOffset] : [this.endContainer, this.endOffset];
+      const [b, bo] = how === 0 || how === 1 ? [other.startContainer, other.startOffset] : [other.endContainer, other.endOffset];
+      return comparePoints(a, ao, b, bo);
+    }
+    comparePoint(node, offset) {
+      if (comparePoints(node, offset, this.startContainer, this.startOffset) < 0) return -1;
+      return comparePoints(node, offset, this.endContainer, this.endOffset) > 0 ? 1 : 0;
+    }
+    isPointInRange(node, offset) { return this.comparePoint(node, offset) === 0; }
+    intersectsNode(n) {
+      const parent = n.parentNode;
+      if (!parent) return true;
+      const i = indexIn(n);
+      return comparePoints(parent, i, this.endContainer, this.endOffset) < 0 && comparePoints(parent, i + 1, this.startContainer, this.startOffset) > 0;
+    }
+    // The text nodes the range covers, with the part of each it covers.
+    _texts() {
+      const out = [];
+      const walk = (n) => {
+        if (n.nodeType === 3) {
+          const from = n === this.startContainer ? this.startOffset : 0;
+          const to = n === this.endContainer ? this.endOffset : n._data.length;
+          if (comparePoints(n, to, this.startContainer, this.startOffset) >= 0 && comparePoints(n, from, this.endContainer, this.endOffset) <= 0 && from <= to) out.push([n, from, to]);
+          return;
+        }
+        for (const c of n.childNodes) walk(c);
+      };
+      walk(this.commonAncestorContainer);
+      return out;
+    }
+    toString() { return this._texts().map(([n, from, to]) => n._data.slice(from, to)).join(""); }
+    deleteContents() {
+      if (this.collapsed) return;
+      const { startContainer: sc, startOffset: so, endContainer: ec, endOffset: eo } = this;
+      if (sc === ec && isData(sc)) { sc.deleteData(so, eo - so); this.collapse(true); return; }
+      // Whole nodes between the ends go; the ends keep their outer part.
+      const doomed = [];
+      const walk = (n) => {
+        for (const c of n.childNodes.slice()) {
+          if (this.intersectsNode(c) && !c.contains(sc) && !c.contains(ec)) doomed.push(c);
+          else if (this.intersectsNode(c)) walk(c);
+        }
+      };
+      walk(this.commonAncestorContainer);
+      if (isData(sc)) sc.deleteData(so, sc._data.length - so);
+      if (isData(ec)) ec.deleteData(0, eo);
+      for (const n of doomed) n.remove();
+      this.collapse(true);
+    }
+    insertNode(n) {
+      const { startContainer: sc, startOffset: so } = this;
+      if (sc.nodeType === 3) {
+        const rest = sc.splitText(so);
+        sc.parentNode.insertBefore(n, rest);
+      } else sc.insertBefore(n, sc.childNodes[so] || null);
+    }
+    getClientRects() {
+      if (this.collapsed) {
+        const box = caretBox(this.startContainer, this.startOffset);
+        return box ? [new DOMRect(box[0], box[1], 0, box[2])] : [];
+      }
+      // One box from the start to the end, line by line read from the ends.
+      const a = caretBox(this.startContainer, this.startOffset), b = caretBox(this.endContainer, this.endOffset);
+      if (!a || !b) return [];
+      if (Math.abs(a[1] - b[1]) < 1) return [new DOMRect(Math.min(a[0], b[0]), a[1], Math.abs(b[0] - a[0]), a[2])];
+      const root = this.commonAncestorContainer.nodeType === 1 ? this.commonAncestorContainer : this.commonAncestorContainer.parentNode;
+      const box = root.getBoundingClientRect();
+      return [new DOMRect(a[0], a[1], box.right - a[0], a[2]), new DOMRect(box.left, b[1], b[0] - box.left, b[2])];
+    }
+    getBoundingClientRect() {
+      const rects = this.getClientRects();
+      if (!rects.length) return new DOMRect(0, 0, 0, 0);
+      const left = Math.min(...rects.map((r) => r.left)), top = Math.min(...rects.map((r) => r.top));
+      return new DOMRect(left, top, Math.max(...rects.map((r) => r.right)) - left, Math.max(...rects.map((r) => r.bottom)) - top);
+    }
+    detach() {}
+  }
+  Range.START_TO_START = 0; Range.START_TO_END = 1; Range.END_TO_END = 2; Range.END_TO_START = 3;
+
+  // The nearest element that makes its content editable, or null.
+  function editingHost(n) {
+    for (; n; n = n.parentNode) {
+      if (n.nodeType !== 1) continue;
+      const v = n.getAttribute("contenteditable");
+      if (v === "false") return null;
+      if (v !== null) return n;
+    }
+    return null;
+  }
+
+  class Selection {
+    constructor() { this._a = null; this._ao = 0; this._f = null; this._fo = 0; }
+    get anchorNode() { return this._a; }
+    get anchorOffset() { return this._ao; }
+    get focusNode() { return this._f; }
+    get focusOffset() { return this._fo; }
+    get rangeCount() { return this._a ? 1 : 0; }
+    get isCollapsed() { return this._a === this._f && this._ao === this._fo; }
+    get type() { return !this._a ? "None" : this.isCollapsed ? "Caret" : "Range"; }
+    get direction() { return !this._a || this.isCollapsed ? "none" : comparePoints(this._a, this._ao, this._f, this._fo) < 0 ? "forward" : "backward"; }
+    getRangeAt(index) {
+      if (!this._a || index !== 0) throw new DOMException("IndexSizeError: no range at " + index);
+      const r = new Range()._at(this._a, this._ao);
+      if (comparePoints(this._a, this._ao, this._f, this._fo) <= 0) { r.endContainer = this._f; r.endOffset = this._fo; }
+      else { r.startContainer = this._f; r.startOffset = this._fo; }
+      return r;
+    }
+    addRange(r) { this._set(r.startContainer, r.startOffset, r.endContainer, r.endOffset); }
+    removeRange() { this.removeAllRanges(); }
+    removeAllRanges() { this._set(null, 0, null, 0); }
+    empty() { this.removeAllRanges(); }
+    collapse(node, offset = 0) { if (node) this._set(node, offset, node, offset); else this.removeAllRanges(); }
+    setPosition(node, offset = 0) { this.collapse(node, offset); }
+    collapseToStart() { const r = this.getRangeAt(0); this.collapse(r.startContainer, r.startOffset); }
+    collapseToEnd() { const r = this.getRangeAt(0); this.collapse(r.endContainer, r.endOffset); }
+    extend(node, offset = 0) {
+      if (!this._a) throw new DOMException("InvalidStateError: no selection to extend");
+      this._set(this._a, this._ao, node, offset);
+    }
+    setBaseAndExtent(a, ao, f, fo) { this._set(a, ao, f, fo); }
+    selectAllChildren(n) { this._set(n, 0, n, n.childNodes.length); }
+    containsNode(n, partly) {
+      if (!this._a) return false;
+      const r = this.getRangeAt(0);
+      if (partly) return r.intersectsNode(n);
+      return n.parentNode && comparePoints(n.parentNode, indexIn(n), r.startContainer, r.startOffset) >= 0 && comparePoints(n.parentNode, indexIn(n) + 1, r.endContainer, r.endOffset) <= 0;
+    }
+    deleteFromDocument() { if (this._a) { const r = this.getRangeAt(0); r.deleteContents(); this.collapse(r.startContainer, r.startOffset); } }
+    toString() { return this._a ? this.getRangeAt(0).toString() : ""; }
+    // `modify("move" | "extend", "forward" | "backward", granularity)`.
+    modify(alter, direction, granularity) {
+      if (!this._f) return;
+      const to = moved(this._f, this._fo, direction === "forward" || direction === "right", granularity);
+      if (!to) return;
+      if (alter === "extend") this._set(this._a, this._ao, to[0], to[1]);
+      else this.collapse(to[0], to[1]);
+    }
+    _set(a, ao, f, fo) {
+      if (a === this._a && ao === this._ao && f === this._f && fo === this._fo) return;
+      this._a = a; this._ao = ao; this._f = f; this._fo = fo;
+      selectionMoved();
+    }
+  }
+  const selection = new Selection();
+
+  // After the selection moved: `selectionchange` once, then the caret and
+  // the highlight drawn where it now is.
+  let changeQueued = false;
+  function selectionMoved() {
+    caretDirty = true;
+    if (changeQueued) return;
+    changeQueued = true;
+    addTimer(() => { changeQueued = false; document.dispatchEvent(new Event("selectionchange")); }, 0, [], false);
+  }
+
+  // The text nodes of an editing host, in order.
+  function textsOf(root) {
+    const out = [];
+    const walk = (n) => { for (const c of n.childNodes) { if (c.nodeType === 3) out.push(c); else if (c.nodeType === 1) walk(c); } };
+    walk(root);
+    return out;
+  }
+  // The block a text node belongs to: moving out of it is a step of its own.
+  function blockOf(n) {
+    for (let p = n.parentNode; p; p = p.parentNode) if (p.nodeType === 1 && /^(p|div|li|h[1-6]|pre|blockquote|td|th|dd|dt|section|article|ul|ol)$/.test(p.localName)) return p;
+    return null;
+  }
+  // A text position a step away: a character, a word, a line, a line's end.
+  function moved(node, offset, forward, granularity) {
+    const root = editingHost(node);
+    if (!root) return null;
+    if (granularity === "line" || granularity === "lineboundary") {
+      const box = caretBox(node, offset);
+      if (!box) return null;
+      const r = root.getBoundingClientRect();
+      const [x, y] = granularity === "line"
+        ? [box[0] + 1, forward ? box[1] + box[2] * 1.5 : box[1] - box[2] * 0.5]
+        : [forward ? r.right - 1 : r.left + 1, box[1] + box[2] / 2];
+      const at = pointAt(x, y);
+      if (at && root.contains(at[0])) return at;
+      const texts = textsOf(root);
+      if (!texts.length) return null;
+      return forward ? [texts[texts.length - 1], texts[texts.length - 1]._data.length] : [texts[0], 0];
+    }
+    // From an element position to the text position it stands for.
+    if (node.nodeType !== 3) {
+      const texts = textsOf(root);
+      const after = texts.find((t) => comparePoints(t, 0, node, offset) >= 0);
+      if (after) [node, offset] = [after, 0];
+      else if (texts.length) [node, offset] = [texts[texts.length - 1], texts[texts.length - 1]._data.length];
+      else return null;
+    }
+    const data = node._data;
+    if (granularity === "word") {
+      const re = forward ? /^\W*\w+/ : /\w+\W*$/;
+      const m = forward ? data.slice(offset).match(re) : data.slice(0, offset).match(re);
+      if (m) return [node, forward ? offset + m[0].length : offset - m[0].length];
+    } else if (forward ? offset < data.length : offset > 0) {
+      // A surrogate pair is one character.
+      const pair = forward ? /[\uD800-\uDBFF]/.test(data[offset] || "") : /[\uDC00-\uDFFF]/.test(data[offset - 1] || "");
+      return [node, offset + (forward ? 1 : -1) * (pair ? 2 : 1)];
+    }
+    // Into the next text node: at its edge in the same block, a step in
+    // when it is the next block's.
+    const texts = textsOf(root);
+    let i = texts.indexOf(node);
+    for (i += forward ? 1 : -1; i >= 0 && i < texts.length; i += forward ? 1 : -1) {
+      const t = texts[i];
+      const same = blockOf(t) === blockOf(node);
+      if (forward) {
+        if (same && t._data.length) return [t, 1];
+        if (!same) return [t, 0];
+      } else {
+        if (same && t._data.length) return [t, t._data.length - 1];
+        if (!same) return [t, t._data.length];
+      }
+    }
+    return null;
+  }
+
+  // A text node to type into at a position: the one there, or a new one.
+  function textAt(node, offset) {
+    if (node.nodeType === 3) return [node, offset];
+    const after = node.childNodes[offset], before = node.childNodes[offset - 1];
+    if (before && before.nodeType === 3) return [before, before._data.length];
+    if (after && after.nodeType === 3) return [after, 0];
+    const text = document.createTextNode("");
+    node.insertBefore(text, after || null);
+    return [text, 0];
+  }
+
+  // What a key does in an editing host when the page did not prevent it:
+  // `beforeinput`, the change, then `input`, as a browser does.
+  function edit(root, inputType, data) {
+    const before = new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType, data });
+    if (!root.dispatchEvent(before)) return;
+    let range = selection.rangeCount ? selection.getRangeAt(0) : null;
+    if (!range || !root.contains(range.startContainer)) return;
+    const removed = !range.collapsed;
+    if (removed) {
+      range.deleteContents();
+      selection.collapse(range.startContainer, range.startOffset);
+    }
+    if (inputType === "insertText") {
+      const [text, at] = textAt(selection._f, selection._fo);
+      text.insertData(at, data);
+      selection.collapse(text, at + data.length);
+    } else if (inputType === "insertLineBreak" || inputType === "insertParagraph") {
+      const [text, at] = textAt(selection._f, selection._fo);
+      const br = document.createElement("br");
+      const rest = text.splitText(at);
+      rest.parentNode.insertBefore(br, rest);
+      selection.collapse(rest, 0);
+    } else if (!removed && (inputType === "deleteContentBackward" || inputType === "deleteContentForward")) {
+      const forward = inputType === "deleteContentForward";
+      const [from, fromAt] = [selection._f, selection._fo];
+      const to = moved(from, fromAt, forward, "character");
+      if (!to) return;
+      const r = new Range()._at(from, fromAt);
+      if (forward) r.setEnd(to[0], to[1]); else { r.setStart(to[0], to[1]); }
+      r.deleteContents();
+      selection.collapse(r.startContainer, r.startOffset);
+    }
+    root.dispatchEvent(new InputEvent("input", { bubbles: true, inputType, data }));
+  }
+  function editByKey(e) {
+    const root = selection._f && editingHost(selection._f);
+    if (!root) return;
+    const k = e.key, mod = e.ctrlKey || e.metaKey;
+    const alter = e.shiftKey ? "extend" : "move";
+    if (k === "ArrowLeft" || k === "ArrowRight") return selection.modify(alter, k === "ArrowRight" ? "forward" : "backward", mod || e.altKey ? "word" : "character");
+    if (k === "ArrowUp" || k === "ArrowDown") return selection.modify(alter, k === "ArrowDown" ? "forward" : "backward", "line");
+    if (k === "Home" || k === "End") return selection.modify(alter, k === "End" ? "forward" : "backward", "lineboundary");
+    if (mod && (k === "a" || k === "A")) return selection.selectAllChildren(root);
+    if (mod && (k === "c" || k === "x")) {
+      host.setClipboardText(selection.toString());
+      if (k === "x") edit(root, "deleteByCut", null);
+      return;
+    }
+    if (mod && k === "v") {
+      const text = host.clipboardText();
+      if (text) edit(root, "insertFromPaste", text);
+      return;
+    }
+    if (mod || e.altKey) return;
+    if (k === "Backspace") return edit(root, "deleteContentBackward", null);
+    if (k === "Delete") return edit(root, "deleteContentForward", null);
+    if (k === "Enter") return edit(root, e.shiftKey ? "insertLineBreak" : "insertParagraph", null);
+    if ([...k].length === 1) edit(root, "insertText", k);
+  }
+  // The default action of a window event in an editing host.
+  let dragging = false;
+  function editByPointer(node, type, r) {
+    if (type === "mouseup") {
+      if (!dragging) return;
+      dragging = false;
+      // A drag selected text the way the window draws it: read it back.
+      const drawn = host.textSelection();
+      const a = drawn.length && nodeById(drawn[0]), f = drawn.length && nodeById(drawn[2]);
+      if (a && f && editingHost(f) && (a !== f || drawn[1] !== drawn[3])) selection._set(a, drawn[1], f, drawn[3]);
+      return;
+    }
+    const root = editingHost(node);
+    if (!root || r.button !== 0) return;
+    if (document._active !== root && !root.contains(document._active)) root.focus();
+    const at = pointAt(r.x, r.y);
+    const [to, offset] = at && root.contains(at[0]) ? at : [root, root.childNodes.length];
+    if (r.shift && selection._a) selection.extend(to, offset);
+    else selection.collapse(to, offset);
+    dragging = true;
+  }
+
+  // The caret: a thin box over the page, where the selection's focus is,
+  // in the editing host's colour. The window's, so no observer sees it.
+  let caretDirty = false, caretEl = null, caretAt = "";
+  function paintCaret() {
+    caretDirty = false;
+    const root = selection._f && editingHost(selection._f);
+    const focused = root && (document._active === root || root.contains(document._active));
+    // The highlight of a selection that is more than a caret.
+    if (focused && !selection.isCollapsed) host.select(selection._a._id, selection._ao, selection._f._id, selection._fo);
+    else if (focused) host.select();
+    const box = focused && selection.isCollapsed ? caretBox(selection._f, selection._fo) : null;
+    const style = box ? `position:fixed;left:${box[0]}px;top:${box[1]}px;width:1.5px;height:${box[2]}px;background:${host.computed(root._id, "color") || "black"};pointer-events:none;z-index:2147483647` : "display:none";
+    if (style === caretAt) return;
+    caretAt = style;
+    if (!caretEl) {
+      caretEl = document.createElement("div");
+      caretEl._internal = true;
+      caretEl.setAttribute("data-rustx-caret", "");
+    }
+    caretEl.setAttribute("style", style);
+    if (box && caretEl.parentNode !== document.body) document.body.appendChild(caretEl);
   }
 
   // ----------------------------------------------------------------- window
@@ -3094,6 +3618,226 @@
     }, true);
   }
 
+  // ---------------------------------------------------- URL, abort, crypto
+  // URL as pages write them (WHATWG, without IDNA or IPv6 host parsing):
+  // special schemes with a host, opaque ones (data:, blob:, mailto:), and
+  // relative references resolved against a base.
+  const SPECIAL_PORT = { "http:": "80", "https:": "443", "ws:": "80", "wss:": "443", "ftp:": "21", "file:": "", "rustx:": "" };
+  function normalPath(path) {
+    const segs = path.split("/").slice(1), out = [];
+    segs.forEach((s, i) => {
+      const last = i === segs.length - 1;
+      if (s === ".." || s.toLowerCase() === "%2e%2e") { out.pop(); if (last) out.push(""); }
+      else if (s === "." || s.toLowerCase() === "%2e") { if (last) out.push(""); }
+      else out.push(s);
+    });
+    return "/" + out.join("/");
+  }
+  // "/p?q#h" into its three parts.
+  function tail(s) {
+    let hash = "", search = "";
+    const h = s.indexOf("#"); if (h >= 0) { hash = s.slice(h); s = s.slice(0, h); }
+    const q = s.indexOf("?"); if (q >= 0) { search = s.slice(q); s = s.slice(0, q); }
+    return { path: s, search: search === "?" ? "" : encodePath(search), hash: hash === "#" ? "" : encodePath(hash) };
+  }
+  const encodePath = (p) => p.replace(/[ "<>`{}]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+  function withAuthority(protocol, s) {
+    const end = s.search(/[\/?#]/);
+    const auth = end < 0 ? s : s.slice(0, end);
+    const rest = end < 0 ? "" : s.slice(end);
+    const at = auth.lastIndexOf("@");
+    const user = at >= 0 ? auth.slice(0, at) : "";
+    let hostport = at >= 0 ? auth.slice(at + 1) : auth;
+    const colon = hostport.lastIndexOf(":");
+    let port = "";
+    if (colon >= 0 && !hostport.endsWith("]")) { port = hostport.slice(colon + 1); hostport = hostport.slice(0, colon); }
+    if (port && !/^\d+$/.test(port)) throw new TypeError("Invalid URL: bad port " + port);
+    if (port) port = String(Number(port));
+    if (port === SPECIAL_PORT[protocol]) port = "";
+    const hostname = hostport.toLowerCase();
+    if (!hostname && protocol in SPECIAL_PORT && protocol !== "file:") throw new TypeError("Invalid URL: no host");
+    const [username = "", password = ""] = user ? user.split(":") : [];
+    const t = tail(rest);
+    return { protocol, username, password, hostname, port, pathname: encodePath(protocol in SPECIAL_PORT ? normalPath(t.path || "/") : t.path), search: t.search, hash: t.hash, opaque: false };
+  }
+  function parseURL(input, base) {
+    input = String(input).replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, "").replace(/[\t\n\r]/g, "");
+    const m = /^([a-zA-Z][a-zA-Z0-9+.\-]*):([\s\S]*)$/.exec(input);
+    if (m) {
+      const protocol = m[1].toLowerCase() + ":";
+      let rest = m[2];
+      if (protocol in SPECIAL_PORT) {
+        rest = rest.replace(/\\/g, "/");
+        if (!rest.startsWith("//") && base && base.protocol === protocol) return resolveURL(rest, base);
+        return withAuthority(protocol, rest.replace(/^\/*/, ""));
+      }
+      if (rest.startsWith("//")) return withAuthority(protocol, rest.slice(2));
+      const t = tail(rest);
+      return { protocol, username: "", password: "", hostname: "", port: "", pathname: t.path, search: t.search, hash: t.hash, opaque: !t.path.startsWith("/") };
+    }
+    if (!base) throw new TypeError("Invalid URL: " + input);
+    return resolveURL(input, base);
+  }
+  function resolveURL(rel, base) {
+    if (base.opaque && !rel.startsWith("#")) throw new TypeError("Invalid URL: " + rel + " against an opaque base");
+    if (base.protocol in SPECIAL_PORT) rel = rel.replace(/\\/g, "/");
+    if (rel.startsWith("//")) return withAuthority(base.protocol, rel.slice(2));
+    const t = tail(rel);
+    const out = { ...base, hash: t.hash };
+    if (t.path) {
+      out.pathname = encodePath(normalPath(t.path.startsWith("/") ? t.path : base.pathname.replace(/[^/]*$/, "") + t.path));
+      out.search = t.search;
+    } else if (rel.startsWith("?")) out.search = t.search;
+    return out;
+  }
+  const formEncode = (s) => encodeURIComponent(s).replace(/%20/g, "+").replace(/[!'()~]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+  const formDecode = (s) => { s = s.replace(/\+/g, " "); try { return decodeURIComponent(s); } catch (_) { return s; } };
+  class URLSearchParams {
+    constructor(init) {
+      this._list = [];
+      this._url = null;
+      if (init instanceof URLSearchParams) this._list = init._list.map((p) => p.slice());
+      else if (init && typeof init === "object") {
+        if (typeof init[Symbol.iterator] === "function") for (const [k, v] of init) this._list.push([String(k), String(v)]);
+        else for (const k of Object.keys(init)) this._list.push([k, String(init[k])]);
+      } else if (init !== undefined && init !== null) this._parse(String(init));
+    }
+    _parse(s) {
+      this._list = [];
+      for (const part of s.replace(/^\?/, "").split("&")) {
+        if (!part) continue;
+        const i = part.indexOf("=");
+        this._list.push(i < 0 ? [formDecode(part), ""] : [formDecode(part.slice(0, i)), formDecode(part.slice(i + 1))]);
+      }
+    }
+    _changed() { if (this._url) { const s = this.toString(); this._url._r.search = s ? "?" + s : ""; } }
+    get size() { return this._list.length; }
+    append(k, v) { this._list.push([String(k), String(v)]); this._changed(); }
+    delete(k, v) { this._list = this._list.filter(([a, b]) => a !== String(k) || (v !== undefined && b !== String(v))); this._changed(); }
+    get(k) { const p = this._list.find(([a]) => a === String(k)); return p ? p[1] : null; }
+    getAll(k) { return this._list.filter(([a]) => a === String(k)).map((p) => p[1]); }
+    has(k, v) { return this._list.some(([a, b]) => a === String(k) && (v === undefined || b === String(v))); }
+    set(k, v) {
+      k = String(k); v = String(v);
+      const i = this._list.findIndex(([a]) => a === k);
+      if (i < 0) this._list.push([k, v]);
+      else { this._list[i][1] = v; this._list = this._list.filter(([a], j) => a !== k || j === i); }
+      this._changed();
+    }
+    sort() { this._list = this._list.map((p, i) => [p, i]).sort((x, y) => (x[0][0] < y[0][0] ? -1 : x[0][0] > y[0][0] ? 1 : x[1] - y[1])).map((x) => x[0]); this._changed(); }
+    forEach(fn, self) { for (const [k, v] of this._list) fn.call(self, v, k, this); }
+    keys() { return this._list.map((p) => p[0])[Symbol.iterator](); }
+    values() { return this._list.map((p) => p[1])[Symbol.iterator](); }
+    entries() { return this._list.map((p) => p.slice())[Symbol.iterator](); }
+    [Symbol.iterator]() { return this.entries(); }
+    toString() { return this._list.map(([k, v]) => formEncode(k) + "=" + formEncode(v)).join("&"); }
+  }
+  // `URL.createObjectURL`: the blobs a page named, kept until revoked.
+  const blobURLs = new Map();
+  class URL {
+    constructor(url, base) {
+      const b = base === undefined ? null : base instanceof URL ? base._r : parseURL(base, null);
+      this._r = parseURL(url instanceof URL ? url.href : url, b);
+      this._params = null;
+    }
+    static canParse(url, base) { try { new URL(url, base); return true; } catch (_) { return false; } }
+    static parse(url, base) { try { return new URL(url, base); } catch (_) { return null; } }
+    static createObjectURL(blob) { const u = "blob:" + ORIGIN + "/" + cryptoObject.randomUUID(); blobURLs.set(u, blob); return u; }
+    static revokeObjectURL(u) { blobURLs.delete(String(u)); }
+    get protocol() { return this._r.protocol; }
+    set protocol(v) { const p = String(v).replace(/:.*$/, "").toLowerCase() + ":"; if ((p in SPECIAL_PORT) === (this._r.protocol in SPECIAL_PORT)) this._r.protocol = p; }
+    get username() { return this._r.username; }
+    set username(v) { this._r.username = String(v); }
+    get password() { return this._r.password; }
+    set password(v) { this._r.password = String(v); }
+    get hostname() { return this._r.hostname; }
+    set hostname(v) { if (!this._r.opaque) this._r.hostname = String(v).toLowerCase(); }
+    get port() { return this._r.port; }
+    set port(v) { v = String(v); if (v === "" || /^\d+$/.test(v)) this._r.port = v === SPECIAL_PORT[this._r.protocol] ? "" : v; }
+    get host() { return this._r.hostname + (this._r.port ? ":" + this._r.port : ""); }
+    set host(v) { const [h, p] = String(v).split(":"); this.hostname = h; if (p !== undefined) this.port = p; }
+    get origin() {
+      const r = this._r;
+      if (r.protocol === "blob:") { try { return new URL(r.pathname).origin; } catch (_) { return "null"; } }
+      return r.protocol in SPECIAL_PORT && r.protocol !== "file:" ? r.protocol + "//" + this.host : "null";
+    }
+    get pathname() { return this._r.pathname; }
+    set pathname(v) { if (!this._r.opaque) this._r.pathname = encodePath(normalPath("/" + String(v).replace(/^\//, ""))); }
+    get search() { return this._r.search; }
+    set search(v) { v = String(v).replace(/^\?/, ""); this._r.search = v ? "?" + v : ""; if (this._params) this._params._parse(v); }
+    get searchParams() {
+      if (!this._params) { this._params = new URLSearchParams(this._r.search); this._params._url = this; }
+      return this._params;
+    }
+    get hash() { return this._r.hash; }
+    set hash(v) { v = String(v).replace(/^#/, ""); this._r.hash = v ? "#" + v : ""; }
+    get href() {
+      const r = this._r;
+      const auth = r.username || r.password ? r.username + (r.password ? ":" + r.password : "") + "@" : "";
+      const authority = !r.opaque && (r.hostname || auth || r.protocol in SPECIAL_PORT) ? "//" + auth + this.host : "";
+      return r.protocol + (r.opaque ? "" : authority) + r.pathname + r.search + r.hash;
+    }
+    set href(v) { this._r = parseURL(v, null); if (this._params) this._params._parse(this._r.search); }
+    toString() { return this.href; }
+    toJSON() { return this.href; }
+  }
+  const ORIGIN = "rustx://app";
+
+  class AbortSignal extends EventTarget {
+    constructor() { super(); this.aborted = false; this.reason = undefined; this.onabort = null; }
+    throwIfAborted() { if (this.aborted) throw this.reason; }
+    _abort(reason) {
+      if (this.aborted) return;
+      this.aborted = true;
+      this.reason = reason === undefined ? new DOMException("This operation was aborted", "AbortError") : reason;
+      const event = new Event("abort");
+      if (typeof this.onabort === "function") { try { this.onabort.call(this, event); } catch (e) { reportError(e); } }
+      this.dispatchEvent(event);
+    }
+    static abort(reason) { const s = new AbortSignal(); s._abort(reason); return s; }
+    static timeout(ms) { const s = new AbortSignal(); addTimer(() => s._abort(new DOMException("The operation timed out", "TimeoutError")), ms, [], false); return s; }
+    static any(signals) {
+      const s = new AbortSignal();
+      for (const x of signals) if (x.aborted) { s._abort(x.reason); return s; }
+      for (const x of signals) x.addEventListener("abort", () => s._abort(x.reason), { once: true });
+      return s;
+    }
+  }
+  class AbortController {
+    constructor() { this.signal = new AbortSignal(); }
+    abort(reason) { this.signal._abort(reason); }
+  }
+
+  // `crypto`: the system's random source (host.randomBytes); no `subtle`.
+  const cryptoObject = {
+    getRandomValues(array) {
+      if (!ArrayBuffer.isView(array) || array instanceof Float32Array || array instanceof Float64Array || array instanceof DataView) throw new DOMException("The data is not an integer array", "TypeMismatchError");
+      if (array.byteLength > 65536) throw new DOMException("At most 65536 bytes at a time", "QuotaExceededError");
+      const bytes = host.randomBytes(array.byteLength);
+      if (!bytes) throw new DOMException("The system's random source failed", "OperationError");
+      new Uint8Array(array.buffer, array.byteOffset, array.byteLength).set(bytes);
+      return array;
+    },
+    randomUUID() {
+      const b = cryptoObject.getRandomValues(new Uint8Array(16));
+      b[6] = (b[6] & 0x0f) | 0x40;
+      b[8] = (b[8] & 0x3f) | 0x80;
+      const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+      return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+    },
+  };
+  // A blob's bytes as a `data:` URL, for the window, which cannot read blobs.
+  const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  function dataURLOf(blob) {
+    const b = new Uint8Array(blob._bytes);
+    const out = [];
+    for (let i = 0; i < b.length; i += 3) {
+      const n = (b[i] << 16) | ((b[i + 1] || 0) << 8) | (b[i + 2] || 0);
+      out.push(B64[(n >> 18) & 63] + B64[(n >> 12) & 63] + (i + 1 < b.length ? B64[(n >> 6) & 63] : "=") + (i + 2 < b.length ? B64[n & 63] : "="));
+    }
+    return "data:" + (blob.type || "application/octet-stream") + ";base64," + out.join("");
+  }
+
   const win = {
     window: g,
     self: g,
@@ -3161,11 +3905,13 @@
     localStorage: storage(true),
     sessionStorage: storage(false),
     structuredClone: (v) => cloneValue(v, new Map()),
-    getSelection: () => ({ rangeCount: 0, removeAllRanges() {}, addRange() {}, toString: () => "", getRangeAt: () => document.createRange() }),
+    URL, URLSearchParams, AbortController, AbortSignal, crypto: cryptoObject,
+    getSelection: () => selection,
+    Range, Selection,
     ResizeObserver,
     IntersectionObserver,
     CanvasRenderingContext2D, Path2D, ImageData, ImageBitmap, createImageBitmap, DOMRect, DOMRectReadOnly, DOMPoint, DOMPointReadOnly, NodeFilter, TreeWalker, NodeIterator,
-    MutationObserver: class { observe() {} disconnect() {} takeRecords() { return []; } },
+    MutationObserver,
     // `querySelectorAll`, `children` and `childNodes` answer arrays here:
     // a library that asks `instanceof NodeList` is told the truth about them.
     NodeList: class NodeList { static [Symbol.hasInstance](v) { return Array.isArray(v); } },
@@ -3316,9 +4062,12 @@
   }
 
   function settle() {
+    if (caretDirty) paintCaret();
     // Promise jobs run on the host's side (drain_jobs) after each entry.
     flush();
   }
+  // Heard so that the window sends them: the end of a drag that selected text.
+  document.addEventListener("mouseup", () => {});
 
   // The list a <select> opens (Blitz draws none): the options under the
   // field, the chosen one marked; a click picks, as a person picks in a
@@ -3422,7 +4171,14 @@
       if (type === "input" && "checked" in r && (node.type === "checkbox" || node.type === "radio")) node._live.checked = r.checked;
       if (type === "focus" || type === "focusin") setActive(node);
       const a = g.__rustx_profile && host.now();
-      node.dispatchEvent(trusted(type, r));
+      const event = trusted(type, r);
+      node.dispatchEvent(event);
+      // What the window does when the page did not prevent it, in an editing host.
+      if (!event.defaultPrevented) {
+        if (type === "keydown") editByKey(event);
+        else if (type === "click") pickFilesFor(node);
+        else if (type === "mousedown" || type === "mouseup") editByPointer(node, type, r);
+      }
       const b = g.__rustx_profile && host.now();
       settle();
       if (g.__rustx_profile && host.now() - a > 2) host.log("warn", `profile: event ${type} on <${(node.localName || "#")}${node.className ? "." + String(node.className).split(" ")[0] : ""}> dispatch ${(b - a).toFixed(1)} ms, settle ${(host.now() - b).toFixed(1)} ms`);
@@ -3473,6 +4229,8 @@
       const t1 = P && clock();
       checkResizes();
       const t2 = P && clock();
+      // A caret on show follows what the frame moved (a scroll, a reflow).
+      if (caretAt && caretAt !== "display:none") caretDirty = true;
       settle();
       const t3 = P && clock();
       checkImages(now);

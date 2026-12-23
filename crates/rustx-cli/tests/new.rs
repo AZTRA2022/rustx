@@ -188,6 +188,7 @@ fn a_new_project_names_one_dependency_and_one_only() {
         .lines()
         .skip_while(|line| !line.starts_with("[dependencies]"))
         .skip(1)
+        .take_while(|line| !line.starts_with('['))
         .filter(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
         .collect();
     assert_eq!(dependencies.len(), 1, "got {dependencies:?}");

@@ -3194,6 +3194,83 @@ impl BaseDocument {
         Some((inline_root.id, byte_offset))
     }
 
+    /// The text node and the byte offset in its content under a point, as
+    /// `caretPositionFromPoint` answers it (patched in rustx's vendor/blitz-dom,
+    /// for editing a `contenteditable`).
+    pub fn caret_position_from_point(&self, x: f32, y: f32) -> Option<(NodeId, usize)> {
+        let (root, at) = self.find_text_position(x, y)?;
+        let data = self.get_node(root)?.element_data()?.inline_layout_data.as_ref()?;
+        data.offset_map
+            .source_position(at, parley_web::Affinity::Downstream)
+    }
+
+    /// The inline root that lays out `node`, and the layout offset of byte
+    /// `offset` of its text (0 for the root itself).
+    fn layout_position(&self, node: NodeId, offset: usize) -> Option<(&Node, usize)> {
+        let mut root = self.get_node(node)?;
+        while !root.flags.is_inline_root() {
+            root = self.get_node(root.layout_parent.get().or(root.parent)?)?;
+        }
+        let data = root.element_data()?.inline_layout_data.as_ref()?;
+        let index = if root.id == node {
+            0
+        } else {
+            data.offset_map.layout_offset(node, offset)?
+        };
+        Some((root, index))
+    }
+
+    /// The text selection as source positions, `(text node, byte)` for its
+    /// anchor and its focus: what a drag of the mouse selected.
+    pub fn text_selection_positions(&self) -> Option<((NodeId, usize), (NodeId, usize))> {
+        let source = |end: &crate::selection::SelectionEndpoint| {
+            let root = end.resolve_node_id(|parent, index| {
+                self.find_anonymous_block_by_index(parent, index)
+            })?;
+            let data = self.get_node(root)?.element_data()?.inline_layout_data.as_ref()?;
+            data.offset_map
+                .source_position(end.offset, parley_web::Affinity::Downstream)
+        };
+        Some((
+            source(&self.text_selection.anchor)?,
+            source(&self.text_selection.focus)?,
+        ))
+    }
+
+    /// Select from byte `anchor.1` of text node `anchor.0` to `focus`, as
+    /// the drawn highlight; `None` clears it.
+    pub fn select_text_nodes(&mut self, ends: Option<((NodeId, usize), (NodeId, usize))>) {
+        let found = ends.and_then(|((a, ab), (f, fb))| {
+            let (anchor, at) = self.layout_position(a, ab)?;
+            let (focus, to) = self.layout_position(f, fb)?;
+            Some((anchor.id, at, focus.id, to))
+        });
+        match found {
+            Some((anchor, at, focus, to)) => self.set_text_selection(anchor, at, focus, to),
+            None => self.clear_text_selection(),
+        }
+        self.shell_provider.request_redraw();
+    }
+
+    /// The caret before byte `offset` of the text node `node`, in client
+    /// coordinates: `(x, y, height)`.
+    pub fn caret_rect(&self, node: NodeId, offset: usize) -> Option<(f64, f64, f64)> {
+        let (root, index) = self.layout_position(node, offset)?;
+        let data = root.element_data()?.inline_layout_data.as_ref()?;
+        let scale = data.layout.scale() as f64;
+        let caret = parley::Cursor::from_byte_index(&data.layout, index, parley::Affinity::Downstream)
+            .geometry(&data.layout, 1.0);
+        let rect = self.get_client_bounding_rect(root.id)?;
+        let layout = root.final_layout();
+        let left = (layout.border.left + layout.padding.left + data.content_box_subpixel_offset.x) as f64;
+        let top = (layout.border.top + layout.padding.top + data.content_box_subpixel_offset.y + data.block_offset) as f64;
+        Some((
+            rect.x + left + caret.x0 / scale,
+            rect.y + top + caret.y0 / scale,
+            (caret.y1 - caret.y0) / scale,
+        ))
+    }
+
     /// Set the text selection range (creates a new selection from anchor to focus)
     pub fn set_text_selection(
         &mut self,

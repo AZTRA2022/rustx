@@ -150,3 +150,9 @@ mod tests {
         }
     }
 }
+
+/// The whole body of a `GET`, through the system's client (`curl` or
+/// `wget` on Unix, WinHTTP on Windows). Blocks: call it off the UI thread.
+pub fn get(url: &str, agent: &str) -> Result<Vec<u8>, OsError> {
+    crate::platform::http::get(url, agent)
+}

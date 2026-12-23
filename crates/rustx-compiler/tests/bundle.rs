@@ -536,3 +536,40 @@ fn the_names_a_component_file_exports_are_read_from_its_source() {
     // A whole other module re-exported: its names are not written here.
     assert_eq!(exported_names("export * from \"./button\";\n"), None);
 }
+
+#[test]
+fn a_stylesheet_in_sass_goes_through_the_applications_sass() {
+    // The Sass path runs esbuild's JavaScript API under node.
+    if std::process::Command::new("node").arg("--version").output().is_err() {
+        return;
+    }
+    let app = somewhere("sass");
+    write_package(&app, "{\"dependencies\": {\"lib\": \"1.0.0\"}}");
+    install(&app, "lib", "{\"name\": \"lib\", \"main\": \"index.js\"}");
+    let binaries = app.join("node_modules").join(".bin");
+    std::fs::create_dir_all(&binaries).expect("a .bin");
+    std::fs::write(binaries.join("esbuild"), "").expect("a file");
+    // An esbuild that loads one `.scss` through the plugin and writes what
+    // the plugin gave it, and a Sass that says which file it compiled.
+    install(&app, "esbuild", "{\"name\": \"esbuild\", \"main\": \"index.js\"}");
+    std::fs::write(
+        app.join("node_modules/esbuild/index.js"),
+        "const fs = require('fs'), path = require('path');\n\
+         exports.build = async (options) => {\n\
+           let loaded;\n\
+           options.plugins[0].setup({ onLoad: (_filter, load) => { loaded = load({ path: path.join(process.cwd(), 'editor.scss') }); } });\n\
+           fs.writeFileSync(options.outfile, `/*${loaded.loader}*/${loaded.contents}`);\n\
+         };\n",
+    )
+    .expect("a stub esbuild");
+    install(&app, "sass", "{\"name\": \"sass\", \"main\": \"index.js\"}");
+    std::fs::write(
+        app.join("node_modules/sass/index.js"),
+        "exports.compile = (file) => ({ css: 'compiled ' + require('path').basename(file) });\n",
+    )
+    .expect("a stub sass");
+
+    build(&app).expect("builds");
+    let bundle = std::fs::read_to_string(app.join(".rustx/bundle.js")).expect("a bundle");
+    assert_eq!(bundle, "/*css*/compiled editor.scss");
+}

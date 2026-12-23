@@ -944,6 +944,10 @@ impl App {
                 about.description = description;
             }
         });
+        // The name first: resolving the icon unpacks the assets, into a folder
+        // named after the application, and with no name yet that was
+        // `rustx-app`, shared by every application and kept for the process.
+        crate::rustx_engine::window::declare(None, about.clone());
         crate::rustx_engine::window::declare(
             config
                 .icon
@@ -1398,6 +1402,22 @@ fn install_about_native() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_titles_unpack_into_two_folders() {
+        let folder_for = |name: &str| {
+            let about = crate::rustx_engine::window::About {
+                name: name.into(),
+                ..Default::default()
+            };
+            crate::rustx_engine::window::declare(None, about);
+            unpacking_directory().expect("a folder")
+        };
+        let one = folder_for("Dernier Souffle");
+        let two = folder_for("Silo");
+        assert!(one.ends_with("rustx/dernier-souffle/assets"), "{one:?}");
+        assert!(two.ends_with("rustx/silo/assets"), "{two:?}");
+    }
 
     #[test]
     fn a_window_draws_its_scrollbars_unless_it_is_asked_not_to() {

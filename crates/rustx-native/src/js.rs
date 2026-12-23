@@ -619,6 +619,29 @@ fn node_of(doc: &NativeDoc, id: f64) -> Option<blitz_dom::NodeId> {
     doc.ids.get(&(id as u64)).copied()
 }
 
+/// The byte of a text node's content at a UTF-16 offset (what JavaScript
+/// counts in); 0 for a node that is not text.
+fn byte_in(doc: &blitz_dom::BaseDocument, node: blitz_dom::NodeId, units: f64) -> usize {
+    let Some(text) = doc.get_node(node).and_then(|n| n.text_data()) else {
+        return 0;
+    };
+    let mut left = units.max(0.0) as usize;
+    text.content
+        .char_indices()
+        .find(|(_, c)| {
+            let here = left == 0;
+            left = left.saturating_sub(c.len_utf16());
+            here
+        })
+        .map_or(text.content.len(), |(at, _)| at)
+}
+
+/// The UTF-16 offset of a byte of a text node's content.
+fn units_in(doc: &blitz_dom::BaseDocument, node: blitz_dom::NodeId, byte: usize) -> Option<f64> {
+    let content = &doc.get_node(node)?.text_data()?.content;
+    Some(content.get(..byte)?.encode_utf16().count() as f64)
+}
+
 fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     let host = Object::new(ctx.clone())?;
     host.set(
@@ -1158,9 +1181,114 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
             .unwrap_or_default()
         })?,
     )?;
+    // Editing a `contenteditable`: the text position under a point,
+    // `[text node, UTF-16 offset]`, and the caret before a position,
+    // `[x, y, height]` in client coordinates. Empty when there is none.
+    host.set(
+        "caretAt",
+        Function::new(ctx.clone(), |x: f64, y: f64| -> Vec<f64> {
+            with_doc(|doc| {
+                forced(|| doc.html.inner_mut().resolve_at_frame_time());
+                let inner = doc.html.inner();
+                let (text, byte) = inner.caret_position_from_point(x as f32, y as f32)?;
+                Some(vec![
+                    *doc.rids.get(&text)? as f64,
+                    units_in(&inner, text, byte)?,
+                ])
+            })
+            .flatten()
+            .unwrap_or_default()
+        })?,
+    )?;
+    host.set(
+        "caretRect",
+        Function::new(ctx.clone(), |id: f64, units: f64| -> Vec<f64> {
+            with_doc(|doc| {
+                let node = node_of(doc, id)?;
+                forced(|| doc.html.inner_mut().resolve_at_frame_time());
+                let inner = doc.html.inner();
+                let byte = byte_in(&inner, node, units);
+                let (x, y, height) = inner.caret_rect(node, byte)?;
+                Some(vec![x, y, height])
+            })
+            .flatten()
+            .unwrap_or_default()
+        })?,
+    )?;
+    // The drawn selection, as `[anchor, offset, focus, offset]` (text nodes,
+    // UTF-16 offsets): what a drag of the mouse selected. Empty when none.
+    host.set(
+        "textSelection",
+        Function::new(ctx.clone(), || -> Vec<f64> {
+            with_doc(|doc| {
+                let inner = doc.html.inner();
+                let ((a, ab), (f, fb)) = inner.text_selection_positions()?;
+                Some(vec![
+                    *doc.rids.get(&a)? as f64,
+                    units_in(&inner, a, ab)?,
+                    *doc.rids.get(&f)? as f64,
+                    units_in(&inner, f, fb)?,
+                ])
+            })
+            .flatten()
+            .unwrap_or_default()
+        })?,
+    )?;
+    // Draw the page's selection: `select(anchor, offset, focus, offset)`, or
+    // `select()` to draw none.
+    host.set(
+        "select",
+        Function::new(ctx.clone(), |ends: rquickjs::function::Rest<f64>| {
+            with_doc(|doc| {
+                let ends = match ends.0.as_slice() {
+                    [a, ab, f, fb] => {
+                        node_of(doc, *a)
+                            .zip(node_of(doc, *f))
+                            .map(|(a_node, f_node)| {
+                                forced(|| doc.html.inner_mut().resolve_at_frame_time());
+                                let inner = doc.html.inner();
+                                (
+                                    (a_node, byte_in(&inner, a_node, *ab)),
+                                    (f_node, byte_in(&inner, f_node, *fb)),
+                                )
+                            })
+                    }
+                    _ => None,
+                };
+                doc.html.inner_mut().select_text_nodes(ends);
+            });
+        })?,
+    )?;
     // A dropped file's bytes (`File.arrayBuffer()` ...): only files the
     // person dropped on the window.
     host.set("readDropped", Function::new(ctx.clone(), read_dropped)?)?;
+    // `crypto.getRandomValues`: bytes from the system's random source.
+    host.set(
+        "randomBytes",
+        Function::new(ctx.clone(), |n: usize| -> Option<Vec<u8>> {
+            let mut bytes = vec![0u8; n.min(65536)];
+            getrandom::fill(&mut bytes).ok()?;
+            Some(bytes)
+        })?,
+    )?;
+    // `<input type=file>`: the system's file dialog, while the page waits,
+    // as a browser's. The files chosen become readable (`readDropped`).
+    host.set(
+        "pickFiles",
+        Function::new(ctx.clone(), |many: bool, accept: String| -> String {
+            let extensions = crate::events::accepted_extensions(&accept);
+            let mut ask = rustx_os::dialog::Ask::new("");
+            if !extensions.is_empty() {
+                ask = ask.filter("Files", extensions);
+            }
+            if many {
+                ask = ask.many();
+            }
+            let chosen = rustx_os::dialog::open(ask).unwrap_or_default();
+            let files: Vec<_> = chosen.iter().map(|p| crate::events::given_file(p)).collect();
+            serde_json::Value::from(files).to_string()
+        })?,
+    )?;
     // `navigator.clipboard`: the system's clipboard (rustx-os).
     host.set(
         "clipboardText",
@@ -1234,7 +1362,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     let stale = Function::new(ctx.clone(), || CLEAN.with(|c| c.set(false)))?;
     let wrap: Function = ctx.eval(
         r#"(host, stale) => {
-            const reads = new Set(["rect", "rects", "metrics", "computed", "supports", "now", "wake", "log", "text", "tag", "find", "viewport", "queryAll", "attr", "attrNames", "parentOf", "childrenOf", "familyOf", "fieldValue", "hit", "imageSize", "canvasRead", "measureText", "prefersDark", "clipboardText", "storageLoad", "readDropped"]);
+            const reads = new Set(["rect", "rects", "metrics", "computed", "supports", "now", "wake", "log", "text", "tag", "find", "viewport", "queryAll", "attr", "attrNames", "parentOf", "childrenOf", "familyOf", "fieldValue", "hit", "caretAt", "caretRect", "textSelection", "imageSize", "canvasRead", "measureText", "prefersDark", "clipboardText", "storageLoad", "readDropped", "randomBytes"]);
             for (const name of Object.keys(host)) {
                 const f = host[name];
                 if (typeof f !== "function" || reads.has(name)) continue;

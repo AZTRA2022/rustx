@@ -181,7 +181,31 @@ fn collect(directory: &Path, into: &mut Vec<PathBuf>) -> Result<(), CompileError
 }
 
 fn read(path: &Path) -> Result<String, CompileError> {
-    std::fs::read_to_string(path).map_err(|error| io(path, error))
+    let bytes = std::fs::read(path).map_err(|error| io(path, error))?;
+    String::from_utf8(bytes).map_err(|error| {
+        // Where the first byte that is not UTF-8 is, and what usually put it
+        // there: an editor or a shell that saved the file in the system's
+        // code page (Windows PowerShell 5.1's `Set-Content`, for one).
+        let bytes = error.as_bytes();
+        let at = error.utf8_error().valid_up_to();
+        let before = &bytes[..at];
+        let line = before.iter().filter(|&&byte| byte == b'\n').count() + 1;
+        let column = String::from_utf8_lossy(&before[before.iter().rposition(|&b| b == b'\n').map_or(0, |n| n + 1)..])
+            .chars()
+            .count()
+            + 1;
+        CompileError {
+            offset: at,
+            file: path.to_path_buf(),
+            line,
+            column,
+            message: format!(
+                "byte 0x{:02X} is not UTF-8: this file was saved in another encoding \
+                 (Windows-1252, say). Save it as UTF-8.",
+                bytes[at]
+            ),
+        }
+    })
 }
 
 fn write(path: &Path, contents: &str) -> Result<(), CompileError> {
@@ -275,6 +299,56 @@ pub fn modules_of(manifest: &Path) -> Vec<String> {
 /// `mod`: a module compiled only with a feature is opened only with it,
 /// or a build without the feature fails on a `use` of a module that is
 /// not there.
+/// The `pub fn` names that two or more of these modules export, with the
+/// modules that export each.
+///
+/// The pages open every module by glob, and two globs that bring one name
+/// make it ambiguous wherever a page writes it, even as a fresh binding:
+/// `let clock = …` failed with `E0659` when two modules had a `fn clock`.
+/// Only the top level of `src/<module>.rs` or `src/<module>/mod.rs` is read.
+pub fn functions_in_several(manifest: &Path, modules: &[String]) -> Vec<(String, Vec<String>)> {
+    let mut seen: Vec<(String, Vec<String>)> = Vec::new();
+    for module in modules {
+        let source = std::fs::read_to_string(manifest.join("src").join(format!("{module}.rs")))
+            .or_else(|_| std::fs::read_to_string(manifest.join("src").join(module).join("mod.rs")));
+        let Ok(tokens) = source.unwrap_or_default().parse::<proc_macro2::TokenStream>() else {
+            continue;
+        };
+        let tokens: Vec<proc_macro2::TokenTree> = tokens.into_iter().collect();
+        for (at, token) in tokens.iter().enumerate() {
+            let proc_macro2::TokenTree::Ident(word) = token else { continue };
+            if word != "fn" {
+                continue;
+            }
+            // `pub fn`, `pub(crate) fn`, `pub async fn`, `pub const unsafe fn`…
+            use proc_macro2::{Delimiter, TokenTree};
+            let public = tokens[..at]
+                .iter()
+                .rev()
+                .find(|before| match before {
+                    TokenTree::Ident(word) => !["async", "const", "unsafe", "extern"]
+                        .contains(&word.to_string().as_str()),
+                    TokenTree::Literal(_) => false,
+                    TokenTree::Group(group) => group.delimiter() != Delimiter::Parenthesis,
+                    TokenTree::Punct(_) => true,
+                })
+                .is_some_and(|before| matches!(before, TokenTree::Ident(word) if word == "pub"));
+            let Some(proc_macro2::TokenTree::Ident(name)) = tokens.get(at + 1) else { continue };
+            if !public {
+                continue;
+            }
+            let name = name.to_string();
+            match seen.iter_mut().find(|(already, _)| *already == name) {
+                Some((_, by)) if !by.contains(module) => by.push(module.clone()),
+                Some(_) => {}
+                None => seen.push((name, vec![module.clone()])),
+            }
+        }
+    }
+    seen.retain(|(_, by)| by.len() > 1);
+    seen
+}
+
 pub fn modules_with_cfg_of(manifest: &Path) -> Vec<(String, Vec<String>)> {
     let mut found: Vec<(String, Vec<String>)> = Vec::new();
     for entry in ["src/main.rs", "src/lib.rs"] {
@@ -314,4 +388,25 @@ pub fn modules_with_cfg_of(manifest: &Path) -> Vec<(String, Vec<String>)> {
         }
     }
     found
+}
+
+#[cfg(test)]
+mod several {
+    #[test]
+    fn a_public_function_in_two_modules_is_found_and_a_private_one_is_not() {
+        let app = std::env::temp_dir().join(format!("rustx-several-{}", std::process::id()));
+        std::fs::create_dir_all(app.join("src/ui")).expect("a directory");
+        std::fs::write(
+            app.join("src/sim.rs"),
+            "pub struct Tick; fn tick() {}\npub async fn clock() {}\npub fn only_here() {}",
+        )
+        .expect("a module");
+        std::fs::write(
+            app.join("src/ui/mod.rs"),
+            "pub(crate) const fn clock() {}\nfn tick() {}\nmod inner { pub fn only_here() {} }",
+        )
+        .expect("a module");
+        let found = super::functions_in_several(&app, &["sim".into(), "ui".into()]);
+        assert_eq!(found, vec![("clock".to_string(), vec!["sim".to_string(), "ui".to_string()])]);
+    }
 }

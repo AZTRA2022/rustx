@@ -219,7 +219,13 @@ impl WindowRenderer for LeanRenderer {
         let raster_done = std::time::Instant::now();
         let changed = !matches!(painted, Painted::Nothing);
         match painted {
-            Painted::Nothing => {}
+            // The buffer still holds the last frame, already in 0RGB. Present
+            // it anyway: a redraw nobody asked for is the window system's
+            // (X11 without a compositor after another window covered this
+            // one), and skipping it left that window's trails on screen.
+            Painted::Nothing => {
+                let _ = buffer.present();
+            }
             Painted::Whole(_) => {
                 // RGBA bytes to the 0RGB words softbuffer presents.
                 for px in pixels.iter_mut() {

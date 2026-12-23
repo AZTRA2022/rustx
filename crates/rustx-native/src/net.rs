@@ -23,9 +23,17 @@ impl NetProvider for Files {
             }
             return;
         }
+        if url.scheme() == "http" || url.scheme() == "https" {
+            // An image, a stylesheet or a font from the network: fetched on a
+            // thread of its own, the window never waits for it.
+            std::thread::spawn(move || match remote(&href) {
+                Ok(body) => handler.bytes(href, Bytes::from(body)),
+                Err(error) => handler.error(href, error),
+            });
+            return;
+        }
         if url.scheme() != "rustx" {
-            // shortcut: no network yet; the page's remote resources stay unloaded.
-            return handler.error(href, "remote resources are not loaded".into());
+            return handler.error(href, format!("{} URLs are not loaded", url.scheme()));
         }
         // A file the application granted the page (`rustx::files::url`),
         // as the webview's scheme serves it.
@@ -44,6 +52,54 @@ impl NetProvider for Files {
             handler.error(href, format!("{}", served.status));
         }
     }
+}
+
+/// A remote file, fetched once per process however many ask at the same
+/// time (a page asks for the same font sheet twice), and kept on disk: a
+/// page with Google Fonts names about ninety files, every start.
+///
+/// shortcut: the disk copy is never revalidated (no `Cache-Control`, no
+/// `ETag`); fine for fonts and images, which change their URL when they
+/// change. Upgrade when a page needs a remote file that changes in place.
+fn remote(url: &str) -> Result<Vec<u8>, String> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+    type Once = Arc<OnceLock<Result<Vec<u8>, String>>>;
+    static FETCHED: OnceLock<Mutex<HashMap<String, Once>>> = OnceLock::new();
+    let once = FETCHED
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(url.to_string())
+        .or_default()
+        .clone();
+    once.get_or_init(|| {
+        let file = cache_dir().map(|dir| dir.join(format!("{:016x}", {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            url.hash(&mut h);
+            h.finish()
+        })));
+        if let Some(body) = file.as_ref().and_then(|f| std::fs::read(f).ok()) {
+            return Ok(body);
+        }
+        let body = rustx_os::net::get(url, "rustx-native").map_err(|e| e.to_string())?;
+        if let Some(file) = file {
+            let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
+            let _ = std::fs::write(&file, &body);
+        }
+        Ok(body)
+    })
+    .clone()
+}
+
+/// `~/.cache/rustx/http` (or the system's own cache folder).
+fn cache_dir() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("LOCALAPPDATA").map(PathBuf::from))
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))?;
+    Some(base.join("rustx").join("http"))
 }
 
 /// The bytes of `data:[type][;base64],payload`.

@@ -176,27 +176,7 @@ fn drag_record(data: &blitz_traits::events::BlitzDataTransfer) -> Json {
         .filter(|t| *t != "Files")
         .filter_map(|t| Some((t.clone(), Json::from(data.get_data(t)?))))
         .collect();
-    let files: Vec<Json> = data
-        .files()
-        .map(|p| {
-            DROPPED
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(p.to_path_buf());
-            let size = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
-            let modified = std::fs::metadata(p)
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map_or(0.0, |d| d.as_millis() as f64);
-            json!({
-                "path": p.to_string_lossy(),
-                "name": p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-                "size": size,
-                "modified": modified,
-            })
-        })
-        .collect();
+    let files: Vec<Json> = data.files().map(given_file).collect();
     json!({
         "types": types,
         "strings": strings,
@@ -204,6 +184,50 @@ fn drag_record(data: &blitz_traits::events::BlitzDataTransfer) -> Json {
         "dropEffect": data.drop_effect().as_str(),
         "effectAllowed": data.effect_allowed_str(),
     })
+}
+
+/// A file the person gave the page (dropped on the window, or chosen in a
+/// file dialog): from now on the page may read it (`read_dropped`).
+pub(crate) fn given_file(p: &std::path::Path) -> Json {
+    DROPPED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(p.to_path_buf());
+    let about = std::fs::metadata(p);
+    let size = about.as_ref().map(|m| m.len()).unwrap_or(0);
+    let modified = about
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0.0, |d| d.as_millis() as f64);
+    json!({
+        "path": p.to_string_lossy(),
+        "name": p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        "size": size,
+        "modified": modified,
+    })
+}
+
+/// The extensions an `accept` attribute lets through: `.png`, `image/png`
+/// and `image/*`. Empty: every file.
+pub(crate) fn accepted_extensions(accept: &str) -> Vec<String> {
+    const IMAGES: [&str; 9] = ["png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "bmp", "ico"];
+    let mut out = Vec::new();
+    for part in accept.split(',').map(|p| p.trim().to_ascii_lowercase()) {
+        if let Some(ext) = part.strip_prefix('.') {
+            out.push(ext.to_string());
+        } else if part == "image/*" {
+            out.extend(IMAGES.iter().map(|e| e.to_string()));
+        } else if let Some(sub) = part.strip_prefix("image/") {
+            out.push(if sub == "jpeg" { "jpg".into() } else if sub == "svg+xml" { "svg".into() } else { sub.to_string() });
+        } else {
+            // `video/*`, a MIME type with no known extension: refuse nothing.
+            return Vec::new();
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
 }
 
 /// The files dropped on the window: the only ones a page may read through
@@ -552,5 +576,18 @@ mod tests {
                 .text_content(),
             "hi"
         );
+    }
+}
+
+#[cfg(test)]
+mod accept_tests {
+    use super::accepted_extensions;
+
+    #[test]
+    fn an_accept_attribute_becomes_the_dialogs_extensions() {
+        assert!(accepted_extensions("image/*").contains(&"png".to_string()));
+        assert_eq!(accepted_extensions(".pdf, image/jpeg"), vec!["jpg", "pdf"]);
+        assert!(accepted_extensions("video/*").is_empty());
+        assert!(accepted_extensions("").is_empty());
     }
 }
