@@ -162,7 +162,7 @@ impl Session {
     fn centre(&mut self, selector: &str) -> Result<(f64, f64), String> {
         let id = self.node(selector)?;
         self.render();
-        let r = self.engine.view.rect_of(id).ok_or_else(|| format!("`{selector}` is not laid out"))?;
+        let r = self.engine.view.window_rect_of(id).ok_or_else(|| format!("`{selector}` is not laid out"))?;
         Ok(((r.x0 + r.x1) / 2.0, (r.y0 + r.y1) / 2.0))
     }
 

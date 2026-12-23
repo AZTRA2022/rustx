@@ -1106,6 +1106,11 @@ impl View {
         self.placed.iter().find(|p| p.node == id && !p.anonymous).map(|p| p.rect)
     }
 
+    /// Where `id` is drawn in the window: its box through its transforms.
+    pub fn window_rect_of(&self, id: Id) -> Option<Rect> {
+        self.placed.iter().find(|p| p.node == id && !p.anonymous).map(|p| p.xf.transform_rect_bbox(p.rect))
+    }
+
     /// The text field's layout, if `id` is one: for the caret's position.
     fn field_layout(&self, id: Id) -> Option<(&parley::Layout<Ink>, Rect)> {
         let placed = self.placed.iter().find(|p| p.node == id)?;
@@ -1117,7 +1122,9 @@ impl View {
     /// The document position in `<rx-editor>` `id` under the window point.
     pub fn rich_hit(&self, id: Id, x: f64, y: f64) -> Option<rustx_ui::editor::Pos> {
         let at = self.rich_origin(id)?;
-        Some(self.rich.get(&id)?.hit(x - at.0, y - at.1))
+        let xf = self.placed.iter().find(|p| p.node == id)?.xf;
+        let p = xf.inverse() * kurbo::Point::new(x, y);
+        Some(self.rich.get(&id)?.hit(p.x - at.0, p.y - at.1))
     }
 
     /// Where `<rx-editor>` `id`'s content box starts, in the window.
