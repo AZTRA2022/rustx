@@ -158,9 +158,21 @@ const MAX_EDITS: usize = 400;
 /// contents draw, so a layer whose push or pop has no equal counts all of
 /// its contents as changed, in both lists, and its own clip too if it
 /// filters or blends other than normally (those reach pixels its contents do
-/// not). If paired pushes and pops nest differently in the two lists, the
-/// whole window is said to have changed.
+/// not). A command whose layers, out to the window, are not all paired
+/// counts as changed. Only lists whose pushes and pops do not balance say
+/// the whole window changed.
+#[cfg(test)]
 pub(crate) fn changed(old: &Scene, new: &Scene, width: f64, height: f64) -> Option<Rect> {
+    changed_parts(old, new, width, height)?.into_iter().reduce(|x, y| x.union(y))
+}
+
+/// Most parts a frame paints apart: each costs a cull and a raster call.
+const MAX_PARTS: usize = 6;
+
+/// What [`changed`] says, as up to [`MAX_PARTS`] rectangles: a change in the
+/// sidebar and one in the middle of the window are painted apart, not as the
+/// one rectangle that spans both (which was past [`FULL_SHARE`]).
+pub(crate) fn changed_parts(old: &Scene, new: &Scene, width: f64, height: f64) -> Option<Vec<Rect>> {
     let (a, b) = (&old.commands, &new.commands);
     let mut start = 0;
     while start < a.len() && start < b.len() && a[start] == b[start] {
@@ -178,39 +190,24 @@ pub(crate) fn changed(old: &Scene, new: &Scene, width: f64, height: f64) -> Opti
     }
     let window = Rect::new(0.0, 0.0, width, height);
     let (ma, mb) = (&a[start..a.len() - end], &b[start..b.len() - end]);
-    let area = match pair(ma, mb, MAX_EDITS) {
-        Some(pairs) => paired_area(a, b, start, end, &pairs, window),
-        None => {
-            // Too many differences: everything in between.
-            let mut area: Option<Rect> = None;
-            for command in ma.iter().chain(mb) {
-                if let Some(r) = bounds(command) {
-                    area = Some(area.map_or(r, |x| x.union(r)));
-                }
-            }
-            // Only pops changed: their layers' pixels are what the pushes
-            // bound, which this cannot pair up; say everything.
-            Some(area.unwrap_or(window))
-        }
-    };
+    // Past `MAX_EDITS` differences, commands drawn once on each side anchor
+    // the pairing and the diff runs between them: without pairs, a view
+    // switch re-nested the app's own layer and was a whole repaint.
+    let pairs = anchored_pairs(ma, mb, 0);
+    let area = paired_area(a, b, start, end, &pairs, window);
     if crate::render::frame_log() {
         log_large(ma, mb, a.len(), b.len(), width * height);
     }
-    let mut area = area?;
-    if a.iter().chain(b).any(has_filter) {
-        area = area.inflate(FILTER_REACH, FILTER_REACH);
-    }
-    let area = area.intersect(window);
-    if area.is_zero_area() {
-        return None;
-    }
-    // Whole pixels, outward.
-    Some(Rect::new(
-        area.x0.floor(),
-        area.y0.floor(),
-        area.x1.ceil(),
-        area.y1.ceil(),
-    ))
+    let reach = if a.iter().chain(b).any(has_filter) { FILTER_REACH } else { 0.0 };
+    let mut parts: Vec<Rect> = area?
+        .into_iter()
+        .map(|r| r.inflate(reach, reach).intersect(window))
+        .filter(|r| !r.is_zero_area())
+        // Whole pixels, outward.
+        .map(|r| Rect::new(r.x0.floor(), r.y0.floor(), r.x1.ceil(), r.y1.ceil()))
+        .collect();
+    coalesce(&mut parts, MAX_PARTS);
+    (!parts.is_empty()).then_some(parts)
 }
 
 /// The pairs `(i, j)` with `a[i] == b[j]` of a longest common subsequence,
@@ -271,6 +268,83 @@ fn pair<T: PartialEq>(a: &[T], b: &[T], max: usize) -> Option<Vec<(usize, usize)
     Some(pairs)
 }
 
+/// Pairs of equal commands of `a` and `b`, in order: Myers' when it takes no
+/// more than [`MAX_EDITS`], else anchored on the commands that appear once
+/// in each list (patience diff) with Myers between the anchors. A segment
+/// with neither pairs nothing, which only says more changed.
+fn anchored_pairs(a: &[RenderCommand], b: &[RenderCommand], depth: usize) -> Vec<(usize, usize)> {
+    if let Some(pairs) = pair(a, b, MAX_EDITS) {
+        return pairs;
+    }
+    if depth > 8 {
+        return Vec::new();
+    }
+    use std::collections::HashMap;
+    use std::hash::{Hash, Hasher};
+    let key = |c: &RenderCommand| {
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        kind(c).hash(&mut h);
+        if let Some(r) = bounds(c) {
+            for v in [r.x0, r.y0, r.x1, r.y1] {
+                v.to_bits().hash(&mut h);
+            }
+        }
+        h.finish()
+    };
+    // key -> (count in a, index in a, count in b, index in b)
+    let mut seen: HashMap<u64, (u32, usize, u32, usize)> = HashMap::new();
+    for (i, c) in a.iter().enumerate() {
+        let e = seen.entry(key(c)).or_insert((0, i, 0, 0));
+        e.0 += 1;
+    }
+    for (j, c) in b.iter().enumerate() {
+        if let Some(e) = seen.get_mut(&key(c)) {
+            e.2 += 1;
+            e.3 = j;
+        }
+    }
+    let mut unique: Vec<(usize, usize)> = seen
+        .values()
+        .filter(|e| e.0 == 1 && e.2 == 1 && a[e.1] == b[e.3])
+        .map(|e| (e.1, e.3))
+        .collect();
+    unique.sort_unstable();
+    // The longest run increasing in both lists (patience sorting).
+    let mut tails: Vec<usize> = Vec::new();
+    let mut back: Vec<Option<usize>> = vec![None; unique.len()];
+    for (n, &(_, j)) in unique.iter().enumerate() {
+        let at = tails.partition_point(|&t| unique[t].1 < j);
+        back[n] = at.checked_sub(1).map(|p| tails[p]);
+        if at == tails.len() {
+            tails.push(n);
+        } else {
+            tails[at] = n;
+        }
+    }
+    let mut anchors = Vec::new();
+    let mut at = tails.last().copied();
+    while let Some(n) = at {
+        anchors.push(unique[n]);
+        at = back[n];
+    }
+    anchors.reverse();
+    if anchors.is_empty() {
+        return Vec::new();
+    }
+    let mut pairs = Vec::new();
+    let (mut i0, mut j0) = (0, 0);
+    for &(i, j) in anchors.iter().chain(std::iter::once(&(a.len(), b.len()))) {
+        for (x, y) in anchored_pairs(&a[i0..i], &b[j0..j], depth + 1) {
+            pairs.push((i0 + x, j0 + y));
+        }
+        if i < a.len() {
+            pairs.push((i, j));
+        }
+        (i0, j0) = (i + 1, j + 1);
+    }
+    pairs
+}
+
 /// For each push of `commands`, the index of the pop that closes it.
 fn layers(commands: &[RenderCommand]) -> Vec<Option<usize>> {
     let mut closes = vec![None; commands.len()];
@@ -312,16 +386,23 @@ fn paired_area(
     end: usize,
     pairs: &[(usize, usize)],
     window: Rect,
-) -> Option<Rect> {
+) -> Option<Vec<Rect>> {
     let mut rects = Vec::new();
     if !paired_rects(a, b, start, end, pairs, &mut rects) {
-        return Some(window);
+        return Some(vec![window]);
     }
-    rects.into_iter().reduce(|x, y| x.union(y))
+    (!rects.is_empty()).then_some(rects)
 }
 
-/// The rectangles [`paired_area`] unites, into `out`; `false` when the
-/// lists' layers do not pair up (then the whole window changed).
+/// The rectangles [`paired_area`] unites, into `out`; `false` when a list's
+/// pushes and pops do not balance (then the whole window changed).
+///
+/// A command draws the same pixels in both lists when it is paired and so
+/// are the layers around it, one by one, out to the window: same clip, same
+/// group to composite with. Anything else adds its bounds, and so does the
+/// clip of a changed layer that reaches past its contents. A layer that
+/// closes elsewhere in the other list (a portal drawn after the app's own
+/// layer) changes only what moved in or out of it, not all it holds.
 fn paired_rects(
     a: &[RenderCommand],
     b: &[RenderCommand],
@@ -342,66 +423,66 @@ fn paired_rects(
         to_b[i] = Some(j);
         to_a[j] = Some(i);
     }
-    let (la, lb) = (layers(a), layers(b));
-    let mut add = |r: Option<Rect>| out.extend(r);
-    for (list, closes, other, other_closes) in [(a, &la, &to_b, &lb), (b, &lb, &to_a, &la)] {
-        for (i, c) in list.iter().enumerate() {
-            let is_push = matches!(
-                c,
-                RenderCommand::PushLayer(_)
-                    | RenderCommand::PushClipLayer(_)
-                    | RenderCommand::PushMaskLayer(_)
-            );
-            if !is_push {
-                if other[i].is_none() && !matches!(c, RenderCommand::PopLayer) {
-                    add(bounds(c));
+    let (Some(pa), Some(pb)) = (parents(a), parents(b)) else {
+        return false;
+    };
+    for (list, parent, other, other_parent) in [(a, &pa, &to_b, &pb), (b, &pb, &to_a, &pa)] {
+        // `same[p]`: the layer pushed at `p` and those around it are paired.
+        let mut same: Vec<Option<bool>> = vec![None; list.len()];
+        let mut layered = |mut at: Option<usize>, mut there: Option<usize>| -> bool {
+            let mut seen = Vec::new();
+            let answer = loop {
+                match (at, there) {
+                    (None, None) => break true,
+                    (Some(p), Some(q)) => {
+                        // The memo is for `p` with its own pair: check that first.
+                        if other[p] != Some(q) {
+                            break false;
+                        }
+                        if let Some(known) = same[p] {
+                            break known;
+                        }
+                        seen.push(p);
+                        (at, there) = (parent[p], other_parent[q]);
+                    }
+                    _ => break false,
                 }
+            };
+            for p in seen {
+                same[p] = Some(answer);
+            }
+            answer
+        };
+        for (i, c) in list.iter().enumerate() {
+            if matches!(c, RenderCommand::PopLayer) {
                 continue;
             }
-            let Some(pop) = closes[i] else {
-                return false;
-            };
-            match (other[i], other[pop]) {
-                (Some(p), Some(q)) => {
-                    // Paired both ends: the layer must close at the pair of
-                    // its pop in the other list too.
-                    if other_closes[p] != Some(q) {
-                        return false;
-                    }
-                }
-                _ => {
-                    for inner in &list[i + 1..pop] {
-                        if !matches!(inner, RenderCommand::PopLayer) {
-                            add(bounds(inner));
-                        }
-                    }
-                    if reaches_past_contents(c) {
-                        add(bounds(c));
-                    }
-                }
+            let kept = other[i].is_some_and(|j| layered(parent[i], other_parent[j]));
+            if kept {
+                continue;
             }
-        }
-        // A pop with no push: unbalanced lists, trust nothing.
-        let pushes = list
-            .iter()
-            .filter(|c| {
-                matches!(
-                    c,
-                    RenderCommand::PushLayer(_)
-                        | RenderCommand::PushClipLayer(_)
-                        | RenderCommand::PushMaskLayer(_)
-                )
-            })
-            .count();
-        let pops = list
-            .iter()
-            .filter(|c| matches!(c, RenderCommand::PopLayer))
-            .count();
-        if pushes != pops {
-            return false;
+            if !is_push(c) || reaches_past_contents(c) {
+                out.extend(bounds(c));
+            }
         }
     }
     true
+}
+
+/// For each command, the push of the innermost layer it is drawn in; `None`
+/// when the pushes and pops do not balance.
+fn parents(commands: &[RenderCommand]) -> Option<Vec<Option<usize>>> {
+    let mut parent = vec![None; commands.len()];
+    let mut open: Vec<usize> = Vec::new();
+    for (i, c) in commands.iter().enumerate() {
+        parent[i] = open.last().copied();
+        if is_push(c) {
+            open.push(i);
+        } else if matches!(c, RenderCommand::PopLayer) {
+            open.pop()?;
+        }
+    }
+    open.is_empty().then_some(parent)
 }
 
 /// The frame log: what made a change large.
@@ -688,27 +769,47 @@ pub(crate) fn scrolled(old: &Scene, new: &Scene, width: f64, height: f64) -> Opt
 /// Merge `rects` until at most `max` remain, and while two overlap or touch
 /// with nothing between them: each time the pair whose union adds the
 /// least area nobody asked for.
+/// Pixels two parts may add by painting as one (a 128 × 128 square).
+const MERGE_WASTE: f64 = 16384.0;
+
 fn coalesce(rects: &mut Vec<Rect>, max: usize) {
-    if rects.len() > 64 {
-        // Too many to pair up: one rectangle.
-        let all = rects.iter().copied().reduce(|x, y| x.union(y));
-        rects.clear();
-        rects.extend(all);
-        return;
+    let waste = |a: Rect, b: Rect| a.union(b).area() - a.area() - b.area() + a.intersect(b).area();
+    // Small waste is cheaper than one more raster call and cull; but not more
+    // than the two themselves, or far apart specks joined into a band.
+    let cheap = |a: Rect, b: Rect| waste(a, b) <= MERGE_WASTE.min((a.area() + b.area()) / 2.0);
+    if rects.len() > 32 {
+        // Too many to pair up: each joins the group it wastes least on, a new
+        // one while there are fewer than 32 (one rectangle for all of them
+        // spanned the window: a change in the middle and one in the sidebar
+        // were a whole repaint).
+        let mut groups: Vec<Rect> = Vec::new();
+        for &r in rects.iter() {
+            let best = groups
+                .iter()
+                .enumerate()
+                .map(|(i, &g)| (waste(g, r), i))
+                .min_by(|x, y| x.0.total_cmp(&y.0));
+            match best {
+                Some((_, i)) if cheap(groups[i], r) || groups.len() >= 32 => {
+                    groups[i] = groups[i].union(r)
+                }
+                _ => groups.push(r),
+            }
+        }
+        *rects = groups;
     }
     loop {
         let mut best: Option<(f64, usize, usize)> = None;
         for i in 0..rects.len() {
             for j in i + 1..rects.len() {
-                let (a, b) = (rects[i], rects[j]);
-                let waste = a.union(b).area() - a.area() - b.area() + a.intersect(b).area();
+                let waste = waste(rects[i], rects[j]);
                 if best.is_none_or(|(w, _, _)| waste < w) {
                     best = Some((waste, i, j));
                 }
             }
         }
         match best {
-            Some((waste, i, j)) if waste <= 0.0 || rects.len() > max => {
+            Some((_, i, j)) if cheap(rects[i], rects[j]) || rects.len() > max => {
                 let b = rects.swap_remove(j);
                 rects[i] = rects[i].union(b);
             }
@@ -765,8 +866,9 @@ pub(crate) struct Painter {
 pub(crate) enum Painted {
     /// The same frame as the last: nothing to show.
     Nothing,
-    /// This part of the window: `region` holds its pixels, row by row.
-    Part(Rect),
+    /// These parts of the window: `region` holds their pixels, one part
+    /// after the other, row by row.
+    Part(Vec<Rect>),
     /// The whole window, into the buffer given; with what changed, when
     /// it was too much for a part (for the frame log).
     Whole(Option<Rect>),
@@ -782,7 +884,7 @@ impl Painted {
         match self {
             Painted::Nothing => 0.0,
             Painted::Whole(_) => 1.0,
-            Painted::Part(r) => r.area() / window,
+            Painted::Part(parts) => parts.iter().map(Rect::area).sum::<f64>() / window,
             Painted::Scrolled { clip, .. } => clip.area() / window,
         }
     }
@@ -806,7 +908,7 @@ impl Painter {
     /// The painted parts and their pixels, RGBA, row by row.
     pub fn parts<'a>(&'a self, painted: &'a Painted) -> Vec<(Rect, &'a [u8])> {
         let rects: &[Rect] = match painted {
-            Painted::Part(r) => std::slice::from_ref(r),
+            Painted::Part(parts) => parts,
             Painted::Scrolled { parts, .. } => parts,
             _ => &[],
         };
@@ -903,29 +1005,38 @@ impl Painter {
                 parts: scroll.repaint,
             };
         }
-        let changed = match &self.previous {
-            Some(previous) => changed(previous, &scene, w, h),
-            None => Some(window),
+        let parts = match &self.previous {
+            Some(previous) => changed_parts(previous, &scene, w, h),
+            None => Some(vec![window]),
         };
+        let changed = parts.as_ref().and_then(|p| p.iter().copied().reduce(|x, y| x.union(y)));
         // A buffer two frames old also lacks what changed the frame before.
-        let area = match (age, changed, self.last) {
+        let area = match (age, parts, self.last) {
             (_, None, _) if age == 1 => {
                 self.previous = Some(scene);
                 return Painted::Nothing;
             }
-            (1, Some(r), _) => Some(r),
-            (2, Some(r), Some(last)) => Some(r.union(last)),
-            (2, None, Some(last)) => Some(last),
+            (1, Some(p), _) => Some(p),
+            (2, Some(mut p), Some(last)) => {
+                p.push(last);
+                coalesce(&mut p, MAX_PARTS);
+                Some(p)
+            }
+            (2, None, Some(last)) => Some(vec![last]),
             _ => None,
         };
         self.last = changed;
-        let part = area.filter(|r| r.area() < window.area() * FULL_SHARE);
+        let part = area.filter(|p| {
+            p.iter().map(Rect::area).sum::<f64>() < window.area() * FULL_SHARE
+        });
         match part {
-            Some(r) => {
+            Some(parts) => {
                 self.region.clear();
-                self.raster(&scene, r);
+                for &r in &parts {
+                    self.raster(&scene, r);
+                }
                 self.previous = Some(scene);
-                Painted::Part(r)
+                Painted::Part(parts)
             }
             None => {
                 self.renderer.resize(width, height);
@@ -1025,14 +1136,15 @@ mod tests {
             painter.paint(square(10.0, red), 100, 100, 0, &mut whole),
             Painted::Whole(_)
         ));
-        let Painted::Part(r) = painter.paint(square(30.0, red), 100, 100, 1, &mut whole) else {
-            panic!("a part")
-        };
-        // Put the part in place, then compare with a whole frame of the same scene.
-        let (x0, y0, rw) = (r.x0 as usize, r.y0 as usize, r.width() as usize);
-        for (row, line) in painter.region.chunks_exact(rw * 4).enumerate() {
-            let at = ((y0 + row) * 100 + x0) * 4;
-            whole[at..at + rw * 4].copy_from_slice(line);
+        let painted = painter.paint(square(30.0, red), 100, 100, 1, &mut whole);
+        assert!(matches!(painted, Painted::Part(_)), "a part");
+        // Put the parts in place, then compare with a whole frame of the same scene.
+        for (r, pixels) in painter.parts(&painted) {
+            let (x0, y0, rw) = (r.x0 as usize, r.y0 as usize, r.width() as usize);
+            for (row, line) in pixels.chunks_exact(rw * 4).enumerate() {
+                let at = ((y0 + row) * 100 + x0) * 4;
+                whole[at..at + rw * 4].copy_from_slice(line);
+            }
         }
         let mut fresh = Painter::new();
         let mut expected = vec![0u8; 100 * 100 * 4];
@@ -1152,6 +1264,125 @@ mod tests {
     }
 
     #[test]
+    fn anchored_pairs_are_equal_and_in_order() {
+        let mut seed = 7u64;
+        let mut next = |n: u64| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) % n
+        };
+        let list = |next: &mut dyn FnMut(u64) -> u64| {
+            record(400, 300, |s| {
+                for _ in 0..1500 {
+                    let (x, y) = (next(390) as f64, next(290) as f64);
+                    fill(s, Rect::new(x, y, x + 5.0, y + 5.0), peniko::Color::BLACK);
+                }
+            })
+        };
+        let a = list(&mut next);
+        let mut b = Scene::new();
+        b.commands = a.commands.clone();
+        for _ in 0..900 {
+            let at = next(b.commands.len() as u64) as usize;
+            b.commands.remove(at);
+        }
+        b.commands.extend(list(&mut next).commands.into_iter().take(500));
+        let pairs = anchored_pairs(&a.commands, &b.commands, 0);
+        assert!(pairs.len() > 500, "anchors found: {}", pairs.len());
+        for w in pairs.windows(2) {
+            assert!(w[0].0 < w[1].0 && w[0].1 < w[1].1, "{w:?}");
+        }
+        assert!(pairs.iter().all(|&(i, j)| a.commands[i] == b.commands[j]));
+    }
+
+    #[test]
+    fn many_small_changes_on_two_sides_stay_two_parts() {
+        let mut rects: Vec<Rect> = (0..100)
+            .map(|i| {
+                let x = if i % 2 == 0 { 0.0 } else { 900.0 } + (i % 10) as f64;
+                Rect::new(x, i as f64 * 5.0, x + 50.0, i as f64 * 5.0 + 4.0)
+            })
+            .collect();
+        coalesce(&mut rects, MAX_PARTS);
+        assert_eq!(rects.len(), 2, "{rects:?}");
+        assert!(rects.iter().all(|r| r.width() < 100.0), "{rects:?}");
+    }
+
+    #[test]
+    fn two_far_changes_are_painted_apart() {
+        let scene = |dark: bool| {
+            record(400, 300, |s| {
+                let c = if dark { peniko::Color::BLACK } else { peniko::Color::WHITE };
+                fill(s, Rect::new(0.0, 0.0, 100.0, 300.0), c);
+                fill(s, Rect::new(300.0, 0.0, 400.0, 300.0), c);
+            })
+        };
+        let parts = changed_parts(&scene(false), &scene(true), 400.0, 300.0).expect("a change");
+        assert_eq!(parts.len(), 2, "{parts:?}");
+        let mut painter = Painter::new();
+        let mut whole = vec![0u8; 400 * 300 * 4];
+        painter.paint(scene(false), 400, 300, 0, &mut whole);
+        let painted = painter.paint(scene(true), 400, 300, 1, &mut whole);
+        assert!(matches!(&painted, Painted::Part(p) if p.len() == 2), "half the window, apart");
+        for (r, pixels) in painter.parts(&painted) {
+            let (x0, y0, rw) = (r.x0 as usize, r.y0 as usize, r.width() as usize);
+            for (row, line) in pixels.chunks_exact(rw * 4).enumerate() {
+                let at = ((y0 + row) * 400 + x0) * 4;
+                whole[at..at + rw * 4].copy_from_slice(line);
+            }
+        }
+        let mut expected = vec![0u8; 400 * 300 * 4];
+        Painter::new().paint(scene(true), 400, 300, 0, &mut expected);
+        assert!(whole == expected, "the parts give the whole frame's pixels");
+    }
+
+    #[test]
+    fn many_changes_inside_a_wide_clip_damage_only_what_they_draw() {
+        let scene = |shift: f64| {
+            record(400, 300, |s| {
+                s.push_clip_layer(peniko::Fill::NonZero, Affine::IDENTITY, &Rect::new(-1e5, 0.0, 200.0, 1e5));
+                for i in 0..(MAX_EDITS + 50) {
+                    let x = 10.0 + (i % 50) as f64 + shift;
+                    fill(s, Rect::new(x, 10.0, x + 1.0, 20.0), peniko::Color::BLACK);
+                }
+                s.pop_layer();
+            })
+        };
+        let area = changed(&scene(0.0), &scene(0.5), 400.0, 300.0).expect("a change");
+        assert!(area.x1 <= 64.0 && area.y1 <= 24.0, "{area:?}");
+    }
+
+    #[test]
+    fn a_change_inside_a_viewport_wide_isolation_layer_stays_small() {
+        let scene = |dark: bool| {
+            record(400, 300, |s| {
+                s.push_layer(
+                    peniko::Fill::NonZero,
+                    peniko::BlendMode::default(),
+                    if dark { 0.9 } else { 1.0 - f32::EPSILON },
+                    Affine::IDENTITY,
+                    &Rect::new(0.0, 0.0, 120.0, 60.0),
+                    None,
+                    None,
+                );
+                s.push_layer(
+                    peniko::Fill::NonZero,
+                    peniko::BlendMode::default(),
+                    1.0 - f32::EPSILON,
+                    Affine::IDENTITY,
+                    &Rect::new(-2.0, -2.0, 402.0, 302.0),
+                    None,
+                    None,
+                );
+                fill(s, Rect::new(10.0, 10.0, 60.0, 30.0), peniko::Color::BLACK);
+                s.pop_layer();
+                s.pop_layer();
+            })
+        };
+        let area = changed(&scene(false), &scene(true), 400.0, 300.0).expect("a change");
+        assert!(area.x1 <= 64.0 && area.y1 <= 34.0, "{area:?}");
+    }
+
+    #[test]
     fn a_hover_and_a_popover_damage_their_own_places_only() {
         let area = changed(&page(false, false), &page(true, true), 400.0, 300.0).expect("a change");
         assert!(
@@ -1258,12 +1489,12 @@ mod tests {
                 }
             }
             let (a, b) = (build(&old), build(&ops));
-            let area = changed(&a, &b, 64.0, 64.0);
+            let area = changed_parts(&a, &b, 64.0, 64.0);
             let (pa, pb) = (pixels(build(&old)), pixels(build(&ops)));
             for y in 0..64 {
                 for x in 0..64 {
-                    let inside = area.is_some_and(|r| {
-                        r.contains(kurbo::Point::new(x as f64 + 0.5, y as f64 + 0.5))
+                    let inside = area.as_ref().is_some_and(|parts| {
+                        parts.iter().any(|r| r.contains(kurbo::Point::new(x as f64 + 0.5, y as f64 + 0.5)))
                     });
                     let at = (y * 64 + x) * 4;
                     assert!(

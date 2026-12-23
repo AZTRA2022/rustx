@@ -177,14 +177,16 @@ impl WindowRenderer for LeanRenderer {
                     parts.len()
                 );
             }
-            if let Painted::Part(r) = &painted {
-                eprintln!(
-                    "rustx-native frame: part {:.0}x{:.0} at ({:.0}, {:.0})",
-                    r.width(),
-                    r.height(),
-                    r.x0,
-                    r.y0
-                );
+            if let Painted::Part(parts) = &painted {
+                for r in parts {
+                    eprintln!(
+                        "rustx-native frame: part {:.0}x{:.0} at ({:.0}, {:.0})",
+                        r.width(),
+                        r.height(),
+                        r.x0,
+                        r.y0
+                    );
+                }
             }
             if let Painted::Whole(Some(r)) = &painted {
                 eprintln!(

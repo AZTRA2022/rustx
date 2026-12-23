@@ -4,7 +4,7 @@
 // the user's, read from their machines over the local network.
 //
 // The parts are shadcn/ui (Dialog, Button), recharts (the two charts)
-// and lucide (the `Icon…` tags), on Tailwind.
+// and lucide's icons drawn as native SVG (`icon`, at the end), on Tailwind.
 //
 // Keys: Ctrl+F searches the machine; Backspace goes to the parent
 // folder; Ctrl+B shows or hides the folders; Ctrl+I the file's panel.
@@ -134,6 +134,7 @@ fn Page() -> Element {
                                 devices = all;
                                 pair_open = false;
                                 current = addr.clone();
+                                usage = Vec::new();
                                 path = String::new();
                                 ask_list(&added, "");
                                 ask_recent(&added);
@@ -168,12 +169,16 @@ fn Page() -> Element {
         }
     };
 
+    // The two chart screens stay mounted, invisible when not shown: mounting
+    // recharts again cost 100 ms of JavaScript at each visit.
     let middle = match section.as_str() {
         "home" => Machines(),
-        "storage" => Storage(),
-        "activity" => Activity(),
+        "storage" | "activity" => <span className="hidden"></span>,
         _ => Files(),
     };
+    let shown = |on: bool| if on { "flex min-w-0 flex-1" } else { "invisible pointer-events-none absolute inset-0 flex" };
+    let storage = <div className={shown(section == "storage")} aria-hidden={if section == "storage" { "false" } else { "true" }}>{Storage()}</div>;
+    let activity_screen = <div className={shown(section == "activity")} aria-hidden={if section == "activity" { "false" } else { "true" }}>{Activity()}</div>;
 
     return <div className="flex h-screen w-screen select-none flex-col overflow-hidden bg-pane font-sans text-text" tabindex="-1" autofocus="" onKeyDown={move |event| {
         let key = event.key.to_lowercase();
@@ -195,7 +200,11 @@ fn Page() -> Element {
         </header>
         <div className="flex min-h-0 flex-1">
             {Rail()}
-            {middle}
+            <div className="relative flex min-w-0 flex-1">
+                {middle}
+                {storage}
+                {activity_screen}
+            </div>
         </div>
         {Pair()}
         {Send()}
@@ -226,10 +235,10 @@ fn RailButton(id: String, label: String) -> Element {
     let on = section == id;
     let look = if on { "bg-[#232323] text-[#f2f2f2]" } else { "text-[#8a8a8a] hover:text-[#d0d0d0]" };
     let icon = match id.as_str() {
-        "home" => <IconHome size={21} strokeWidth={1.6} />,
-        "files" => <IconFiles size={21} strokeWidth={1.6} />,
-        "storage" => <IconStorage size={21} strokeWidth={1.6} />,
-        _ => <IconActivity size={21} strokeWidth={1.6} />,
+        "home" => {icon("IconHome", 21, 1.6, "")},
+        "files" => {icon("IconFiles", 21, 1.6, "")},
+        "storage" => {icon("IconStorage", 21, 1.6, "")},
+        _ => {icon("IconActivity", 21, 1.6, "")},
     };
     let goes = id.clone();
     return <div className="relative flex w-full justify-center">
@@ -241,7 +250,8 @@ fn RailButton(id: String, label: String) -> Element {
         <button className={format!("flex h-[40px] w-[40px] items-center justify-center rounded-[10px] {look}")} title={label} onClick={move |_| {
             section = goes.clone();
             if goes == "storage" {
-                usage = Vec::new();
+                // The last reading stays on screen while the new one comes:
+                // its chart stays mounted (a new one is 100 ms of JavaScript).
                 usage_error = String::new();
                 ask_usage(&find(&machines(&me, &devices), &current));
             }
@@ -283,13 +293,13 @@ fn Side() -> Element {
                     pair_code = String::new();
                     pair_error = String::new();
                     pair_open = true;
-                }}><IconPlus size={21} strokeWidth={1.5} /></button>
-                <button className="hover:text-text" title="Masquer les dossiers (Ctrl+B)" onClick={move |_| { side_open = false; }}><IconSidebar size={19} strokeWidth={1.5} /></button>
+                }}>{icon("IconPlus", 21, 1.5, "")}</button>
+                <button className="hover:text-text" title="Masquer les dossiers (Ctrl+B)" onClick={move |_| { side_open = false; }}>{icon("IconSidebar", 19, 1.5, "")}</button>
             </div>
             {if chooser { Chooser() } else { <span className="hidden"></span> }}
         </div>
         <label className="flex h-[50px] shrink-0 items-center gap-[12px] border-b border-rule px-[20px] text-[#8a8a8a]">
-            <IconSearch size={20} strokeWidth={1.6} />
+            {icon("IconSearch", 20, 1.6, "")}
             <input className="min-w-0 flex-1 bg-transparent text-[17px] text-text" placeholder="Rechercher" value={query.clone()} onInput={move |event| {
                 query = event.value;
                 if query.trim().is_empty() {
@@ -310,7 +320,7 @@ fn Side() -> Element {
                     query = String::new();
                     searched = String::new();
                     found = Vec::new();
-                }}><IconClose size={16} /></button>
+                }}>{icon("IconClose", 16, 2.0, "")}</button>
             }}
         </label>
         <div className="mx-[10px] mt-[8px] flex h-[39px] shrink-0 rounded-[10px] bg-[#000] p-[3px]">
@@ -344,7 +354,7 @@ fn Chooser() -> Element {
             pair_code = String::new();
             pair_error = String::new();
             pair_open = true;
-        }}><IconPlus size={15} />Associer une machine</button>
+        }}>{icon("IconPlus", 15, 2.0, "")}Associer une machine</button>
     </div>;
 }
 
@@ -356,6 +366,7 @@ fn MachineOption(d: Device, local: bool) -> Element {
     let picked = d.clone();
     return <button className={format!("flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-chip {}", if on { "bg-chip" } else { "" })} onClick={move |_| {
         current = addr.clone();
+        usage = Vec::new();
         path = String::new();
         selected = String::new();
         card = String::new();
@@ -367,12 +378,12 @@ fn MachineOption(d: Device, local: bool) -> Element {
         ask_list(&picked, "");
         ask_recent(&picked);
     }}>
-        <IconMachine size={16} strokeWidth={1.6} />
+        {icon("IconMachine", 16, 1.6, "")}
         <span className="min-w-0 flex-1">
             <span className="block truncate text-[13px] text-text">{d.name.clone()}</span>
             <span className="block truncate text-[11px] text-faint">{note}</span>
         </span>
-        {if down { <IconOffline size={14} className="text-[#e5484d]" /> } else if on { <IconCheck size={14} /> } else { <span></span> }}
+        {if down { {icon("IconOffline", 14, 2.0, "text-[#e5484d]")} } else if on { {icon("IconCheck", 14, 2.0, "")} } else { <span></span> }}
     </button>;
 }
 
@@ -433,9 +444,9 @@ fn Branch(e: Entry, depth: u32, last: bool) -> Element {
             }
         }}>
             {if depth < 2 {
-                <IconFolder size={19} fill="#707070" stroke="#707070" strokeWidth={1.4} />
+                {icon_painted("IconFolder", 19, 1.4, "", "#707070", "#707070")}
             } else {
-                <IconFolder size={19} stroke="#707070" strokeWidth={1.4} />
+                {icon_painted("IconFolder", 19, 1.4, "", "none", "#707070")}
             }}
             <span className="min-w-0 flex-1 truncate">{e.name.clone()}</span>
             {if files > 0 {
@@ -475,7 +486,7 @@ fn FoundRow(e: Entry) -> Element {
         info_open = true;
         ask_list(&find(&machines(&me, &devices), &current), &folder);
     }}>
-        <IconFile size={17} strokeWidth={1.5} className="shrink-0 text-[#8f8f8f]" />
+        {icon("IconFile", 17, 1.5, "shrink-0 text-[#8f8f8f]")}
         <span className="min-w-0 flex-1">
             <span className="block truncate text-[14px] text-text">{e.name.clone()}</span>
             <span className="block truncate text-[11px] text-faint">{shown}</span>
@@ -500,7 +511,7 @@ fn TagRow(word: String, count: usize) -> Element {
         tag_pick = if tag_pick == w { String::new() } else { w.clone() };
         section = "files".to_string();
     }}>
-        <IconTag size={17} strokeWidth={1.5} className="text-[#707070]" />
+        {icon("IconTag", 17, 1.5, "text-[#707070]")}
         <span className="min-w-0 flex-1 truncate">{word.clone()}</span>
         <span className={format!("flex h-[25px] min-w-[25px] items-center justify-center rounded-[6px] px-1.5 text-[15px] {}", if on { "bg-[#3a3a3a] text-[#f2f2f2]" } else { "bg-[#1f1f1f] text-[#8f8f8f]" })}>{count.to_string()}</span>
     </button>;
@@ -528,11 +539,11 @@ fn Main() -> Element {
                 {if side_open {
                     <span className="hidden"></span>
                 } else {
-                    <button className="text-[#8a8a8a] hover:text-text" title="Afficher les dossiers (Ctrl+B)" onClick={move |_| { side_open = true; }}><IconSidebar size={19} strokeWidth={1.5} /></button>
+                    <button className="text-[#8a8a8a] hover:text-text" title="Afficher les dossiers (Ctrl+B)" onClick={move |_| { side_open = true; }}>{icon("IconSidebar", 19, 1.5, "")}</button>
                 }}
                 <button className="flex min-w-0 items-center gap-[8px] text-[17px] text-[#f2f2f2]" title="Dossiers parents" onClick={move |_| { path_menu = !path_menu; }}>
                     <span className="truncate">{title}</span>
-                    <IconDown size={16} strokeWidth={1.6} className="text-[#7a7a7a]" />
+                    {icon("IconDown", 16, 1.6, "text-[#7a7a7a]")}
                 </button>
             </div>
             <div className="flex items-center gap-[10px] text-[#8a8a8a]">
@@ -541,8 +552,8 @@ fn Main() -> Element {
                     send_entry = String::new();
                     send_targets = vec![current.clone()];
                     send_open = true;
-                }}><IconPlus size={21} strokeWidth={1.5} /></button>
-                <button className={if info_open { "text-text" } else { "hover:text-text" }} title="Panneau du fichier (Ctrl+I)" onClick={move |_| { info_open = !info_open; }}><IconPanel size={19} strokeWidth={1.5} /></button>
+                }}>{icon("IconPlus", 21, 1.5, "")}</button>
+                <button className={if info_open { "text-text" } else { "hover:text-text" }} title="Panneau du fichier (Ctrl+I)" onClick={move |_| { info_open = !info_open; }}>{icon("IconPanel", 19, 1.5, "")}</button>
             </div>
             {if path_menu { PathMenu() } else { <span className="hidden"></span> }}
         </div>
@@ -597,7 +608,7 @@ fn Crumb(name: String, at: String, depth: u32) -> Element {
         selected = String::new();
         ask_list(&find(&machines(&me, &devices), &current), &at);
     }}>
-        <IconFolder size={15} strokeWidth={1.5} />
+        {icon("IconFolder", 15, 1.5, "")}
         {name.clone()}
     </button>;
 }
@@ -679,7 +690,7 @@ fn Row(e: Entry) -> Element {
     }}>
         <div className={format!("grid h-[55px] {} items-center border-t border-rule", columns(info_open))}>
         <span className="flex min-w-0 items-center gap-[12px]">
-            <IconFile size={19} strokeWidth={1.4} className="shrink-0 text-[#9a9a9a]" />
+            {icon("IconFile", 19, 1.4, "shrink-0 text-[#9a9a9a]")}
             <span className="truncate text-[15px] text-[#ececec]">{e.name.clone()}</span>
         </span>
         <span className="flex min-w-0 items-center gap-[10px] pl-[18px]">
@@ -690,19 +701,19 @@ fn Row(e: Entry) -> Element {
         {if info_open { <span className="hidden"></span> } else { <span className="text-[14px] text-[#8a8a8a]">{date_label(e.modified)}</span> }}
         <span className="flex items-center justify-end gap-1 text-[#8a8a8a]">
             {if loading {
-                <IconRefresh size={16} className="animate-spin" />
+                {icon("IconRefresh", 16, 2.0, "animate-spin")}
             } else if local {
                 <button className="rounded-md p-1.5 opacity-0 hover:bg-chip hover:text-text group-hover:opacity-100" title="Ouvrir" onClick={move |_| {
                     if let Err(problem) = open_local(&me_now2, &got2) {
                         toast = problem;
                         toast_tick = 0;
                     }
-                }}><IconOpen size={16} /></button>
+                }}>{icon("IconOpen", 16, 2.0, "")}</button>
             } else {
                 <button className="rounded-md p-1.5 opacity-0 hover:bg-chip hover:text-text group-hover:opacity-100" title="Télécharger dans Téléchargements" onClick={move |_| {
                     busy = toggled(&busy, &got2.name);
                     fetch(&from2, &got2);
-                }}><IconDownload size={16} /></button>
+                }}>{icon("IconDownload", 16, 2.0, "")}</button>
             }}
             <button className="rounded-md p-1.5 opacity-0 hover:bg-chip hover:text-text group-hover:opacity-100" title="Envoyer vers d'autres machines" onClick={move |_| {
                 send_files = Vec::new();
@@ -710,7 +721,7 @@ fn Row(e: Entry) -> Element {
                 selected = got3.path.clone();
                 send_targets = Vec::new();
                 send_open = true;
-            }}><IconShare size={16} /></button>
+            }}>{icon("IconShare", 16, 2.0, "")}</button>
         </span>
         </div>
     </div>;
@@ -740,8 +751,8 @@ fn Info() -> Element {
     let loading = has(&busy, &e.name);
     return <aside className="thin-scroll flex w-[300px] shrink-0 flex-col overflow-y-auto border-l border-rule bg-pane px-5 py-6">
         <div className="flex items-start justify-between gap-3">
-            <div className="flex h-[52px] w-[52px] items-center justify-center rounded-xl bg-well text-[#9a9a9a]"><IconFile size={24} strokeWidth={1.3} /></div>
-            <button className="text-muted hover:text-text" title="Fermer" onClick={move |_| { info_open = false; }}><IconClose size={17} /></button>
+            <div className="flex h-[52px] w-[52px] items-center justify-center rounded-xl bg-well text-[#9a9a9a]">{icon("IconFile", 24, 1.3, "")}</div>
+            <button className="text-muted hover:text-text" title="Fermer" onClick={move |_| { info_open = false; }}>{icon("IconClose", 17, 2.0, "")}</button>
         </div>
         <p className="mt-4 break-all text-[16px] font-medium text-text">{e.name.clone()}</p>
         <dl className="mt-4 grid grid-cols-[84px_1fr] gap-y-2 text-[13px]">
@@ -779,19 +790,19 @@ fn Info() -> Element {
                         toast = problem;
                         toast_tick = 0;
                     }
-                }}><IconOpen size={16} />Ouvrir</Button>
+                }}>{icon("IconOpen", 16, 2.0, "")}Ouvrir</Button>
             } else {
                 <Button variant="secondary" className="h-10 justify-start gap-2 rounded-lg text-[13px]" disabled={loading} onClick={move |_| {
                     busy = toggled(&busy, &got.name);
                     fetch(&from, &got);
-                }}><IconDownload size={16} />{if loading { "Téléchargement…" } else { "Télécharger" }}</Button>
+                }}>{icon("IconDownload", 16, 2.0, "")}{if loading { "Téléchargement…" } else { "Télécharger" }}</Button>
             }}
             <Button variant="secondary" className="h-10 justify-start gap-2 rounded-lg text-[13px]" onClick={move |_| {
                 send_files = Vec::new();
                 send_entry = got2.path.clone();
                 send_targets = Vec::new();
                 send_open = true;
-            }}><IconShare size={16} />Envoyer vers…</Button>
+            }}>{icon("IconShare", 16, 2.0, "")}Envoyer vers…</Button>
         </div>
         <p className="mt-6 text-[11px] leading-relaxed text-faint">{format!("Les téléchargements vont dans {}.", downloads_label())}</p>
     </aside>;
@@ -806,7 +817,7 @@ fn TagChip(machine: String, at: String, word: String) -> Element {
             if save_tags(&rest).is_none() {
                 tags = rest;
             }
-        }}><IconClose size={12} /></button>
+        }}>{icon("IconClose", 12, 2.0, "")}</button>
     </span>;
 }
 
@@ -862,7 +873,7 @@ fn Machines() -> Element {
                     keep_me();
                     toast = "Nouveau code : les machines associées devront le saisir à nouveau.".to_string();
                     toast_tick = 0;
-                }}><IconRefresh size={15} />Changer</Button>
+                }}>{icon("IconRefresh", 15, 2.0, "")}Changer</Button>
             </div>
         </section>
         <section>
@@ -873,7 +884,7 @@ fn Machines() -> Element {
                     pair_code = String::new();
                     pair_error = String::new();
                     pair_open = true;
-                }}><IconPlus size={15} />Associer</Button>
+                }}>{icon("IconPlus", 15, 2.0, "")}Associer</Button>
             </div>
             {if devices.is_empty() {
                 <p className="mt-3 text-[13px] text-muted">Aucune machine associée. Lancez l’explorateur sur un autre ordinateur, puis associez-le avec son adresse et son code.</p>
@@ -905,7 +916,7 @@ fn Heard() -> Element {
 fn HeardRow(addr: String, name: String) -> Element {
     let a = addr.clone();
     return <div className="flex h-[55px] items-center gap-3 border-t border-rule px-5 first:border-t-0">
-        <IconOnline size={17} className="text-[#3ecf6e]" />
+        {icon("IconOnline", 17, 2.0, "text-[#3ecf6e]")}
         <span className="min-w-0 flex-1 truncate text-[14px] text-text">{name.clone()}</span>
         <span className="text-[13px] text-muted">{addr.clone()}</span>
         <Button variant="secondary" className="h-8 rounded-lg text-[12px]" onClick={move |_| {
@@ -923,7 +934,7 @@ fn Paired(d: Device) -> Element {
     let down = failed.iter().find(|f| f.0 == d.addr).map(|f| f.1.clone());
     let picked = d.clone();
     return <div className="flex h-[55px] items-center gap-3 border-t border-rule px-5 first:border-t-0">
-        <IconMachine size={17} className="text-[#9a9a9a]" />
+        {icon("IconMachine", 17, 2.0, "text-[#9a9a9a]")}
         <span className="min-w-0 flex-1">
             <span className="block truncate text-[14px] text-text">{d.name.clone()}</span>
             <span className="block truncate text-[12px] text-faint">{if d.email.is_empty() { d.addr.clone() } else { format!("{} · {}", d.email, d.addr) }}</span>
@@ -934,6 +945,7 @@ fn Paired(d: Device) -> Element {
         }}
         <Button variant="secondary" className="h-8 rounded-lg text-[12px]" onClick={move |_| {
             current = addr.clone();
+            usage = Vec::new();
             path = String::new();
             recent = Vec::new();
             section = "files".to_string();
@@ -946,10 +958,11 @@ fn Paired(d: Device) -> Element {
                 devices = rest;
                 if current == addr2 {
                     current = machines(&me, &devices)[0].addr.clone();
+                    usage = Vec::new();
                     path = String::new();
                 }
             }
-        }}><IconTrash size={16} /></button>
+        }}>{icon("IconTrash", 16, 2.0, "")}</button>
     </div>;
 }
 
@@ -1091,7 +1104,7 @@ fn Send() -> Element {
             <DialogTitle className="text-[19px] font-medium">Envoyer</DialogTitle>
             <DialogDescription className="mt-1 text-[13px] text-muted">{where_note}</DialogDescription>
             <div className="mt-5 flex items-center gap-3 rounded-xl bg-well px-4 py-3">
-                <IconFile size={18} strokeWidth={1.4} className="text-[#9a9a9a]" />
+                {icon("IconFile", 18, 1.4, "text-[#9a9a9a]")}
                 <span className="min-w-0 flex-1 truncate text-[13px]">{what}</span>
                 {if relaying {
                     <span></span>
@@ -1101,7 +1114,7 @@ fn Send() -> Element {
                         if !picked.is_empty() {
                             send_files = picked;
                         }
-                    }}><IconUpload size={14} />Choisir…</Button>
+                    }}>{icon("IconUpload", 14, 2.0, "")}Choisir…</Button>
                 }}
             </div>
             <p className="mt-5 text-[12px] font-medium uppercase tracking-wide text-faint">Vers</p>
@@ -1128,7 +1141,7 @@ fn Send() -> Element {
                     toast = "Envoi en cours…".to_string();
                     toast_tick = 0;
                     send_open = false;
-                }}><IconShare size={15} />Envoyer</Button>
+                }}>{icon("IconShare", 15, 2.0, "")}Envoyer</Button>
             </div>
         </DialogContent>
     </Dialog>;
@@ -1140,7 +1153,7 @@ fn Target(d: Device) -> Element {
     let local = d.addr == machines(&me, &devices)[0].addr;
     return <button className={format!("flex h-11 w-full items-center gap-3 rounded-lg px-3 text-left {}", if on { "bg-chip" } else { "hover:bg-well" })} onClick={move |_| { send_targets = toggled(&send_targets, &addr); }}>
         <span className={format!("flex h-[18px] w-[18px] items-center justify-center rounded-[5px] border {}", if on { "border-text bg-text text-[#000]" } else { "border-[#555]" })}>
-            {if on { <IconCheck size={13} strokeWidth={3} /> } else { <span></span> }}
+            {if on { {icon("IconCheck", 13, 3.0, "")} } else { <span></span> }}
         </span>
         <span className="min-w-0 flex-1 truncate text-[14px]">{d.name.clone()}</span>
         <span className="text-[12px] text-faint">{if local { "cet ordinateur".to_string() } else { d.addr.clone() }}</span>
@@ -1153,3 +1166,145 @@ fn Toast() -> Element {
     }
     return <div className="fixed bottom-6 left-1/2 z-50 max-w-[560px] -translate-x-1/2 rounded-xl bg-raise px-4 py-3 text-[13px] shadow-2xl ring-1 ring-rule">{toast.clone()}</div>;
 }
+
+// ---- icons -------------------------------------------------------------------
+// lucide's (ISC), drawn as native SVG: as React components each one was a
+// React render in the JavaScript engine (2 to 3 ms), a hundred ms for a
+// folder's rows.
+
+fn icon(name: &str, size: u32, stroke: f64, class: &str) -> Element {
+    return icon_painted(name, size, stroke, class, "none", "currentColor");
+}
+
+fn icon_painted(name: &str, size: u32, stroke: f64, class: &str, fill: &str, color: &str) -> Element {
+    let (class, fill, color) = (class.to_string(), fill.to_string(), color.to_string());
+    return match name {
+        "IconHome" => icon_house(size, stroke, class, fill, color),
+        "IconFiles" => icon_database(size, stroke, class, fill, color),
+        "IconStorage" => icon_chart_pie(size, stroke, class, fill, color),
+        "IconActivity" => icon_chart_column(size, stroke, class, fill, color),
+        "IconPlus" => icon_plus(size, stroke, class, fill, color),
+        "IconSidebar" => icon_panel_left(size, stroke, class, fill, color),
+        "IconPanel" => icon_panel_right(size, stroke, class, fill, color),
+        "IconSearch" => icon_search(size, stroke, class, fill, color),
+        "IconDown" => icon_chevron_down(size, stroke, class, fill, color),
+        "IconFolder" => icon_folder(size, stroke, class, fill, color),
+        "IconFile" => icon_file(size, stroke, class, fill, color),
+        "IconDownload" => icon_download(size, stroke, class, fill, color),
+        "IconShare" => icon_share_2(size, stroke, class, fill, color),
+        "IconTag" => icon_tag(size, stroke, class, fill, color),
+        "IconClose" => icon_x(size, stroke, class, fill, color),
+        "IconCheck" => icon_check(size, stroke, class, fill, color),
+        "IconMachine" => icon_monitor(size, stroke, class, fill, color),
+        "IconRefresh" => icon_refresh_cw(size, stroke, class, fill, color),
+        "IconCopy" => icon_copy(size, stroke, class, fill, color),
+        "IconOpen" => icon_folder_open(size, stroke, class, fill, color),
+        "IconUpload" => icon_upload(size, stroke, class, fill, color),
+        "IconTrash" => icon_trash(size, stroke, class, fill, color),
+        "IconOnline" => icon_wifi(size, stroke, class, fill, color),
+        "IconOffline" => icon_wifi_off(size, stroke, class, fill, color),
+        "IconBack" => icon_arrow_left(size, stroke, class, fill, color),
+        _ => icon_file(size, stroke, class, fill, color),
+    };
+}
+
+fn icon_house(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>;
+}
+
+fn icon_database(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5v14a9 3 0 0 0 18 0V5" /><path d="M3 12a9 3 0 0 0 18 0" /></svg>;
+}
+
+fn icon_chart_pie(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><path d="M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z" /><path d="M21.21 15.89A10 10 0 1 1 8 2.83" /></svg>;
+}
+
+fn icon_chart_column(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><path d="M3 3v16a2 2 0 0 0 2 2h16" /><path d="M18 17V9" /><path d="M13 17V5" /><path d="M8 17v-3" /></svg>;
+}
+
+fn icon_plus(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg>;
+}
+
+fn icon_panel_left(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M9 3v18" /></svg>;
+}
+
+fn icon_panel_right(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M15 3v18" /></svg>;
+}
+
+fn icon_search(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" /></svg>;
+}
+
+fn icon_chevron_down(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>;
+}
+
+fn icon_folder(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" /></svg>;
+}
+
+fn icon_file(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /></svg>;
+}
+
+fn icon_download(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></svg>;
+}
+
+fn icon_share_2(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><line x1="8.59" x2="15.42" y1="13.51" y2="17.49" /><line x1="15.41" x2="8.59" y1="6.51" y2="10.49" /></svg>;
+}
+
+fn icon_tag(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z" /><circle cx="7.5" cy="7.5" r=".5" fill="currentColor" /></svg>;
+}
+
+fn icon_x(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>;
+}
+
+fn icon_check(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>;
+}
+
+fn icon_monitor(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2" /><line x1="8" x2="16" y1="21" y2="21" /><line x1="12" x2="12" y1="17" y2="21" /></svg>;
+}
+
+fn icon_refresh_cw(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><path d="M8 16H3v5" /></svg>;
+}
+
+fn icon_copy(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></svg>;
+}
+
+fn icon_folder_open(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" /></svg>;
+}
+
+fn icon_upload(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><path d="M12 3v12" /><path d="m17 8-5-5-5 5" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /></svg>;
+}
+
+fn icon_trash(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><path d="M10 11v6" /><path d="M14 11v6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>;
+}
+
+fn icon_wifi(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><path d="M12 20h.01" /><path d="M2 8.82a15 15 0 0 1 20 0" /><path d="M5 12.859a10 10 0 0 1 14 0" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /></svg>;
+}
+
+fn icon_wifi_off(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><path d="M12 20h.01" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /><path d="M5 12.859a10 10 0 0 1 5.17-2.69" /><path d="M19 12.859a10 10 0 0 0-2.007-1.523" /><path d="M2 8.82a15 15 0 0 1 4.177-2.643" /><path d="M22 8.82a15 15 0 0 0-11.288-3.764" /><path d="m2 2 20 20" /></svg>;
+}
+
+fn icon_arrow_left(size: u32, stroke: f64, class: String, fill: String, color: String) -> Element {
+    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill={fill} stroke={color} strokeWidth={stroke.to_string()} strokeLinecap="round" strokeLinejoin="round" className={class} aria-hidden="true"><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></svg>;
+}
+

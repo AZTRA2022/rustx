@@ -116,6 +116,10 @@ n'est pas triviale. Statut : **corrigé** ou **ouvert** (avec la raison).
 | B-080 | native | `offsetTop`, `offsetLeft` et `offsetParent` renvoyaient le rect fenêtre et le parent DOM. | agenda | Lus de `offset_rect` de Blitz (CSSOM). Test `tests/layout.rs`. | corrigé |
 | B-081 | blitz | Le `click` allait à l'élément du relâchement, pas à l'ancêtre commun de l'appui et du relâchement (UI Events). | agenda | `click_target`. Test `tests/outside_press.rs`. | corrigé |
 | B-082 | os | Les dates de remote-files et l'heure de l'agenda étaient en UTC. | remote-files, agenda | `rustx_os::system::utc_offset_at` (`localtime_r` ; Windows : décalage courant). Test sous `TZ=Europe/Paris`. | corrigé |
+| B-083 | native | Le dégât d'une image était un seul rectangle : un changement au centre et un autre dans la barre latérale donnaient leur union, au-delà de 60 % de la fenêtre, donc un repeint complet. | agenda | Jusqu'à 6 parties peintes à part (`changed_parts`), regroupées si l'union gaspille peu. Tests `damage.rs`. | corrigé |
+| B-084 | native | Au-delà de 400 commandes changées (une bascule de vue), le dégât était l'union de toutes leurs bornes, y compris des clips quasi infinis : repeint complet. | agenda | Appariement ancré sur les commandes uniques des deux côtés (patience diff), Myers entre les ancres. Test `anchored_pairs_are_equal_and_in_order`. | corrigé |
+| B-085 | native | Une couche non appariée comptait les clips de ses couches internes (une couche `isolation` couvre tout le viewport), et une couche refermée ailleurs (un portail après la couche de l'app) rendait toute la fenêtre. | agenda | Une commande est inchangée si elle et toutes les couches autour d'elle sont appariées ; seule une liste déséquilibrée donne la fenêtre. Test aléatoire passé sur 20 000 tours. | corrigé |
+| B-086 | remote-files | Chaque visite de Stockage ou d'Activité remontait recharts : 100 ms de JavaScript. | remote-files | Les deux écrans restent montés, invisibles hors de vue ; la dernière lecture reste affichée pendant la nouvelle. 120 ms → 18 à 29 ms. | corrigé |
 
 ## Mises à jour
 
@@ -160,3 +164,6 @@ n'est pas triviale. Statut : **corrigé** ou **ouvert** (avec la raison).
 | U-037 | compiler | Paquets npm présents plusieurs fois à la même version regroupés en une copie dans le bundle (moins de code, un seul état de module). | fait |
 | U-038 | compiler | `examples/rsx_check.rs` affiche le Rust produit. | fait |
 | U-039 | agenda | Type et Durée sont des Select shadcn, à la place de la liste maison ; Save est un vrai bouton submit. | fait |
+| U-040 | remote-files | Icônes lucide dessinées en SVG natif (`icon`) au lieu de composants React : 2 à 3 ms de JavaScript chacune, l'écran Fichiers passe de 133 à 63-75 ms. | fait |
+| U-041 | apps | `parallel-paint` activé dans l'agenda et l'explorateur : repeint complet de 21 à 17 ms. | fait |
+| U-042 | compiler | Un composant React coûte 2 à 3 ms par instance dans QuickJS : le compilateur devrait dessiner en SVG natif les icônes d'une bibliothèque d'icônes (lucide) au lieu de les monter dans React. | remote-files |
