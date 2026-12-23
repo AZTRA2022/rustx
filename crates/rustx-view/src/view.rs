@@ -114,6 +114,10 @@ pub struct View {
     owners: HashMap<NodeId, (Id, bool)>,
     leaves: Vec<Leaf>,
     texts: Vec<Option<(f32, parley::Layout<Ink>)>>,
+    /// Each text leaf's runs, as a key: a leaf whose runs did not change
+    /// since the last layout takes its shaped text from `shaped`.
+    keys: Vec<String>,
+    shaped: HashMap<String, parley::Layout<Ink>>,
     markers: Vec<parley::Layout<Ink>>,
     fixed: Vec<NodeId>,
     pub background: Color,
@@ -199,6 +203,21 @@ fn text_layout(fonts: &mut FontContext, layouts: &mut LayoutContext<Ink>, runs: 
     layout.set_alignment(to_parley(align), AlignmentOptions::default());
     layout.break_all_lines(width);
     layout
+}
+
+/// Everything `text_layout` reads from runs, as one string.
+fn shape_key(runs: &[Run]) -> String {
+    use std::fmt::Write;
+    let mut k = String::new();
+    for r in runs {
+        let s = &r.style;
+        let _ = write!(
+            k,
+            "{}\u{1}{}|{:?}|{}|{}|{}|{:?}|{}|{}|{}|{}|{}|{}|{}|{}\u{2}",
+            r.text, r.node, s.color, s.font_size, s.font_weight, s.font_family, s.line_height, s.letter_spacing, s.monospace, s.italic, s.underline, s.strike, s.invisible, s.tabular, s.upper
+        );
+    }
+    k
 }
 
 fn to_parley(align: Align) -> Alignment {
@@ -329,6 +348,8 @@ impl View {
             owners: HashMap::new(),
             leaves: Vec::new(),
             texts: Vec::new(),
+            keys: Vec::new(),
+            shaped: HashMap::new(),
             markers: Vec::new(),
             fixed: Vec::new(),
             background: Color::WHITE,
@@ -434,9 +455,20 @@ impl View {
     /// Restyle and lay the tree out for a window of `size` CSS pixels.
     pub fn layout(&mut self, tree: &Tree, size: (f32, f32)) {
         self.viewport = size;
+        let t0 = std::time::Instant::now();
         self.restyle(tree);
+        let t_style = t0.elapsed();
         self.taffy = TaffyTree::new();
         self.owners.clear();
+        // What was shaped last time, for the leaves that come back unchanged.
+        self.shaped.clear();
+        for (key, text) in self.keys.drain(..).zip(self.texts.drain(..)) {
+            if let Some((_, layout)) = text
+                && !key.is_empty()
+            {
+                self.shaped.insert(key, layout);
+            }
+        }
         self.leaves.clear();
         self.fixed.clear();
         let mut root_style = self.styles[tree.root].clone().unwrap_or_else(|| style::compute("html", &[], &Inherited::default(), size));
@@ -458,34 +490,62 @@ impl View {
             .and_then(|s| s.background)
             .or_else(|| self.style(body).and_then(|s| s.background))
             .unwrap_or(if self.dark { Color::BLACK } else { Color::WHITE });
+        let t_build = t0.elapsed();
         self.texts.clear();
         self.texts.resize_with(self.leaves.len(), || None);
-        let (fonts, layouts, leaves, texts) = (&mut self.fonts, &mut self.layouts, &self.leaves, &mut self.texts);
+        let (fonts, layouts, leaves, texts, keys, shaped) = (&mut self.fonts, &mut self.layouts, &self.leaves, &mut self.texts, &self.keys, &mut self.shaped);
+        let mut shape = |i: usize, runs: &[Run], width: Option<f32>, align: Align| match shaped.remove(&keys[i]) {
+            Some(mut l) => {
+                l.set_alignment(to_parley(align), AlignmentOptions::default());
+                l.break_all_lines(width);
+                l
+            }
+            None => text_layout(fonts, layouts, runs, width, align),
+        };
         let _ = self.taffy.compute_layout_with_measure(
             root,
             Size { width: AvailableSpace::Definite(size.0), height: AvailableSpace::Definite(size.1) },
-            |input, _node, ctx, _style| {
-                let known = input.known_dimensions;
-                // An empty box: the size its style gives, nothing of its own.
-                let Some(&mut i) = ctx else { return taffy::LayoutOutput::from_outer_size(Size { width: known.width.unwrap_or(0.0), height: known.height.unwrap_or(0.0) }) };
+            |input, _node, ctx, style| {
+                // Taffy's own leaf layout (padding, borders, min and max
+                // sizes, box-sizing); the measure is of the content alone.
+                let Some(&mut i) = ctx else { return taffy::compute_leaf_layout(input, style, |_, _| 0.0, |_, _| Size::ZERO) };
+                taffy::compute_leaf_layout(input, style, |_, _| 0.0, |known, available_space| {
                 let available = |a: AvailableSpace| match a {
                     AvailableSpace::Definite(w) => Some(w),
                     AvailableSpace::MinContent => Some(0.0),
                     AvailableSpace::MaxContent => None,
                 };
                 let content = match &leaves[i] {
+                    // Taffy measures a leaf several times (min, max, the final
+                    // width): the text is shaped once, then only broken again.
                     Leaf::Text { runs, align, nowrap } => {
-                        let width = if *nowrap { None } else { known.width.or(available(input.available_space.width)) };
-                        let l = text_layout(fonts, layouts, runs, width, *align);
+                        let width = if *nowrap { None } else { known.width.or(available(available_space.width)) };
+                        let l = match &mut texts[i] {
+                            Some((w, l)) => {
+                                if *w != width.unwrap_or(f32::INFINITY) {
+                                    l.set_alignment(to_parley(*align), AlignmentOptions::default());
+                                    l.break_all_lines(width);
+                                }
+                                l
+                            }
+                            None => &mut texts[i].insert((f32::NAN, shape(i, runs, width, *align))).1,
+                        };
                         let s = Size { width: l.width().ceil(), height: l.height().ceil() };
-                        texts[i] = Some((width.unwrap_or(f32::INFINITY), l));
+                        texts[i].as_mut().unwrap().0 = width.unwrap_or(f32::INFINITY);
                         s
                     }
                     Leaf::Field { runs, multiline } => {
                         let line = runs.first().map_or(16.0, |r| r.style.line_px());
-                        let l = text_layout(fonts, layouts, runs, if *multiline { known.width } else { None }, Align::Start);
+                        let width = if *multiline { known.width } else { None };
+                        let l = match &mut texts[i] {
+                            Some((_, l)) => {
+                                l.set_alignment(to_parley(Align::Start), AlignmentOptions::default());
+                                l.break_all_lines(width);
+                                l
+                            }
+                            None => &mut texts[i].insert((f32::NAN, shape(i, runs, width, Align::Start))).1,
+                        };
                         let s = Size { width: 150.0, height: if *multiline { l.height().max(line * 2.0) } else { line.ceil() } };
-                        texts[i] = Some((f32::NAN, l));
                         s
                     }
                     Leaf::Svg => Size { width: 16.0, height: 16.0 },
@@ -498,13 +558,23 @@ impl View {
                     Leaf::Image(None) => Size { width: 0.0, height: 0.0 },
                     Leaf::Check => Size { width: 13.0, height: 13.0 },
                 };
-                taffy::LayoutOutput::from_outer_size(Size { width: known.width.unwrap_or(content.width), height: known.height.unwrap_or(content.height) })
+                Size { width: known.width.unwrap_or(content.width), height: known.height.unwrap_or(content.height) }
+                })
             },
         );
+        let t_flow = t0.elapsed();
         self.place(tree);
+        if std::env::var_os("RUSTX_FRAME_LOG").is_some() {
+            let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
+            eprintln!("rustx-view layout: style {:.2} build {:.2} flow {:.2} place {:.2} ms", ms(t_style), ms(t_build - t_style), ms(t_flow - t_build), ms(t0.elapsed() - t_flow));
+        }
     }
 
     fn leaf(&mut self, leaf: Leaf, style: Style, node: Id, anonymous: bool) -> NodeId {
+        self.keys.push(match &leaf {
+            Leaf::Text { runs, .. } | Leaf::Field { runs, .. } => shape_key(runs),
+            _ => String::new(),
+        });
         self.leaves.push(leaf);
         let t = self.taffy.new_leaf_with_context(style, self.leaves.len() - 1).expect("taffy");
         self.owners.insert(t, (node, anonymous));
@@ -570,6 +640,10 @@ impl View {
         }
         let mut kids = Vec::new();
         let mut pending: Vec<Run> = Vec::new();
+        // The current line of a block: its text, and the inline blocks
+        // (buttons, fields, `inline-block`) that sit in it beside the text.
+        let mut line: Vec<NodeId> = Vec::new();
+        let mut line_has_box = false;
         let children = self.flat_children(tree, node);
         for c in children {
             let is_text = tree.get(c).is_text();
@@ -585,7 +659,15 @@ impl View {
                 }
                 continue;
             }
-            self.flush(&mut pending, &mut kids, node, &text);
+            let atomic = !container && self.styles[c].as_ref().is_some_and(|s| s.atomic && !s.fixed && s.layout.position != Position::Absolute);
+            self.flush(&mut pending, &mut line, node, &text);
+            if atomic {
+                let t = self.build(tree, c);
+                line.push(t);
+                line_has_box = true;
+                continue;
+            }
+            self.close_line(&mut line, &mut line_has_box, &mut kids, node, &text);
             let fixed = self.styles[c].as_ref().is_some_and(|s| s.fixed);
             let t = self.build(tree, c);
             if fixed {
@@ -594,7 +676,8 @@ impl View {
                 kids.push(t);
             }
         }
-        self.flush(&mut pending, &mut kids, node, &text);
+        self.flush(&mut pending, &mut line, node, &text);
+        self.close_line(&mut line, &mut line_has_box, &mut kids, node, &text);
         // `order` moves an item, keeping the others in document order.
         if container {
             let order_of = |k: &NodeId| self.owners.get(k).filter(|(_, anon)| !anon).and_then(|(n, _)| self.styles[*n].as_ref()).map_or(0, |s| s.order);
@@ -617,6 +700,30 @@ impl View {
             }
         }
         out
+    }
+
+    /// End a line: text alone stays one leaf; with inline blocks in it, the
+    /// line is an anonymous row that wraps, its items on their baseline.
+    fn close_line(&mut self, line: &mut Vec<NodeId>, has_box: &mut bool, kids: &mut Vec<NodeId>, node: Id, text: &Inherited) {
+        if !std::mem::take(has_box) {
+            kids.append(line);
+            return;
+        }
+        let style = Style {
+            display: Display::Flex,
+            flex_wrap: taffy::FlexWrap::Wrap,
+            align_items: taffy::AlignItems::BASELINE,
+            justify_content: match text.align {
+                crate::style::Align::Center => taffy::JustifyContent::CENTER,
+                crate::style::Align::End => taffy::JustifyContent::END,
+                _ => taffy::JustifyContent::START,
+            },
+            ..Default::default()
+        };
+        let t = self.taffy.new_with_children(style, line).expect("taffy");
+        line.clear();
+        self.owners.insert(t, (node, true));
+        kids.push(t);
     }
 
     fn flush(&mut self, pending: &mut Vec<Run>, kids: &mut Vec<NodeId>, node: Id, text: &Inherited) {
@@ -719,8 +826,15 @@ impl View {
                         let fresh = self.texts[i].as_ref().is_some_and(|(at, _)| (*at - w).abs() <= 0.5 || (*nowrap && at.is_infinite()));
                         if !fresh {
                             let width = if *nowrap { None } else { Some(w + 0.5) };
-                            let layout = text_layout(&mut self.fonts, &mut self.layouts, runs, width, *align);
-                            self.texts[i] = Some((w, layout));
+                            match self.texts[i].as_mut() {
+                                // Shaped already: only broken again at this width.
+                                Some((at, layout)) => {
+                                    layout.set_alignment(to_parley(*align), AlignmentOptions::default());
+                                    layout.break_all_lines(width);
+                                    *at = w;
+                                }
+                                None => self.texts[i] = Some((w, text_layout(&mut self.fonts, &mut self.layouts, runs, width, *align))),
+                            }
                         }
                         // Centered or right-aligned text is aligned in its box, not its widest line.
                         if fresh
@@ -744,8 +858,14 @@ impl View {
                     }
                     Leaf::Field { multiline, runs } => {
                         if *multiline {
-                            let layout = text_layout(&mut self.fonts, &mut self.layouts, runs, Some(content_box.width() as f32), Align::Start);
-                            self.texts[i] = Some((content_box.width() as f32, layout));
+                            let w = content_box.width() as f32;
+                            match self.texts[i].as_mut() {
+                                Some((at, layout)) => {
+                                    layout.break_all_lines(Some(w));
+                                    *at = w;
+                                }
+                                None => self.texts[i] = Some((w, text_layout(&mut self.fonts, &mut self.layouts, runs, Some(w), Align::Start))),
+                            }
                         }
                         Content::Field(i, content_box)
                     }
@@ -887,6 +1007,8 @@ impl View {
         }
         let layout = text_layout(&mut self.fonts, &mut self.layouts, &runs, None, align);
         self.texts[i] = Some((width, layout));
+        // Not the leaf's own text any more: not kept for the next layout.
+        self.keys[i].clear();
     }
 
     /// The element's border box, as last placed.
@@ -1772,5 +1894,67 @@ mod tests {
         collapse(&mut runs);
         let text: String = runs.iter().map(|r| r.text.as_str()).collect();
         assert_eq!(text, "a b c");
+    }
+
+    #[test]
+    fn buttons_in_a_block_sit_side_by_side_in_its_line() {
+        let tree = page(&[
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "div"]),
+            json!(["el", 3, "button"]),
+            json!(["sa", 3, "style", "width:60px;height:20px"]),
+            json!(["el", 4, "button"]),
+            json!(["sa", 4, "style", "width:80px;height:20px"]),
+            json!(["ap", 2, 3]),
+            json!(["ap", 2, 4]),
+            json!(["el", 5, "p"]),
+            json!(["tx", 6, "below"]),
+            json!(["ap", 5, 6]),
+            json!(["ap", 1, 2]),
+            json!(["ap", 1, 5]),
+        ]);
+        let mut view = View::new();
+        view.sheet.add("body{margin:0} p{margin:0}");
+        view.layout(&tree, (400.0, 300.0));
+        let (a, b, p) = (tree.of_runtime(3).unwrap(), tree.of_runtime(4).unwrap(), tree.of_runtime(5).unwrap());
+        assert_eq!(view.rect_of(a), Some(Rect::new(0.0, 0.0, 60.0, 20.0)));
+        assert_eq!(view.rect_of(b), Some(Rect::new(60.0, 0.0, 140.0, 20.0)));
+        assert_eq!(view.rect_of(p).map(|r| r.y0), Some(20.0));
+    }
+
+    #[test]
+    fn a_box_is_sized_by_its_content_unless_it_says_otherwise() {
+        let tree = page(&[
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "div"]),
+            json!(["sa", 2, "style", "width:100px;height:10px;padding:5px;border:1px solid"]),
+            json!(["el", 3, "div"]),
+            json!(["sa", 3, "style", "width:100px;height:10px;padding:5px;box-sizing:border-box"]),
+            json!(["ap", 1, 2]),
+            json!(["ap", 1, 3]),
+        ]);
+        let mut view = View::new();
+        view.sheet.add("body{margin:0}");
+        view.layout(&tree, (400.0, 300.0));
+        assert_eq!(view.rect_of(tree.of_runtime(2).unwrap()).map(|r| r.width()), Some(112.0));
+        assert_eq!(view.rect_of(tree.of_runtime(3).unwrap()).map(|r| r.width()), Some(100.0));
+    }
+
+    #[test]
+    fn a_fixed_header_keeps_its_padding() {
+        let tree = page(&[
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "header"]),
+            json!(["sa", 2, "style", "position:fixed;top:0;left:0;right:0;padding:0.8rem 1.2rem;border-bottom:1px solid"]),
+            json!(["tx", 3, "ticks 0"]),
+            json!(["ap", 2, 3]),
+            json!(["ap", 1, 2]),
+        ]);
+        let mut view = View::new();
+        view.sheet.add("body{margin:0}");
+        view.layout(&tree, (400.0, 300.0));
+        let r = view.rect_of(tree.of_runtime(2).unwrap()).unwrap();
+        assert_eq!(r.width(), 400.0);
+        assert!(r.height() > 12.8 * 2.0 + 15.0, "{r:?}");
     }
 }

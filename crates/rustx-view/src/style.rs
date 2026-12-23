@@ -128,6 +128,9 @@ pub struct Computed {
     pub layout: Style,
     pub hidden: bool,
     pub inline: bool,
+    /// An inline-level box of its own (`inline-block`, a button, a field, an
+    /// image): it sits in the line beside text and other such boxes.
+    pub atomic: bool,
     pub text: Inherited,
     pub background: Option<Color>,
     pub gradient: Option<Gradient>,
@@ -725,6 +728,9 @@ fn shadows(value: &str, current: Color, fs: f32, vp: (f32, f32)) -> Vec<Shadow> 
 }
 
 /// The elements whose content flows as text.
+/// Elements a browser lays out as inline blocks by default.
+pub const ATOMIC: &[&str] = &["button", "input", "select", "textarea", "img", "svg", "canvas", "video", "progress", "meter"];
+
 pub const INLINE: &[&str] = &["span", "a", "code", "b", "strong", "em", "i", "small", "label", "kbd", "abbr", "u", "s", "sub", "sup", "mark", "time", "q", "cite", "del", "samp"];
 
 /// An element's style: its tag's defaults, then `declarations` in cascade
@@ -732,9 +738,11 @@ pub const INLINE: &[&str] = &["span", "a", "code", "b", "strong", "em", "i", "sm
 pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (f32, f32)) -> Computed {
     let mut text = parent.clone();
     let mut c = Computed {
-        layout: Style { display: Display::Block, ..Default::default() },
+        // CSS's initial `box-sizing` is `content-box` (Taffy's is the other).
+        layout: Style { display: Display::Block, box_sizing: BoxSizing::ContentBox, ..Default::default() },
         hidden: matches!(tag, "head" | "script" | "style" | "title" | "meta" | "link" | "template" | "noscript"),
         inline: INLINE.contains(&tag),
+        atomic: ATOMIC.contains(&tag),
         text: parent.clone(),
         background: None,
         gradient: None,
@@ -802,6 +810,10 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
             c.layout.border = Rect { left: length(2.0), right: length(2.0), top: length(2.0), bottom: length(2.0) };
             c.background = Some(Color::from_rgb8(0xef, 0xef, 0xef));
             c.border_colors = [Color::from_rgb8(0x76, 0x76, 0x76); 4];
+            // The user agent's `buttontext`, on its light face; and the
+            // border box, as Chromium's user-agent sheet sizes a button.
+            text.color = Color::BLACK;
+            c.layout.box_sizing = BoxSizing::BorderBox;
             text.font_size = 13.3333;
             text.font_weight = 400.0;
             text.align = Align::Center;
@@ -816,6 +828,7 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
             c.layout.border = Rect { left: length(2.0), right: length(2.0), top: length(2.0), bottom: length(2.0) };
             c.background = Some(Color::WHITE);
             c.border_colors = [Color::from_rgb8(0x76, 0x76, 0x76); 4];
+            text.color = Color::BLACK;
             text.font_size = 13.3333;
             text.font_weight = 400.0;
             text.cursor = Cursor::Text;
@@ -827,6 +840,8 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
                 c.layout.size.height = length(36.0);
             }
             c.layout.size.width = length(if tag == "input" { 150.0 } else { 180.0 });
+            // The default sizes above are of the whole field.
+            c.layout.box_sizing = BoxSizing::BorderBox;
         }
         "ol" | "ul" | "menu" => {
             c.layout.padding.left = length(40.0);
@@ -923,6 +938,7 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
                         }
                         l.display = Display::Flex;
                         c.inline = false;
+                        c.atomic = value == "inline-flex";
                         c.hidden = false;
                     }
                     "grid" | "inline-grid" => {
@@ -932,11 +948,13 @@ pub fn compute(tag: &str, declarations: &[&str], parent: &Inherited, viewport: (
                         }
                         l.display = Display::Grid;
                         c.inline = false;
+                        c.atomic = value == "inline-grid";
                         c.hidden = false;
                     }
                     "block" | "inline-block" | "list-item" | "flow-root" | "table" | "table-row" | "table-cell" | "table-row-group" | "table-header-group" => {
                         l.display = Display::Block;
                         c.inline = false;
+                        c.atomic = value == "inline-block";
                         c.hidden = false;
                     }
                     "inline" => {

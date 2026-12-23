@@ -12,6 +12,7 @@
 //! when something did.
 
 pub mod css;
+mod damage;
 pub mod headless;
 pub mod style;
 pub mod tree;
@@ -161,7 +162,8 @@ struct Engine {
     config: Config,
     window: Option<Arc<dyn Window>>,
     surface: Option<softbuffer::Surface<Arc<dyn Window>, Arc<dyn Window>>>,
-    renderer: VelloCpuImageRenderer,
+    /// Paints only what changed since the last frame into `pixels`.
+    painter: damage::Painter,
     pixels: Vec<u8>,
     pointer: (f64, f64),
     pressed_on: Option<Id>,
@@ -199,7 +201,7 @@ impl Engine {
             config,
             window: None,
             surface: None,
-            renderer: VelloCpuImageRenderer::new(1, 1),
+            painter: damage::Painter::new(),
             pixels: Vec::new(),
             pointer: (-1.0, -1.0),
             pressed_on: None,
@@ -421,7 +423,21 @@ impl Engine {
             self.view.place(&self.tree);
         }
         let laid = started.elapsed();
-        paint(&self.tree, &self.view, &mut self.renderer, (w, h), scale, &mut self.pixels);
+        let fresh = self.pixels.len() != (w * h * 4) as usize;
+        if fresh {
+            self.pixels = vec![0; (w * h * 4) as usize];
+            self.painter.forget();
+        }
+        let (tree, view) = (&self.tree, &self.view);
+        let scene = damage::record(w, h, |s| view.paint(tree, s, kurbo::Affine::scale(scale)));
+        let painted = self.painter.paint(scene, w, h, if fresh { 0 } else { 1 }, &mut self.pixels);
+        for (r, px) in self.painter.parts(&painted) {
+            let (x0, y0, rw) = (r.x0 as usize, r.y0 as usize, r.width() as usize);
+            for (row, line) in px.chunks_exact(rw * 4).enumerate() {
+                let at = ((y0 + row) * w as usize + x0) * 4;
+                self.pixels[at..at + rw * 4].copy_from_slice(line);
+            }
+        }
         self.dirty = Dirty::default();
         if std::env::var_os("RUSTX_FRAME_LOG").is_some() {
             eprintln!(
