@@ -1552,7 +1552,7 @@ mod tests {
         std::fs::write(app.join("hooks/use-x.ts"), "").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(100));
         let bundle = app.join(".rustx/bundle.js");
-        std::fs::write(&bundle, "").unwrap();
+        std::fs::write(&bundle, "first").unwrap();
         assert!(bundle_is_current(&app, &bundle));
         std::thread::sleep(std::time::Duration::from_millis(100));
         std::fs::write(app.join("app/page.rsx"), "").unwrap();
@@ -1563,7 +1563,9 @@ mod tests {
         // A library file the metafile names makes it stale too.
         std::fs::write(app.join("hooks/use-x.ts"), "").unwrap();
         std::thread::sleep(std::time::Duration::from_millis(100));
-        std::fs::write(&bundle, "").unwrap();
+        // Other bytes: Windows keeps the date of a file truncated to the
+        // same zero bytes.
+        std::fs::write(&bundle, "second").unwrap();
         std::fs::write(
             app.join(".rustx/meta.json"),
             r#"{"inputs":{"node_modules/x/index.js":{"bytes":0,"imports":[{"path":"a"}]},"hooks/use-x.ts":{}},"outputs":{"b.js":{}}}"#,
