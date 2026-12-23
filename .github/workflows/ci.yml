@@ -266,7 +266,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          codesign --verify --deep --strict --verbose=2 dist/counter-*-macos/Counter.app
+          codesign --verify --deep --strict --verbose=2 dist/counter-*-macos-*/Counter.app
 
       # What each platform must have produced. A missing file fails
       # here, with the directory listed, rather than leaving a green
@@ -279,7 +279,7 @@ jobs:
           ls -la dist/
           case "${{ runner.os }}" in
           Windows)
-            ls dist/counter-*-windows/counter.exe
+            ls dist/counter-*-windows-*/counter.exe
             ;;
           Linux)
             ls dist/*.deb
@@ -351,19 +351,19 @@ jobs:
           case "${{ runner.os }}" in
           Windows)
             export LOCALAPPDATA="$(cygpath -w "$home/local")" APPDATA="$(cygpath -w "$home/roam")"
-            exe=$(ls dist/counter-*-windows/counter.exe)
+            exe=$(ls dist/counter-*-windows-*/counter.exe)
             installed="$LOCALAPPDATA/Programs/Counter/counter.exe"
             runner=""
             ;;
           Linux)
             export HOME="$home/home"
-            exe=$(ls dist/counter-*-linux/counter)
+            exe=$(ls dist/counter-*-linux-*/counter)
             installed="$HOME/.local/share/counter/counter"
             runner="xvfb-run -a"
             ;;
           macOS)
             export HOME="$home/home"
-            exe=$(ls -d dist/counter-*-macos/Counter.app)/Contents/MacOS/counter
+            exe=$(ls -d dist/counter-*-macos-*/Counter.app)/Contents/MacOS/counter
             installed="$HOME/Applications/Counter.app/Contents/MacOS/counter"
             runner=""
             ;;

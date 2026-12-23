@@ -96,6 +96,7 @@ struct Entry {
     at: u64,
     crc: u32,
     /// The Unix permission bits, when the archive was made on Unix.
+    #[cfg_attr(windows, allow(dead_code))]
     mode: Option<u32>,
 }
 

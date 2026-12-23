@@ -161,7 +161,7 @@ const MAX_EDITS: usize = 400;
 /// not). A command whose layers, out to the window, are not all paired
 /// counts as changed. Only lists whose pushes and pops do not balance say
 /// the whole window changed.
-#[cfg(test)]
+#[cfg(any(test, feature = "gpu"))]
 pub(crate) fn changed(old: &Scene, new: &Scene, width: f64, height: f64) -> Option<Rect> {
     changed_parts(old, new, width, height)?
         .into_iter()
