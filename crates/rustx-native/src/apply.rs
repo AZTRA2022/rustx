@@ -56,6 +56,8 @@ pub struct NativeDoc {
     pub(crate) page_has_scripts: bool,
     #[cfg(feature = "js")]
     js_failed: bool,
+    /// Elements showing a published picture (`<img src="rustx-frame://…">`).
+    pub(crate) pictures: HashMap<NodeId, crate::pictures::Shown>,
 }
 
 enum JsTask {
@@ -147,6 +149,7 @@ impl NativeDoc {
             page_has_scripts: false,
             #[cfg(feature = "js")]
             js_failed: false,
+            pictures: HashMap::new(),
         }
     }
 
@@ -504,14 +507,20 @@ impl NativeDoc {
                     Some(other) => other.to_string(),
                     None => String::new(),
                 };
-                DocumentMutator::new(&mut self.html.inner_mut()).set_attribute(
-                    node,
-                    attr_name(&text(2)),
-                    &value,
-                );
+                let mut name = attr_name(&text(2));
+                if text(2) == "src"
+                    && let Some(instead) = crate::pictures::src_set(self, node, &value)
+                {
+                    DocumentMutator::new(&mut self.html.inner_mut()).clear_attribute(node, name);
+                    name = instead;
+                }
+                DocumentMutator::new(&mut self.html.inner_mut()).set_attribute(node, name, &value);
             }
             "ra" => {
                 let node = self.node(op, 1)?;
+                if text(2) == "src" {
+                    self.pictures.remove(&node);
+                }
                 DocumentMutator::new(&mut self.html.inner_mut())
                     .clear_attribute(node, attr_name(&text(2)));
             }
@@ -610,6 +619,7 @@ impl NativeDoc {
             self.listening.retain(|(i, _)| *i != id);
         }
         self.seqs.remove(&n);
+        self.pictures.remove(&n);
     }
 }
 

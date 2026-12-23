@@ -20,6 +20,7 @@ pub mod frame;
 pub mod host;
 pub mod mount;
 mod panics;
+pub mod pictures;
 pub mod protocol;
 pub mod render;
 mod renderer;

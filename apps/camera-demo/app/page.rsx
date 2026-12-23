@@ -1,11 +1,13 @@
 // The webcam, a microphone meter and a photo button.
 //
 // One task owns the camera and the microphone (src/live.rs): it waits
-// for each frame, turns it into an <img src> and posts it. A frame is
-// posted only once the one before it has reached the page, so a slow
-// frame drops pictures instead of queueing them.
+// for each frame and publishes its pixels under a name
+// (`rustx::frame::publish`). The <img> below shows that name: the
+// window paints the pixels as they are, with no picture encoded or
+// decoded, and only the preview's box is painted again. A frame the
+// window had no time for is replaced by the next, never queued.
 
-let mut picture = String::new();
+let mut started = false;
 let mut status = "Opening the camera…".to_string();
 let mut level = 0.0f32;
 let mut rates = String::new();
@@ -13,35 +15,29 @@ let mut saved = String::new();
 
 fn Preview() -> Element {
     task(move |alive| {
-        use std::sync::Arc;
-        use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-
         let live = crate::live::Live::start();
         let said = live.describe.clone();
         let _ = alive.post(move || status = said);
 
-        let waiting = Arc::new(AtomicBool::new(false));
-        let shown = Arc::new(AtomicU64::new(0));
         let mut since = std::time::Instant::now();
-        let mut counted = 0u64;
+        let mut metered = since;
+        let mut counted = rustx::frame::shown(crate::live::PREVIEW);
+        let mut first = true;
         while alive.get() {
+            if live.show_next() && std::mem::take(&mut first) && alive.post(move || started = true).is_err() {
+                break;
+            }
+            // The meter ten times a second: a picture needs no render of
+            // the page, a meter does.
             let meter = live.level();
-            if let Some(url) = live.next()
-                && !waiting.swap(true, Ordering::AcqRel)
-            {
-                let (waiting, shown) = (waiting.clone(), shown.clone());
-                let posted = alive.post(move || {
-                    picture = url;
-                    level = meter;
-                    waiting.store(false, Ordering::Release);
-                    shown.fetch_add(1, Ordering::Relaxed);
-                });
-                if posted.is_err() {
+            if metered.elapsed().as_millis() >= 100 {
+                metered = std::time::Instant::now();
+                if alive.post(move || level = meter).is_err() {
                     break;
                 }
             }
             if since.elapsed().as_secs_f32() >= 1.0 {
-                let now = shown.load(Ordering::Relaxed);
+                let now = rustx::frame::shown(crate::live::PREVIEW);
                 let text = format!(
                     "camera {:.1} fps · shown {:.1} fps",
                     live.camera.fps(),
@@ -50,18 +46,21 @@ fn Preview() -> Element {
                 println!("camera-demo: {text}");
                 counted = now;
                 since = std::time::Instant::now();
-                let _ = alive.post(move || rates = text);
+                if alive.post(move || rates = text).is_err() {
+                    break;
+                }
             }
         }
     });
 
     let meter = format!("width:{:.0}%;height:100%;border-radius:4px;background:{};", level * 100.0, if level > 0.85 { "#ef4444" } else if level > 0.6 { "#f59e0b" } else { "#22c55e" });
     return <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-        <div style={{ width: "640px", height: "480px", borderRadius: "12px", overflow: "hidden", background: "#000" }}>
-            {if picture.is_empty() {
-                <div style={{ color: "#888", padding: "20px" }}>Waiting for the first picture…</div>
+        <div style={{ position: "relative", width: "640px", height: "360px", borderRadius: "12px", overflow: "hidden", background: "#000" }}>
+            <img id="preview" alt="camera" src={rustx::frame::url(crate::live::PREVIEW)} style={{ display: "block", width: "640px", height: "360px", objectFit: "cover" }} />
+            {if !started {
+                <div style={{ position: "absolute", top: "0", left: "0", color: "#888", padding: "20px" }}>Waiting for the first picture…</div>
             } else {
-                <img id="preview" alt="camera" width="640" height="480" src={picture.clone()} style={{ display: "block", width: "640px", height: "480px", objectFit: "cover" }} />
+                <span></span>
             }}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>

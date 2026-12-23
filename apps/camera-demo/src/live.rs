@@ -9,6 +9,9 @@ use std::time::Duration;
 use rustx::os::camera::{self, Camera, Frame, Request};
 use rustx::os::microphone::{self, Microphone};
 
+/// The name the preview's pixels are published under (`rustx::frame`).
+pub const PREVIEW: &str = "preview";
+
 /// The last frame shown, for the photo button.
 static SHOWN: Mutex<Option<Frame>> = Mutex::new(None);
 
@@ -21,7 +24,7 @@ pub struct Live {
 
 impl Live {
     pub fn start() -> Live {
-        let request = Request::new(640, 480).fps(30);
+        let request = Request::new(1280, 720).fps(30);
         let chosen = std::env::var("RUSTX_CAMERA").ok();
         let (camera, why) = match chosen.as_deref() {
             Some("test") => (camera::open(camera::TEST_PATTERN, request), None),
@@ -60,12 +63,18 @@ impl Live {
         Live { camera, microphone, describe }
     }
 
-    /// The next frame, as an `<img src>`.
-    pub fn next(&self) -> Option<String> {
-        let frame = self.camera.frame(Duration::from_millis(500)).ok()?;
-        let url = frame.image_url_fit(640).ok()?;
+    /// Wait for the next frame and hand its pixels to the window, under
+    /// [`PREVIEW`]: no picture is encoded, the page's `<img>` paints them
+    /// as they are. Whether a frame came.
+    pub fn show_next(&self) -> bool {
+        let Ok(frame) = self.camera.frame(Duration::from_millis(500)) else {
+            return false;
+        };
+        if rustx::frame::publish(PREVIEW, &frame).is_err() {
+            return false;
+        }
         *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = Some(frame);
-        Some(url)
+        true
     }
 
     /// The microphone's level, 0 to 1, on a dB scale (-60 dBFS is 0).

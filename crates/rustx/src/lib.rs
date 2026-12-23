@@ -86,6 +86,11 @@ pub use crate::rustx_engine::{
     render, router, task, window,
 };
 
+/// Pixels a task hands to the window, shown by
+/// `<img src={rustx::frame::url("name")}>` without encoding or decoding
+/// a picture: a camera preview, a decoded video (native engine).
+pub use crate::rustx_engine::pictures as frame;
+
 pub mod setup;
 
 /// Where this application keeps its own files, and what it writes

@@ -14,6 +14,8 @@
 //! - `go <path>`: navigate to a route (`/settings`);
 //! - `frames <n>`: run n frames (timers, animations);
 //! - `wait <ms>`: run frames for that long;
+//! - `play <ms>`: the same, painting each frame that changed as the
+//!   window does: frames painted a second, median and worst cost, on stdout;
 //! - `shot <file.png>`: the window's pixels, painted as the window paints;
 //! - `bench <n> [selector]`: n frames (clicking the selector), style,
 //!   layout and paint each: median and worst time, on stdout;
@@ -118,13 +120,15 @@ impl Session {
     }
 
     /// One frame: the runtime, its commands, the page's JavaScript, layout.
-    pub fn frame(&mut self) {
+    /// Returns whether the document changed.
+    pub fn frame(&mut self) -> bool {
         FRAMES.fetch_add(1, Ordering::Relaxed);
         let tick = &self.on_tick;
-        crate::host::frame_with(&mut self.doc, &|| tick());
+        let changed = crate::host::frame_with(&mut self.doc, &|| tick());
         let now = blitz_traits::time::Timestamp::from_duration(self.started.elapsed());
         self.doc.inner_mut().resolve_frame(now);
         self.doc.deliver_animation_events();
+        changed
     }
 
     pub fn frames(&mut self, n: usize) {
@@ -141,6 +145,48 @@ impl Session {
             std::thread::sleep(Duration::from_millis(16));
         }
         self.frame();
+    }
+
+    /// Run for `ms` of wall time as the window does: a frame every 16 ms,
+    /// painted (only what changed) when the document changed. How many
+    /// frames reached the screen a second, and what one cost.
+    pub fn play(&mut self, ms: u64) -> String {
+        let started = Instant::now();
+        let until = started + Duration::from_millis(ms);
+        let mut next = started;
+        let (mut times, mut paints) = (Vec::new(), Vec::new());
+        while Instant::now() < until {
+            let start = Instant::now();
+            if self.frame() {
+                let paint = Instant::now();
+                self.paint_changed();
+                paints.push(paint.elapsed().as_secs_f64() * 1000.0);
+                times.push(start.elapsed().as_secs_f64() * 1000.0);
+            }
+            next += Duration::from_millis(16);
+            let now = Instant::now();
+            if next > now {
+                std::thread::sleep(next - now);
+            } else {
+                next = now;
+            }
+        }
+        let seconds = started.elapsed().as_secs_f64();
+        let n = times.len();
+        if n == 0 {
+            return format!("nothing changed in {seconds:.1} s");
+        }
+        let worst = times.iter().copied().fold(0.0, f64::max);
+        let median = |v: &mut Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            v[v.len() / 2]
+        };
+        let (all, paint) = (median(&mut times), median(&mut paints));
+        format!(
+            "{n} frames painted in {seconds:.1} s ({:.1} a second): median {all:.2} ms (frame, style and layout {:.2} ms; paint {paint:.2} ms), worst {worst:.2} ms",
+            n as f64 / seconds,
+            all - paint
+        )
     }
 
     fn node(&self, selector: &str) -> Result<blitz_dom::NodeId, String> {
@@ -568,6 +614,14 @@ impl Session {
                     rest.parse()
                         .map_err(|_| format!("`{step}`: a number of ms"))?,
                 );
+                Ok(())
+            }
+            "play" => {
+                let report = self.play(
+                    rest.parse()
+                        .map_err(|_| format!("`{step}`: a number of ms"))?,
+                );
+                println!("play: {report}");
                 Ok(())
             }
             "go" => {
