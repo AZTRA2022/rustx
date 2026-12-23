@@ -489,6 +489,8 @@ mod tests {
         assert_eq!(key_of("End of search: 0 match(es) found."), None);
     }
 
+    // XDG is a Linux rule, and `/data/xdg` is not absolute on Windows.
+    #[cfg(unix)]
     #[test]
     fn xdg_data_home_is_where_it_installs_when_it_is_set_and_absolute() {
         let home = || Ok(PathBuf::from("/home/someone"));
