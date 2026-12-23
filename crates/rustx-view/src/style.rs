@@ -1543,4 +1543,19 @@ mod tests {
         let g = gradient("linear-gradient(to right, #000, rgba(255,255,255,0.5) 80%)", Color::BLACK).unwrap();
         assert_eq!((g.angle, g.stops.len(), g.stops[1].0), (90.0, 2, 0.8));
     }
+
+    /// The build names what this engine does not draw from the list in
+    /// `rustx-compiler/src/css.rs`: every property there is one `compute` reads.
+    #[test]
+    fn every_property_the_build_accepts_is_read_here() {
+        let list = include_str!("../../rustx-compiler/src/css.rs");
+        let list = &list[list.find("pub const PROPERTIES").unwrap()..];
+        let list = &list[..list.find("];").unwrap()];
+        let here = include_str!("style.rs");
+        let names: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
+        assert!(names.len() > 100);
+        for name in names {
+            assert!(here.contains(&format!("\"{name}\"")), "`{name}` is accepted by the build but not read by style.rs");
+        }
+    }
 }

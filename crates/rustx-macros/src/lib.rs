@@ -291,6 +291,7 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
                 .into();
             }
             Ok(built) => {
+                check_styles(&manifest, built.stylesheet.as_deref());
                 // The bundle is a file beside the document now, so what the
                 // binary carries is its name and not its megabyte: a browser
                 // loads a script that size from a URL, and a string that size
@@ -530,6 +531,47 @@ fn generated_directory(manifest: &Path) -> PathBuf {
 /// and sometimes not, decided by a size limit nobody wrote down. An
 /// application that does not want that puts the file beside the binary
 /// instead, where `assets_dir` looks first.
+/// Name each style rule rustx's own engine does not draw, with its file and
+/// line: the sheet Tailwind wrote, the application's `assets/**/*.css`, and
+/// the `<style>` of `assets/index.html`. Printed with the build's output;
+/// the rest of each sheet still applies.
+fn check_styles(manifest: &Path, stylesheet: Option<&Path>) {
+    let mut sheets: Vec<(PathBuf, String, usize)> = Vec::new();
+    if let Some(s) = stylesheet
+        && let Ok(text) = std::fs::read_to_string(s)
+    {
+        sheets.push((s.to_path_buf(), text, 0));
+    }
+    for (_, path) in assets_of(manifest) {
+        match path.extension().and_then(|e| e.to_str()) {
+            Some("css") => {
+                if let Ok(text) = std::fs::read_to_string(&path) {
+                    sheets.push((path, text, 0));
+                }
+            }
+            Some("html") => {
+                let Ok(html) = std::fs::read_to_string(&path) else { continue };
+                let mut from = 0;
+                while let Some(at) = html[from..].find("<style") {
+                    let Some(open) = html[from + at..].find('>') else { break };
+                    let start = from + at + open + 1;
+                    let Some(end) = html[start..].find("</style>") else { break };
+                    let lines_before = html[..start].matches('\n').count();
+                    sheets.push((path.clone(), html[start..start + end].to_string(), lines_before));
+                    from = start + end;
+                }
+            }
+            _ => {}
+        }
+    }
+    for (path, text, lines_before) in sheets {
+        let shown = path.strip_prefix(manifest).unwrap_or(&path).display().to_string();
+        for line in rustx_compiler::css::report(&shown, &text, lines_before) {
+            eprintln!("{line}");
+        }
+    }
+}
+
 fn assets_of(manifest: &Path) -> Vec<(String, PathBuf)> {
     let root = manifest.join("assets");
     let mut found = named_in_source(manifest);
@@ -1266,7 +1308,7 @@ pub mod kinds;
 // mod commented;
 mod inline { }
 mod pages;
-#[cfg(feature = \"webview\")]
+#[cfg(feature = \"extra\")]
 mod tuned;
 ",
         )
@@ -1277,7 +1319,7 @@ mod tuned;
         assert!(
             with_cfg.contains(&(
                 "tuned".to_string(),
-                vec!["#[cfg(feature = \"webview\")]".to_string()]
+                vec!["#[cfg(feature = \"extra\")]".to_string()]
             )),
             "a module behind a feature is opened behind it: {with_cfg:?}"
         );
