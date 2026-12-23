@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { Rss } from "lucide-react"
 
 import { formatDate, getPosts } from "@/lib/blog"
 import { BlurFade } from "@/components/magicui/blur-fade"
@@ -16,6 +17,12 @@ import {
 export const metadata: Metadata = {
   title: "Blog",
   description: "Posts about the rustx releases and the work behind them.",
+  alternates: {
+    types: {
+      "application/rss+xml": [{ url: "/blog/feed.xml", title: "rustx blog" }],
+      "application/atom+xml": [{ url: "/blog/atom.xml", title: "rustx blog" }],
+    },
+  },
 }
 
 /** MagicCard colours from the theme tokens, so light and dark both hold. */
@@ -52,6 +59,22 @@ export default function BlogPage() {
           </Link>
           .
         </PageHeaderDescription>
+        <p className="mt-2 text-sm text-muted-foreground">
+          <a
+            href="/blog/feed.xml"
+            className="inline-flex items-center gap-1.5 underline-offset-4 hover:text-foreground hover:underline"
+          >
+            <Rss className="size-4" aria-hidden="true" />
+            RSS feed
+          </a>
+          <span aria-hidden="true"> · </span>
+          <a
+            href="/blog/atom.xml"
+            className="underline-offset-4 hover:text-foreground hover:underline"
+          >
+            Atom
+          </a>
+        </p>
       </PageHeader>
 
       <section className="relative isolate border-t border-grid px-4 pt-6 pb-16 sm:px-6 lg:pt-8">

@@ -5,6 +5,7 @@ import { notFound } from "next/navigation"
 import { formatDate, getPosts } from "@/lib/blog"
 import { absoluteUrl } from "@/lib/utils"
 import { mdxComponents } from "@/mdx-components"
+import { Comments } from "@/components/comments"
 import { BlurFade } from "@/components/magicui/blur-fade"
 import { AnimatedTitle } from "@/components/showcase/animated-title"
 import { ListEndBlur } from "@/components/showcase/list-end-blur"
@@ -28,7 +29,10 @@ export async function generateMetadata(props: {
   return {
     title: post.title,
     description: post.description,
-    alternates: { canonical: `/blog/${post.slug}` },
+    alternates: {
+      canonical: `/blog/${post.slug}`,
+      types: { "application/rss+xml": [{ url: "/blog/feed.xml", title: "rustx blog" }] },
+    },
     openGraph: {
       title: post.title,
       description: post.description,
@@ -82,6 +86,7 @@ export default async function PostPage(props: {
           <MDX components={mdxComponents} />
         </div>
         <ListEndBlur className="-mt-6 h-12" />
+        <Comments term={`blog/${post.slug}`} />
       </div>
     </div>
   )

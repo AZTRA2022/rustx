@@ -18,11 +18,13 @@ import { GridPattern } from "@/components/magicui/grid-pattern";
 import { MagicCard } from "@/components/magicui/magic-card";
 import { ShineBorder } from "@/components/magicui/shine-border";
 import { FileName } from "@/components/file-icon";
+import { Comments } from "@/components/comments";
 
 export const metadata: Metadata = {
   title: "Changelog",
   description:
     "What changed in each rustx release, newest first. Taken from the repository's CHANGELOG.md, logs and history.",
+  alternates: { types: { "application/rss+xml": [{ url: "/changelog/feed.xml", title: "rustx changelog" }] } },
 };
 
 /**
@@ -417,6 +419,13 @@ export default function ChangelogPage() {
                         </ul>
                       </div>
                     ))}
+                    <Comments
+                      term={`release/v${release.version}`}
+                      collapsible={`Discuss v${release.version}`}
+                      defaultOpen={index === 0}
+                      headingLevel={3}
+                      className="bg-background/60"
+                    />
                   </div>
                 </MagicCard>
                 {index === 0 ? (
