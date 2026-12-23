@@ -73,11 +73,11 @@ fn source_of(src: &str) -> Result<Source, String> {
         return Ok(Source::Uri(src.to_string()));
     }
     if let Some(rest) = src
-        .split(rustx_webview::files::PATH)
+        .split(rustx_runtime::files::PATH)
         .nth(1)
-        .filter(|_| src.contains(rustx_webview::files::PATH))
+        .filter(|_| src.contains(rustx_runtime::files::PATH))
     {
-        let path = rustx_webview::files::granted_path(rest)
+        let path = rustx_runtime::files::granted_path(rest)
             .ok_or("NotAllowedError: that file was not granted to the page")?;
         return gst::glib::filename_to_uri(&path, None)
             .map(|u| Source::Uri(u.to_string()))
@@ -87,7 +87,7 @@ fn source_of(src: &str) -> Result<Source, String> {
         let path = gst::glib::filename_from_uri(src)
             .map_err(|e| e.to_string())?
             .0;
-        if !rustx_webview::files::is_granted(&path) {
+        if !rustx_runtime::files::is_granted(&path) {
             return Err("NotAllowedError: that file was not granted to the page".into());
         }
         return Ok(Source::Uri(src.to_string()));
@@ -99,7 +99,7 @@ fn source_of(src: &str) -> Result<Source, String> {
         .unwrap_or(src)
         .trim_start_matches("app");
     let root = crate::js::with_doc_pub(|doc| doc.root.clone()).ok_or("the document is gone")?;
-    let served = rustx_webview::assets::serve(&root, path);
+    let served = rustx_runtime::assets::serve(&root, path);
     if served.status != 200 {
         return Err(format!(
             "NotFoundError: {src} is not one of the application's files"
@@ -155,7 +155,7 @@ fn open(id: u64, src: &str) -> Result<(), String> {
                 height: h,
                 rgba,
             });
-            rustx_webview::host::wake();
+            rustx_runtime::host::wake();
         }
     };
     let take_preroll = take.clone();

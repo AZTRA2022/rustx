@@ -1,4 +1,4 @@
-# rustx-webview
+# rustx-runtime
 
 **The rustx runtime every engine shares: the remote DOM, the frame loop,
 the router and the tasks.** The window itself is drawn by `rustx-native`

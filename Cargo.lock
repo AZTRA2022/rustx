@@ -3865,8 +3865,8 @@ dependencies = [
  "rustx-macro",
  "rustx-native",
  "rustx-os",
+ "rustx-runtime",
  "rustx-view",
- "rustx-webview",
  "syn 2.0.119",
  "tokio",
 ]
@@ -4034,8 +4034,8 @@ dependencies = [
  "rustx-blitz-paint",
  "rustx-blitz-shell",
  "rustx-os",
+ "rustx-runtime",
  "rustx-softbuffer",
- "rustx-webview",
  "serde_json",
  "stylo",
  "stylo_static_prefs",
@@ -4057,6 +4057,16 @@ dependencies = [
  "x11rb 0.13.2",
  "zbus",
  "zune-jpeg",
+]
+
+[[package]]
+name = "rustx-runtime"
+version = "0.6.1"
+dependencies = [
+ "rustx-dom",
+ "rustx-os",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -4143,24 +4153,14 @@ dependencies = [
  "rustx-anyrender-vello",
  "rustx-anyrender-vello-cpu",
  "rustx-os",
+ "rustx-runtime",
  "rustx-taffy",
  "rustx-ui",
- "rustx-webview",
  "serde_json",
  "softbuffer",
  "winit",
  "zune-core",
  "zune-jpeg",
-]
-
-[[package]]
-name = "rustx-webview"
-version = "0.6.1"
-dependencies = [
- "rustx-dom",
- "rustx-os",
- "serde_json",
- "tokio",
 ]
 
 [[package]]

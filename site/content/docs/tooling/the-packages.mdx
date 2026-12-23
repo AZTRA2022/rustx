@@ -7,7 +7,7 @@ description: "The crates of the workspace, the one an application names, and the
 |---|---|
 | [`rustx-app`](https://crates.io/crates/rustx-app) | the facade: `App`, `Config`, `#[rustx::main]` — written `rustx::`. Its features choose the engine |
 | `rustx-native` | the engine: Blitz (Stylo, Taffy, Parley), Vello on the CPU, winit, QuickJS-NG and the JavaScript DOM, headless runs |
-| [`rustx-webview`](https://crates.io/crates/rustx-webview) | the runtime the engines share (render, diff, router, state, tasks, the frame loop). The name is historical: the system web view host it held was removed in 0.7 |
+| [`rustx-runtime`](https://crates.io/crates/rustx-runtime) | the runtime the engines share (render, diff, router, state, tasks, the frame loop). Named `rustx-webview` up to 0.6, when it also held the system web view host, removed in 0.7. |
 | [`rustx-os`](https://crates.io/crates/rustx-os) | the clipboard, the dialogs, the system tray and the rest of [the system](/docs/the-system), one folder per operating system |
 | [`rustx-dom`](https://crates.io/crates/rustx-dom) | the tree, the state, the diff, the routes |
 | [`rustx-compiler`](https://crates.io/crates/rustx-compiler) | `.rsx` → `.rs`, the position map, the JavaScript bundle and the Tailwind build |
@@ -26,5 +26,5 @@ check crates.io before you depend on a released `rustx-app` with its default
 features.
 
 An application that goes beyond the facade can call `rustx_engine` (the
-facade's name for `rustx-webview`) directly: nothing is hidden, and every line
+facade's name for `rustx-runtime`) directly: nothing is hidden, and every line
 that the attribute adds is code that could have been written by hand.

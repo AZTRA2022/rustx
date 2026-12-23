@@ -194,7 +194,7 @@ jobs:
 
       # The runtime every engine shares: plain Rust, no window.
       - name: The runtime, its tests
-        run: cargo test -p rustx-webview
+        run: cargo test -p rustx-runtime
 
       # Retried once: a macOS runner sometimes cannot fork the next test binary
       # ("Resource temporarily unavailable") after the device tests.

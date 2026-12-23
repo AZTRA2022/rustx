@@ -145,7 +145,7 @@ by hand from three Win32 calls, with no `build.rs` and no dependency.
 | `rustx-app` | what an application depends on |
 | `rustx-dom` | the element tree, state, routes |
 | `rustx-compiler` | `.rsx` → Rust, and the JavaScript bundle |
-| `rustx-webview` | the runtime every engine shares |
+| `rustx-runtime` | the runtime every engine shares |
 | `rustx-native` | the native engine that draws the window |
 | `rustx-macro` | `#[rustx::main]` |
 | `rustx-os` | the clipboard, dialogs, the tray, devices |

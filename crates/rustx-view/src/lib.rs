@@ -32,7 +32,7 @@ use std::time::{Duration, Instant};
 use anyrender::ImageRenderer;
 use anyrender_vello_cpu::VelloCpuImageRenderer;
 use kurbo::Vec2;
-use rustx_webview::host::{Config, Hooks, HostError};
+use rustx_runtime::host::{Config, Hooks, HostError};
 use serde_json::{Value as Json, json};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
@@ -56,7 +56,7 @@ pub(crate) const UA: &str = "body{margin:8px} html{color:var(--rx-fg,#000)}
 
 /// Make `App::run` start this engine.
 pub fn install() {
-    rustx_webview::engine::set_runner(run);
+    rustx_runtime::engine::set_runner(run);
 }
 
 /// A style sheet every page of the window gets.
@@ -119,7 +119,7 @@ pub fn page_sheets(html: &str, root: &std::path::Path) -> Vec<String> {
 
 /// A view with rustx's base sheet, the user-agent rules and `sheets`.
 pub fn sheet_with(sheets: &[String]) -> css::Sheet {
-    let mut sheet = css::Sheet::parse(&rustx_webview::base::css_with(false));
+    let mut sheet = css::Sheet::parse(&rustx_runtime::base::css_with(false));
     sheet.add(UA);
     for s in sheets {
         sheet.add(s);
@@ -276,9 +276,9 @@ impl Engine {
 
     /// One rustx frame: the runtime runs, its commands are applied.
     fn frame(&mut self) {
-        rustx_webview::engine::frame_begun();
+        rustx_runtime::engine::frame_begun();
         (self.tick)();
-        let mut ops = rustx_webview::engine::take_ops();
+        let mut ops = rustx_runtime::engine::take_ops();
         // A value written back for a field, older than what was typed since.
         ops.retain(|op| {
             if op.get(0).and_then(Json::as_str) == Some("sp")
@@ -295,7 +295,7 @@ impl Engine {
         });
         if self.tree.apply(&ops) > 0 {
             if let Some(t) = self.tree.title.take() {
-                rustx_webview::window::set_title(&t);
+                rustx_runtime::window::set_title(&t);
             }
             if std::mem::take(&mut self.tree.styles_changed) {
                 self.load_sheets();
@@ -428,8 +428,8 @@ impl Engine {
                 if matches!(name, "input" | "change") {
                     self.typed.insert(runtime, self.seq);
                 }
-                if let Ok(value) = rustx_webview::protocol::json_to_value(&record, 0) {
-                    rustx_webview::engine::event(runtime, name, &value, self.seq);
+                if let Ok(value) = rustx_runtime::protocol::json_to_value(&record, 0) {
+                    rustx_runtime::engine::event(runtime, name, &value, self.seq);
                 }
                 any = true;
             }
@@ -443,8 +443,8 @@ impl Engine {
         let runtime = self.tree.get(node).runtime;
         if runtime != 0 && self.tree.listening.contains(&(runtime, name.to_string())) {
             let record = self.record(name, node, &json!({}));
-            if let Ok(value) = rustx_webview::protocol::json_to_value(&record, 0) {
-                rustx_webview::engine::event(runtime, name, &value, 0);
+            if let Ok(value) = rustx_runtime::protocol::json_to_value(&record, 0) {
+                rustx_runtime::engine::event(runtime, name, &value, 0);
             }
         }
     }
@@ -1487,7 +1487,7 @@ impl Engine {
         } else if href.contains("://") || href.starts_with("mailto:") || href.starts_with("tel:") {
             let _ = rustx_os::shell::open_url(&href);
         } else if !href.is_empty() && !href.starts_with("javascript:") {
-            rustx_webview::router::navigate(href);
+            rustx_runtime::router::navigate(href);
         }
     }
 
@@ -1748,7 +1748,7 @@ impl ApplicationHandler for Engine {
         self.view.dark = window.theme() == Some(winit::window::Theme::Dark);
         self.window = Some(window);
         if let Some(ids) = self.ids.take() {
-            rustx_webview::engine::ready(ids);
+            rustx_runtime::engine::ready(ids);
         }
         self.frame();
         self.redraw();
@@ -1762,8 +1762,8 @@ impl ApplicationHandler for Engine {
     ) {
         match event {
             WindowEvent::CloseRequested => {
-                if rustx_webview::engine::close_requested() {
-                    rustx_webview::engine::shut_down();
+                if rustx_runtime::engine::close_requested() {
+                    rustx_runtime::engine::shut_down();
                     event_loop.exit();
                 }
             }
@@ -1853,7 +1853,7 @@ impl ApplicationHandler for Engine {
         if let Some(w) = &self.window
             && window::drain(w.as_ref())
         {
-            rustx_webview::engine::shut_down();
+            rustx_runtime::engine::shut_down();
             event_loop.exit();
             return;
         }
@@ -1891,12 +1891,12 @@ fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
     let event_loop = EventLoop::new().map_err(|e| HostError(format!("no event loop: {e}")))?;
     event_loop.set_control_flow(ControlFlow::Wait);
     let proxy = event_loop.create_proxy();
-    rustx_webview::engine::set_waker(move || proxy.wake_up());
+    rustx_runtime::engine::set_waker(move || proxy.wake_up());
     // The floor under work nothing announces (timers, tasks), as the other engines have.
     std::thread::spawn(|| {
         loop {
             std::thread::sleep(Duration::from_millis(16));
-            rustx_webview::host::wake();
+            rustx_runtime::host::wake();
         }
     });
     let engine = Engine::new(config, hooks, ids);

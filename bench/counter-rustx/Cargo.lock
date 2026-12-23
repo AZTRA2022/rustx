@@ -2404,7 +2404,7 @@ dependencies = [
  "rustx-macro",
  "rustx-native",
  "rustx-os",
- "rustx-webview",
+ "rustx-runtime",
  "tokio",
 ]
 
@@ -2540,7 +2540,7 @@ dependencies = [
  "rustx-blitz-paint",
  "rustx-blitz-shell",
  "rustx-os",
- "rustx-webview",
+ "rustx-runtime",
  "serde_json",
  "softbuffer",
  "stylo",
@@ -2593,7 +2593,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "rustx-webview"
+name = "rustx-runtime"
 version = "0.6.1"
 dependencies = [
  "rustx-dom",

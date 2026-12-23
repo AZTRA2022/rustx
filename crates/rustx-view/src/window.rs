@@ -4,7 +4,7 @@
 use std::sync::Mutex;
 
 use rustx_os::window::{Dressing, Order, Spread, Switchable};
-use rustx_webview::window::WindowOp;
+use rustx_runtime::window::WindowOp;
 use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::monitor::Fullscreen;
 use winit::window::{Window, WindowLevel};
@@ -13,9 +13,9 @@ use winit::window::{Window, WindowLevel};
 static QUEUE: Mutex<Vec<WindowOp>> = Mutex::new(Vec::new());
 
 pub(crate) fn install() {
-    rustx_webview::engine::set_window_handler(|op| {
+    rustx_runtime::engine::set_window_handler(|op| {
         QUEUE.lock().unwrap_or_else(|p| p.into_inner()).push(op);
-        rustx_webview::host::wake();
+        rustx_runtime::host::wake();
     });
 }
 

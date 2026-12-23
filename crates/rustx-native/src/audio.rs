@@ -173,7 +173,7 @@ static EVENTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 fn event(text: String) {
     EVENTS.lock().unwrap_or_else(|p| p.into_inner()).push(text);
-    rustx_webview::host::wake();
+    rustx_runtime::host::wake();
 }
 
 /// `f` on the table, its panic (the crate's way of throwing) turned into

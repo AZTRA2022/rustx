@@ -87,7 +87,7 @@ of four lines, a page, and the `package.json`, `tsconfig.json` and
 | **`rustx-app`** | **this one — what an application depends on** |
 | `rustx-dom` | the element tree, state, routes |
 | `rustx-compiler` | `.rsx` → Rust, and the JavaScript bundle |
-| `rustx-webview` | the runtime every engine shares: the frame loop, the router |
+| `rustx-runtime` | the runtime every engine shares: the frame loop, the router |
 | `rustx-native` | the native engine: Blitz, Stylo, Vello; QuickJS for React with `js` |
 | `rustx-macro` | `#[rustx::main]` |
 | `rustx-os` | the clipboard, dialogs, the tray, devices |

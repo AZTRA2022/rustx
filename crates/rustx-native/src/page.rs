@@ -43,7 +43,7 @@ pub fn load(root: &Path, entry: &str, document: Option<&str>) -> (String, Vec<St
         &html,
         &format!(
             "<style>{}</style>",
-            rustx_webview::base::css_with(std::env::var_os("RUSTX_INTER").is_some())
+            rustx_runtime::base::css_with(std::env::var_os("RUSTX_INTER").is_some())
         ),
     );
     (html, scripts)

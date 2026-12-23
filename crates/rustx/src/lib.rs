@@ -37,7 +37,7 @@ pub use rustx_macros::{ToValue, main};
 pub use rustx_dom;
 // Named `rustx_engine` still: the compiler's generated code writes that path.
 #[doc(hidden)]
-pub use rustx_webview as rustx_engine;
+pub use rustx_runtime as rustx_engine;
 
 /// The rest of the runtime, for an application that wants more than
 /// time: `rustx::tokio::sync`, `rustx::tokio::select!`.

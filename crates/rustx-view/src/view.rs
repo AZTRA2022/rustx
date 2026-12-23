@@ -447,7 +447,7 @@ fn collapse(runs: &mut Vec<Run>) {
 
 impl View {
     pub fn new() -> Self {
-        let mut sheet = Sheet::parse(&rustx_webview::base::css_with(false));
+        let mut sheet = Sheet::parse(&rustx_runtime::base::css_with(false));
         sheet.add(UA);
         Self {
             fonts: FontContext::new(),

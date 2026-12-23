@@ -1,7 +1,7 @@
 //! What the page says to the host, and the values it carries.
 
 use rustx_dom::Value;
-use rustx_webview::protocol::{
+use rustx_runtime::protocol::{
     FromPage, WireError, decode, encode_reply, json_to_value, value_to_json,
 };
 use serde_json::{Value as Json, json};

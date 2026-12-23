@@ -33,7 +33,7 @@ use std::convert::Infallible;
 use std::time::{Duration, Instant};
 
 use kurbo::Vec2;
-use rustx_webview::host::{Config, Hooks, HostError};
+use rustx_runtime::host::{Config, Hooks, HostError};
 use winit::event::MouseButton;
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 
@@ -113,7 +113,7 @@ impl Session {
     ) -> Session {
         let mut engine = Engine::new(config, hooks, ids);
         if let Some(ids) = engine.ids.take() {
-            rustx_webview::engine::ready(ids);
+            rustx_runtime::engine::ready(ids);
         }
         let mut s = Session { engine, size };
         s.frames(3);
@@ -358,7 +358,7 @@ impl Session {
         match verb {
             "click" => self.click(rest),
             "go" => {
-                rustx_webview::router::navigate(rest);
+                rustx_runtime::router::navigate(rest);
                 self.frames(3);
                 Ok(())
             }
@@ -562,7 +562,7 @@ pub(crate) fn run(config: Config, hooks: Hooks, ids: Vec<String>) -> Result<Infa
     match session.run_script(&script) {
         Ok(()) => {
             eprintln!("rustx-view headless: ok");
-            rustx_webview::engine::shut_down();
+            rustx_runtime::engine::shut_down();
             std::process::exit(0)
         }
         Err(why) => {

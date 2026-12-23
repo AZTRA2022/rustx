@@ -359,7 +359,7 @@ impl NativeDoc {
                 serde_json::json!({ "name": e.name, "elapsed": e.elapsed }),
             ));
         }
-        rustx_webview::host::wake();
+        rustx_runtime::host::wake();
     }
 
     /// An event for the page's JavaScript, as the window would give it.

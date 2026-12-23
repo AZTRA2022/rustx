@@ -66,7 +66,7 @@ fn run(script: &str) -> String {
 
 #[test]
 fn a_video_loads_plays_seeks_and_ends() {
-    let url = rustx_webview::files::url(clip());
+    let url = rustx_runtime::files::url(clip());
     let got = run(&format!(
         "const v = document.createElement('video'); container.appendChild(v); const seen = []; for (const t of ['loadstart', 'loadedmetadata', 'canplay', 'play', 'playing', 'seeked', 'ended']) v.addEventListener(t, () => seen.push(t)); \
          const once = (t) => new Promise((r) => v.addEventListener(t, r, {{ once: true }})); \

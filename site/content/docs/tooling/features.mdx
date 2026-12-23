@@ -99,10 +99,10 @@ Blitz itself is compiled with `svg`, `woff`, `system-fonts`, `scrollbars` and
 `autofocus`, and without its ICU data, its file input and its custom widgets.
 Those are fixed in `rustx-native`'s manifest: there is no switch for them.
 
-## `rustx-webview`
+## `rustx-runtime`
 
 No feature left. The crate is the runtime the engines share (render, diff,
-router, state, tasks); its name is historical, from when it also held the
+router, state, tasks). Up to 0.6 it was `rustx-webview` and also held the
 system web view host (wry, tao), removed in 0.7.
 
 ## The other crates

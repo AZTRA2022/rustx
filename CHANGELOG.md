@@ -4,6 +4,7 @@
 
 ### Changed
 
+- **`rustx-webview` is renamed `rustx-runtime`**: the crate the engines share no longer holds a web view. `rustx::` is unchanged; a direct dependency renames it (see upgrading).
 - **Scrolling by copy on the processor**: a pure scroll over a backdrop of one colour moves the last frame's pixels and paints only the strip that appears (900×700 list, 40 px: 2.21 to 0.63 ms). `RUSTX_SCROLL_COPY=0` turns it off.
 - **An animation no longer lays out or constructs the page**: a spinner over 1,500 cards resolves in 0.45 ms a frame instead of 4.07 ms.
 - **A theme switch no longer lays the page out**: a style change that only touches colours, border radii or shadows is repainted, not relaid out. Layout over 9,000 elements: 6.6 ms to 7 us.

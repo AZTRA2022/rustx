@@ -234,7 +234,7 @@ Eight crates, all published at `0.6.1`.
 | `rustx-lsp` | what an editor asks about an `.rsx` |
 | `rustx-compiler` | `.rsx` → `.rs`, and the position map |
 | `rustx-dom` | the tree, the state, the diff, the routes |
-| `rustx-webview` | the runtime every engine shares: the frame loop, the router, the tasks |
+| `rustx-runtime` | the runtime every engine shares: the frame loop, the router, the tasks |
 | `rustx-native` | the native engine: Blitz, Stylo, Vello, and QuickJS with `js` |
 | `rustx-os` | the clipboard, the dialogs, the tray, the rest of the system |
 | `rustx-macro` | `#[rustx::main]`, `#[derive(ToValue)]` |

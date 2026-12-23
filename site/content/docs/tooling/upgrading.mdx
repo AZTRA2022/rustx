@@ -98,6 +98,21 @@ tao: WebView2, WKWebView, WebKitGTK) and its feature are gone. To migrate:
 4. On Linux, build with `libfontconfig1-dev libxkbcommon-dev` instead of the
    WebKitGTK packages. The `.deb` that `rustx package` writes no longer
    depends on GTK or WebKitGTK.
+
+### `rustx-webview` is now `rustx-runtime`
+
+The crate the engines share kept the name of the engine it no longer
+holds. An application that only writes `rustx::` changes nothing. One that
+named the crate itself renames it:
+
+```toml
+# before
+rustx-webview = "0.6"
+# after
+rustx-runtime = "0.7"
+```
+
+and `rustx_webview::` becomes `rustx_runtime::` in the code.
 5. What only the web view did has no replacement yet: printing the page
    (`window::print()`), `localStorage`, `WebSocket`, `Worker`, page `fetch`
    to a server, `window::with` and the tao handle. Keep data with

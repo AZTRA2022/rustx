@@ -1,5 +1,5 @@
 //! `<img src="rustx-frame://name">`: the pixels a task published under that
-//! name (`rustx_webview::pictures`), painted as they are.
+//! name (`rustx_runtime::pictures`), painted as they are.
 //!
 //! The `src` never reaches Blitz (it would try to fetch and decode it): the
 //! element keeps the name in `data-rustx-frame` and is remembered here. At
@@ -14,7 +14,7 @@ use std::sync::Arc;
 use blitz_dom::Document as _;
 use blitz_dom::node::{ImageData, RasterImageData, SpecialElementData};
 use blitz_dom::{LocalName, NodeId, QualName, ns};
-use rustx_webview::pictures;
+use rustx_runtime::pictures;
 
 use crate::apply::NativeDoc;
 

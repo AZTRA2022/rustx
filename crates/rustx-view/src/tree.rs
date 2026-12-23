@@ -1,5 +1,5 @@
 //! The page as rustx's runtime writes it: the commands of
-//! `rustx_webview::dom` (`["el", id, tag]`, `["ap", parent, child]`…)
+//! `rustx_runtime::dom` (`["el", id, tag]`, `["ap", parent, child]`…)
 //! applied to an arena of nodes. No HTML parser, no DOM: elements, text,
 //! attributes and the events someone listens to.
 

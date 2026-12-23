@@ -13,7 +13,7 @@ The repository is a cargo workspace, and each part has a boundary that can be he
 | `rustx-macros`   | `#[rustx::main]` and `#[derive(ToValue)]`. Published as `rustx-macro`                        |
 | `rustx-compiler` | the `.rsx` read, rewritten and emitted as Rust; the route table; esbuild and Tailwind called |
 | `rustx-dom`      | `Element`, `Event`, `Value`, the state, the routes — what depends on no system               |
-| `rustx-webview`  | the runtime the engines share (the frames, the router, the tasks). The system web view host it held was removed in 0.7 |
+| `rustx-runtime`  | the runtime the engines share (the frames, the router, the tasks). Named `rustx-webview` up to 0.6, with the system web view host removed in 0.7 |
 | `rustx-native`   | the native engine, the default: Blitz, Vello, winit, QuickJS-NG and `js/dom.js`, headless runs |
 | `rustx-os`       | what speaks to the system: window, clipboard, dialogs, tray, shortcuts, devices              |
 | `rustx-cli`      | `rustx new`, `rustx dev`, `rustx build`, `rustx run`, `rustx package`                        |

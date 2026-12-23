@@ -1,5 +1,5 @@
 [package]
-name = "rustx-webview"
+name = "rustx-runtime"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

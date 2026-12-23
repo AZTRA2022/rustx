@@ -15,7 +15,7 @@ categories = ["gui", "web-programming"]
 rustx-dom.workspace = true
 # The runtime every engine shares. The facade names it `rustx_engine`, so an
 # application and the code the compiler writes need no change.
-rustx-webview.workspace = true
+rustx-runtime.workspace = true
 rustx-macros.workspace = true
 # Ce que le web ne sait pas faire : le presse-papiers, les dialogues, les
 # appareils. Un répertoire par système, à l'intérieur.

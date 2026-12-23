@@ -144,11 +144,11 @@ fn wake_in(ms: f64) {
     }
     std::thread::spawn(move || {
         std::thread::sleep(at.saturating_duration_since(Instant::now()));
-        rustx_webview::host::wake();
+        rustx_runtime::host::wake();
     });
 }
 
-/// Scripts for the page from any thread (`rustx_webview::host::script`):
+/// Scripts for the page from any thread (`rustx_runtime::host::script`):
 /// run at the next frame.
 static SCRIPTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -158,9 +158,9 @@ pub(crate) fn queue(code: String) {
 }
 
 pub(crate) fn install() {
-    rustx_webview::engine::set_script_handler(|code| {
+    rustx_runtime::engine::set_script_handler(|code| {
         SCRIPTS.lock().unwrap_or_else(|p| p.into_inner()).push(code);
-        rustx_webview::host::wake();
+        rustx_runtime::host::wake();
     });
     probe();
 }
@@ -223,7 +223,7 @@ impl Js {
             eval_stripped(&ctx, DOM_JS)?;
             // A second window carries its route in its URL, as in the
             // webview (`#/pause`): the page reads it from `location`.
-            if let Some(at) = rustx_webview::window::page_asked_for() {
+            if let Some(at) = rustx_runtime::window::page_asked_for() {
                 let at = serde_json::to_string(&format!("#{at}")).unwrap_or_default();
                 eval_stripped(
                     &ctx,
@@ -566,13 +566,13 @@ fn fetch_file<'js>(ctx: Ctx<'js>, url: String) -> rquickjs::Result<rquickjs::Obj
         } else {
             format!("/{path}")
         };
-        match path.strip_prefix(rustx_webview::files::PATH) {
+        match path.strip_prefix(rustx_runtime::files::PATH) {
             Some(rest) => {
-                let answer = rustx_webview::files::serve(rest, None, false);
+                let answer = rustx_runtime::files::serve(rest, None, false);
                 (answer.status, answer.mime.to_string(), answer.body)
             }
             None => {
-                let served = rustx_webview::assets::serve(&root, &path);
+                let served = rustx_runtime::assets::serve(&root, &path);
                 (served.status, served.mime.to_string(), served.body)
             }
         }
@@ -936,7 +936,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
         "callback",
         Function::new(ctx.clone(), |id: f64, args: String| -> String {
             let args = serde_json::from_str(&args).unwrap_or(Json::Null);
-            rustx_webview::engine::callback(id as u64, &args);
+            rustx_runtime::engine::callback(id as u64, &args);
             "null".into()
         })?,
     )?;
@@ -988,7 +988,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
                 .unwrap_or(&src)
                 .trim_start_matches("app")
                 .to_string();
-            let served = rustx_webview::assets::serve(&root, &path);
+            let served = rustx_runtime::assets::serve(&root, &path);
             (served.status == 200).then(|| String::from_utf8_lossy(&served.body).into_owned())
         })?,
     )?;
@@ -1361,7 +1361,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
         "native",
         Function::new(ctx.clone(), |name: String, args: String| -> String {
             let args = serde_json::from_str(&args).unwrap_or(Json::Null);
-            rustx_webview::engine::call_native(&name, &args).to_string()
+            rustx_runtime::engine::call_native(&name, &args).to_string()
         })?,
     )?;
     host.set(
@@ -1374,7 +1374,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     host.set(
         "ipc",
         Function::new(ctx.clone(), |message: String| {
-            rustx_webview::engine::page_message(&message)
+            rustx_runtime::engine::page_message(&message)
         })?,
     )?;
     #[cfg(feature = "webgl")]
@@ -1420,7 +1420,7 @@ fn probe() {
             queue(format!(
                 "try {{ console.warn('= ' + String((0, eval)({code}))) }} catch (e) {{ console.warn('= threw ' + e) }}"
             ));
-            rustx_webview::host::wake();
+            rustx_runtime::host::wake();
         }
     });
 }

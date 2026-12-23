@@ -1,12 +1,12 @@
 //! A rustx window drawn by rustx itself.
 //!
 //! The rustx runtime is unchanged: it renders, diffs and writes the page as
-//! the commands of `rustx_webview::dom` (`el`, `tx`, `by`, `st`, `sa`, `ra`,
+//! the commands of `rustx_runtime::dom` (`el`, `tx`, `by`, `st`, `sa`, `ra`,
 //! `sp`, `ap`, `ib`, `rm`, `on`, `fm`, `fu`). The webview host sends them to a
 //! JavaScript interpreter in another process; this engine applies them in
 //! process to a [`blitz_dom`] document (Stylo for CSS, Taffy for layout,
 //! Parley for text), painted by Vello on the CPU into the window through
-//! softbuffer. Events go back through `rustx_webview::engine::event`, with the
+//! softbuffer. Events go back through `rustx_runtime::engine::event`, with the
 //! same short record the interpreter builds, so a page cannot tell the
 //! difference.
 //!
@@ -55,9 +55,9 @@ pub use apply::NativeDoc;
 pub fn install() {
     if std::env::var_os("RUSTX_HEADLESS").is_some() {
         headless::sandbox();
-        rustx_webview::engine::set_runner(headless::run);
+        rustx_runtime::engine::set_runner(headless::run);
     } else {
-        rustx_webview::engine::set_runner(host::run);
+        rustx_runtime::engine::set_runner(host::run);
     }
 }
 

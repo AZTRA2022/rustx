@@ -11,7 +11,7 @@ use crate::render::LeanRenderer;
 use blitz_dom::DocumentConfig;
 use blitz_html::HtmlDocument;
 use blitz_shell::{BlitzApplication, BlitzShellProxy, WindowConfig};
-use rustx_webview::host::{Config, FLOOR, Hooks, HostError};
+use rustx_runtime::host::{Config, FLOOR, Hooks, HostError};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::WindowEvent;
@@ -20,7 +20,7 @@ use winit::window::{Window, WindowAttributes, WindowId, WindowLevel};
 
 use crate::apply::NativeDoc;
 
-/// A frame was asked for (`rustx_webview::host::wake`) and has not run.
+/// A frame was asked for (`rustx_runtime::host::wake`) and has not run.
 static WANTED: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
@@ -34,7 +34,7 @@ pub(crate) fn frame(doc: &mut NativeDoc) -> bool {
     frame_with(doc, &|| {
         ON_TICK.with(|t| match t.borrow().as_ref() {
             Some(tick) => tick(),
-            None => rustx_webview::frame::tick(),
+            None => rustx_runtime::frame::tick(),
         })
     })
 }
@@ -42,13 +42,13 @@ pub(crate) fn frame(doc: &mut NativeDoc) -> bool {
 /// The same with the application's per-frame hook given (headless runs).
 pub(crate) fn frame_with(doc: &mut NativeDoc, tick: &dyn Fn()) -> bool {
     let started = std::time::Instant::now();
-    rustx_webview::engine::frame_begun();
+    rustx_runtime::engine::frame_begun();
     // The pointer moves and wheel turns of the last frame, before the
     // runtime renders what they changed.
     crate::events::send(crate::events::take_bursts(doc));
     tick();
     let ticked = started.elapsed();
-    let ops = rustx_webview::engine::take_ops();
+    let ops = rustx_runtime::engine::take_ops();
     let count = ops.len();
     let mut changed = doc.apply(&ops) > 0;
     // Pictures a task published (`rustx::frame`): no command, a new image.
@@ -69,7 +69,7 @@ pub(crate) fn frame_with(doc: &mut NativeDoc, tick: &dyn Fn()) -> bool {
         );
     }
     if changed && let Some(title) = doc.new_title().filter(|t| !t.is_empty()) {
-        rustx_webview::window::set_title(&title);
+        rustx_runtime::window::set_title(&title);
     }
     changed
 }
@@ -104,7 +104,7 @@ const STATE_FILE: &str = "window-state.json";
 /// How the window opens: the facade's `Config` (`min_size`, `centered`,
 /// `position`, `remember_window`...), said before the loop starts.
 struct Placement {
-    plan: rustx_webview::window::Plan,
+    plan: rustx_runtime::window::Plan,
     /// Logical pixels.
     size: (u32, u32),
     /// What the user left last time: x, y, width, height, maximized.
@@ -262,7 +262,7 @@ impl Shell {
             close |= crate::window::drain(view.window.as_ref());
         }
         if close {
-            rustx_webview::engine::shut_down();
+            rustx_runtime::engine::shut_down();
             std::process::exit(0);
         }
         for view in self.app.windows.values_mut() {
@@ -290,7 +290,7 @@ impl ApplicationHandler for Shell {
         if let Some(ids) = self.ready.take() {
             // What the interpreter's `ready` says: mount, then draw at once.
             crate::mark("window + renderer");
-            rustx_webview::engine::ready(ids);
+            rustx_runtime::engine::ready(ids);
             crate::mark("page mounted");
             WANTED.store(false, Ordering::Release);
             self.run_frame();
@@ -298,7 +298,7 @@ impl ApplicationHandler for Shell {
             // After the first paint has run (it is on its way), not before.
             std::thread::spawn(|| {
                 std::thread::sleep(Duration::from_secs(2));
-                rustx_webview::host::wake();
+                rustx_runtime::host::wake();
             });
             self.trim_after_paint = true;
         }
@@ -371,10 +371,10 @@ impl ApplicationHandler for Shell {
             remember_now(&self.title, view.window.as_ref());
         }
         if close {
-            if !rustx_webview::engine::close_requested() {
+            if !rustx_runtime::engine::close_requested() {
                 return;
             }
-            rustx_webview::engine::shut_down();
+            rustx_runtime::engine::shut_down();
         }
         self.app.window_event(event_loop, window_id, event);
         // What handlers wrote is applied once the events waiting now are
@@ -498,7 +498,7 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
     crate::mark("event loop (X11)");
     let (proxy, receiver) = BlitzShellProxy::new(event_loop.create_proxy());
     let waker = proxy.clone();
-    rustx_webview::engine::set_waker(move || {
+    rustx_runtime::engine::set_waker(move || {
         WANTED.store(true, Ordering::Release);
         waker.wake_up();
     });
@@ -507,12 +507,12 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
     std::thread::spawn(|| {
         loop {
             std::thread::sleep(FLOOR.max(Duration::from_millis(16)));
-            rustx_webview::host::wake();
+            rustx_runtime::host::wake();
         }
     });
 
     let mut app = BlitzApplication::new(proxy, receiver);
-    let plan = rustx_webview::window::planned();
+    let plan = rustx_runtime::window::planned();
     #[cfg(feature = "js")]
     crate::js::set_app(&config.title);
     let saved = if plan.remember {

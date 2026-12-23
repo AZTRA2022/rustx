@@ -42,7 +42,7 @@ use blitz_traits::events::{
 };
 use blitz_traits::shell::Viewport;
 use keyboard_types::{Code, Key, Location, Modifiers, NamedKey};
-use rustx_webview::host::{Config, Hooks, HostError};
+use rustx_runtime::host::{Config, Hooks, HostError};
 
 use crate::apply::NativeDoc;
 
@@ -104,9 +104,9 @@ impl Session {
         crate::window::install();
         #[cfg(feature = "js")]
         crate::js::install();
-        rustx_webview::engine::set_waker(|| {});
+        rustx_runtime::engine::set_waker(|| {});
         let ids = doc.element_ids();
-        rustx_webview::engine::ready(ids);
+        rustx_runtime::engine::ready(ids);
         let mut session = Session {
             doc,
             on_tick: hooks.on_tick,
@@ -624,7 +624,7 @@ impl Session {
                 Ok(())
             }
             "go" => {
-                rustx_webview::router::navigate(rest);
+                rustx_runtime::router::navigate(rest);
                 self.frames(3);
                 Ok(())
             }
@@ -861,7 +861,7 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
     match session.run_script(&script) {
         Ok(()) => {
             eprintln!("rustx-native headless: ok");
-            rustx_webview::engine::shut_down();
+            rustx_runtime::engine::shut_down();
             std::process::exit(0)
         }
         Err(why) => {

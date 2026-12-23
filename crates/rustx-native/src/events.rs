@@ -295,7 +295,7 @@ pub(crate) fn handle(doc: &mut NativeDoc, event: UiEvent) {
         EventDriver::new(&mut *inner, collect).handle_ui_event(event);
     }
     if !dropped.is_empty() {
-        rustx_webview::dropped::landed(dropped);
+        rustx_runtime::dropped::landed(dropped);
     }
     deliver(doc);
 }
@@ -309,7 +309,7 @@ pub(crate) fn deliver(doc: &mut NativeDoc) {
     if doc.js_fired.iter().all(|(_, kind, _)| is_move(kind)) {
         coalesce_moves(&mut doc.js_fired);
         if !doc.js_fired.is_empty() {
-            rustx_webview::host::wake();
+            rustx_runtime::host::wake();
         }
     } else {
         coalesce_moves(&mut doc.js_fired);
@@ -356,7 +356,7 @@ pub(crate) fn route(doc: &mut NativeDoc, fired: Vec<Fired>) -> Vec<Fired> {
             } else {
                 doc.bursts.push(f);
             }
-            rustx_webview::host::wake();
+            rustx_runtime::host::wake();
             continue;
         }
         now.append(&mut doc.bursts);
@@ -373,10 +373,10 @@ pub(crate) fn take_bursts(doc: &mut NativeDoc) -> Vec<Fired> {
 /// Hand events to the runtime: their handlers run now, on this thread.
 pub(crate) fn send(fired: Vec<Fired>) {
     for f in fired {
-        let Ok(value) = rustx_webview::protocol::json_to_value(&f.record, 0) else {
+        let Ok(value) = rustx_runtime::protocol::json_to_value(&f.record, 0) else {
             continue;
         };
-        rustx_webview::engine::event(f.node, &f.name, &value, f.seq);
+        rustx_runtime::engine::event(f.node, &f.name, &value, f.seq);
     }
 }
 
@@ -478,7 +478,7 @@ mod tests {
         assert_eq!(f.record["id"], "go");
         assert_eq!(f.record["current_id"], "app");
         assert_eq!(f.record["shift"], true);
-        assert!(rustx_webview::protocol::json_to_value(&f.record, 0).is_ok());
+        assert!(rustx_runtime::protocol::json_to_value(&f.record, 0).is_ok());
     }
 
     #[test]

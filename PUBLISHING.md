@@ -15,9 +15,9 @@ in `[workspace.dependencies]` — so a crate cannot be published before the sibl
     2. rustx-compiler    nothing internal
     3. rustx-os          nothing internal
     4. rustx-macro       rustx-compiler
-    5. rustx-webview     rustx-dom, rustx-os
-    6. rustx-native      rustx-webview, rustx-os
-    7. rustx-app         rustx-dom, rustx-webview, rustx-native, rustx-macro, rustx-os, rustx-compiler
+    5. rustx-runtime     rustx-dom, rustx-os
+    6. rustx-native      rustx-runtime, rustx-os
+    7. rustx-app         rustx-dom, rustx-runtime, rustx-native, rustx-macro, rustx-os, rustx-compiler
     8. rustx-cli         rustx-compiler, rustx-dom
     9. rustx-lsp         rustx-compiler
 

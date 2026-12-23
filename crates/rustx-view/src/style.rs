@@ -280,7 +280,7 @@ impl Computed {
     }
 }
 
-/// The theme's variables (`base.rs` of rustx-webview), read before the page's sheets.
+/// The theme's variables (`base.rs` of rustx-runtime), read before the page's sheets.
 pub const THEME: &str = ":root{--rx-bg:#fff;--rx-fg:#000;--rx-muted:#666;--rx-border:#eaeaea;--rx-accent:#0070f3;--rx-danger:#c62a2f}
 @media (prefers-color-scheme:dark){:root{--rx-bg:#000;--rx-fg:#fff;--rx-muted:#a1a1a1;--rx-border:#333;--rx-accent:#3291ff;--rx-danger:#ff6369}}
 :root[data-rx-theme=light]{--rx-bg:#fff;--rx-fg:#000;--rx-muted:#666;--rx-border:#eaeaea;--rx-accent:#0070f3;--rx-danger:#c62a2f}
