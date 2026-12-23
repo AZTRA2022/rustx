@@ -1525,7 +1525,11 @@ mod tests {
         let app = std::env::temp_dir().join(format!("rustx-npm-{}", std::process::id()));
         std::fs::create_dir_all(&app).unwrap();
         let npm = app.join("npm");
-        std::fs::write(&npm, "#!/bin/sh\n[ \"$1\" = install ] && mkdir node_modules\n").unwrap();
+        std::fs::write(
+            &npm,
+            "#!/bin/sh\n[ \"$1\" = install ] && mkdir node_modules\n",
+        )
+        .unwrap();
         std::fs::set_permissions(&npm, std::fs::Permissions::from_mode(0o755)).unwrap();
         install(&app, npm.to_str().unwrap()).unwrap();
         assert!(app.join("node_modules").is_dir());
