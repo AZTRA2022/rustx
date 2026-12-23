@@ -1,0 +1,133 @@
+---
+title: "Pictures, video and sound"
+description: "What to write for each kind of media: an image, a live camera, a video file, a sound, a drawing."
+---
+
+Each kind of media has one way in. Pick the row, then follow its link for
+the details.
+
+| to show | write | needs |
+|---|---|---|
+| an image from the application | `<img src="/images/photo.webp" />` | nothing |
+| an image the user chose or dropped | `<img src={rustx::files::url(&path)} />` | nothing |
+| a camera, live | `<img src={rustx::frame::url("cam")} />`, fed by `rustx::frame::publish` | the `camera` feature |
+| pixels your code makes (a capture, a render) | `rustx::frame::publish_rgba`, then the same `<img>` | nothing |
+| a video file | `<video src={rustx::files::url(&path)} autoplay loop />` | the `media` feature, GStreamer |
+| a sound file in the page | `<audio src="/sounds/ding.ogg" autoplay />` | the `media` feature, GStreamer |
+| a sound made in code | the page's Web Audio API (`AudioContext`) | the `audio` feature |
+| a drawing, 2D or 3D | `<canvas>`, Canvas 2D or WebGL from a page script | the `js` feature (and `webgl`) |
+
+All of these are the **native engine**'s. The experimental `view` engine
+shows `<img>` from `assets/` and nothing else in this table yet
+([engines](/docs/getting-started/engines)).
+
+## An image
+
+```rust title="app/page.rsx"
+fn Page() -> Element {
+    return <img src="/images/hero.webp" width="320" height="180" alt="Harbour at dawn" />;
+}
+```
+
+A path that starts with `/` is a file of `assets/`. PNG, JPEG, GIF, WebP and
+SVG are read; AVIF is not. Sizes and formats: [assets](/docs/getting-started/assets#images).
+
+A file the user picked ([file dialogs](/docs/the-system/file-dialogs),
+[dropped files](/docs/the-system/dropped-files)) is not under `assets/`.
+`rustx::files::url(&path)` grants the page that one file and gives the
+address to put in `src`. Do not point `src` at a path you did not check.
+
+## A live camera
+
+A camera gives a frame 30 or 60 times a second. Turning each frame into an
+image file (a `data:` URL) costs a decode, a restyle and a relayout every
+time, and caps the preview near 10 pictures a second. `rustx::frame` gives
+the window the camera's own pixels instead:
+
+```rust title="src/live.rs"
+use rustx::os::camera::{self, Request};
+
+pub const PREVIEW: &str = "camera";
+
+pub fn start() {
+    std::thread::spawn(|| {
+        let Ok(cam) = camera::open_default(Request::new(1280, 720).fps(60)) else { return };
+        while let Ok(frame) = cam.frame(std::time::Duration::from_secs(1)) {
+            let _ = rustx::frame::publish(PREVIEW, &frame);
+        }
+    });
+}
+```
+
+```rust title="app/page.rsx"
+fn Page() -> Element {
+    return <img src={rustx::frame::url(crate::live::PREVIEW)} alt="camera"
+        style={{ width: "640px", height: "360px", objectFit: "cover" }} />;
+}
+```
+
+`publish` wakes the window; the page is not rendered again, and an image of
+the same size is repainted alone. Measured: 60 pictures a second from a
+60 fps source. Choosing a camera (`camera::cameras()`, `camera::open(id, …)`),
+the microphone, permissions and per-platform notes:
+[camera and microphone](/docs/the-system/camera-and-microphone).
+
+The same `<img>` shows any pixels your code makes:
+`rustx::frame::publish_rgba(name, width, height, rgba)`. A screen capture
+goes this way too ([screens and capture](/docs/the-system/screens-and-capture)).
+
+## A video file
+
+```toml title="Cargo.toml"
+rustx = { package = "rustx-app", version = "0.7", features = ["media"] }
+```
+
+```rust title="app/page.rsx"
+let mut ended = 0;
+
+fn Player(path: std::path::PathBuf) -> Element {
+    return <div>
+        <video src={rustx::files::url(&path)} autoplay muted loop
+            onEnded={move |_| ended += 1}
+            style={{ width: "100%", objectFit: "contain" }}>
+        </video>
+        <small>played {ended} times</small>
+    </div>;
+}
+```
+
+- **Sources**: a file of `assets/`, a file granted with
+  `rustx::files::url`, or `http(s)://`, which GStreamer fetches itself.
+- **Formats** are what GStreamer has installed. On Debian,
+  `gstreamer1.0-plugins-base` and `-good` play WebM, Ogg, VP8/9, Opus,
+  Vorbis, FLAC and WAV; `gstreamer1.0-libav` adds H.264, AAC and MP3.
+  `rustx package` declares them for the `.deb`. A file nothing decodes
+  fires `onError`; the element's `error` carries GStreamer's words.
+- **Attributes**: `autoplay`, `loop`, `muted`, `preload`. CSS sizes the
+  picture and `object-fit` places it.
+- **Events in the `.rsx`**: `onEnded`, `onTimeUpdate`, `onError`.
+- **There is no built-in control bar.** `controls` is accepted and draws
+  nothing: draw your own buttons.
+- **Play, pause, seek, volume and rate** are calls on the element
+  (`video.play()`, `video.currentTime = 12`), so they are made by a page
+  script. The pattern `apps/video-editor` uses: the `.rsx` writes what it
+  wants in an attribute (`data-cmd="play"`, `data-cmd="seek:12.5"`), a
+  few lines of script in `assets/index.html` read it and call the element,
+  and report the position back through a Rust function the script can
+  call (`rustx::register_native`). See `apps/video-editor/assets/index.html`.
+
+## Sound
+
+- **A file to play in the page**: `<audio>`, as `<video>` above, with the
+  `media` feature.
+- **Sound made in code** (a tone, a mix, effects): the Web Audio API from
+  a page script, with the `audio` feature (on by default with `native`).
+- **The system's volume and outputs**: [sound](/docs/the-system/sound).
+- **Recording**: [the microphone](/docs/the-system/camera-and-microphone).
+  `getUserMedia` and `MediaRecorder` are not written: record in Rust.
+
+## A drawing
+
+`<canvas>` with Canvas 2D, and WebGL 2 with the `webgl` feature, from a
+page script. Three.js runs. What is and is not drawn:
+[what the native engine does](/docs/getting-started/engines#what-the-native-engine-does).

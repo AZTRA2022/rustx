@@ -36,7 +36,7 @@ fn Elsewhere() -> Element {
 flowchart TB
   subgraph App["The application (one process)"]
     S["let mut points (top of a file)<br/>store::shared(name)"]
-    T["store::<Settings>()<br/>one value per type"]
+    T["store::store::<Settings>()<br/>one value per type"]
   end
   subgraph Tree["The page tree"]
     A["Page: let mut open"] --> B["Card 1: its own cell"]
@@ -49,10 +49,15 @@ flowchart TB
 
 The **whole application's context** is the first kind: a `let mut` at
 the top of any page, shared by name across every page of the router,
-or `rustx::store::<T>()` for one value per type. It belongs to the
+or `rustx::store::store::<T>()` for one value per type. It belongs to the
 process: a second window of the same application, or a worker thread,
 does not share it — send it a message, or keep it in
 [`rustx::data`](/docs/the-system/app-data) to share through the disk.
+
+How to build an application's context with it (the signed-in user,
+the theme, data from a server kept for every screen), as React does with
+`useContext`, a store or TanStack Query:
+[data used everywhere](/docs/getting-started/global-state).
 
 Reading is just reading. Writing marks the screen for the next frame:
 ten thousand writes in the same frame draw **once**. The rate is set by

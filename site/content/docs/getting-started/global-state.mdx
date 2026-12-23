@@ -1,0 +1,148 @@
+---
+title: "Data used everywhere"
+description: "The application's context: what React does with useContext, a store or TanStack Query, done with a `let mut` or a store."
+---
+
+In React, a value many components need (the signed-in user, the theme, the
+settings, the data a server sent) is passed down through props, put in a
+`<Context.Provider>`, or kept in a store library. In rustx it is simpler:
+**a value declared outside every component is the application's**. Any
+component reads it, any handler writes it, and every component that showed
+it is drawn again. There is no provider to wrap, no hook to call, no prop to
+thread through components that do not use it.
+
+| in React | in rustx |
+|---|---|
+| `useState` in a component | `let mut x = …;` inside the component |
+| `createContext` + `<Provider>` + `useContext` | `let mut x = …;` **at the top of a file** |
+| a typed context, Zustand, Redux | `rustx::store::store::<T>()`: one value per type |
+| the same value read from non-UI code | `rustx::store::shared("x", …)`: the top-of-file `x`, by its name |
+| TanStack Query (server data, cached) | a top-of-file `Option<…>`, filled once by a `task` |
+| `useRef`, `useMemo` | `keep(…)` ([keep, effect, task](/docs/getting-started/keep-effect-task)) |
+
+## A `let mut` at the top of a file
+
+```rust title="app/page.rsx"
+let mut user: Option<String> = None;
+let mut dark = false;
+
+fn Page() -> Element {
+    return <main className={if dark { "dark" } else { "" }}>
+        {Header()}
+        <button onClick={move |_| dark = !dark}>theme</button>
+    </main>;
+}
+
+fn Header() -> Element {
+    // Not passed in: read where it is.
+    return <header>{user.clone().unwrap_or("guest".to_string())}</header>;
+}
+```
+
+- **Shared by name across the application.** A `let mut user` at the top
+  of another page of the router is the same `user`. A list and the screen
+  it opens see the same selection without passing it.
+- **It survives `rustx dev`**: a page edited and rebuilt keeps the user
+  signed in.
+- **A write draws once per frame**, however many writes there were, and
+  only the components that read the value are drawn again.
+- **It is not written during a render.** The write goes in a handler, an
+  `effect` or a `task`; the compiler says which line when one is missed.
+
+## A typed store: one value per type
+
+For a context with several fields and its own methods, give it a type. The
+first ask builds it with `Default`.
+
+```rust title="src/session.rs"
+#[derive(Default, Clone)]
+pub struct Session {
+    pub user: Option<String>,
+    pub dark: bool,
+}
+
+pub fn session() -> rustx::store::Store<Session> {
+    rustx::store::store::<Session>()
+}
+```
+
+```rust title="app/page.rsx"
+use crate::session::session;
+
+fn Toolbar() -> Element {
+    let now = session().get();          // reading enrols this component
+    return <button onClick={move |_| session().update(|s| s.dark = !s.dark)}>
+        {if now.dark { "light" } else { "dark" }}
+    </button>;
+}
+```
+
+- `get()` copies the value (`Clone`); `with(|s| …)` reads it in place.
+- `set(value)` replaces it; `update(|s| …)` changes it in place. Both mark
+  every component that read it.
+- `update` must not read the same store inside its closure: the value is
+  held while it runs.
+
+## The same value from Rust code outside the pages
+
+Code in `src/` (a function a page script calls, a menu handler, `main`) has
+no `let mut` to name. `rustx::store::shared(name, initial)` is the
+top-of-file `let mut` of that name:
+
+```rust title="src/main.rs"
+// Writes the `let mut played` that app/page.rsx declares.
+rustx::store::shared("played", || 0.0_f64).set(at);
+```
+
+The type must be the one the page declared: `0.0_f64` here and
+`let mut played: f64 = 0.0;` there.
+
+## Server data, loaded once and kept
+
+What TanStack Query does, caching a response so a second screen does not
+ask again, is a top-of-file value that starts empty:
+
+```rust title="app/repos/page.rsx"
+let mut repos: Option<Vec<String>> = None;
+
+fn Page() -> Element {
+    task(async move {
+        if repos.is_none() {
+            // Another screen loaded it already: no request.
+            repos = Some(api::names("rust".to_string()).await.unwrap_or_default());
+        }
+    });
+
+    return <section>
+        {match repos.clone() {
+            None => <p>loading…</p>,
+            Some(list) => <p>{list.len()} repositories</p>,
+        }}
+        <button onClick={move |_| repos = None}>forget</button>
+    </section>;
+}
+```
+
+- **Every screen that shows `repos` shares one request and one answer.**
+- **Invalidating** is writing `None`. The next screen that mounts asks
+  again; there is no automatic refetch, stale time or retry. Write them
+  in the `task` if you need them.
+- For a cache per argument, the value is a map:
+  `let mut repos: HashMap<String, Vec<String>> = HashMap::new();`.
+
+Errors, a three-state screen and typed answers:
+[network calls](/docs/async/network-calls).
+
+## What it is not
+
+- **Not a subtree's value.** There is no provider that gives one branch
+  of the tree another value. For two cards that each hold their own
+  value, the value is the cards' (`let mut` inside the component), or a
+  map keyed by the card's id.
+- **Not shared between threads by reference.** It lives on the thread that
+  draws. An `async` block reads it where it is and its writes are applied
+  at the next frame ([reading and writing state](/docs/async/reading-and-writing-state));
+  a plain thread posts its writes from a `task`.
+- **Not shared between processes or windows.** A second window of the
+  application has its own. To share through the disk, use
+  [`rustx::data`](/docs/the-system/app-data).
