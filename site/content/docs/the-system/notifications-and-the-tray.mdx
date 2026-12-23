@@ -21,6 +21,83 @@ toast requires an identifier registered in the Start menu, which a `rustx dev`
 does not have and should not need. The cost is that it looks like a system tray
 balloon and not a modern card; the benefit is that it works from the very first `cargo run`.
 
+On Linux, `show` runs `notify-send` (package `libnotify-bin`), which hands
+the message to the desktop's notification server; on macOS, `osascript`.
+
+## A notification with buttons
+
+`notify::ask` shows a notification with buttons and **waits** for the
+choice: `Ok(Some(id))` for the button pressed, `Ok(None)` when the user closed
+it or let it expire. It blocks, so it runs in a `task`, and its answer comes
+back into state like any other.
+
+```rust
+// app/page.rsx
+use rustx::notify;
+
+let mut answer: String = String::new();
+
+fn Page() -> Element {
+    return <section>
+        <button disabled={!notify::can_ask()} onClick={move |_| {
+            answer = "Waiting…".to_string();
+            task(async move {
+                let asked = notify::ask(
+                    notify::What::new("Export finished", "report.pdf is ready."),
+                    &[
+                        notify::Action::new("open", "Open"),
+                        notify::Action::new("folder", "Show in folder"),
+                    ],
+                );
+                answer = match asked {
+                    Ok(Some(id)) => format!("Chosen: {id}"),
+                    Ok(None) => "Dismissed".to_string(),
+                    Err(why) => why.to_string(),
+                };
+            });
+        }}>Notify</button>
+        <p>{answer.clone()}</p>
+    </section>;
+}
+```
+
+```sh
+cargo run
+```
+
+Click *Notify*: the desktop shows *Export finished* with **Open** and **Show
+in folder**; the page reads `Waiting…`, then `Chosen: open`, `Chosen: folder`
+or `Dismissed`.
+
+<Mermaid chart={`
+sequenceDiagram
+  actor U as User
+  participant P as Page (handler)
+  participant T as task thread
+  participant N as notify-send --wait --action=…
+  participant D as Desktop notification server
+  U->>P: click Notify
+  P->>T: task(async move { notify::ask(…) })
+  T->>N: start, and wait for it
+  N->>D: Notify with actions open, folder
+  D-->>U: the notification and its buttons
+  U->>D: clicks Open
+  D-->>N: ActionInvoked open
+  N-->>T: prints open, exits
+  T-->>P: answer = Chosen: open (next frame)
+`} caption="ask on Linux: the call waits in a task, never on the thread that draws." />
+
+| | buttons (`can_ask()`) | how |
+|---|---|---|
+| Linux | yes, with libnotify 0.8 or later | `notify-send --wait --action=id=label` |
+| Windows | no: `ask` returns an error | the tray balloon has no buttons |
+| macOS | no: `ask` returns an error | `osascript` notifications have none |
+
+Ask `notify::can_ask()` before offering it, and fall back to `show` plus a
+button in the window. `ask` with no action, or an action whose id is empty, is
+an error that says so. In a [headless run](/docs/tooling/headless) `show`
+prints `rustx headless: would notify` and shows nothing.
+
 ## An icon in the tray
 
 ```rust

@@ -90,7 +90,8 @@ the engine's JavaScript has none of them. Keep data with
 [`rustx::data`](/docs/the-system/app-data), and talk to the network from Rust.
 
 **A WebGL scene stays empty** — `getContext("webgl")` answers `null` in a
-build without the `webgl` feature; see [Cargo features](/docs/tooling/features).
+build without the `webgl` feature. Use the `native` feature (which has it), or
+add `webgl`; see [Cargo features](/docs/tooling/features).
 
 **Text drawn on a canvas does not appear** — `fillText` and `strokeText` do
 not draw in the engine yet. Draw the text in HTML over the canvas.

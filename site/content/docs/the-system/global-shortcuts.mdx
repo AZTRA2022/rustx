@@ -47,6 +47,29 @@ fn Capture() -> Element {
 }
 ```
 
+Put `Capture()` in `app/page.rsx` (or in `app/layout.rsx` to listen on every
+screen), `cargo run`, give another window the focus and press
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>: the count goes up.
+
+<Mermaid chart={`
+sequenceDiagram
+  actor U as User (another app focused)
+  participant S as System (RegisterHotKey / X11 grab / portal)
+  participant L as Shortcut (rustx-os)
+  participant T as task thread
+  participant P as Page state (shots)
+  T->>L: Shortcut::listen("Ctrl+Shift+R")
+  L->>S: register the combination
+  U->>S: Ctrl+Shift+R
+  S-->>L: hotkey event, counted
+  loop every 50 ms
+    T->>L: pressed()
+    L-->>T: 1 (and back to 0)
+  end
+  T->>P: alive.post(shots += 1)
+  Note over T,L: the component leaves: the thread ends, the Shortcut drops, the combination is released
+`} caption="Nothing calls you back: a task asks, and posts what it saw." />
+
 The thread ends with the component, the `Shortcut` is dropped with it,
 and the combination goes back to the system. Nothing is cleaned up by
 hand.

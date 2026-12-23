@@ -19,25 +19,71 @@ What **goes**: the title bar, its buttons, and the place where you grabbed the w
 
 ## A title bar of your own, in full
 
+Three files and one command. The window is frameless in `main.rs`, and the
+bar lives in `app/layout.rsx`, the one component that never leaves the
+screen.
+
 ```rust
-// app/layout.rsx — the only place that never goes away
+// src/main.rs
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use rustx::{App, Config};
+
+#[rustx::main]
+fn main() -> Result<(), rustx::Error> {
+    App::new(Config::new("My App").size(900, 640).frameless())?.run()
+}
+```
+
+```rust
+// app/layout.rsx: wraps every page, so the bar is drawn once.
 fn Layout(children: Element) -> Element {
-    return <div className="min-h-screen bg-background text-foreground">
-        <header className="flex items-center gap-2 border-b px-3 py-2">
-            <span className="font-semibold">My app</span>
-
-            // The handle: press it and the system moves the window.
-            <span className="h-6 flex-1" onMouseDown={|_| { rustx::window::drag(); }} />
-
-            <button onClick={|_| { rustx::window::minimize(); }}>–</button>
-            <button onClick={|_| { rustx::window::toggle_maximize(); }}>□</button>
-            <button onClick={|_| { rustx::window::shut(); }}>×</button>
+    return <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
+        <header style={{ display: "flex", alignItems: "center", gap: "8px", height: "36px", padding: "0 8px", borderBottom: "1px solid var(--rx-border)" }}>
+            <strong>My App</strong>
+            // The handle: an empty strip, so the buttons keep their clicks.
+            <div style={{ flex: "1", height: "36px" }} onMouseDown={|_| { rustx::window::drag(); }}></div>
+            <button aria-label="Minimize" onClick={|_| { rustx::window::minimize(); }}>{"\u{2013}"}</button>
+            <button aria-label="Maximize" onClick={|_| { rustx::window::toggle_maximize(); }}>{"\u{25A1}"}</button>
+            <button aria-label="Close" onClick={|_| { rustx::window::shut(); }}>{"\u{2715}"}</button>
         </header>
-
-        <main>{children}</main>
+        <main style={{ flex: "1", padding: "24px" }}>{children}</main>
     </div>;
 }
 ```
+
+```rust
+// app/page.rsx
+fn Page() -> Element {
+    return <h1>Hello</h1>;
+}
+```
+
+```sh
+rustx dev        # or: cargo run
+```
+
+The window opens with no system title bar: *My App* on the left, the three
+marks on the right. Pressing the empty part of the bar and moving the mouse
+moves the window; double-click does nothing (the toggle is the □ button).
+
+![A frameless window with its own bar: the title, an empty strip to drag, and the three marks](/images/docs/frameless-title-bar.png)
+
+<Mermaid chart={`
+sequenceDiagram
+  actor U as User
+  participant P as app/layout.rsx
+  participant H as rustx window host
+  participant S as System window manager
+  U->>P: mouse down on the empty strip
+  P->>H: rustx::window::drag()
+  H->>S: start a move (Windows: WM_NCLBUTTONDOWN on the caption, X11: follow the pointer until release)
+  U->>H: moves the mouse, releases
+  H-->>U: the window follows the pointer
+  U->>P: click on the □ button
+  P->>H: toggle_maximize()
+  H->>S: ask the current state, then maximize or restore
+`} caption="Who does what: the page only says where the handle is; the system moves the window." />
 
 Three things to know, and they are all learned in the same way — by
 doing it.
@@ -88,5 +134,8 @@ rustx::window::What::new("tool").titled("Tool").frameless()
 See [several windows](/docs/the-window/several-windows).
 
 <Callout title="Platforms">
-All of this is Windows today. On other platforms, each call refuses by naming the platform and the thing requested, rather than doing nothing silently.
+Written for Windows, for Linux under X11 (and XWayland), and for macOS (never
+run on a Mac). A Wayland session without XWayland, or a platform without the
+code, refuses by naming the platform and the thing requested, rather than
+doing nothing silently. See [platforms](/docs/the-system/platforms).
 </Callout>

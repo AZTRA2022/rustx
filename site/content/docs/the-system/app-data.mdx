@@ -70,7 +70,28 @@ and of the `rustx::data` folder: choose the title before the first release.
 ## A settings file
 
 The example uses `serde` and `serde_json`, which are ordinary dependencies of
-your own `Cargo.toml`.
+your own `Cargo.toml`, and a module of your own declared in `main.rs`.
+
+```toml
+# Cargo.toml
+[dependencies]
+rustx = { package = "rustx-app", version = "0.6" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+```
+
+```rust
+// src/main.rs
+mod settings;
+use settings::Settings;
+
+use rustx::{App, Config};
+
+#[rustx::main]
+fn main() -> Result<(), rustx::Error> {
+    App::new(Config::new("My App"))?.run()
+}
+```
 
 ```rust
 // src/settings.rs
@@ -131,6 +152,39 @@ fn Page() -> Element {
 }
 ```
 
+```sh
+cargo run                                   # click Switch, close the window
+cat ~/.local/share/"My App"/settings.json   # Linux; %APPDATA%\My App\ on Windows
+```
+
+```json
+{
+  "theme": "dark",
+  "font_size": 14
+}
+```
+
+Run it again: the page opens with *Theme: dark*.
+
+<Mermaid chart={`
+sequenceDiagram
+  participant P as app/settings/page.rsx
+  participant S as Settings (src/settings.rs)
+  participant D as rustx::data
+  participant F as ~/.local/share/My App/
+  Note over P: first start of the process
+  P->>S: Settings::load()
+  S->>D: read_text("settings.json")
+  D->>F: read
+  F-->>D: None the first time
+  S-->>P: Settings::default()
+  Note over P: the user clicks Switch
+  P->>P: settings = { theme: "dark", .. }
+  P->>S: effect(settings) runs: save()
+  S->>D: write_text("settings.json", json)
+  D->>F: write settings.json.rustx-PID, rename it over settings.json
+`} caption="Read once at start, written on each change, atomically." />
+
 A top-of-file `let mut` is read from its initializer once, at the first start of
 the process, so the file is read once. `effect` is the place to write in reaction to a
 change. See [keep, effect, task](/docs/getting-started/keep-effect-task).
@@ -151,9 +205,12 @@ keep an upgrade from losing it:
 
 ## Window position and size
 
-Nothing remembers them between launches. A window opens at the size in
-`Config::size`. Saving the size and reading it back at the next start is an
-application's job, with the file above. See [what's left](/docs/whats-left).
+`Config::remember_window()` writes `window-state.json` in this folder, but the
+engine does not apply it when the window opens yet (see
+[controlling the window](/docs/the-window/controlling-the-window)). Until it
+does, a window opens at the size in `Config::size`; saving the size and
+reading it back at the next start is the application's job, with the file
+above.
 
 ## `rustx dev` and your files
 

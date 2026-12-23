@@ -57,6 +57,9 @@ rustx = { package = "rustx-app", version = "0.6" }
 # the native engine and npm components (what `rustx new` writes)
 rustx = { package = "rustx-app", version = "0.6", features = ["js"] }
 
+# everything a page of npm components can ask for: js, WebGL, Web Audio
+rustx = { package = "rustx-app", version = "0.6", features = ["native"] }
+
 # painting on several cores
 rustx = { package = "rustx-app", version = "0.6", features = ["parallel-paint"] }
 
