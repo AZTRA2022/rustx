@@ -368,6 +368,22 @@ match rustx::update::from_github("owner/my-app")? {
 }
 ```
 
+<Mermaid chart={`
+sequenceDiagram
+  participant A as The app (0.1.0)
+  participant G as api.github.com
+  participant C as Cache folder
+  participant D as Beside the executable
+  A->>G: GET /repos/owner/name/releases/latest
+  G-->>A: tag v0.2.0, assets, digest sha256:…
+  A->>G: download my-app-0.2.0-linux.zip
+  G-->>C: archive (size, SHA-256 and zip CRC checked)
+  C->>D: unpack into .rustx-update (Unix modes kept)
+  D->>D: old files renamed *.rustx-old, new ones moved in
+  A->>D: restart: start the new binary, exit
+  Note over D: next start: clean() deletes *.rustx-old
+`} caption="An update from a GitHub release, as tested end to end against a real repository." />
+
 The release page is the whole mechanism: there is no update server, no
 signing key of ours and no manifest to host. `rustx package` makes a
 `.zip`, you attach it to a GitHub release, and the client:
@@ -400,6 +416,28 @@ unsaved work that only the application can answer.
 
 A pre-release counts as older than its own release: `1.2.0-rc1` does not
 replace `1.2.0`.
+
+### What has been tested, and what has not
+
+The whole cycle was run against a public test repository
+([AZTRA2022/rustx-update-test](https://github.com/AZTRA2022/rustx-update-test)):
+`v0.1.0` updated itself to `v0.2.0` and restarted on it; an archive with
+one byte changed (`v0.3.0`) was refused and nothing was installed; a cut
+network, a 404, a truncated download, an HTML page instead of JSON and a
+server that stops answering (60 s) each end in an error and leave the
+installed version as it was.
+
+Not handled yet:
+
+- the architecture is not read from the asset's name: an arm64 Linux
+  machine would take an x86_64 archive named `-linux`;
+- the version the installer recorded (`rustx-install.txt`) still names
+  the first version after an update;
+- Windows and macOS have not been run end to end.
+
+References: [GitHub REST API, releases](https://docs.github.com/en/rest/releases/releases#get-the-latest-release),
+[release assets and their digest](https://docs.github.com/en/rest/releases/assets),
+[ZIP format (APPNOTE)](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT).
 
 ## What the application writes on the user's machine
 

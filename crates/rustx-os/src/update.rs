@@ -506,7 +506,7 @@ fn release_in(text: &str) -> Option<Release> {
     let version = tag.trim_start_matches(['v', 'V']).to_string();
 
     let assets = after(text, "\"assets\"")?;
-    let mut archives: Vec<(String, String, u64)> = Vec::new();
+    let mut archives: Vec<(String, String, u64, Option<String>)> = Vec::new();
     let mut digests: Vec<(String, String)> = Vec::new();
     for piece in objects_in(assets) {
         let Some(name) = string_field(&piece, "name") else {
@@ -522,7 +522,11 @@ fn release_in(text: &str) -> Option<Release> {
             continue;
         }
         if lowered.ends_with(".zip") {
-            archives.push((name, url, size));
+            // GitHub hashes every asset it stores: `"digest": "sha256:…"`.
+            let digest = string_field(&piece, "digest")
+                .and_then(|d| d.strip_prefix("sha256:").map(str::to_ascii_lowercase))
+                .filter(|d| d.len() == 64 && d.bytes().all(|b| b.is_ascii_hexdigit()));
+            archives.push((name, url, size, digest));
         }
     }
     if archives.is_empty() {
@@ -538,7 +542,7 @@ fn release_in(text: &str) -> Option<Release> {
     };
     let chosen = archives
         .iter()
-        .find(|(name, _, _)| {
+        .find(|(name, ..)| {
             let lowered = name.to_ascii_lowercase();
             platform.iter().any(|word| lowered.contains(word))
         })
@@ -569,7 +573,7 @@ fn release_in(text: &str) -> Option<Release> {
         asset: chosen.0.clone(),
         url: chosen.1.clone(),
         size: chosen.2,
-        sha256: sha256_in(&notes, &chosen.0),
+        sha256: chosen.3.clone().or_else(|| sha256_in(&notes, &chosen.0)),
         digest_url,
     })
 }
@@ -754,6 +758,14 @@ mod tests {
             {"name":"mon-app.zip","size":5,"browser_download_url":"https://example.test/a.zip"}]}"#;
         let release = release_in(answer).expect("a release");
         assert_eq!(release.asset, "mon-app.zip");
+    }
+
+    #[test]
+    fn githubs_own_asset_digest_is_the_expected_hash() {
+        let hash = "ab".repeat(32);
+        let answer = format!(r#"{{"tag_name":"2.0.0","assets":[
+            {{"name":"mon-app.zip","size":5,"digest":"sha256:{hash}","browser_download_url":"https://example.test/a.zip"}}]}}"#);
+        assert_eq!(release_in(&answer).expect("a release").sha256, Some(hash));
     }
 
     #[test]
