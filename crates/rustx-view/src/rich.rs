@@ -32,11 +32,12 @@ struct Laid {
     /// What was laid out: the block, and the input method's text in it.
     block: Block,
     preedit: Option<(usize, String)>,
-    layout: parley::Layout<Ink>,
+    // Boxed: a layout is large, and every key walks all the blocks.
+    layout: Box<parley::Layout<Ink>>,
     /// The block as HTML.
     html: String,
     /// An ordered item's number, and it shaped.
-    number: Option<(usize, parley::Layout<Ink>)>,
+    number: Option<(usize, Box<parley::Layout<Ink>>)>,
     /// Top of the block, and the text's left edge, in the editor's box.
     y: f64,
     x: f64,
@@ -54,6 +55,8 @@ pub struct Rich {
     /// The editor's font size, family and color the blocks were shaped in.
     base: Option<(u32, String, [u32; 4])>,
     pub height: f64,
+    /// The caret's block when last laid out: an input method's text was there.
+    caret_at: usize,
 }
 
 fn base_size(kind: BlockKind, size: f32) -> (f32, f32) {
@@ -149,6 +152,7 @@ impl Rich {
             width: 0.0,
             base: None,
             height: 0.0,
+            caret_at: 0,
         }
     }
 
@@ -186,6 +190,7 @@ impl Rich {
             self.laid.clear();
             self.base = Some(key);
         }
+        let touched = self.editor.take_touched();
         let caret = self.editor.selection.focus;
         let preedit = |i: usize| {
             self.editor
@@ -199,11 +204,18 @@ impl Rich {
         // only those between are shaped again.
         let same = |l: &Laid, i: usize| l.block == blocks[i] && l.preedit == preedit(i);
         let (old, new) = (self.laid.len(), blocks.len());
-        let mut a = 0;
+        // What the editor says no change reached is not compared again; the
+        // caret's blocks, old and new, are (an input method's text is there).
+        let (start, end) = touched.unwrap_or((usize::MAX, usize::MAX));
+        let start = start.min(caret.block).min(self.caret_at);
+        let end = end
+            .min(new.saturating_sub(caret.block + 1))
+            .min(old.saturating_sub(self.caret_at + 1));
+        let mut a = start.min(old.min(new));
         while a < old.min(new) && same(&self.laid[a], a) {
             a += 1;
         }
-        let mut b = 0;
+        let mut b = end.min(old.min(new) - a);
         while b < old.min(new) - a && same(&self.laid[old - 1 - b], new - 1 - b) {
             b += 1;
         }
@@ -224,7 +236,7 @@ impl Rich {
                     html: block.to_html(),
                     block: block.clone(),
                     preedit: p,
-                    layout,
+                    layout: Box::new(layout),
                     number: None,
                     y: 0.0,
                     x: inset,
@@ -233,6 +245,7 @@ impl Rich {
             })
             .collect();
         self.laid.splice(a..old - b, fresh);
+        self.caret_at = caret.block;
         // Each block's place, and the numbers of ordered lists.
         let mut y = 0.0;
         let mut count = 0;
@@ -246,7 +259,10 @@ impl Rich {
                 l.number = None;
             } else if l.number.as_ref().is_none_or(|n| n.0 != count) {
                 let label = Block::new(BlockKind::Paragraph, &format!("{count}."));
-                l.number = Some((count, shape(fonts, layouts, &label, None, base, 1000.0)));
+                l.number = Some((
+                    count,
+                    Box::new(shape(fonts, layouts, &label, None, base, 1000.0)),
+                ));
             }
             let (_, before, after) = Rich::inset(l.block.kind, size);
             y += before;
@@ -444,7 +460,7 @@ mod tests {
     use std::time::Instant;
 
     use kurbo::Affine;
-    use rustx_ui::editor::{Mark, Pos};
+    use rustx_ui::editor::{BlockKind, Editor, Mark, Pos};
     use serde_json::json;
 
     use crate::tree::Tree;
@@ -464,6 +480,70 @@ mod tests {
         view.layout(&tree, (800.0, 600.0));
         let id = tree.of_runtime(2).unwrap();
         (tree, view, id)
+    }
+
+    /// Laid out piece by piece, edit after edit, the editor ends as one laid
+    /// out from scratch: same HTML, same heights, same numbers.
+    #[test]
+    fn laying_out_only_what_changed_ends_as_laying_out_everything() {
+        let html =
+            "<p>a</p><ol><li>one</li><li>two</li></ol><p>b</p><blockquote>q</blockquote><p>c</p>";
+        let (_, mut view, id) = page(html, "display:block;width:300px");
+        let at = |b| Pos::new(b, 0);
+        // Each edit with its selection, the caret last where it lands.
+        type Edit<'a> = (Pos, Pos, &'a dyn Fn(&mut Editor));
+        let edits: [Edit; 9] = [
+            (at(0), at(0), &|e| e.insert_text("x")),
+            (at(1), at(1), &|e| e.enter()),
+            (at(2), at(2), &|e| e.delete_backward()),
+            (at(4), at(1), &|e| e.set_block(BlockKind::Quote)),
+            (at(3), at(3), &|e| e.set_block(BlockKind::Ordered)),
+            (at(0), at(0), &|e| {
+                e.insert_text("long words that wrap onto more than one line here")
+            }),
+            (at(5), at(0), &|e| e.toggle_mark(Mark::Bold)),
+            (at(2), at(2), &|e| e.set_preedit("é")),
+            (at(0), at(0), &|e| {
+                e.undo();
+                e.undo();
+            }),
+        ];
+        for (n, (anchor, focus, edit)) in edits.iter().enumerate() {
+            let r = view.rich.get_mut(&id).unwrap();
+            r.editor.select(*anchor, *focus);
+            edit(&mut r.editor);
+            view.rich_changed(id);
+            let seen = |r: &super::Rich| {
+                let laid: Vec<_> = r
+                    .laid
+                    .iter()
+                    .map(|l| {
+                        (
+                            l.block.clone(),
+                            l.preedit.clone(),
+                            l.number.as_ref().map(|n| n.0),
+                            l.y,
+                        )
+                    })
+                    .collect();
+                (r.to_html(), r.height, laid)
+            };
+            let pieces = seen(&view.rich[&id]);
+            view.rich.get_mut(&id).unwrap().laid.clear();
+            view.rich_changed(id);
+            let whole = seen(&view.rich[&id]);
+            assert_eq!(pieces.0, whole.0, "after edit {n}");
+            assert!((pieces.1 - whole.1).abs() < 0.01, "after edit {n}");
+            assert_eq!(pieces.2.len(), whole.2.len());
+            for (old, new) in pieces.2.iter().zip(&whole.2) {
+                assert_eq!(
+                    (&old.0, &old.1, old.2),
+                    (&new.0, &new.1, new.2),
+                    "after edit {n}"
+                );
+                assert!((old.3 - new.3).abs() < 0.01, "after edit {n}");
+            }
+        }
     }
 
     #[test]

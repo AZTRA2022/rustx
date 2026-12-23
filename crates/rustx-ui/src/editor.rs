@@ -308,6 +308,9 @@ pub struct Editor {
     last: Option<(Step, Instant)>,
     /// Bumped by every change of the document (not of the selection).
     pub version: u64,
+    /// Since the last [`Editor::take_touched`]: how many blocks at the start
+    /// and at the end no change reached. `None`: the document did not change.
+    touched: Option<(usize, usize)>,
 }
 
 impl Default for Editor {
@@ -342,7 +345,21 @@ impl Editor {
             redo: Vec::new(),
             last: None,
             version: 0,
+            touched: Some((0, 0)),
         }
+    }
+
+    /// How many blocks at the start and at the end are as they were at the
+    /// last call (`None`: all of them), so a view lays out only the rest.
+    pub fn take_touched(&mut self) -> Option<(usize, usize)> {
+        self.touched.take()
+    }
+
+    fn touch(&mut self, start: usize, end: usize) {
+        self.touched = Some(match self.touched {
+            Some((a, b)) => (a.min(start), b.min(end)),
+            None => (start, end),
+        });
     }
 
     /// A document from plain text: one paragraph a line.
@@ -402,6 +419,11 @@ impl Editor {
         self.redo.clear();
         self.last = Some((step, now));
         self.version += 1;
+        // Every change reaches only the selected blocks, and the one before
+        // or after them when a block is joined to its neighbour.
+        let (a, b) = self.selection.ordered();
+        let len = self.blocks.len();
+        self.touch(a.block.saturating_sub(1), len.saturating_sub(b.block + 2));
     }
 
     pub fn can_undo(&self) -> bool {
@@ -417,6 +439,7 @@ impl Editor {
         self.selection = sel;
         self.last = None;
         self.version += 1;
+        self.touch(0, 0);
         true
     }
 
@@ -429,6 +452,7 @@ impl Editor {
         self.selection = sel;
         self.last = None;
         self.version += 1;
+        self.touch(0, 0);
         true
     }
 
@@ -1078,5 +1102,29 @@ mod tests {
         assert_eq!(e.blocks[5000].len(), 44 + 100);
         // One undo step for the run: no copy of the document per key.
         assert!(per_key < Duration::from_millis(2), "{per_key:?} a key");
+    }
+
+    /// A view lays out only the blocks between those `take_touched` says
+    /// no change reached: a join reaches the block before the caret's.
+    #[test]
+    fn a_change_says_which_blocks_it_may_have_reached() {
+        let mut e = Editor::from_text("a\nb\nc\nd\ne");
+        assert_eq!(e.take_touched(), Some((0, 0)));
+        assert_eq!(e.take_touched(), None);
+        e.select(Pos::new(2, 1), Pos::new(2, 1));
+        e.insert_text("x");
+        assert_eq!(e.take_touched(), Some((1, 1)));
+        e.select(Pos::new(3, 0), Pos::new(3, 0));
+        e.delete_backward();
+        assert_eq!(e.blocks[2].text(), "cxd");
+        assert_eq!(e.take_touched(), Some((2, 0)));
+        e.select(Pos::new(1, 0), Pos::new(1, 0));
+        e.enter();
+        e.select(Pos::new(4, 0), Pos::new(4, 0));
+        e.insert_text("y");
+        // Two changes: what neither reached.
+        assert_eq!(e.take_touched(), Some((0, 0)));
+        e.undo();
+        assert_eq!(e.take_touched(), Some((0, 0)));
     }
 }
