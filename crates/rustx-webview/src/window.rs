@@ -293,6 +293,11 @@ pub struct Plan {
     pub background: Option<(u8, u8, u8)>,
     /// How much bigger than its CSS pixels the page is drawn: see `Config::zoom`.
     pub zoom: f32,
+    /// No white behind the page: where it paints nothing, the desktop
+    /// shows. See `Config::transparent`.
+    pub transparent: bool,
+    /// Ask the compositor to blur what is behind: see `Config::blur_behind`.
+    pub blur: bool,
 }
 
 impl Default for Plan {
@@ -307,6 +312,8 @@ impl Default for Plan {
             remember: false,
             background: None,
             zoom: 1.0,
+            transparent: false,
+            blur: false,
         }
     }
 }

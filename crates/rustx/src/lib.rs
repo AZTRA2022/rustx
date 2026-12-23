@@ -636,6 +636,33 @@ impl Config {
         self
     }
 
+    /// A window the desktop shows through where the page paints nothing:
+    /// no white is put behind it, and `html`/`body` with no background
+    /// are see-through. Rounded corners and shadows are then the page's
+    /// own (`rounded-3xl`, `shadow-2xl` on its outer box), usually with
+    /// [`Config::frameless`].
+    ///
+    /// Needs a compositor (on X11: Xfwm, KWin, Mutter, picom… with
+    /// compositing on); without one the see-through parts are black.
+    /// shortcut: X11 only for now — softbuffer 0.4 presents Wayland and
+    /// macOS buffers without alpha, and Windows needs a layered window.
+    pub fn transparent(mut self) -> Self {
+        self.plan.transparent = true;
+        self
+    }
+
+    /// Ask the compositor to blur what is behind the window, the frosted
+    /// glass of macOS and Windows 11. Implies [`Config::transparent`].
+    /// Only KWin does it on Linux today; elsewhere the window is just
+    /// transparent, and the page can lay a darker tint to stay readable.
+    /// Behind the page's own boxes, `backdrop-filter: blur()` blurs the
+    /// page itself on every platform.
+    pub fn blur_behind(mut self) -> Self {
+        self.plan.transparent = true;
+        self.plan.blur = true;
+        self
+    }
+
     /// The window will not shrink below this (logical pixels).
     pub fn min_size(mut self, width: u32, height: u32) -> Self {
         self.plan.min_size = Some((width, height));

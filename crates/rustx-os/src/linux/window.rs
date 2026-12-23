@@ -54,6 +54,7 @@ pub const AVAILABLE: bool = true;
 // `cfg(target_os = "linux")`.
 #[allow(unused_imports)]
 pub use real::{
+    blur_behind,
     close, demand_attention, drag, drag_out, dress, on_top, pointer, spread, spread_of,
 };
 
@@ -453,6 +454,33 @@ mod real {
         flush(display)
     }
 
+    /// Ask the compositor to blur what is behind the window. Only KWin
+    /// knows how (`_KDE_NET_WM_BLUR_BEHIND_REGION`, an empty region being
+    /// the whole window); the atom exists once KWin has registered it, so
+    /// its absence says no compositor here blurs, and `Ok(false)` says it.
+    /// <https://invent.kde.org/plasma/kwin/-/blob/master/src/plugins/blur/blur.cpp>
+    pub fn blur_behind(pane: Pane) -> Result<bool, OsError> {
+        let (display, window) = target(pane)?;
+        let atom = display
+            .link
+            .intern_atom(true, b"_KDE_NET_WM_BLUR_BEHIND_REGION")
+            .map_err(complaint("asking for the blur atom"))?
+            .reply()
+            .map_err(complaint("asking for the blur atom"))?
+            .atom;
+        if atom == 0 {
+            return Ok(false);
+        }
+        display
+            .link
+            .change_property32(PropMode::REPLACE, window, atom, AtomEnum::CARDINAL, &[])
+            .map_err(complaint("asking for a blur"))?
+            .check()
+            .map_err(complaint("asking for a blur"))?;
+        flush(display)?;
+        Ok(true)
+    }
+
     pub fn spread(pane: Pane, how: Spread) -> Result<(), OsError> {
         let (display, window) = target(pane)?;
         let atoms = &display.atoms;
@@ -784,6 +812,9 @@ mod real {
                              machine, and is never the platform module chosen there";
 
     pub fn dress(_pane: Pane, _dressing: Dressing) -> Result<(), OsError> {
+        unreachable!("{ELSEWHERE}")
+    }
+    pub fn blur_behind(_pane: Pane) -> Result<bool, OsError> {
         unreachable!("{ELSEWHERE}")
     }
     pub fn spread(_pane: Pane, _how: Spread) -> Result<(), OsError> {

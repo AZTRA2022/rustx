@@ -246,7 +246,7 @@ impl WindowRenderer for LeanRenderer {
                         for (px, rgba) in
                             pixels[at..at + rw].iter_mut().zip(line.as_chunks::<4>().0)
                         {
-                            *px = (rgba[0] as u32) << 16 | (rgba[1] as u32) << 8 | rgba[2] as u32;
+                            *px = to_0rgb(u32::from_ne_bytes(*rgba));
                         }
                     }
                     damage.push(r);
@@ -280,9 +280,23 @@ pub(crate) fn frame_log() -> bool {
     *ON.get_or_init(|| std::env::var_os("RUSTX_FRAME_LOG").is_some())
 }
 
+/// RGBA bytes (premultiplied, as vello paints them) to the word softbuffer
+/// presents. The top byte is alpha: a 24-bit window ignores it, and a
+/// 32-bit (transparent) one hands it to the compositor, which expects it
+/// premultiplied too.
 fn to_0rgb(px: u32) -> u32 {
-    let [r, g, b, _] = px.to_ne_bytes();
-    (r as u32) << 16 | (g as u32) << 8 | b as u32
+    let [r, g, b, a] = px.to_ne_bytes();
+    (a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32
+}
+
+#[cfg(test)]
+mod alpha {
+    #[test]
+    fn a_pixel_keeps_its_alpha_on_top() {
+        // RGBA bytes 10, 20, 30, 128 (premultiplied, as vello paints them).
+        let word = super::to_0rgb(u32::from_ne_bytes([10, 20, 30, 128]));
+        assert_eq!(word, 0x800a141e);
+    }
 }
 
 /// Vello on wgpu, for a window whose machine has a GPU.

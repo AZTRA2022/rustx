@@ -1050,9 +1050,17 @@ impl Painter {
     }
 }
 
+/// Whether the window is see-through (`Config::transparent`): no white
+/// is laid under the page.
+pub(crate) static SEE_THROUGH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// A recording to paint into: the window's white, then the page.
 pub(crate) fn record(width: u32, height: u32, draw: impl FnOnce(&mut Scene)) -> Scene {
     let mut scene = Scene::new();
+    if SEE_THROUGH.load(std::sync::atomic::Ordering::Relaxed) {
+        draw(&mut scene);
+        return scene;
+    }
     scene.fill(
         peniko::Fill::NonZero,
         Affine::IDENTITY,

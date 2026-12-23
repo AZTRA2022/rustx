@@ -1916,6 +1916,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "glass-notes"
+version = "0.6.1"
+dependencies = [
+ "rustx-app",
+]
+
+[[package]]
 name = "glib"
 version = "0.18.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

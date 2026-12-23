@@ -141,6 +141,19 @@ fn remember_now(title: &str, window: &dyn Window) {
 /// Put the new window where it was asked to be, never larger than its
 /// screen: a size that does not fit is shrunk and the window centred, as a
 /// person would do. Then show it.
+/// The window as `rustx_os` names it.
+fn pane_of(window: &dyn Window) -> Option<rustx_os::window::Pane> {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let pane = match window.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Xlib(h) => h.window as isize,
+        RawWindowHandle::Xcb(h) => h.window.get() as isize,
+        RawWindowHandle::Win32(h) => h.hwnd.get(),
+        RawWindowHandle::AppKit(h) => h.ns_view.as_ptr() as isize,
+        _ => return None,
+    };
+    Some(rustx_os::window::Pane(pane))
+}
+
 fn place(window: &dyn Window, p: &Placement) {
     let k = window.scale_factor();
     let screen = window
@@ -247,6 +260,11 @@ impl ApplicationHandler for Shell {
         if let Some(p) = self.placement.take() {
             for view in self.app.windows.values() {
                 place(view.window.as_ref(), &p);
+                if p.plan.blur
+                    && let Some(pane) = pane_of(view.window.as_ref())
+                {
+                    let _ = rustx_os::window::blur_behind(pane);
+                }
             }
         }
         if let Some(ids) = self.ready.take() {
@@ -490,6 +508,7 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
         .with_decorations(config.decorations)
         .with_resizable(plan.resizable)
         .with_visible(false)
+        .with_transparent(plan.transparent)
         .with_window_icon(crate::window::icon(&config.root));
     if let Some((w, h)) = plan.min_size {
         attributes = attributes.with_min_surface_size(LogicalSize::new(w as f64, h as f64));
@@ -502,6 +521,7 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
     }
     let remember = plan.remember;
     let zoom = plan.zoom;
+    crate::damage::SEE_THROUGH.store(plan.transparent, std::sync::atomic::Ordering::Relaxed);
     let placement = Some(Placement {
         plan,
         size: (w, h),

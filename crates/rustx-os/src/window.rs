@@ -114,6 +114,23 @@ pub fn dress(pane: Pane, dressing: Dressing) -> Result<(), OsError> {
     crate::platform::window::dress(pane, dressing)
 }
 
+/// Flouter ce qui est derrière la fenêtre, quand le compositeur sait le
+/// faire : `Ok(true)` s'il le fera, `Ok(false)` s'il ne sait pas (Xfwm,
+/// Mutter, Wayland ; Windows et macOS ne sont pas encore branchés ici,
+/// voir Acrylic/Mica par `DwmSetWindowAttribute` et `NSVisualEffectView`).
+/// La fenêtre doit être transparente pour que le flou se voie.
+pub fn blur_behind(pane: Pane) -> Result<bool, OsError> {
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::window::blur_behind(pane)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pane;
+        Ok(false)
+    }
+}
+
 /// Réduire, agrandir, revenir, ou prendre tout l'écran.
 pub fn spread(pane: Pane, spread: Spread) -> Result<(), OsError> {
     crate::platform::window::spread(pane, spread)

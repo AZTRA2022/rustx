@@ -1,0 +1,10 @@
+[package]
+name = "glass-notes"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A note in a frosted-glass window: a see-through, frameless rustx window whose panel is drawn by the page, with a formatting bar and an editable body."
+
+[dependencies]
+rustx = { package = "rustx-app", path = "../../crates/rustx", default-features = false, features = ["native-core"] }
