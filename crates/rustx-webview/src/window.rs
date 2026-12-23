@@ -291,6 +291,8 @@ pub struct Plan {
     pub remember: bool,
     /// The colour behind the page, so a dark application does not flash white.
     pub background: Option<(u8, u8, u8)>,
+    /// How much bigger than its CSS pixels the page is drawn: see `Config::zoom`.
+    pub zoom: f32,
 }
 
 impl Default for Plan {
@@ -304,6 +306,7 @@ impl Default for Plan {
             always_on_top: false,
             remember: false,
             background: None,
+            zoom: 1.0,
         }
     }
 }

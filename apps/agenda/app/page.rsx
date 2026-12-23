@@ -496,13 +496,33 @@ fn Top() -> Element {
             anchor = step(anchor, &mode, 1);
             mini = month_start(anchor);
         }}><IconRight size={17} strokeWidth={2.2} /></button>
-        <div className="ml-auto flex items-center gap-8 pr-1">
+        <div className="h-full flex-1 self-stretch" onMouseDown={move |_| { rustx::window::drag(); }}></div>
+        <div className="flex items-center gap-8 pr-1">
             {ModeTab("day".to_string(), "Day".to_string())}
             {ModeTab("week".to_string(), "Week".to_string())}
             {ModeTab("month".to_string(), "Month".to_string())}
         </div>
+        <div className="ml-4">{WindowButtons()}</div>
     </header>;
 }
+
+/// The window has no system frame (`Config::frameless`): these three give
+/// back what its buttons did.
+fn WindowButtons() -> Element {
+    let k = "flex h-7 w-7 items-center justify-center rounded-md text-[#8a8a8a] hover:bg-[#1f1f1f] hover:text-white";
+    return <div className="flex shrink-0 items-center gap-0.5">
+        <button className={k} aria-label="Minimize" onClick={move |_| { rustx::window::minimize(); }}>
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><line x1="2" y1="6" x2="10" y2="6"></line></svg>
+        </button>
+        <button className={k} aria-label="Maximize" onClick={move |_| { rustx::window::toggle_maximize(); }}>
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1"></rect></svg>
+        </button>
+        <button className="flex h-7 w-7 items-center justify-center rounded-md text-[#8a8a8a] hover:bg-[#e5484d] hover:text-white" aria-label="Close" onClick={move |_| { rustx::window::shut(); }}>
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5"></line><line x1="9.5" y1="2.5" x2="2.5" y2="9.5"></line></svg>
+        </button>
+    </div>;
+}
+
 
 fn Month() -> Element {
     let days = month_weeks(anchor);
@@ -789,7 +809,7 @@ fn Card(e: Event) -> Element {
             </span>
             <span className="mt-1.5 block truncate text-[17px] font-bold tracking-[-0.01em]">{e.title.clone()}</span>
             <span className="mt-2 flex items-center gap-3">
-                <span className="rounded-md bg-[#1f1f1f] px-2 py-[3px] text-[10px] font-semibold">{time_label(e.start, settings.h24)}</span>
+                <span className="whitespace-nowrap rounded-md bg-[#1f1f1f] px-2 py-[3px] text-[10px] font-semibold">{time_label(e.start, settings.h24)}</span>
                 <span className="flex items-center gap-1 text-[10px] font-semibold text-[#d4d4d4]"><IconClock size={11} strokeWidth={2.2} />{duration(e.minutes)}</span>
             </span>
         </span>

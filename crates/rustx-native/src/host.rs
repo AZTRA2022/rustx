@@ -501,6 +501,7 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
         attributes = attributes.with_window_level(WindowLevel::AlwaysOnTop);
     }
     let remember = plan.remember;
+    let zoom = plan.zoom;
     let placement = Some(Placement {
         plan,
         size: (w, h),
@@ -510,7 +511,8 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
         Box::new(native),
         LeanRenderer::new(),
         attributes,
-    ));
+    )
+    .with_zoom(zoom));
     let shell = Shell {
         app,
         ready: Some(ids),

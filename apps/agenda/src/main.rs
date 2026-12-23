@@ -682,7 +682,7 @@ pub fn month_weeks(anchor: i64) -> Vec<i64> {
 
 #[rustx::main]
 fn main() -> Result<(), rustx::Error> {
-    let app = App::new(Config::new("Agenda").size(1440, 900))?;
+    let app = App::new(Config::new("Agenda").size(1440, 900).zoom(0.8).frameless())?;
     app.run()
 }
 

@@ -44,8 +44,8 @@ pub fn write_pairs(file: &str, pairs: &[(String, String)]) -> Option<String> {
     write_rows(file, &pairs.iter().map(|(a, b)| vec![a.clone(), b.clone()]).collect::<Vec<_>>())
 }
 
-/// This machine: its name on the network, its owner's address, the folder
-/// it shares and the code another machine needs to read it.
+/// This machine: its name on the network, its owner's address, the root
+/// it serves and the code another machine needs to read it.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Me {
     pub name: String,
@@ -71,12 +71,10 @@ fn home() -> PathBuf {
     std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// The folder shared until the user picks another: `~/Public`, made if
-/// it is not there, so nothing private is shared by default.
-pub fn default_root() -> String {
-    let public = home().join("Public");
-    let _ = std::fs::create_dir_all(&public);
-    public.to_string_lossy().to_string()
+/// What is served: the whole machine, `/` (the system drive on Windows).
+/// Hidden names and the kernel's folders stay out: see `net::resolve`.
+pub fn machine_root() -> String {
+    if cfg!(windows) { std::env::var("SystemDrive").map_or("C:\\".to_string(), |d| format!("{d}\\")) } else { "/".to_string() }
 }
 
 pub fn downloads() -> PathBuf {
@@ -91,9 +89,8 @@ pub fn load_me() -> Me {
     if me.name.is_empty() {
         me.name = host_name();
     }
-    if me.root.is_empty() || !std::path::Path::new(&me.root).is_dir() {
-        me.root = default_root();
-    }
+    // A copy that shared one folder now shares the machine.
+    me.root = machine_root();
     if me.code.len() != 6 {
         me.code = new_code();
     }

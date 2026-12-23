@@ -196,7 +196,9 @@ fn Page() -> Element {
     }}>
         <header className="flex h-[68px] shrink-0 items-center justify-between border-b border-rule px-[17px]">
             <LogoMark className="h-[26px] w-[26px] text-[#e8e8e8]" />
+            <div className="h-full flex-1 self-stretch" onMouseDown={move |_| { rustx::window::drag(); }}></div>
             {Status()}
+            <div className="ml-3">{WindowButtons()}</div>
         </header>
         <div className="flex min-h-0 flex-1">
             {Rail()}
@@ -213,6 +215,23 @@ fn Page() -> Element {
 }
 
 // ---- the top bar and the rail -----------------------------------------------
+
+/// The window has no system frame (`Config::frameless`): these three give
+/// back what its buttons did.
+fn WindowButtons() -> Element {
+    let k = "flex h-7 w-7 items-center justify-center rounded-md text-[#8a8a8a] hover:bg-[#1f1f1f] hover:text-white";
+    return <div className="flex shrink-0 items-center gap-0.5">
+        <button className={k} aria-label="Réduire" onClick={move |_| { rustx::window::minimize(); }}>
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><line x1="2" y1="6" x2="10" y2="6"></line></svg>
+        </button>
+        <button className={k} aria-label="Agrandir" onClick={move |_| { rustx::window::toggle_maximize(); }}>
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1"></rect></svg>
+        </button>
+        <button className="flex h-7 w-7 items-center justify-center rounded-md text-[#8a8a8a] hover:bg-[#e5484d] hover:text-white" aria-label="Fermer" onClick={move |_| { rustx::window::shut(); }}>
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true"><line x1="2.5" y1="2.5" x2="9.5" y2="9.5"></line><line x1="9.5" y1="2.5" x2="2.5" y2="9.5"></line></svg>
+        </button>
+    </div>;
+}
 
 fn Status() -> Element {
     let shown = format!("{} · port {} · code {}", me.name, port(), me.code);
@@ -305,11 +324,9 @@ fn Side() -> Element {
                 if query.trim().is_empty() {
                     found = Vec::new();
                     searched = String::new();
-                }
-            }} onKeyDown={move |event| {
-                if event.key == "Enter" && !query.trim().is_empty() {
+                } else {
+                    // The index answers in milliseconds: search as one types.
                     searched = query.trim().to_string();
-                    found = Vec::new();
                     ask_search(&find(&machines(&me, &devices), &current), &searched);
                 }
             }} />
@@ -477,8 +494,9 @@ fn Found() -> Element {
 
 fn FoundRow(e: Entry) -> Element {
     let at = e.path.clone();
-    let folder = parent_of(&e.path);
-    let shown = if folder.is_empty() { "dossier partagé".to_string() } else { folder.clone() };
+    // A folder found opens itself; a file opens its folder, picked.
+    let folder = if e.dir { e.path.clone() } else { parent_of(&e.path) };
+    let shown = if folder.is_empty() { "ordinateur".to_string() } else { folder.clone() };
     return <button className={format!("flex w-full items-center gap-[10px] rounded-[9px] px-[10px] py-[7px] text-left hover:bg-[#1b1b1b] {}", if selected == e.path { "bg-[#232323]" } else { "" })} onClick={move |_| {
         section = "files".to_string();
         path = folder.clone();
@@ -486,7 +504,7 @@ fn FoundRow(e: Entry) -> Element {
         info_open = true;
         ask_list(&find(&machines(&me, &devices), &current), &folder);
     }}>
-        {icon("IconFile", 17, 1.5, "shrink-0 text-[#8f8f8f]")}
+        {icon(if e.dir { "IconFolder" } else { "IconFile" }, 17, 1.5, "shrink-0 text-[#8f8f8f]")}
         <span className="min-w-0 flex-1">
             <span className="block truncate text-[14px] text-text">{e.name.clone()}</span>
             <span className="block truncate text-[11px] text-faint">{shown}</span>
@@ -525,7 +543,7 @@ fn Main() -> Element {
     let entries = cached(&tree, &current, &path);
     let dirs: Vec<Entry> = entries.iter().filter(|e| e.dir).cloned().collect();
     let files: Vec<Entry> = entries.iter().filter(|e| !e.dir).cloned().collect();
-    let title = if !tag_pick.is_empty() { format!("# {}", tag_pick) } else if path.is_empty() { "Dossier partagé".to_string() } else { name_of(&path) };
+    let title = if !tag_pick.is_empty() { format!("# {}", tag_pick) } else if path.is_empty() { "Ordinateur".to_string() } else { name_of(&path) };
     let at_root = path.is_empty();
     let tagged_list: Vec<Entry> = tagged(&tags, &tag_pick).iter().filter(|(m, _)| *m == here.name).map(|(_, p)| entry_at(&tree, &recent, &found, &current, p).unwrap_or(Entry { name: name_of(p), path: p.clone(), ..Entry::default() })).collect();
     let body = if !tag_pick.is_empty() {
@@ -582,18 +600,18 @@ fn Contents(dirs: Vec<Entry>, files: Vec<Entry>, at_root: bool) -> Element {
             Table("Fichiers".to_string(), files.clone(), "Ce dossier ne contient aucun fichier.".to_string())
         }}
         {if at_root && !files.is_empty() {
-            Table("Dans le dossier partagé".to_string(), files.clone(), String::new())
+            Table("À la racine".to_string(), files.clone(), String::new())
         } else {
             <span className="hidden"></span>
         }}
     </div>;
 }
 
-/// The folders from the shared one down to this one.
+/// The folders from the root down to this one.
 fn PathMenu() -> Element {
     let steps = crumbs(&path);
     return <div className="absolute left-[12px] top-[46px] z-40 min-w-[240px] rounded-xl bg-raise p-1.5 shadow-2xl ring-1 ring-rule">
-        {Crumb("Dossier partagé".to_string(), String::new(), 0)}
+        {Crumb("Ordinateur".to_string(), String::new(), 0)}
         {steps.iter().enumerate().map(|(i, (n, p))| Crumb(n.clone(), p.clone(), i as u32 + 1)).collect::<Vec<_>>()}
     </div>;
 }
@@ -746,7 +764,7 @@ fn Info() -> Element {
     let got2 = e.clone();
     let from = here.clone();
     let me_now = me.clone();
-    let where_ = if parent_of(&e.path).is_empty() { "Dossier partagé".to_string() } else { parent_of(&e.path) };
+    let where_ = if parent_of(&e.path).is_empty() { "Ordinateur".to_string() } else { parent_of(&e.path) };
     let by = if e.by.is_empty() { "—".to_string() } else { e.by.clone() };
     let loading = has(&busy, &e.name);
     return <aside className="thin-scroll flex w-[300px] shrink-0 flex-col overflow-y-auto border-l border-rule bg-pane px-5 py-6">
@@ -848,22 +866,7 @@ fn Machines() -> Element {
                     <input className="h-10 rounded-lg bg-well px-3 text-[14px] text-text" placeholder="vous@exemple.fr" value={me.email.clone()} onInput={move |event| { me.email = event.value; }} onBlur={move |_| { keep_me(); }} />
                 </label>
             </div>
-            <div className="mt-4 flex items-end gap-3">
-                <div className="flex min-w-0 flex-1 flex-col gap-1.5 text-[12px] text-faint">Dossier partagé
-                    <span className="flex h-10 items-center truncate rounded-lg bg-well px-3 text-[14px] text-text">{me.root.clone()}</span>
-                </div>
-                <Button variant="secondary" className="h-10 rounded-lg text-[13px]" onClick={move |_| {
-                    if let Some(folder) = pick_folder() {
-                        me.root = folder;
-                        keep_me();
-                        tree = Vec::new();
-                        path = String::new();
-                        let d = find(&machines(&me, &devices), &current);
-                        ask_list(&d, "");
-                        ask_recent(&d);
-                    }
-                }}>Choisir…</Button>
-            </div>
+            <p className="mt-4 text-[13px] text-muted">Tous les fichiers et dossiers de cet ordinateur sont visibles et téléchargeables par les machines qui ont son code, sauf les noms cachés (commençant par un point) et les dossiers du système (/proc, /sys, /dev, /run).</p>
             <div className="mt-4 flex items-end gap-3">
                 <div className="flex flex-col gap-1.5 text-[12px] text-faint">Code d’association
                     <span className="flex h-10 items-center rounded-lg bg-well px-4 font-medium tracking-[0.3em] text-[18px] text-text">{me.code.clone()}</span>
@@ -899,7 +902,7 @@ fn Machines() -> Element {
             {Heard()}
         </section>
     </div>;
-    return Screen("Machines".to_string(), "Cet ordinateur partage un dossier ; chaque machine associée vous ouvre le sien.".to_string(), body);
+    return Screen("Machines".to_string(), "Cet ordinateur ouvre tous ses fichiers aux machines qui ont son code ; chacune vous ouvre les siens.".to_string(), body);
 }
 
 fn Heard() -> Element {
@@ -973,7 +976,7 @@ fn Storage() -> Element {
     let body = if !usage_error.is_empty() {
         <p className="text-[14px] text-[#e5484d]">{usage_error.clone()}</p>
     } else if usage.is_empty() {
-        <p className="text-[14px] text-muted">Lecture du dossier partagé…</p>
+        <p className="text-[14px] text-muted">Lecture du disque…</p>
     } else {
         <div className="flex max-w-[900px] items-center gap-10 rounded-[13px] border border-rule bg-[#161616] p-6">
             <div className="relative w-[280px] shrink-0">
@@ -988,7 +991,7 @@ fn Storage() -> Element {
             </div>
         </div>
     };
-    return Screen("Stockage".to_string(), format!("Ce qu'occupe le dossier partagé de {}, par type de fichier.", here.name), body);
+    return Screen("Stockage".to_string(), format!("Ce qu'occupent les fichiers de {}, par type.", here.name), body);
 }
 
 fn Legend(u: Usage, total: u64) -> Element {
@@ -997,7 +1000,7 @@ fn Legend(u: Usage, total: u64) -> Element {
     return <div className="flex h-[44px] items-center gap-3 border-t border-rule first:border-t-0">
         <span className="h-[10px] w-[10px] rounded-full" style={dot}></span>
         <span className="flex-1 text-[14px] text-text">{u.kind.clone()}</span>
-        <span className="w-[80px] text-right text-[13px] text-muted">{format!("{} fichiers", u.files)}</span>
+        <span className="w-[110px] whitespace-nowrap text-right text-[13px] text-muted">{format!("{} fichiers", u.files)}</span>
         <span className="w-[90px] text-right text-[13px] text-text">{size_label(u.bytes)}</span>
         <span className="w-[48px] text-right text-[13px] text-faint">{format!("{share} %")}</span>
     </div>;
@@ -1097,8 +1100,8 @@ fn Send() -> Element {
     let relaying = entry.is_some();
     let targets: Vec<Device> = all.iter().filter(|d| !(relaying && d.addr == current)).cloned().collect();
     let ready = (relaying || !send_files.is_empty()) && !send_targets.is_empty();
-    let into = if path.is_empty() { "le dossier partagé".to_string() } else { format!("« {} »", name_of(&path)) };
-    let where_note = format!("Sur {}, les fichiers vont dans {} ; ailleurs, à la racine du dossier partagé.", from.name, into);
+    let into = if path.is_empty() { "Téléchargements".to_string() } else { format!("« {} »", name_of(&path)) };
+    let where_note = format!("Sur {}, les fichiers vont dans {} ; ailleurs, dans Téléchargements.", from.name, into);
     return <Dialog open={send_open} onOpenChange={move |given: rustx::Value| { send_open = given.as_bool().unwrap_or(false); }}>
         <DialogContent className="left-[calc(50%-230px)] top-[calc(50%-240px)] w-[460px] max-w-[calc(100vw-2rem)] translate-x-0 translate-y-0 gap-0 rounded-2xl border border-rule bg-raise p-6 text-text sm:max-w-[460px]">
             <DialogTitle className="text-[19px] font-medium">Envoyer</DialogTitle>

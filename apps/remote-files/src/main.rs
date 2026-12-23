@@ -1,9 +1,11 @@
-//! A remote file explorer between PCs. Each copy shares one folder of its
-//! machine on the local network; the window browses that folder on any
-//! paired machine, downloads from it and sends files to one or several.
+//! A remote file explorer between PCs. Each copy serves every file of its
+//! machine on the local network, to the machines that have its code; the
+//! window browses any paired machine, downloads from it and sends files to
+//! one or several. A search reads an index of the disk kept in memory.
 //!
 //! The page is `app/page.rsx`; this file holds what it computes.
 
+mod index;
 mod net;
 mod store;
 
@@ -28,7 +30,7 @@ pub fn machines(me: &Me, devices: &[Device]) -> Vec<Device> {
     all
 }
 
-/// Serve `me`'s folder as it is now.
+/// Serve `me` as it is now.
 pub fn share(me: &Me) {
     net::set_share(net::Share { root: me.root.clone().into(), code: me.code.clone(), name: me.name.clone(), email: me.email.clone() });
 }
@@ -115,10 +117,6 @@ pub fn discovered() -> Vec<(String, String)> {
 pub fn pick_files() -> Vec<String> {
     let ask = rustx::dialog::Ask::new("Choisir les fichiers à envoyer");
     rustx::dialog::open(ask).map(|v| v.into_iter().map(|p| p.to_string_lossy().to_string()).collect()).unwrap_or_default()
-}
-
-pub fn pick_folder() -> Option<String> {
-    rustx::dialog::folder(rustx::dialog::Ask::new("Choisir le dossier partagé")).ok().map(|p| p.to_string_lossy().to_string())
 }
 
 /// Open a file of this machine with the program the system picks.
@@ -335,10 +333,11 @@ pub fn tag_counts(tags: &[(String, String, String)]) -> Vec<(String, usize)> {
 
 #[rustx::main]
 fn main() -> Result<(), rustx::Error> {
-    let app = App::new(Config::new("Fichiers").size(1440, 900))?;
+    let app = App::new(Config::new("Fichiers").size(1440, 900).zoom(0.8).frameless())?;
     let me = store::load_me();
     share(&me);
     let wanted = std::env::var("RXFILES_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(7878);
+    index::keep(me.root.clone().into());
     if let Some(p) = net::serve(wanted) {
         let _ = PORT.set(p);
         net::announce(p);

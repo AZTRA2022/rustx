@@ -1,14 +1,15 @@
-//! The network of the explorer: each copy serves its shared folder over
+//! The network of the explorer: each copy serves its machine's files over
 //! HTTP on the local network, tells the network it is there over UDP,
-//! and asks the others for their folders.
+//! and asks the others for theirs.
 //!
 //! Every request but `/api/hello` carries the pairing code of the
-//! machine it asks (`X-Code`); a path is resolved inside the shared
-//! folder or refused.
+//! machine it asks (`X-Code`), and an address that gets it wrong five
+//! times waits a minute. A path is resolved inside the served root, never
+//! through a hidden name (`.ssh`, `.config`) nor the kernel's folders.
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -57,11 +58,14 @@ pub fn now() -> u64 {
 
 // ---- paths ----------------------------------------------------------
 
-/// `rel` inside `root`, or nothing when it would leave it.
+/// `rel` inside `root`, or nothing when it would leave it or go through
+/// a hidden name or one of the kernel's folders.
 pub fn resolve(root: &Path, rel: &str) -> Option<PathBuf> {
     let mut out = root.to_path_buf();
     for part in Path::new(rel.trim_start_matches('/')).components() {
         match part {
+            Component::Normal(p) if p.to_string_lossy().starts_with('.') => return None,
+            Component::Normal(p) if out == root && crate::index::VIRTUAL.contains(&&*p.to_string_lossy()) => return None,
             Component::Normal(p) => out.push(p),
             Component::CurDir => {}
             _ => return None,
@@ -120,7 +124,7 @@ pub fn list(root: &Path, rel: &str, uploads: &[(String, String)]) -> Option<Vec<
     let mut out = Vec::new();
     for item in std::fs::read_dir(&dir).ok()?.flatten() {
         let name = item.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') {
+        if name.starts_with('.') || (rel.trim_matches('/').is_empty() && crate::index::VIRTUAL.contains(&name.as_str())) {
             continue;
         }
         let Ok(meta) = item.metadata() else { continue };
@@ -163,7 +167,8 @@ fn walk(root: &Path, limit: usize, mut each: impl FnMut(&Path, &std::fs::Metadat
             if seen > limit {
                 return;
             }
-            if item.file_name().to_string_lossy().starts_with('.') {
+            let name = item.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') || (dir == root && crate::index::VIRTUAL.contains(&name.as_str())) {
                 continue;
             }
             // Links are not followed: a link to `/` would walk the disk.
@@ -179,10 +184,18 @@ fn walk(root: &Path, limit: usize, mut each: impl FnMut(&Path, &std::fs::Metadat
     }
 }
 
-/// The files changed last, newest first.
+/// The user's folder, from the root: where the files a person changes
+/// live, not the system's logs and caches.
+pub fn home_of(root: &Path) -> String {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from);
+    home.and_then(|h| h.canonicalize().ok()).map(|h| rel_of(root, &h)).unwrap_or_default()
+}
+
+/// The files changed last in the user's folder, newest first.
 pub fn recent(root: &Path, uploads: &[(String, String)], limit: usize) -> Vec<Entry> {
     let mut all: Vec<Entry> = Vec::new();
-    walk(root, 20_000, |path, meta| {
+    let home = resolve(root, &home_of(root)).unwrap_or_else(|| root.to_path_buf());
+    walk(&home, 20_000, |path, meta| {
         let rel = rel_of(root, path);
         let by = uploads.iter().find(|(p, _)| *p == rel).map(|(_, b)| b.clone()).unwrap_or_default();
         all.push(Entry { name: path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), path: rel, size: meta.len(), modified: modified(meta), by, ..Entry::default() });
@@ -305,6 +318,7 @@ fn reply(stream: &mut TcpStream, status: u16, kind: &str, body: &[u8]) {
         400 => "Bad Request",
         403 => "Forbidden",
         404 => "Not Found",
+        429 => "Too Many Requests",
         _ => "Error",
     };
     let head = format!("HTTP/1.1 {status} {reason}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
@@ -315,7 +329,7 @@ fn json(stream: &mut TcpStream, value: &impl Serialize) {
     reply(stream, 200, "application/json", &serde_json::to_vec(value).unwrap_or_default());
 }
 
-/// What the server knows: its folder, its code, who it is.
+/// What the server knows: the root it serves, its code, who it is.
 #[derive(Clone, Debug, Default)]
 pub struct Share {
     pub root: PathBuf,
@@ -340,6 +354,34 @@ fn uploads() -> &'static Mutex<Vec<(String, String)>> {
     UPLOADS.get_or_init(|| Mutex::new(crate::store::read_pairs("received.tsv")))
 }
 
+/// Addresses that gave a wrong code: how many times, the last one when.
+fn wrong_codes() -> &'static Mutex<Vec<(IpAddr, u32, u64)>> {
+    static WRONG: OnceLock<Mutex<Vec<(IpAddr, u32, u64)>>> = OnceLock::new();
+    WRONG.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Six digits are a million guesses: five wrong in a row, and the address
+/// waits a minute before the next try.
+fn code_checks(from: IpAddr, given: &str, code: &str) -> Result<(), u16> {
+    let mut wrong = wrong_codes().lock().unwrap();
+    let at = wrong.iter().position(|w| w.0 == from);
+    if let Some(i) = at
+        && wrong[i].1 >= 5
+        && now() < wrong[i].2 + 60
+    {
+        return Err(429);
+    }
+    if !code.is_empty() && given == code {
+        wrong.retain(|w| w.0 != from);
+        return Ok(());
+    }
+    match at {
+        Some(i) => wrong[i] = (from, if now() < wrong[i].2 + 60 { wrong[i].1 + 1 } else { 1 }, now()),
+        None => wrong.push((from, 1, now())),
+    }
+    Err(403)
+}
+
 fn handle(stream: TcpStream) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
     let Ok(clone) = stream.try_clone() else { return };
@@ -350,8 +392,11 @@ fn handle(stream: TcpStream) {
     if req.path == "/api/hello" {
         return json(&mut stream, &Hello { name: s.name, email: s.email });
     }
-    if s.code.is_empty() || req.code != s.code {
-        return reply(&mut stream, 403, "text/plain", b"wrong pairing code");
+    let from = stream.peer_addr().map_or(IpAddr::from([0, 0, 0, 0]), |a| a.ip());
+    match code_checks(from, &req.code, &s.code) {
+        Ok(()) => {}
+        Err(429) => return reply(&mut stream, 429, "text/plain", "Trop de codes faux : réessayez dans une minute.".as_bytes()),
+        Err(_) => return reply(&mut stream, 403, "text/plain", b"wrong pairing code"),
     }
     let get = |k: &str| req.query.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone()).unwrap_or_default();
     let received = uploads().lock().unwrap().clone();
@@ -360,9 +405,25 @@ fn handle(stream: TcpStream) {
             Some(entries) => json(&mut stream, &entries),
             None => reply(&mut stream, 404, "text/plain", b"no such folder"),
         },
-        ("GET", "/api/recent") => json(&mut stream, &recent(&s.root, &received, 12)),
-        ("GET", "/api/search") => json(&mut stream, &search(&s.root, &get("q"), 200)),
-        ("GET", "/api/usage") => json(&mut stream, &usage(&s.root)),
+        // The index answers once built; until then, a walk of the first files.
+        ("GET", "/api/recent") => match crate::index::get() {
+            Some(ix) => {
+                let mut found = ix.recent(&home_of(&s.root), 12);
+                for e in &mut found {
+                    e.by = received.iter().find(|(p, _)| *p == e.path).map(|(_, b)| b.clone()).unwrap_or_default();
+                }
+                json(&mut stream, &found)
+            }
+            None => json(&mut stream, &recent(&s.root, &received, 12)),
+        },
+        ("GET", "/api/search") => match crate::index::get() {
+            Some(ix) => json(&mut stream, &ix.search(&get("q"), 200)),
+            None => json(&mut stream, &search(&s.root, &get("q"), 200)),
+        },
+        ("GET", "/api/usage") => match crate::index::get() {
+            Some(ix) => json(&mut stream, &ix.usage()),
+            None => json(&mut stream, &usage(&s.root)),
+        },
         ("GET", "/api/file") => {
             let Some(path) = resolve(&s.root, &get("path")).filter(|p| p.is_file()) else {
                 return reply(&mut stream, 404, "text/plain", b"no such file");
@@ -377,7 +438,15 @@ fn handle(stream: TcpStream) {
             }
         }
         ("POST", "/api/upload") => {
-            let (Some(dir), Some(name)) = (resolve(&s.root, &get("path")).filter(|p| p.is_dir()), clean_name(&get("name"))) else {
+            // A file sent to no folder in particular lands in Downloads.
+            let dir = if get("path").is_empty() {
+                let d = crate::store::downloads();
+                let _ = std::fs::create_dir_all(&d);
+                d.canonicalize().ok()
+            } else {
+                resolve(&s.root, &get("path")).filter(|p| p.is_dir())
+            };
+            let (Some(dir), Some(name)) = (dir, clean_name(&get("name"))) else {
                 return reply(&mut stream, 400, "text/plain", b"bad folder or name");
             };
             let target = free_name(&dir, &name);
@@ -405,7 +474,7 @@ fn handle(stream: TcpStream) {
     }
 }
 
-/// Serve the shared folder from `port`, or the next free one; the port it got.
+/// Serve the root from `port`, or the next free one; the port it got.
 pub fn serve(port: u16) -> Option<u16> {
     let (listener, port) = (port..port + 20).find_map(|p| TcpListener::bind(("0.0.0.0", p)).ok().map(|l| (l, p)))?;
     std::thread::spawn(move || {
@@ -612,6 +681,9 @@ mod tests {
         assert!(resolve(&root, "../").is_none());
         assert!(resolve(&root, "a/../../etc").is_none());
         assert!(resolve(&root, "missing").is_none());
+        std::fs::create_dir_all(root.join(".ssh")).unwrap();
+        assert!(resolve(&root, ".ssh").is_none());
+        assert!(list(&root, "", &[]).unwrap().iter().all(|e| e.name != ".ssh"));
         assert_eq!(clean_name("../../x.txt").as_deref(), Some("x.txt"));
         assert_eq!(clean_name(".."), None);
         std::fs::write(root.join("a/f.txt"), "x").unwrap();
@@ -619,6 +691,17 @@ mod tests {
         let listed = list(&root, "", &[]).unwrap();
         assert_eq!((listed[0].name.as_str(), listed[0].count, listed[0].kinds), ("a", 2, 1));
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn five_wrong_codes_make_an_address_wait() {
+        let ip = IpAddr::from([10, 9, 8, 7]);
+        for _ in 0..5 {
+            assert_eq!(code_checks(ip, "000000", "123456"), Err(403));
+        }
+        assert_eq!(code_checks(ip, "123456", "123456"), Err(429));
+        assert_eq!(code_checks(IpAddr::from([10, 9, 8, 6]), "123456", "123456"), Ok(()));
+        assert_eq!(code_checks(ip, "", ""), Err(429));
     }
 
     #[test]
@@ -640,8 +723,9 @@ mod tests {
         assert!(list_remote(&addr, "nope", "").is_err());
         let local = root.with_extension("src.txt");
         std::fs::write(&local, b"hello over http").unwrap();
-        assert_eq!(upload(&addr, "424242", "", &local, "me@example.com").unwrap(), local.file_name().unwrap().to_string_lossy());
-        let listed = list_remote(&addr, "424242", "").unwrap();
+        std::fs::create_dir_all(root.join("in")).unwrap();
+        assert_eq!(upload(&addr, "424242", "in", &local, "me@example.com").unwrap(), local.file_name().unwrap().to_string_lossy());
+        let listed = list_remote(&addr, "424242", "in").unwrap();
         assert_eq!(listed.len(), 1);
         let back = download(&addr, "424242", &listed[0].path, &root.with_extension("dl")).unwrap();
         assert_eq!(std::fs::read(&back).unwrap(), b"hello over http");

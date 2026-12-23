@@ -58,6 +58,8 @@ pub struct WindowConfig<Rend: WindowRenderer> {
     doc: Box<dyn Document>,
     pub(crate) attributes: WindowAttributes,
     renderer: Rend,
+    // rustx: the page's zoom from the start, as Ctrl+= would set it.
+    zoom: f32,
 }
 
 impl<Rend: WindowRenderer> WindowConfig<Rend> {
@@ -74,7 +76,14 @@ impl<Rend: WindowRenderer> WindowConfig<Rend> {
             doc,
             attributes,
             renderer,
+            zoom: 1.0,
         }
+    }
+
+    // rustx
+    pub fn with_zoom(mut self, zoom: f32) -> Self {
+        self.zoom = zoom;
+        self
     }
 }
 
@@ -202,7 +211,8 @@ impl<Rend: WindowRenderer> View<Rend> {
         let theme = winit_window.theme().unwrap_or(Theme::Light);
         let color_scheme = theme_to_color_scheme(theme);
         let (viewport_width, viewport_height) = content_size(size, safe_area_insets);
-        let viewport = Viewport::new(viewport_width, viewport_height, scale, color_scheme);
+        let mut viewport = Viewport::new(viewport_width, viewport_height, scale, color_scheme);
+        viewport.set_zoom(config.zoom);
 
         // Create shell provider
         let shell_provider =

@@ -623,6 +623,19 @@ impl Config {
         self
     }
 
+    /// Draw the page this much bigger (or smaller, below 1) than its CSS
+    /// pixels, as a browser's zoom does: a design taken from a screenshot
+    /// at another scale keeps its numbers.
+    ///
+    /// ```no_run
+    /// rustx::Config::new("Fichiers").zoom(0.8)
+    /// # ;
+    /// ```
+    pub fn zoom(mut self, zoom: f32) -> Self {
+        self.plan.zoom = zoom.clamp(0.25, 4.0);
+        self
+    }
+
     /// The window will not shrink below this (logical pixels).
     pub fn min_size(mut self, width: u32, height: u32) -> Self {
         self.plan.min_size = Some((width, height));
