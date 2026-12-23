@@ -1,17 +1,11 @@
 //! The window's host: what every engine shares (the configuration, the hooks,
-//! the frame requests), and the webview engine itself in `host::webview` (feature
-//! `webview`, on by default). Another engine plugs in through [`crate::engine`].
+//! the frame requests). The engine itself plugs in through [`crate::engine`].
 
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
-
-#[cfg(feature = "webview")]
-mod webview;
-#[cfg(feature = "webview")]
-pub(crate) use webview::with_window;
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -25,9 +19,9 @@ pub struct Config {
     pub scheme: String,
     /// Origins that may load in the window. They get no native access.
     pub allow: Vec<String>,
-    /// Where the webview keeps its profile. `None` lets wry choose, which
-    /// on Windows is a folder next to the executable: fixed by
-    /// [`default_data_dir`] for an installed application.
+    /// Where the engine keeps its profile (storage, caches). `None` lets the
+    /// engine choose: fixed by [`default_data_dir`] for an installed
+    /// application on Windows.
     pub data_dir: Option<PathBuf>,
     pub devtools: bool,
     /// What follows `#` in the first address: how a second window learns its route.
@@ -66,7 +60,7 @@ impl Config {
 
 /// Where a profile belongs on Windows: under the user's local app data, so
 /// that an application installed in Program Files can write it. Other
-/// platforms keep wry's own choice, which is already a user folder.
+/// platforms keep the engine's own choice, which is already a user folder.
 pub fn default_data_dir(app: &str) -> Option<PathBuf> {
     if !cfg!(windows) {
         return None;
@@ -84,9 +78,9 @@ pub fn default_data_dir(app: &str) -> Option<PathBuf> {
     Some(PathBuf::from(base).join(safe).join("webview"))
 }
 
-/// The origin pages of the custom protocol have, as the webview writes
-/// it: Windows serves a custom protocol as `http://<name>.localhost`, the
-/// other platforms as `<name>://localhost`.
+/// The origin pages of the custom protocol have: `http://<name>.localhost`
+/// on Windows, `<name>://localhost` on the other platforms, as a browser
+/// engine writes it.
 pub fn origin(scheme: &str) -> String {
     match cfg!(windows) {
         true => format!("http://{scheme}.localhost"),
@@ -114,8 +108,8 @@ pub(crate) fn since_start() -> std::time::Duration {
 
 /// What a window owes the application when it closes: what is mounted is
 /// taken off, so a component's `Drop` runs (a file saved, a device let go),
-/// and the async runtime stops. tao's loop never returns, so this is the
-/// only moment there is. Once only, whichever way the window closes.
+/// and the async runtime stops. The engine's loop may never return, so this
+/// is the only moment there is. Once only, whichever way the window closes.
 pub(crate) fn shut_down() {
     static DONE: AtomicBool = AtomicBool::new(false);
     if DONE.swap(true, Ordering::AcqRel) {
@@ -130,18 +124,13 @@ static PENDING: AtomicBool = AtomicBool::new(false);
 
 /// Ask the loop for a frame, from any thread. A burst of asks is one
 /// frame: only the first sends anything.
-// The returns are needed with the `webview` feature, whose code follows them.
-#[allow(clippy::needless_return)]
 pub fn wake() {
     if PENDING.swap(true, Ordering::AcqRel) {
         return;
     }
     if let Some(wake) = crate::engine::waker() {
         wake();
-        return;
     }
-    #[cfg(feature = "webview")]
-    webview::tick();
 }
 
 /// A frame asked for by [`wake`] is starting: the next ask sends again.
@@ -193,29 +182,16 @@ impl Default for Hooks {
 /// before the loop starts: once it runs, closing the window ends the
 /// process.
 pub fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
-    #[cfg(feature = "webview")]
-    return webview::run(config, hooks);
-    #[cfg(not(feature = "webview"))]
-    {
-        let _ = (config, hooks);
-        Err(HostError(
-            "this program was built without the webview engine (rustx-webview feature `webview`) and no other engine was set".to_string(),
-        ))
-    }
+    let _ = (config, hooks);
+    Err(HostError(
+        "no engine was set: build with the native engine (rustx feature `native-core`, the default) or `view`".to_string(),
+    ))
 }
 
 /// Something for the window, to the engine that draws it.
-// The return is needed with the `webview` feature, whose code follows it.
-#[allow(clippy::needless_return)]
 pub(crate) fn window_op(op: crate::window::WindowOp) {
     if let Some(handle) = crate::engine::window_handler() {
-        return handle(op);
-    }
-    #[cfg(feature = "webview")]
-    match op {
-        crate::window::WindowOp::Order(order) => webview::order(order),
-        crate::window::WindowOp::Print => webview::print(),
-        op => with_window(Box::new(move |w| crate::window::on_tao(w, op))),
+        handle(op);
     }
 }
 
@@ -229,14 +205,10 @@ pub(crate) fn order(order: rustx_os::window::Order) {
     window_op(crate::window::WindowOp::Order(order));
 }
 
-/// Run `code` in the page, on the loop's thread (webview engine: the other
-/// engines have no page script).
+/// Run `code` in the page, on the loop's thread, when the engine has a page
+/// script (the native engine with `js`).
 pub(crate) fn script(code: String) {
     if let Some(run) = crate::engine::script_handler() {
-        return run(code);
+        run(code);
     }
-    #[cfg(feature = "webview")]
-    webview::script(code);
-    #[cfg(not(feature = "webview"))]
-    let _ = code;
 }

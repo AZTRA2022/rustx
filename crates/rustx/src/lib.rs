@@ -487,13 +487,13 @@ pub fn install_shared_values(values: Vec<NamedValue>) {
 /// compile time, in the code `#[rustx::main]` writes beside `install_bundle`.
 #[doc(hidden)]
 #[macro_export]
-#[cfg(any(feature = "js", feature = "webview", not(feature = "native-core")))]
+#[cfg(any(feature = "js", not(feature = "native-core")))]
 macro_rules! __requires_js {
     () => {};
 }
 #[doc(hidden)]
 #[macro_export]
-#[cfg(not(any(feature = "js", feature = "webview", not(feature = "native-core"))))]
+#[cfg(not(any(feature = "js", not(feature = "native-core"))))]
 macro_rules! __requires_js {
     () => {
         compile_error!(
@@ -1027,7 +1027,7 @@ impl App {
             std::process::exit(exit_code);
         }
 
-        let engine_config = webview_config(
+        let engine_config = engine_config(
             config.title,
             config.width,
             config.height,
@@ -1053,43 +1053,19 @@ impl App {
                 rustx_view::install();
             }
         }
-        // The native engine draws the window unless `RUSTX_ENGINE=webview`.
+        // The native engine draws the window.
         #[cfg(feature = "native-core")]
         rustx_native::install();
-        let outcome = self.inner.run();
-        // A machine without the web view runtime: say so natively, install it
-        // when allowed, and start again.
-        // Once only: a child started after an install that did not help must not offer again.
-        if let Err(failure) = &outcome
-            && rustx_os::bootstrap::is_missing_runtime(&failure.to_string())
-            && std::env::var_os("RUSTX_BOOTSTRAPPED").is_none()
-        {
-            let name = crate::rustx_engine::window::about().name;
-            match rustx_os::bootstrap::offer_runtime(&name) {
-                Ok(true) => {
-                    if let Ok(exe) = std::env::current_exe() {
-                        let _ = std::process::Command::new(exe)
-                            .args(std::env::args().skip(1))
-                            .env("RUSTX_BOOTSTRAPPED", "1")
-                            .spawn();
-                    }
-                    return Ok(());
-                }
-                Ok(false) => {}
-                Err(why) => eprintln!("rustx: {why}"),
-            }
-        }
-        outcome
+        self.inner.run()
     }
 }
 
-/// What the webview engine is given: the folder to serve, the page to start
-/// on and, when the assets hold none, a document served from memory.
+/// What the engine is given: the folder to serve, the page to start on and,
+/// when the assets hold none, a document served from memory.
 ///
 /// The folder is the origin's root, so a relative `src` in a page reaches
-/// its file with no `<base>`: a `file://` address would be refused by the
-/// webview, which gives the page an origin of its own.
-fn webview_config(
+/// its file with no `<base>`.
+fn engine_config(
     title: String,
     width: u32,
     height: u32,

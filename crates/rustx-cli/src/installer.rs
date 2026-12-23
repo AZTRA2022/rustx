@@ -278,7 +278,7 @@ pub fn inno_script(read: &build::Project, folder: &Path, binary: &str, pages: &P
          \n\
          [Files]\n\
          ; The whole folder: the `.exe` and its `assets\\`. The window is\n\
-         ; drawn by the WebView2 runtime the system already has.\n\
+         ; drawn by the program itself: no runtime to install.\n\
          Source: \"{source}\\*\"; DestDir: \"{{app}}\"; \
          Flags: recursesubdirs createallsubdirs ignoreversion\n\
          \n\
@@ -911,7 +911,7 @@ pub fn install_script(read: &build::Project, binary: &str) -> String {
          fi\n\
          \n\
          # The whole folder: the binary and its assets/. The window is\n\
-         # drawn by WebKitGTK, which the system provides.\n\
+         # drawn by the program itself.\n\
          mkdir -p \"$prefix\" \"$applications\" \"$icons\"\n\
          cp -R \"$here/.\" \"$prefix/\"\n\
          chmod +x \"$prefix/{binary}\"\n\

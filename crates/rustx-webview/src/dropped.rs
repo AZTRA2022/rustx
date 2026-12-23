@@ -1,7 +1,7 @@
 //! Files dropped on the window, with their real paths.
 //!
 //! A page sees a drop as `File` objects and never learns where they are.
-//! The webview host knows: wry reports the paths at the moment of the drop,
+//! The engine knows: it reports the paths at the moment of the drop,
 //! and they arrive here, on the thread that owns the window. The page's own
 //! `ondrop` still fires, so [`files`] read inside it finds the paths already.
 
@@ -26,8 +26,7 @@ pub fn files() -> Vec<PathBuf> {
     WAITING.with(|waiting| std::mem::take(&mut *waiting.borrow_mut()))
 }
 
-/// Said by the host when a drop lands (the webview's, or the native
-/// engine's).
+/// Said by the engine when a drop lands.
 #[doc(hidden)]
 pub fn landed(paths: Vec<PathBuf>) {
     // A file the user dropped is one the page may show.

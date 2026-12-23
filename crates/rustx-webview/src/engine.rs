@@ -2,39 +2,31 @@
 //!
 //! The runtime (render, diff, router, state, tasks) writes the page as the
 //! commands of `dom.rs` and is told what happened through `mount::dispatch`.
-//! The webview host (`host.rs`) carries both across a process boundary as
-//! JSON; another engine, such as the native one of `rustx-native`, drives
-//! them in process through this module. Nothing here changes what the
-//! webview host does.
+//! An engine, such as the native one of `rustx-native` or the `view` one of
+//! `rustx-view`, drives them in process through this module.
 
 use std::convert::Infallible;
 use std::sync::OnceLock;
 
 use crate::host::{Config, Hooks, HostError};
 
-/// An engine that runs the window instead of the webview host.
+/// An engine that runs the window.
 pub type Runner = fn(Config, Hooks) -> Result<Infallible, HostError>;
 
 static RUNNER: OnceLock<Runner> = OnceLock::new();
 static WAKER: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
-/// Install another engine. `App::run` uses it when `RUSTX_ENGINE` is not
-/// `webview`; the first one installed wins.
+/// Install the engine `App::run` starts; the first one installed wins.
 pub fn set_runner(runner: Runner) {
     let _ = RUNNER.set(runner);
 }
 
-/// The engine `App::run` should start, if not the webview.
+/// The engine `App::run` should start.
 pub(crate) fn runner() -> Option<Runner> {
-    let asked = std::env::var("RUSTX_ENGINE").unwrap_or_default();
-    if asked == "webview" {
-        return None;
-    }
     RUNNER.get().copied()
 }
 
-/// How a frame is asked for from any thread, for an engine whose loop is
-/// not the webview host's.
+/// How a frame is asked for from any thread.
 pub fn set_waker(wake: impl Fn() + Send + Sync + 'static) {
     let _ = WAKER.set(Box::new(wake));
 }
@@ -106,8 +98,7 @@ pub fn callback(id: u64, args: &serde_json::Value) {
     crate::host::wake();
 }
 
-/// A message the page's JavaScript posted (`window.ipc.postMessage`), as the
-/// webview's interpreter would: a call to a Rust function, a callback, an
+/// A message the page's JavaScript posted (`window.ipc.postMessage`): a call to a Rust function, a callback, an
 /// error. What is not one of the engine's is ignored here.
 pub fn page_message(body: &str) {
     use crate::protocol::{FromPage, decode};

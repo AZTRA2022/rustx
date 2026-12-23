@@ -3,7 +3,7 @@
 //! On the CEF engine this ran when a page's JavaScript context was
 //! created, in the render process. Here the application's code and the
 //! window are in the same process, so a hook runs once, on the thread that
-//! will run the loop, just before the webview is built: that is early
+//! will run the loop, just before the window is built: that is early
 //! enough for `inject`, whose scripts must be in the page before its own.
 
 use std::cell::{Cell, RefCell};

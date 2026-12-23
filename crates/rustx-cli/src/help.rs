@@ -15,7 +15,7 @@
 /// The whole of `rustx --help`.
 pub fn text() -> String {
     format!(
-        "rustx {} — native software, written in Rust, drawn natively (or by the system's webview).\n\
+        "rustx {} — native software, written in Rust, drawn natively.\n\
          \n\
          \x20 rustx new <name>    write a project that compiles the first time\n\
          \x20 rustx dev           watch the files, rebuild, bring the window back\n\
@@ -62,8 +62,7 @@ pub fn text() -> String {
          \n\
          `rustx package` builds in release, stamps the binary, and copies into\n\
          one folder everything the program reads at run time: the `.exe`, which\n\
-         draws its own window (or uses the system's webview, when the project\n\
-         asks for it), and the application's own `assets/`.\n\
+         draws its own window, and the application's own `assets/`.\n\
          It writes\n\
          `rustx-release.json` beside them, which names the version and carries\n\
          the SHA-256 of every file, and a `.zip` of the whole folder unless it\n\

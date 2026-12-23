@@ -6,9 +6,9 @@ line of the documentation write `rustx::` and never see the difference.
 (`rustx` is taken on crates.io by another project.)
 
 rustx is a framework for native desktop software written in Rust and
-drawn by a browser engine. Components are `.rsx` files — Rust with JSX
+drawn by rustx itself (Blitz, Stylo, Vello), with no webview. Components are `.rsx` files — Rust with JSX
 written bare inside it, no wrapping macro — compiled into the binary at
-build time. There is no server, no WebView bridge to a JavaScript
+build time. There is no server, no webview, no bridge to a JavaScript
 application, and no `build.rs` in your project.
 
 ```toml
@@ -87,7 +87,8 @@ of four lines, a page, and the `package.json`, `tsconfig.json` and
 | **`rustx-app`** | **this one — what an application depends on** |
 | `rustx-dom` | the element tree, state, routes |
 | `rustx-compiler` | `.rsx` → Rust, and the JavaScript bundle |
-| `rustx-webview` | the host on the system's webview: the frame loop, the router, React |
+| `rustx-webview` | the runtime every engine shares: the frame loop, the router |
+| `rustx-native` | the native engine: Blitz, Stylo, Vello; QuickJS for React with `js` |
 | `rustx-macro` | `#[rustx::main]` |
 | `rustx-os` | the clipboard, dialogs, the tray, devices |
 | `rustx-cli` | `rustx new`, `dev`, `build`, `run` |

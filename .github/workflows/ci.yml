@@ -10,9 +10,8 @@
 # ever been run. The gates run there in full.
 #
 # **The macOS and Linux jobs compile, and run what a runner can.** The
-# framework draws with the system's webview (WebView2, WKWebView,
-# WebKitGTK through wry); a Linux runner has no desktop, so its page
-# tests run under Xvfb. Whether that is enough is what the first runs
+# framework draws its own window (Blitz and Vello, the native engine);
+# a Linux runner has no desktop, so what opens a window runs under Xvfb. Whether that is enough is what the first runs
 # will say -- these jobs were written on Windows and not yet run. `rustx-os`
 # matters most here: `lib.rs` compile-checks the other platforms'
 # modules through a `mod *_also_compiles` trick so a Windows build
@@ -178,12 +177,12 @@ jobs:
       # by proxy, built by the compiler that actually targets it. If
       # `rustx-os` is going to claim macOS and Linux support one day,
       # this is the job that has to be green first.
-      # wry's Linux backend: WebKitGTK 4.1 and what tao draws with.
-      - name: What the system webview needs (Linux)
+      # The native engine's Linux libraries, and Xvfb for the tests that open a window.
+      - name: What the native engine needs (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends             libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxdo-dev libasound2-dev xvfb
+          sudo apt-get install -y --no-install-recommends libfontconfig1-dev libxkbcommon-dev libasound2-dev xvfb
 
       - name: rustx-os, for this platform
         run: cargo check -p rustx-os --all-targets
@@ -193,22 +192,9 @@ jobs:
         if: runner.os == 'macOS'
         run: cargo clippy -p rustx-native --features gpu -- -D warnings
 
-      - name: The webview host, for this platform
-        run: cargo check -p rustx-webview --all-targets
-
-      # A hosted Mac can open windows; if this ever cannot, the log says why.
-      - name: The webview host, its tests (macOS)
-        if: runner.os == 'macOS'
-        run: cargo test -p rustx-webview -- --test-threads=1
-
-      # Numbers for the one thing that differs on the hosted Mac: see the test.
-      - name: What the Mac says about the window's size
-        if: runner.os == 'macOS'
-        run: cargo test -p rustx-webview --test page -- --test-threads=1 --nocapture macos_size_diagnostic
-
-      - name: The webview host, its tests (Linux, under Xvfb)
-        if: runner.os == 'Linux'
-        run: xvfb-run -a cargo test -p rustx-webview
+      # The runtime every engine shares: plain Rust, no window.
+      - name: The runtime, its tests
+        run: cargo test -p rustx-webview
 
       # Retried once: a macOS runner sometimes cannot fork the next test binary
       # ("Resource temporarily unavailable") after the device tests.
@@ -238,10 +224,8 @@ jobs:
   # `rustx package`, and check that what came out is the native
   # installer that platform's users double-click.
   #
-  # It is a job of its own rather than a step of the gates because it
-  # builds away from Windows with the system webview, which has not
-  # been run on a runner yet -- and a red job here says exactly that,
-  # instead of hiding inside a longer one.
+  # It is a job of its own rather than a step of the gates because a red
+  # job here says exactly that, instead of hiding inside a longer one.
   installers:
     name: it ships (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -259,13 +243,13 @@ jobs:
         with:
           key: installers-${{ matrix.os }}
 
-      # The webview the `.deb` depends on (libwebkit2gtk-4.1-0 comes with
-      # the dev package), and `desktop-file-validate` for what it installs.
-      - name: What the system webview needs (Linux)
+      # What the native engine builds against, and `desktop-file-validate`
+      # for what the `.deb` installs.
+      - name: What the native engine needs (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends             libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libxdo-dev libasound2-dev             desktop-file-utils xvfb
+          sudo apt-get install -y --no-install-recommends libfontconfig1-dev libxkbcommon-dev libasound2-dev desktop-file-utils xvfb
 
       - name: Package the example application
         shell: bash
@@ -359,7 +343,7 @@ jobs:
           set -eu
           # Git Bash turns a value that looks like /path into a Windows path.
           export MSYS_NO_PATHCONV=1
-          # Git Bash's kill ends only the proxy: the WebView2 children keep the profile for a minute.
+          # Git Bash's kill ends only the proxy: end the whole tree.
           stop_app() { if [ "${{ runner.os }}" = "Windows" ]; then taskkill /F /T /PID "$(cat /proc/$1/winpid 2>/dev/null || echo $1)" >/dev/null 2>&1 || true; else kill $1 2>/dev/null || true; fi; }
           home="$RUNNER_TEMP/selfinstall"
           mkdir -p "$home/local" "$home/roam" "$home/home"
@@ -475,36 +459,6 @@ jobs:
           "$installed" --uninstall --silent
           for i in $(seq 1 30); do [ -e "$installed" ] || break; sleep 1; done
           test ! -e "$installed"
-
-      # A Windows machine without the WebView2 runtime: the program offers it (here accepted
-      # automatically), downloads Microsoft's bootstrapper for real, starts again once, and ends
-      # with the runtime error instead of looping. The runner already has the runtime, so the
-      # empty folder below stands for its absence.
-      - name: A missing web view runtime is offered once
-        if: runner.os == 'Windows'
-        shell: bash
-        timeout-minutes: 8
-        run: |
-          set -u
-          export MSYS_NO_PATHCONV=1
-          # The packaged counter is native and needs no web view: this is the
-          # webview build of the same application.
-          (cd apps/counter && cargo build --no-default-features --features webview --target-dir ../../target/webview-counter)
-          exe=target/webview-counter/debug/counter.exe
-          mkdir -p "$RUNNER_TEMP/no-runtime"
-          export WEBVIEW2_BROWSER_EXECUTABLE_FOLDER="$(cygpath -w "$RUNNER_TEMP/no-runtime")"
-          export RUSTX_BOOTSTRAP=auto
-          set +e
-          timeout 240 "$exe" 2> "$RUNNER_TEMP/bootstrap.err"
-          code=$?
-          set -e
-          sleep 20
-          cat "$RUNNER_TEMP/bootstrap.err"
-          test $code -ne 124
-          test "$(grep -c 'running the web view runtime installer' "$RUNNER_TEMP/bootstrap.err")" -ge 1
-          grep -q "WebView2 Runtime" "$RUNNER_TEMP/bootstrap.err"
-          # The child that started again does not run the installer a second time.
-          test "$(grep -c 'running the web view runtime installer' "$RUNNER_TEMP/bootstrap.err")" -le 1
 
       - uses: actions/upload-artifact@v4
         if: always()

@@ -24,8 +24,7 @@ pub struct AppConfig {
     pub dressing: rustx_os::window::Dressing,
 }
 
-/// Which half of the relaunch this process is. There is no relaunch on a
-/// system webview: the process the user started is the only one that runs
+/// Which half of the relaunch this process is. There is no relaunch: the process the user started is the only one that runs
 /// the application, so the answer is always the same. Kept so the facade's
 /// first statement does not change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

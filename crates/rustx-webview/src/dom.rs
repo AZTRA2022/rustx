@@ -74,16 +74,6 @@ pub(crate) fn page_ready(ids: Vec<String>) {
     PAGE_IDS.with(|held| *held.borrow_mut() = ids.into_iter().collect());
 }
 
-/// The page went away: what was written for it is dropped, and every
-/// handle made so far is stale.
-pub(crate) fn page_gone() {
-    READY.with(|ready| ready.set(false));
-    GENERATION.with(|generation| generation.set(generation.get() + 1));
-    OPS.with(|ops| ops.borrow_mut().clear());
-    PAGE_IDS.with(|held| held.borrow_mut().clear());
-    ACKS.with(|held| held.borrow_mut().clear());
-}
-
 /// The host handled input number `seq` of this node.
 pub(crate) fn acknowledge(node: u64, seq: u64) {
     ACKS.with(|held| {
@@ -97,11 +87,6 @@ pub(crate) fn acknowledge(node: u64, seq: u64) {
 /// `None` when nothing was written.
 pub(crate) fn take_op_list() -> Vec<Json> {
     OPS.with(|ops| std::mem::take(&mut *ops.borrow_mut()))
-}
-
-pub(crate) fn take_ops() -> Option<String> {
-    let ops = OPS.with(|ops| std::mem::take(&mut *ops.borrow_mut()));
-    (!ops.is_empty()).then(|| Json::Array(ops).to_string())
 }
 
 /// Append a command the module that wrote it knows the page to understand.

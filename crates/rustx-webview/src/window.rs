@@ -1,7 +1,7 @@
 //! What a window is, besides a page: its icon and what it says it is.
 //!
-//! The controls act on the window's own tao handle, so they are the same on
-//! every platform tao supports. A second window is not here yet.
+//! The controls are orders to the engine that draws the window, so they are
+//! the same on every platform. A second window is not here yet.
 
 use rustx_os::window::Dressing;
 use std::path::PathBuf;
@@ -273,9 +273,6 @@ pub fn page_asked_for() -> Option<String> {
 
 // ------------------------------------------------------- absolute control
 
-#[cfg(feature = "webview")]
-pub use tao;
-
 /// How the first window is made, said before it opens (see the facade's
 /// `Config`). Everything here can also be changed afterwards with the setters.
 #[derive(Debug, Clone, PartialEq)]
@@ -363,7 +360,9 @@ fn state_cell() -> &'static Mutex<State> {
     STATE_NOW.get_or_init(|| Mutex::new(State::default()))
 }
 
-pub(crate) fn publish(state: State) {
+/// Said by the engine whenever the window changes: what [`state`] answers.
+#[doc(hidden)]
+pub fn publish(state: State) {
     *state_cell().lock().unwrap_or_else(|p| p.into_inner()) = state;
 }
 
@@ -392,14 +391,6 @@ pub enum WindowOp {
     Order(rustx_os::window::Order),
     /// The system's print dialog for the page.
     Print,
-}
-
-/// Do anything tao allows with the window: `f` runs on the loop's thread,
-/// from whichever thread asked. Webview engine only; the functions below
-/// work with every engine.
-#[cfg(feature = "webview")]
-pub fn with(f: impl FnOnce(&tao::window::Window) + Send + 'static) {
-    crate::host::with_window(Box::new(f));
 }
 
 fn op(op: WindowOp) {
@@ -470,50 +461,6 @@ pub fn click_through(through: bool) {
     op(WindowOp::ClickThrough(through));
 }
 
-/// What a [`WindowOp`] does to a tao window.
-#[cfg(feature = "webview")]
-pub(crate) fn on_tao(w: &tao::window::Window, op: WindowOp) {
-    use tao::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
-    match op {
-        WindowOp::Title(title) => w.set_title(&title),
-        WindowOp::Size(width, height) => w.set_inner_size(LogicalSize::new(width, height)),
-        WindowOp::Position(x, y) => w.set_outer_position(LogicalPosition::new(x, y)),
-        WindowOp::MinSize(size) => w.set_min_inner_size(size.map(|(a, b)| LogicalSize::new(a, b))),
-        WindowOp::MaxSize(size) => w.set_max_inner_size(size.map(|(a, b)| LogicalSize::new(a, b))),
-        WindowOp::Resizable(resizable) => w.set_resizable(resizable),
-        WindowOp::Center => {
-            if let Some(monitor) = w.current_monitor() {
-                let (m, s) = (monitor.size(), w.outer_size());
-                let origin = monitor.position();
-                w.set_outer_position(PhysicalPosition::new(
-                    origin.x + (m.width as i32 - s.width as i32) / 2,
-                    origin.y + (m.height as i32 - s.height as i32) / 2,
-                ));
-            }
-        }
-        WindowOp::Focus => w.set_focus(),
-        WindowOp::Visible(on) => w.set_visible(on),
-        WindowOp::SkipTaskbar(skip) => {
-            #[cfg(windows)]
-            {
-                use tao::platform::windows::WindowExtWindows;
-                let _ = w.set_skip_taskbar(skip);
-            }
-            #[cfg(target_os = "linux")]
-            {
-                use tao::platform::unix::WindowExtUnix;
-                let _ = w.set_skip_taskbar(skip);
-            }
-            let _ = skip;
-        }
-        WindowOp::ClickThrough(through) => {
-            let _ = w.set_ignore_cursor_events(through);
-        }
-        // Routed to the loop by `host::window_op` before this.
-        WindowOp::Order(_) | WindowOp::Print => {}
-    }
-}
-
 /// What happened to the window.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Event {
@@ -557,7 +504,7 @@ pub(crate) fn may_close() -> bool {
 }
 
 /// Print the page this window shows, with the system's own dialog. Writing
-/// straight to a PDF is not here: the system webviews give no way to do it.
+/// straight to a PDF is not here: the engines give no way to do it yet.
 pub fn print() {
     crate::host::print();
 }

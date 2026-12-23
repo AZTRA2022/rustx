@@ -7,8 +7,8 @@ rust-version.workspace = true
 repository.workspace = true
 readme.workspace = true
 authors.workspace = true
-description = "The system-webview host of a rustx window: the wire protocol between the Rust tree and the page."
-keywords = ["webview", "wry", "gui", "desktop", "rustx"]
+description = "The rustx runtime: the tree, the router, the tasks, and the seam an engine draws through."
+keywords = ["gui", "desktop", "runtime", "rustx"]
 categories = ["gui"]
 
 [dependencies]
@@ -17,16 +17,7 @@ rustx-dom = { path = "../rustx-dom", version = "0.6.1" }
 # scheme but http, https and mailto.
 rustx-os = { path = "../rustx-os", version = "0.6.1" }
 serde_json = "1"
-# The webview and window libraries Tauri is built on. Read in the pinned
-# version, not from memory: wry 0.57 and tao 0.37.
-wry = { version = "0.57", optional = true }
-tao = { version = "0.37", optional = true }
 # The reactor a `Future` waits on, as in the CEF engine: `rt-multi-thread`
 # because the async threads are never the one that draws.
 tokio = { version = "1.47", default-features = false, features = ["rt-multi-thread", "time", "net", "sync", "macros"] }
 
-[features]
-default = ["webview"]
-# The webview engine (wry + tao: WebKitGTK, WebView2, WKWebView). Without it
-# the crate is the runtime alone, for an engine set with `engine::set_runner`.
-webview = ["dep:wry", "dep:tao"]

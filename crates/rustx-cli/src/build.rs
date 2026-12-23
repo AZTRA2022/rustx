@@ -313,8 +313,8 @@ fn configured(text: &str) -> Option<String> {
 }
 
 /// Is this, beside the binary, part of the application rather than the
-/// build? On the system webview that is the binary and nothing else: the
-/// engine is the system's, so there is no library or resource to carry.
+/// build? The binary and nothing else: the engine is linked into it, so
+/// there is no library or resource to carry.
 pub fn runtime_file(name: &str, binary: &str) -> bool {
     name.eq_ignore_ascii_case(binary)
 }

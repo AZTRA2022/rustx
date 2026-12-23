@@ -13,14 +13,14 @@ categories = ["gui", "web-programming"]
 
 [dependencies]
 rustx-dom = { path = "../rustx-dom", version = "0.6.1" }
-# The system webview. The facade names it `rustx_engine`, so an application and
-# the code the compiler writes need no change.
+# The runtime every engine shares. The facade names it `rustx_engine`, so an
+# application and the code the compiler writes need no change.
 rustx-webview = { path = "../rustx-webview", version = "0.6.1", default-features = false }
 rustx-macros = { package = "rustx-macro", path = "../rustx-macros", version = "0.6.1" }
 # Ce que le web ne sait pas faire : le presse-papiers, les dialogues, les
 # appareils. Un répertoire par système, à l'intérieur.
 rustx-os = { path = "../rustx-os", version = "0.6.1" }
-# The window drawn by rustx itself (Blitz + Vello), instead of the webview.
+# The window drawn by rustx itself (Blitz + Vello).
 rustx-native = { path = "../rustx-native", version = "0.6.1", optional = true, default-features = false }
 # rustx's own engine (no Blitz, no Stylo): a prototype, `features = ["view"]`.
 rustx-view = { path = "../rustx-view", version = "0.6.1", optional = true }
@@ -43,7 +43,7 @@ default = ["native-core"]
 # The native engine with everything a page of npm components can ask for:
 # QuickJS for React, WebGL 1 and 2, the Web Audio API.
 native = ["native-core", "js", "webgl", "audio"]
-# rustx draws the window itself (Blitz + Vello). Links no webview. An
+# rustx draws the window itself (Blitz + Vello). An
 # application with npm components and no `js` is refused at compile time.
 native-core = ["dep:rustx-native"]
 # What `native` adds to the engine: QuickJS for npm/React components, WebGL
@@ -68,10 +68,6 @@ view = ["dep:rustx-view"]
 tray = ["rustx-os/tray"]
 # Global shortcuts under Wayland, through the desktop portal (zbus).
 shortcut-portal = ["rustx-os/shortcut-portal"]
-# The system webview draws the window instead, for pages that need a full
-# browser: `default-features = false, features = ["webview"]`. With both
-# features on, the native engine draws.
-webview = ["rustx-webview/webview"]
 
 [dev-dependencies]
 # Pour lire les exemples du README et les compiler. Un exemple faux dans
