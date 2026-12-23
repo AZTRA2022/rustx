@@ -78,37 +78,18 @@ In the native engine, Rust reads them: [`rustx::os::camera`](/docs/the-system/ca
 for the webcam's pictures and `rustx::os::microphone` for the level and the
 samples, end to end in [camera and microphone](/docs/the-system/camera-and-microphone).
 
-With the webview engine, the camera, the microphone and the screen can also be **read** by the page —
-`getUserMedia`, `getDisplayMedia` — with the system's permissions.
-This is the same code as on the web, and there is no layer to learn on top of it:
-
-```tsx
-// components/Camera.tsx
-export default function Camera({ deviceId }: { deviceId: string }) {
-  const video = useRef<HTMLVideoElement>(null)
-
-  useEffect(() => {
-    let stopped = false
-    navigator.mediaDevices
-      .getUserMedia({ video: { deviceId: { exact: deviceId } } })
-      .then((stream) => {
-        if (stopped) return stream.getTracks().forEach((t) => t.stop())
-        if (video.current) video.current.srcObject = stream
-      })
-    return () => { stopped = true }
-  }, [deviceId])
-
-  return <video ref={video} autoPlay muted className="rounded-lg" />
-}
-```
+The identifier `devices` returns for a camera is the one
+`camera::open` takes, so a device picker and the preview share it:
 
 ```rust
-return <Camera deviceId={chosen.clone()} />;
+use rustx::os::camera::{self, Request};
+
+let chosen = camera::cameras().into_iter().next().map(|d| d.id);
+if let Some(id) = chosen {
+    let camera = camera::open(&id, Request::new(1280, 720).fps(30))?;
+    // In a task: rustx::frame::publish("preview", &camera.frame(timeout)?)
+}
 ```
-
-A `ref` and a `useEffect` are hook work: exactly the case where [a component of your own](/docs/javascript-libraries/your-own-components) is the right answer.
-
-`rustx-os` is used to know what is plugged in, and to name it. The identifier it returns is the one that `getUserMedia` expects, which is the whole point of putting them side by side.
 
 ## Paired Bluetooth devices
 
@@ -154,14 +135,13 @@ RFCOMM, a protocol per device, which is a library and not a function.
 
 ## Recording and capture
 
-For a **video** stream, the web view already gives you `MediaRecorder` and
-`getDisplayMedia`, and nothing in rustx wraps them.
+Recording a **video** stream (camera or screen to a file) is not in
+rustx yet: the camera gives frames (`Camera::frame`), and encoding them
+is up to the application.
 
-For a **still image** of the screen there is now
-[`rustx::os::capture`](/docs/the-system/screens-and-capture) — the whole
-desktop, a rectangle, or a window — which `getDisplayMedia` cannot do:
-it asks permission every time, returns a stream rather than an image,
-and cannot aim at a region.
+For a **still image** of the screen there is
+[`rustx::os::capture`](/docs/the-system/screens-and-capture): the whole
+desktop, a rectangle, or a window.
 
 Listening to a microphone is [`rustx::os::microphone`](/docs/the-system/camera-and-microphone);
 playback is the page's own Web Audio API. What rustx adds is the two questions the page

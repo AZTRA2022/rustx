@@ -75,10 +75,9 @@ for sixty times a second.
 <Callout type="warn" title="This does not choose the device">
 There is no `set_default_endpoint`. Listing them and knowing which one
 is default is all this module does; which device a stream actually comes
-out of is chosen by the system, or by the page when it passes a
-`deviceId` to `getUserMedia`. The `id` here is **not** the same
-identifier `getUserMedia` wants — for that one see
-[devices](/docs/the-system/devices).
+out of is chosen by the system. To listen to a given microphone, open
+it by the id `rustx::os::microphone::microphones()` gives: see
+[camera and microphone](/docs/the-system/camera-and-microphone).
 </Callout>
 
 ## The volume is the device's, not the application's

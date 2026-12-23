@@ -276,9 +276,9 @@ $ RUSTX_FONTS=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
 
 ## Canvas text
 
-The 2D canvas of the native engine does not draw text yet (`fillText` and
-`strokeText` do nothing), so the canvas `font` property has no visible effect
-there. See [engines](/docs/getting-started/engines).
+The 2D canvas of the native engine draws text (`fillText`, `strokeText`,
+`measureText`) with the same fonts as the page: the canvas `font` property
+picks among them. See [engines](/docs/getting-started/engines).
 
 ## Licences
 

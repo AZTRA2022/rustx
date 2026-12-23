@@ -116,7 +116,7 @@ fn Page() -> Element {
 | single instance | `requestSingleInstanceLock` | the single-instance plugin | [`instance`](/docs/the-system/a-single-instance) |
 | launch at login | `setLoginItemSettings` | the autostart plugin | [`autostart`](/docs/the-system/start-with-the-session) |
 | dropped file paths | `webUtils.getPathForFile` | the drag-drop event | [`dropped`](/docs/the-system/dropped-files) |
-| camera, microphone, screens | `getUserMedia`, `desktopCapturer` | the web view's | [`devices`](/docs/the-system/devices), then `getUserMedia` as on the web |
+| camera, microphone, screens | `getUserMedia`, `desktopCapturer` | the web view's | [`camera` and `microphone`](/docs/the-system/camera-and-microphone) from Rust, [`capture`](/docs/the-system/screens-and-capture) for the screen |
 | audio devices, system volume | `systemPreferences` and native modules | a plugin | [`os::audio`](/docs/the-system/sound) |
 | a screenshot | `desktopCapturer.getSources` | a plugin | [`os::capture`](/docs/the-system/screens-and-capture) |
 | the list of displays | `screen.getAllDisplays` | `available_monitors` | [`os::screen`](/docs/the-system/screens-and-capture) |

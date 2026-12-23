@@ -64,21 +64,22 @@ What exists, what is a stand-in, and what is missing:
 | `ResizeObserver`, `IntersectionObserver` | yes, computed before each frame |
 | `TreeWalker`, `NodeIterator`, `DOMRect`, `DOMPoint` | yes |
 | timers, `requestAnimationFrame`, `requestIdleCallback`, `queueMicrotask`, `MessageChannel` | yes |
-| canvas 2D | yes, except text, patterns, shadows and composite modes |
+| canvas 2D | yes, text included; not patterns, shadows or composite modes |
 | `fetch` | `GET` and `HEAD` of the application's own files and `data:` URLs only |
 | `Intl` | a small English implementation |
-| `matchMedia`, `MutationObserver`, `navigator.clipboard`, `getSelection`, `element.animate()`, `history`, `location` | stand-ins: present, so a library loads, but they do not do the real thing |
-| WebGL, `localStorage`, `sessionStorage`, `XMLHttpRequest`, `WebSocket`, `Worker`, `indexedDB` | **no** |
+| `matchMedia`, `navigator.clipboard`, `element.animate()` | yes |
+| `localStorage`, `sessionStorage` | yes, `localStorage` kept in the application's data folder |
+| WebGL 1 and 2 | yes, with the `webgl` feature, on the system's OpenGL ES 3 |
+| `MutationObserver`, `getSelection`, `history`, `location` | stand-ins: present, so a library loads, but they do not do the real thing |
+| `XMLHttpRequest`, `WebSocket`, `Worker`, `indexedDB` | **no** |
 
 So, in practice:
 
 - component libraries built on React and Radix (shadcn/ui), icon libraries,
   Markdown renderers and charts drawn with SVG (`recharts`) are the kind that
   works;
-- a library that persists in `localStorage` (a theme switcher such as
-  `next-themes`), talks to a server from JavaScript (a Supabase or Convex
-  client), draws with WebGL (Three.js, map renderers) or relies on
-  `MutationObserver` does not, or not fully. Move the part that talks to the
+- a library that talks to a server from JavaScript (a Supabase or Convex
+  client) or relies on `MutationObserver` does not, or not fully. Move the part that talks to the
   outside into Rust: a [native](/docs/javascript-libraries/rust-bridge) or a
   [task](/docs/async/network-calls).
 
