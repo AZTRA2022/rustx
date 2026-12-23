@@ -284,7 +284,7 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
                 // all.
                 let bundle = built.bundle.map(|_| {
                     let name = rustx_compiler::bundle::SERVED;
-                    quote! { rustx::install_bundle(#name); }
+                    quote! { rustx::__requires_js!(); rustx::install_bundle(#name); }
                 });
                 let stylesheet = built.stylesheet.map(|stylesheet| {
                     let path = slashed(&stylesheet);

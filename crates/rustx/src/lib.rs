@@ -482,6 +482,27 @@ pub fn install_shared_values(values: Vec<NamedValue>) {
 ///
 /// The attribute generated the entry point from `package.json`, bundled
 /// it and put it beside the document. What goes in the page is the one
+/// An application with npm components, built with the native engine and no
+/// JavaScript engine, would mount them into an empty page: refused here, at
+/// compile time, in the code `#[rustx::main]` writes beside `install_bundle`.
+#[doc(hidden)]
+#[macro_export]
+#[cfg(any(feature = "js", feature = "webview", not(feature = "native-core")))]
+macro_rules! __requires_js {
+    () => {};
+}
+#[doc(hidden)]
+#[macro_export]
+#[cfg(not(any(feature = "js", feature = "webview", not(feature = "native-core"))))]
+macro_rules! __requires_js {
+    () => {
+        compile_error!(
+            "this application has npm components (package.json) and was built without a JavaScript engine: \
+             add `features = [\"js\"]` to `rustx` in Cargo.toml"
+        )
+    };
+}
+
 /// `<script src>` the developer does not have to write — a bundle is a
 /// megabyte of JavaScript, and a browser loads that from a URL.
 #[doc(hidden)]
