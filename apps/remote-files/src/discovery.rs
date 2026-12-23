@@ -249,6 +249,7 @@ pub struct Iface {
 }
 
 /// L'adresse de diffusion dirigée : les bits d'hôte à 1 (RFC 919, RFC 922).
+#[cfg_attr(windows, allow(dead_code))]
 pub fn broadcast_of(ip: Ipv4Addr, mask: Ipv4Addr) -> Ipv4Addr {
     Ipv4Addr::from(u32::from(ip) | !u32::from(mask))
 }
