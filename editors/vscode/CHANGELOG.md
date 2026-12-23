@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0
+
+Released with rustx 0.7.0, whose language server this is built against.
+
 ## 0.6.1
 
 The extension's version is rustx's from now on (`scripts/set-version.sh`
