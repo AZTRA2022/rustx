@@ -118,7 +118,12 @@ impl TextInputData {
     ) {
         if self.editor.text() != text {
             self.editor.set_text(text);
-            self.editor.driver(font_ctx, layout_ctx).refresh_layout();
+            // A value written by a script puts the caret after it, as in a
+            // browser: a controlled field re-set on each keystroke must not
+            // send the next letter to the start.
+            let mut driver = self.editor.driver(font_ctx, layout_ctx);
+            driver.refresh_layout();
+            driver.move_to_text_end();
         }
     }
 

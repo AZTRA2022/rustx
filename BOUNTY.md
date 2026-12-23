@@ -93,6 +93,17 @@ n'est pas triviale. Statut : **corrigé** ou **ouvert** (avec la raison).
 | B-057 | lib | Échap retirait le focus : les touches suivantes n'atteignaient plus la page. | app | Échap garde le focus ; la page décide quoi fermer. | corrigé |
 | B-058 | compiler | Un JSX placé après une instruction `let` dans un bloc (`if … { let x = …; <div/> }`) n'est pas reconnu comme JSX. | app | Ouvert : contourné dans l'app ; à corriger dans `rustx-compiler`. | ouvert |
 | B-059 | compiler | Un gestionnaire `onClick` dans un JSX produit par une closure à corps en bloc (`.map(\|h\| { let …; <div onClick/> })`) est pris pour une écriture pendant le rendu. | app | Ouvert : contourné par un composant ; à corriger dans `rustx-compiler`. | ouvert |
+| B-060 | dom.js | `Node.prototype` n'avait pas d'accesseurs `nodeType`, `parentNode`, ni `Element.prototype.localName` : `aria-hidden` (Radix ≥ 1.2) lève une exception, et aucun Dialog ni Popover ne s'ouvre. | agenda | Accesseurs sur les prototypes, qui lisent la donnée propre du nœud. | corrigé |
+| B-061 | blitz-dom | Une valeur écrite par script (`input.value = …`) renvoyait le curseur au début : dans un champ contrôlé par React, « Test User » devenait « est UserT ». | agenda | Curseur en fin de texte après `set_text`, comme dans un navigateur. | corrigé |
+| B-062 | dom.js | Les événements de l'hôte portaient `button`, `ctrlKey`… `undefined` quand l'enregistrement les omettait : Radix Select teste `ctrlKey === false` et n'ouvrait jamais. | agenda | Valeurs par défaut booléennes et `button: 0`. | corrigé |
+| B-063 | native | La liste d'un Radix Select 2.x est montée mais reste invisible (probablement placée hors écran, voir B-064). | agenda | Ouvert ; l'app utilise une liste à elle. | ouvert |
+| B-064 | native | `getBoundingClientRect` ignore les `transform` des ancêtres : un popper dans un Dialog centré par `translate(-50%,-50%)` est décalé de la moitié du dialogue. | agenda | Ouvert ; l'app place ses dialogues sans transform. | ouvert |
+| B-065 | native | Un `onClick` rsx sur un élément dans un Popover lui-même dans un Dialog ne se déclenche pas : le Popover se ferme d'abord. | agenda | Ouvert. | ouvert |
+| B-066 | blitz | Un conteneur `overflow: auto` ne rogne pas ses descendants en position absolue : les événements de la vue semaine débordaient sous la fenêtre. | agenda | Ouvert ; la frise est devenue une grille CSS. | ouvert |
+| B-067 | compiler | Le bundle n'est pas reconstruit quand un fichier de `node_modules` change (correctif local, mise à jour d'une dépendance sans changer `package.json`). | agenda | Ouvert ; supprimer `.rustx/bundle.js` force la reconstruction. | ouvert |
+| B-068 | compiler | Une entité HTML dans le texte rsx (`&amp;`) est affichée telle quelle. | agenda | Ouvert ; écrire `{"&"}`. | ouvert |
+| B-069 | native | Un `Button` shadcn `type="submit"` dans un `<form>` rsx ne soumet pas le formulaire. | agenda | Ouvert ; le bouton appelle la même fonction que `onSubmit`. | ouvert |
+| B-070 | blitz | Un `<span>` de libellé long dans un `<label>` en `flex-col` passe à la ligne en recouvrant le champ suivant. | agenda | Ouvert ; libellé raccourci. | ouvert |
 
 ## Mises à jour
 
@@ -130,3 +141,6 @@ n'est pas triviale. Statut : **corrigé** ou **ouvert** (avec la raison).
 | U-030 | view | `contenteditable` prend le focus. | fait |
 | U-031 | lib | Thème du système suivi en direct. | fait |
 | U-032 | view | Options désactivées sautées et grisées dans la liste du `select`. | fait |
+| U-033 | outillage | `shadcn add` (registre actuel) écrit `import { cn } from "cn"` et installe le paquet npm `cn`, sans rapport avec shadcn : `rustx` devrait réécrire l'import vers l'alias `utils` de `components.json`. | agenda |
+| U-034 | moteur | Le moteur hybride (Blitz + QuickJS) reste nécessaire pour les composants React ; `rustx-view` devrait pouvoir héberger un sous-arbre React. | agenda |
+| U-035 | outillage | Aucun moyen de piloter une app (clic, frappe, capture) depuis un test : l'agenda a été vérifié avec un script XTest ; un mode « scénario » public avec capture d'image le remplacerait. | agenda |

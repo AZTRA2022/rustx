@@ -1,0 +1,95 @@
+/* The agenda. Pure black with near-black panels, hairline columns, one
+   violet for "this one" and a stripe of colour per event.
+   Tailwind 4 is configured in CSS; `@theme inline` is the configuration. */
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* Shipped, not fetched: `url()` is relative to `assets/index.html`.
+   Plus Jakarta Sans, under the SIL Open Font License. */
+@font-face { font-family: "Jakarta"; font-weight: 400; font-display: block; src: url("fonts/jakarta-400.woff2") format("woff2"); }
+@font-face { font-family: "Jakarta"; font-weight: 500; font-display: block; src: url("fonts/jakarta-500.woff2") format("woff2"); }
+@font-face { font-family: "Jakarta"; font-weight: 600; font-display: block; src: url("fonts/jakarta-600.woff2") format("woff2"); }
+@font-face { font-family: "Jakarta"; font-weight: 700; font-display: block; src: url("fonts/jakarta-700.woff2") format("woff2"); }
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --ink: #000000;
+  --panel: #0f0f0f;
+  --cell: #111111;
+  --line: #1d1d1d;
+  --card: #161616;
+  --raise: #1c1c1c;
+  --chip: #262626;
+  --text: #f5f5f5;
+  --muted: #8a8a8a;
+  --faint: #5a5a5a;
+  --violet: #8b5cf6;
+  --orange: #ff9b57;
+
+  /* shadcn's names, pointed at the agenda's. */
+  --background: var(--ink);
+  --foreground: var(--text);
+  --popover: var(--raise);
+  --popover-foreground: var(--text);
+  --primary: var(--violet);
+  --primary-foreground: #ffffff;
+  --secondary: var(--chip);
+  --secondary-foreground: var(--text);
+  --muted-foreground: var(--muted);
+  --accent: var(--chip);
+  --accent-foreground: var(--text);
+  --destructive: #ef4444;
+  --border: var(--line);
+  --input: var(--chip);
+  --ring: var(--violet);
+  --radius: 0.75rem;
+}
+
+@theme inline {
+  --font-sans: "Jakarta", "Noto Sans", sans-serif;
+  --color-ink: var(--ink);
+  --color-panel: var(--panel);
+  --color-cell: var(--cell);
+  --color-line: var(--line);
+  --color-card: var(--card);
+  --color-raise: var(--raise);
+  --color-chip: var(--chip);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-violet: var(--violet);
+  --color-orange: var(--orange);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * { border-color: var(--line); }
+  html, body { height: 100%; margin: 0; background: var(--ink); color: var(--text); font-family: var(--font-sans); }
+  #app { height: 100%; }
+  input, textarea { outline: none; }
+  button { text-align: left; }
+  ::placeholder { color: var(--faint); }
+}
+
+/* The scroll bars of a dark window. */
+.thin-scroll { scrollbar-width: thin; scrollbar-color: #262626 transparent; }
+

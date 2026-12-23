@@ -1770,6 +1770,25 @@
     }
   }
 
+  // In a browser `nodeType`, `parentNode` and `localName` are accessors of
+  // `Node.prototype` and `Element.prototype`, and Radix's aria-hidden reads
+  // them there (`Object.getOwnPropertyDescriptor(Node.prototype,
+  // "parentNode").get`) to step over shadow roots. Here they are the node's
+  // own data: an accessor that reads it, and a setter that makes it own on
+  // the first write, keep both kinds of reader working at the same speed.
+  for (const [proto, name] of [[Node.prototype, "nodeType"], [Node.prototype, "parentNode"], [Element.prototype, "localName"]]) {
+    Object.defineProperty(proto, name, {
+      configurable: true,
+      get() {
+        const own = Object.getOwnPropertyDescriptor(this, name);
+        return own ? own.value : name === "parentNode" ? null : undefined;
+      },
+      set(value) {
+        Object.defineProperty(this, name, { value, writable: true, configurable: true, enumerable: true });
+      },
+    });
+  }
+
   const TAG_CLASS = { div: "Div", span: "Span", button: "Button", input: "Input", textarea: "TextArea", select: "Select", option: "Option", a: "Anchor", img: "Image", label: "Label", form: "Form", ul: "UList", li: "LI", p: "Paragraph", h1: "Heading", h2: "Heading", h3: "Heading", h4: "Heading", h5: "Heading", h6: "Heading", canvas: "Canvas", body: "Body", head: "Head", html: "Html", style: "Style", script: "Script", template: "Template", dialog: "Dialog", table: "Table", iframe: "IFrame", video: "Video", audio: "Audio" };
 
   function makeElement(tag, ns, id) {
@@ -4044,7 +4063,7 @@
   // A window event, at the node the host found under it (`target`), with the
   // interpreter's record (`r`).
   function trusted(type, r) {
-    const init = { bubbles: true, cancelable: true, clientX: r.x, clientY: r.y, screenX: r.x, screenY: r.y, pageX: r.x, pageY: r.y, offsetX: r.local_x, offsetY: r.local_y, button: r.button, buttons: r.button === 0 ? 1 : 0, shiftKey: r.shift, ctrlKey: r.control, altKey: r.alt, metaKey: r.meta, key: r.key, deltaX: r.delta_x, deltaY: r.delta_y };
+    const init = { bubbles: true, cancelable: true, clientX: r.x, clientY: r.y, screenX: r.x, screenY: r.y, pageX: r.x, pageY: r.y, offsetX: r.local_x, offsetY: r.local_y, button: r.button ?? 0, buttons: (r.button ?? 0) === 0 && /down|move/.test(type) ? 1 : 0, shiftKey: !!r.shift, ctrlKey: !!r.control, altKey: !!r.alt, metaKey: !!r.meta, key: r.key, deltaX: r.delta_x, deltaY: r.delta_y };
     let e;
     if (r.drag) e = new DragEvent(type, { ...init, dataTransfer: dataTransferOf(r.drag, type) });
     else if (/^pointer/.test(type)) e = new PointerEvent(type, init);

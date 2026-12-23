@@ -1,10 +1,14 @@
 // The agenda: the left bar, the calendar in the middle, the small
 // calendar and the coming days on the right. Every screen of the left
-// bar is here, as `section`.
+// bar is here, as `section`. Nothing is made up: the agenda starts
+// empty, and every name, picture and event is the user's.
 //
-// Keys, wherever the focus is: Escape closes what is open; Ctrl+N
-// makes an event; PageUp and PageDown move the calendar by its period;
-// Ctrl+T comes back to today; Ctrl+1, 2, 3 pick month, week or day.
+// The parts are shadcn/ui (Dialog, Select, Popover, Button), Magic UI
+// (AvatarCircles) and lucide (the `Icon…` tags), on Tailwind.
+//
+// Keys, wherever the focus is: Ctrl+N makes an event; PageUp and
+// PageDown move the calendar by its period; Ctrl+T comes back to today;
+// Ctrl+1, 2, 3 pick month, week or day. Escape closes a dialog.
 
 let mut events: Vec<Event> = Vec::new();
 let mut loaded: bool = false;
@@ -20,21 +24,33 @@ let mut draft: Draft = Draft::default();
 let mut form_open: bool = false;
 let mut form_error: String = String::new();
 let mut bell_open: bool = false;
-let mut bell_seen: bool = false;
+let mut bell_seen: usize = 0;
 let mut profile_open: bool = false;
-let mut settings: Settings = Settings { me: String::new(), pro: false, h24: false };
+let mut settings: Settings = Settings::default();
+let mut photos: Vec<(String, String)> = Vec::new();
+let mut pictures: Vec<(String, String)> = Vec::new();
 let mut now_day: i64 = 0;
 let mut now_min: u32 = 0;
 let mut toast: String = String::new();
 let mut toast_tick: u32 = 0;
 let mut deleted: Vec<Event> = Vec::new();
-let mut expert_query: String = String::new();
+let mut people_query: String = String::new();
+let mut choosing: String = String::new();
 
 fn Page() -> Element {
     effect((), || {
         if !loaded {
             events = load();
             settings = load_settings();
+            photos = load_photos();
+            let mut cache = with_picture(&[], &settings.photo);
+            for (_, path) in photos.iter() {
+                cache = with_picture(&cache, path);
+            }
+            for e in events.iter() {
+                cache = with_picture(&cache, &e.cover);
+            }
+            pictures = cache;
             let (day, minute) = now();
             now_day = day;
             now_min = minute;
@@ -42,6 +58,9 @@ fn Page() -> Element {
             picked = day;
             mini = month_start(day);
             loaded = true;
+            if settings.me.is_empty() {
+                profile_open = true;
+            }
         }
     });
 
@@ -71,31 +90,21 @@ fn Page() -> Element {
 
     let middle = match section.as_str() {
         "home" => Calendar(),
-        "watch" => Listing("Watch".to_string(), "Upcoming lives, the next one first.".to_string(), "Live".to_string()),
-        "academy" => Courses("Academy".to_string(), "Classes by subject. Open one to see who leads it.".to_string()),
+        "watch" => Listing("Watch".to_string(), "Every live on the agenda from now on, the next one first.".to_string(), "Live".to_string()),
+        "academy" => Subjects("Academy".to_string(), "Your classes by subject. Open a subject to see its sessions.".to_string(), "Class".to_string()),
         "live" => LiveNow(),
         "community" => Community(),
         "pro" => ProAccess(),
         "experts" => Experts(),
-        "courses" => Courses("Explore Courses".to_string(), "Every subject on the agenda, the busiest first.".to_string()),
+        "courses" => Subjects("Explore Courses".to_string(), "Every subject on the agenda, the busiest first.".to_string(), String::new()),
         "help" => Help(),
         "privacy" => Privacy(),
         _ => Terms(),
     };
 
-    return <div className="shell" tabindex="-1" autofocus="" onKeyDown={move |event| {
+    return <div className="flex h-screen w-screen select-none overflow-hidden bg-ink font-sans text-text" tabindex="-1" autofocus="" onKeyDown={move |event| {
         let key = event.key.to_lowercase();
-        if key == "escape" {
-            if form_open {
-                form_open = false;
-            } else if opened != 0 {
-                opened = 0;
-            } else {
-                bell_open = false;
-                profile_open = false;
-                side_query = String::new();
-            }
-        } else if event.control && key == "n" {
+        if event.control && key == "n" {
             draft = Draft::on(picked, 9 * 60, &settings.me);
             form_error = String::new();
             form_open = true;
@@ -113,63 +122,60 @@ fn Page() -> Element {
         }
     }}>
         {Side()}
-        <div className="main">
+        <main className="flex min-w-0 flex-1 flex-col px-6 pb-6 pt-5">
             {middle}
-        </div>
+        </main>
         {Right()}
         {Detail()}
         {Form()}
-        {Bell()}
-        {Profile()}
         {Toast()}
     </div>;
 }
 
 // ---- small pieces -------------------------------------------------------
 
-fn Icon(path: String, size: u32) -> Element {
-    return <svg width={size.to_string()} height={size.to_string()} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d={path} />
-    </svg>;
+/// A person's circle: their picture, or their initials on their colour.
+fn Face(name: String, size: String) -> Element {
+    let path = photo_of(&name, &settings, &photos);
+    let url = pictures.iter().find(|(p, _)| *p == path).map(|(_, u)| u.clone()).unwrap_or_default();
+    let look = format!("background:{}", avatar_color(&name));
+    if !url.is_empty() {
+        return <img src={url} className={format!("{size} shrink-0 rounded-full object-cover")} alt={name.clone()} />;
+    }
+    return <div className={format!("{size} flex shrink-0 items-center justify-center rounded-full text-[10px] font-semibold text-white")} style={look}>
+        {initials(&name)}
+    </div>;
 }
 
-fn Avatar(name: String, size: u32) -> Element {
-    let look = format!("width:{size}px;height:{size}px;font-size:{}px;background:{}", size * 2 / 5, avatar_color(&name));
-    return <div className="avatar" style={look}>{initials(&name)}</div>;
+/// Magic UI's stack, for the people of an event or of the agenda.
+fn Stack(names: Vec<String>, show: usize, size: String) -> Element {
+    let shown: Vec<Circle> = names.iter().take(show).map(|n| {
+        let path = photo_of(n, &settings, &photos);
+        let url = pictures.iter().find(|(p, _)| *p == path).map(|(_, u)| u.clone()).unwrap_or_default();
+        circle(n, url)
+    }).collect();
+    let more = names.len().saturating_sub(show);
+    return <AvatarCircles avatarUrls={shown} numPeople={more} className="-space-x-2" circleClassName={size} />;
 }
-
-const ICON_BELL: &str = "M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9 M13.7 21a2 2 0 0 1-3.4 0";
-const ICON_SEARCH: &str = "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14 M21 21l-4.3-4.3";
-const ICON_HOME: &str = "M3 10l9-7 9 7v10a2 2 0 0 1-2 2h-4v-7h-6v7H5a2 2 0 0 1-2-2z";
-const ICON_PLAY: &str = "M4 5h16v14H4z M10 9l5 3-5 3z";
-const ICON_USERS: &str = "M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2 M9 3a4 4 0 1 0 0 8a4 4 0 1 0 0-8 M23 21v-2a4 4 0 0 0-3-3.9 M16 3.1a4 4 0 0 1 0 7.8";
-const ICON_CAP: &str = "M22 10L12 5 2 10l10 5 10-5z M6 12v5c3 3 9 3 12 0v-5";
-const ICON_LIVE: &str = "M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M16.2 7.8a6 6 0 0 1 0 8.4 M7.8 16.2a6 6 0 0 1 0-8.4 M19 5a10 10 0 0 1 0 14 M5 19a10 10 0 0 1 0-14";
-const ICON_STAR: &str = "M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.2-6.2 3.2 1.2-6.8-5-4.9 6.9-1z";
-const ICON_COMPASS: &str = "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20 M16.2 7.8l-2.1 6.3-6.3 2.1 2.1-6.3z";
-const ICON_BOOK: &str = "M4 19.5A2.5 2.5 0 0 1 6.5 17H20 M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z";
-const ICON_PLUS: &str = "M12 5v14 M5 12h14";
-const ICON_LEFT: &str = "M15 18l-6-6 6-6";
-const ICON_RIGHT: &str = "M9 18l6-6-6-6";
-const ICON_X: &str = "M18 6L6 18 M6 6l12 12";
-const ICON_CLOCK: &str = "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20 M12 6v6l4 2";
-const ICON_CAL: &str = "M3 4h18v18H3z M16 2v4 M8 2v4 M3 10h18";
 
 fn Toast() -> Element {
     if toast.is_empty() {
         return <span></span>;
     }
-    let undo = !deleted.is_empty() && toast.starts_with("Deleted");
-    return <div className="toast" style="display:flex;align-items:center;gap:12px">
+    let can_undo = !deleted.is_empty();
+    return <div className="fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-4 rounded-xl bg-raise px-4 py-3 text-[13px] shadow-2xl ring-1 ring-line">
         <span>{toast.clone()}</span>
-        {if undo {
-            <button className="btn" style="height:26px" onClick={move |_| {
+        {if can_undo {
+            <button className="font-semibold text-violet" onClick={move |_| {
                 let mut all = events.clone();
                 all.extend(deleted.clone());
+                if let Some(problem) = save(&all) {
+                    toast = format!("Could not save: {problem}");
+                } else {
+                    toast = "Restored.".to_string();
+                }
                 events = all;
                 deleted = Vec::new();
-                save(&events);
-                toast = "Restored.".to_string();
                 toast_tick = 0;
             }}>Undo</button>
         } else {
@@ -178,841 +184,1153 @@ fn Toast() -> Element {
     </div>;
 }
 
-// ---- the left bar ---------------------------------------------------------
-
-fn Nav(id: String, label: String, icon: String, extra: Element) -> Element {
-    let classes = if section == id { "nav on" } else { "nav" };
-    let target = id.clone();
-    return <button key={id.clone()} className={classes} onClick={move |_| {
-        section = target.clone();
-        side_query = String::new();
-    }}>
-        {Icon(icon, 18)}
-        <span className="nav-label">{label}</span>
-        {extra}
-    </button>;
-}
-
-fn FootLink(id: String, label: String) -> Element {
-    let classes = if section == id { "foot-link on" } else { "foot-link" };
-    let target = id.clone();
-    return <button key={id.clone()} className={classes} onClick={move |_| section = target.clone()}>{label}</button>;
-}
+// ---- the left bar --------------------------------------------------------
 
 fn Side() -> Element {
-    let lives = upcoming(&events, now_day, now_min, "Live", 99).iter().filter(|e| e.day < now_day + 7).count();
-    let watch_badge = if lives > 0 { <span className="badge">{lives.to_string()}</span> } else { <span></span> };
-    let faces: Vec<Element> = people(&events).iter().take(3).map(|p| Avatar(p.0.clone(), 20)).collect();
-    let community_stack = <span className="stack">{faces}</span>;
-    let soon = upcoming(&events, now_day, now_min, "", 99).iter().filter(|e| e.day == now_day || (e.day == now_day + 1 && e.start < now_min)).count();
-    let ring = if soon > 0 && !bell_seen { <span className="dot"></span> } else { <span></span> };
+    let watch = upcoming(&events, now_day, now_min, "Live", 99).len();
+    let crowd: Vec<String> = people(&events).iter().map(|p| p.0.clone()).collect();
+    let searching = !side_query.trim().is_empty();
+    let found: Vec<Event> = if searching {
+        let mut all: Vec<Event> = events.iter().filter(|e| e.matches(side_query.trim())).cloned().collect();
+        all.sort_by_key(|e| (e.day, e.start));
+        all.truncate(8);
+        all
+    } else {
+        Vec::new()
+    };
+    let empty_search = side_query.is_empty();
+    let nothing_found = searching && found.is_empty();
+    let missing = format!("Nothing matches “{}”.", side_query.trim());
 
-    let mut found: Vec<Event> = events.iter().filter(|e| !side_query.trim().is_empty() && e.matches(&side_query)).cloned().collect();
-    found.sort_by_key(|e| (e.day, e.start));
-    found.truncate(6);
-    let results: Vec<Element> = found.iter().map(|e| SearchResult(e.clone())).collect();
-    let nothing = !side_query.trim().is_empty() && found.is_empty();
-
-    return <aside className="side">
-        <div className="brand">
-            <div className="logo"><div className="logo-eye"></div></div>
-            <span className="brand-name">eyeball</span>
-            <button className="icon-btn" aria-label="Notifications" onClick={move |_| {
-                bell_open = !bell_open;
-                bell_seen = true;
-                profile_open = false;
-            }}>
-                {Icon(ICON_BELL.to_string(), 18)}
-                {ring}
+    return <aside className="flex w-[268px] shrink-0 flex-col border-r border-line px-5 pb-5 pt-6">
+        <div className="flex h-10 items-center">
+            <button className="flex items-center gap-2" onClick={move |_| { section = "home".to_string(); }}>
+                <span className="relative flex h-[18px] w-[26px] items-center justify-center rounded-full bg-white">
+                    <span className="ml-[5px] h-[10px] w-[10px] rounded-full bg-black"></span>
+                </span>
+                <span className="text-[21px] font-bold tracking-[-0.04em]">eyeball</span>
             </button>
-            <button aria-label="Profile" onClick={move |_| {
-                profile_open = !profile_open;
-                bell_open = false;
-            }}>{Avatar(settings.me.clone(), 28)}</button>
+            <div className="ml-auto flex items-center gap-3">
+                {Bell()}
+                {Profile()}
+            </div>
         </div>
-        <label className="search">
-            {Icon(ICON_SEARCH.to_string(), 16)}
-            <input placeholder="Search on Eyeball" value={side_query.clone()} onInput={move |event| side_query = event.value} />
-        </label>
-        {if results.is_empty() && !nothing {
-            <span></span>
-        } else if nothing {
-            <div className="results"><div className="result"><span className="result-sub">Nothing matches.</span></div></div>
+
+        <div className="relative mt-6 h-12 shrink-0 rounded-full border border-line bg-[#070707]">
+            {if empty_search {
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-[13px] text-muted">
+                    <IconSearch size={16} />
+                    <span>Search on <b className="font-semibold text-text">Eyeball</b></span>
+                </div>
+            } else {
+                <span></span>
+            }}
+            <input className="absolute inset-0 h-full w-full rounded-full bg-transparent px-5 text-center text-[13px]" value={side_query.clone()} onInput={move |event| side_query = event.value} />
+        </div>
+
+        {if searching {
+            <div className="thin-scroll mt-3 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+                {if nothing_found {
+                    <p className="px-2 py-3 text-[12px] text-muted">{missing.clone()}</p>
+                } else {
+                    <span></span>
+                }}
+                {found.iter().map(|e| SearchResult(e.clone())).collect::<Vec<_>>()}
+            </div>
         } else {
-            <div className="results">{results}</div>
+            <nav className="mt-7 flex min-h-0 flex-1 flex-col [@media(max-height:820px)]:mt-4">
+                <p className="mb-2 text-[10px] font-medium uppercase tracking-wider text-faint">Main</p>
+                {Nav("home".to_string(), "Home".to_string(), 0, Vec::new())}
+                {Nav("watch".to_string(), "Watch".to_string(), watch, Vec::new())}
+                {Nav("community".to_string(), "Community".to_string(), 0, crowd.clone())}
+                {Nav("academy".to_string(), "Academy".to_string(), 0, Vec::new())}
+                <button className="mt-5 flex h-11 shrink-0 items-center justify-center gap-2 rounded-full [@media(max-height:820px)]:mt-3 [@media(max-height:820px)]:h-10 bg-[#1f1f1f] text-[13px] font-semibold transition-colors hover:bg-[#2a2a2a]" onClick={move |_| {
+                    draft = Draft::on(picked, 9 * 60, &settings.me);
+                    form_error = String::new();
+                    form_open = true;
+                }}>
+                    <IconPlus size={16} strokeWidth={2.5} />
+                    Create
+                </button>
+                <p className="mb-2 mt-7 text-[10px] font-medium uppercase tracking-wider text-faint [@media(max-height:820px)]:mt-4">More</p>
+                {Nav("live".to_string(), "Live".to_string(), 0, Vec::new())}
+                {Nav("pro".to_string(), "Pro Access".to_string(), 0, Vec::new())}
+                {Nav("experts".to_string(), "Find Experts".to_string(), 0, Vec::new())}
+                {Nav("courses".to_string(), "Explore Courses".to_string(), 0, Vec::new())}
+                <div className="flex-1"></div>
+                {Nav("help".to_string(), "Help".to_string(), 0, Vec::new())}
+                <div className="mt-3 flex justify-between text-[10px] text-faint">
+                    <button className="hover:text-text" onClick={move |_| { section = "privacy".to_string(); }}>{"Privacy & Policy"}</button>
+                    <button className="hover:text-text" onClick={move |_| { section = "terms".to_string(); }}>{"Terms & Conditions"}</button>
+                </div>
+            </nav>
         }}
-
-        <div className="group-label">MAIN</div>
-        {Nav("home".to_string(), "Home".to_string(), ICON_HOME.to_string(), <span></span>)}
-        {Nav("watch".to_string(), "Watch".to_string(), ICON_PLAY.to_string(), watch_badge)}
-        {Nav("community".to_string(), "Community".to_string(), ICON_USERS.to_string(), community_stack)}
-        {Nav("academy".to_string(), "Academy".to_string(), ICON_CAP.to_string(), <span></span>)}
-
-        <button className="create" onClick={move |_| {
-            draft = Draft::on(picked, 9 * 60, &settings.me);
-            form_error = String::new();
-            form_open = true;
-        }}>
-            {Icon(ICON_PLUS.to_string(), 16)}
-            Create
-        </button>
-
-        <div className="group-label">MORE</div>
-        {Nav("live".to_string(), "Live".to_string(), ICON_LIVE.to_string(), <span></span>)}
-        {Nav("pro".to_string(), "Pro Access".to_string(), ICON_STAR.to_string(), <span></span>)}
-        {Nav("experts".to_string(), "Find Experts".to_string(), ICON_COMPASS.to_string(), <span></span>)}
-        {Nav("courses".to_string(), "Explore Courses".to_string(), ICON_BOOK.to_string(), <span></span>)}
-
-        <div className="side-foot">
-            {FootLink("help".to_string(), "Help".to_string())}
-            {FootLink("privacy".to_string(), "Privacy & Policy".to_string())}
-            {FootLink("terms".to_string(), "Terms & Conditions".to_string())}
-        </div>
     </aside>;
 }
 
-fn SearchResult(e: Event) -> Element {
-    let (id, day) = (e.id, e.day);
-    let sub = format!("{} · {} · {}", short_date(e.day), time_label(e.start, settings.h24), e.host);
-    return <button key={e.id.to_string()} className="result" onClick={move |_| {
-        anchor = day;
-        picked = day;
-        mini = month_start(day);
-        section = "home".to_string();
-        opened = id;
+fn NavIcon(id: String) -> Element {
+    return match id.as_str() {
+        "home" => <IconHome size={19} strokeWidth={1.6} />,
+        "watch" => <IconWatch size={19} strokeWidth={1.6} />,
+        "community" => <IconCommunity size={19} strokeWidth={1.6} />,
+        "academy" => <IconAcademy size={19} strokeWidth={1.6} />,
+        "live" => <IconLive size={19} strokeWidth={1.6} />,
+        "pro" => <IconPro size={19} strokeWidth={1.6} />,
+        "experts" => <IconExperts size={19} strokeWidth={1.6} />,
+        "courses" => <IconCourses size={19} strokeWidth={1.6} />,
+        _ => <IconHelp size={19} strokeWidth={1.6} />,
+    };
+}
+
+fn Nav(id: String, label: String, badge: usize, crowd: Vec<String>) -> Element {
+    let active = section == id;
+    let tone = if active { "bg-[#141414] text-white" } else { "text-[#e5e5e5] hover:bg-[#0d0d0d]" };
+    let icon_tone = if active { "text-white" } else { "text-[#a3a3a3]" };
+    let target = id.clone();
+    let has_crowd = !crowd.is_empty();
+    let has_badge = badge > 0;
+    return <button className={format!("flex h-11 shrink-0 items-center gap-3 whitespace-nowrap rounded-xl px-2 [@media(max-height:820px)]:h-9 text-[14px] font-semibold transition-colors {tone}")} onClick={move |_| {
+        section = target.clone();
         side_query = String::new();
     }}>
-        <span>{e.title.clone()}</span>
-        <span className="result-sub">{sub}</span>
-    </button>;
-}
-
-// ---- the calendar ---------------------------------------------------------
-
-fn Calendar() -> Element {
-    let body = if mode == "month" {
-        Month()
-    } else if mode == "week" {
-        Timeline((0..7).map(|i| week_start(anchor) + i).collect())
-    } else {
-        Timeline(vec![anchor])
-    };
-    return <div style="display:flex;flex-direction:column;flex:1;min-height:0">
-        {Top()}
-        {body}
-    </div>;
-}
-
-fn ModeButton(id: String, label: String) -> Element {
-    let classes = if mode == id { "on" } else { "" };
-    let target = id.clone();
-    return <button key={id.clone()} className={classes} onClick={move |_| mode = target.clone()}>{label}</button>;
-}
-
-fn Top() -> Element {
-    let title = period_title(anchor, &mode);
-    let clear = if query.is_empty() {
-        <span></span>
-    } else {
-        <button className="clear" aria-label="Clear the search" onClick={move |_| query = String::new()}>{Icon(ICON_X.to_string(), 12)}</button>
-    };
-    return <div className="top">
-        <div className="period">
-            <button className="arrow" aria-label="Before" onClick={move |_| {
-                anchor = step(anchor, &mode, -1);
-                mini = month_start(anchor);
-            }}>{Icon(ICON_LEFT.to_string(), 18)}</button>
-            <span className="period-title">{title}</span>
-            <button className="arrow" aria-label="After" onClick={move |_| {
-                anchor = step(anchor, &mode, 1);
-                mini = month_start(anchor);
-            }}>{Icon(ICON_RIGHT.to_string(), 18)}</button>
-        </div>
-        <button className="today" onClick={move |_| {
-            anchor = now_day;
-            picked = now_day;
-            mini = month_start(now_day);
-        }}>Today</button>
-        <div className="toggle">
-            {ModeButton("day".to_string(), "Day".to_string())}
-            {ModeButton("week".to_string(), "Week".to_string())}
-            {ModeButton("month".to_string(), "Month".to_string())}
-        </div>
-        <label className="search top-search">
-            {Icon(ICON_SEARCH.to_string(), 16)}
-            <input placeholder="Search" value={query.clone()} onInput={move |event| query = event.value} />
-            {clear}
-        </label>
-    </div>;
-}
-
-fn Month() -> Element {
-    let heads: Vec<Element> = SHORT_DAYS.iter().map(|d| <div key={d.to_string()} className="head">{d.to_string()}</div>).collect();
-    let cells: Vec<Element> = month_grid(anchor).into_iter().map(Cell).collect();
-    return <div className="grid">
-        {heads}
-        {cells}
-    </div>;
-}
-
-fn Cell(day: i64) -> Element {
-    let list = of_day(&events, day, &query);
-    let (_, month, _) = date_of(anchor);
-    let (_, m, d) = date_of(day);
-    let mut classes = "cell".to_string();
-    if m != month {
-        classes.push_str(" other");
-    }
-    if day == picked {
-        classes.push_str(" picked");
-    }
-    let num = if day == now_day { "num now" } else { "num" };
-    let chips: Vec<Element> = list.iter().take(2).map(|e| Chip(e.clone())).collect();
-    let more = list.len().saturating_sub(2);
-    return <div key={day.to_string()} className={classes} onClick={move |_| picked = day} onDoubleClick={move |_| {
-        if opened == 0 {
-            draft = Draft::on(day, 9 * 60, &settings.me);
-            form_error = String::new();
-            form_open = true;
-        }
-    }}>
-        <div className={num}>{d.to_string()}</div>
-        {chips}
-        {if more > 0 {
-            <button className="more" onClick={move |_| {
-                anchor = day;
-                mode = "day".to_string();
-            }}>{format!("+{more} more")}</button>
+        <span className={icon_tone}>{NavIcon(id.clone())}</span>
+        <span>{label.clone()}</span>
+        <span className="ml-auto"></span>
+        {if has_badge {
+            <span className="flex h-5 min-w-5 items-center justify-center rounded-md bg-orange px-1 text-[11px] font-bold text-white">{badge.min(99).to_string()}</span>
         } else {
             <span></span>
         }}
-    </div>;
+        {if has_crowd {
+            Stack(crowd.clone(), 3, "h-6 w-6 border-2 border-black".to_string())
+        } else {
+            <span></span>
+        }}
+    </button>;
 }
 
-fn Chip(e: Event) -> Element {
+fn SearchResult(e: Event) -> Element {
     let id = e.id;
-    let look = format!("border-left-color:{}", accent(&e.color));
-    return <button key={e.id.to_string()} className="chip" style={look} onClick={move |_| opened = id}>
-        {Avatar(e.host.clone(), 18)}
-        <span className="chip-text">
-            <span className="chip-title">{e.title.clone()}</span>
-            <span className="chip-name">{format!("{} · {}", time_label(e.start, settings.h24), e.host)}</span>
+    let day = e.day;
+    let bar = format!("background:{}", accent(&e.color));
+    let when = format!("{} · {}", short_date(e.day), time_label(e.start, settings.h24));
+    return <button className="flex items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-[#111]" onClick={move |_| {
+        section = "home".to_string();
+        anchor = day;
+        picked = day;
+        mini = month_start(day);
+        opened = id;
+    }}>
+        <span className="h-8 w-[3px] shrink-0 rounded-full" style={bar}></span>
+        <span className="min-w-0">
+            <span className="block truncate text-[13px] font-semibold">{e.title.clone()}</span>
+            <span className="block text-[11px] text-muted">{when}</span>
         </span>
     </button>;
 }
 
-/// The hours a timeline shows: 6:00 to midnight.
-const FIRST_HOUR: u32 = 6;
-const HOUR_PX: u32 = 56;
+/// The bell: what starts in the next day, with a dot until it is read.
+fn Bell() -> Element {
+    let soon: Vec<Event> = upcoming(&events, now_day, now_min, "", 50).into_iter().filter(|e| e.day <= now_day + 1).collect();
+    let fresh = soon.len() > bell_seen;
+    let count = soon.len();
+    let quiet = soon.is_empty();
+    return <Popover open={bell_open} onOpenChange={move |given: rustx::Value| {
+        bell_open = given.as_bool().unwrap_or(false);
+        if bell_open {
+            bell_seen = count;
+        }
+    }}>
+        <PopoverTrigger asChild={true}>
+            <button className="relative flex h-9 w-9 items-center justify-center rounded-full border border-line bg-[#0b0b0b] text-[#d4d4d4] hover:text-white" aria-label="Notifications">
+                <IconBell size={16} strokeWidth={1.8} />
+                {if fresh {
+                    <span className="absolute right-[7px] top-[6px] h-[7px] w-[7px] rounded-full bg-[#ff4d4d] ring-2 ring-black"></span>
+                } else {
+                    <span></span>
+                }}
+            </button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-80 rounded-2xl border-line bg-raise p-0 text-text">
+            <div className="border-b border-line px-4 py-3 text-[13px] font-semibold">Coming up</div>
+            <div className="thin-scroll max-h-80 overflow-y-auto p-2">
+                {if quiet {
+                    <p className="px-2 py-6 text-center text-[12px] text-muted">Nothing in the next day.</p>
+                } else {
+                    <span></span>
+                }}
+                {soon.iter().map(|e| Reminder(e.clone())).collect::<Vec<_>>()}
+            </div>
+        </PopoverContent>
+    </Popover>;
+}
 
-fn Timeline(days: Vec<i64>) -> Element {
-    let heads: Vec<Element> = days.iter().map(|&day| DayHead(day)).collect();
-    let labels: Vec<Element> = (FIRST_HOUR..24).map(|h| <div key={h.to_string()} className="hour-label">{time_label(h * 60, settings.h24)}</div>).collect();
-    let columns: Vec<Element> = days.iter().map(|&day| Column(day)).collect();
-    return <div className="timeline">
-        <div className="days-head">
-            <div className="gutter"></div>
-            {heads}
+fn Reminder(e: Event) -> Element {
+    let id = e.id;
+    let day = e.day;
+    let when = if day == now_day { "Today" } else { "Tomorrow" };
+    let line = format!("{when}, {} · {}", time_label(e.start, settings.h24), e.kind);
+    return <button className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-[#262626]" onClick={move |_| {
+        bell_open = false;
+        section = "home".to_string();
+        anchor = day;
+        picked = day;
+        mini = month_start(day);
+        opened = id;
+    }}>
+        {Face(e.host.clone(), "h-8 w-8".to_string())}
+        <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] font-semibold">{e.title.clone()}</span>
+            <span className="block text-[11px] text-muted">{line}</span>
+        </span>
+    </button>;
+}
+
+/// The user: their name, address and picture, and the clock format.
+fn Profile() -> Element {
+    let me = settings.me.clone();
+    let shown = if me.is_empty() { "?".to_string() } else { me.clone() };
+    let heading = if me.is_empty() { "Who are you?".to_string() } else { me.clone() };
+    let sub = if settings.email.is_empty() { "Your name is the host of what you create.".to_string() } else { settings.email.clone() };
+    let clock_label = if settings.h24 { "24-hour clock" } else { "12-hour clock" };
+    return <Popover open={profile_open} onOpenChange={move |given: rustx::Value| { profile_open = given.as_bool().unwrap_or(false); }}>
+        <PopoverTrigger asChild={true}>
+            <button className="rounded-full" aria-label="Profile">
+                {Face(shown.clone(), "h-9 w-9".to_string())}
+            </button>
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-80 rounded-2xl border-line bg-raise p-5 text-text">
+            <div className="flex items-center gap-3">
+                {Face(shown.clone(), "h-12 w-12".to_string())}
+                <div className="min-w-0">
+                    <p className="truncate text-[15px] font-semibold">{heading}</p>
+                    <p className="truncate text-[12px] text-muted">{sub}</p>
+                </div>
+            </div>
+            <label className="mt-5 block text-[11px] font-medium text-muted">Name</label>
+            <input className="mt-1.5 h-10 w-full rounded-lg bg-chip px-3 text-[13px]" placeholder="Your full name" value={settings.me.clone()} onInput={move |event| {
+                let mut s = settings.clone();
+                s.me = event.value;
+                settings = s;
+            }} />
+            <label className="mt-3 block text-[11px] font-medium text-muted">Email</label>
+            <input className="mt-1.5 h-10 w-full rounded-lg bg-chip px-3 text-[13px]" placeholder="you@example.com" value={settings.email.clone()} onInput={move |event| {
+                let mut s = settings.clone();
+                s.email = event.value;
+                settings = s;
+            }} />
+            <div className="mt-4 flex gap-2">
+                <button className="flex h-9 flex-1 items-center justify-center gap-2 rounded-lg bg-chip text-[12px] font-semibold hover:bg-[#333]" onClick={move |_| {
+                    if let Some(path) = pick_picture("Choose your picture") {
+                        pictures = with_picture(&pictures, &path);
+                        let mut s = settings.clone();
+                        s.photo = path;
+                        settings = s;
+                    }
+                }}>
+                    <IconImage size={14} />
+                    Picture
+                </button>
+                <button className="flex h-9 flex-1 items-center justify-center gap-2 rounded-lg bg-chip text-[12px] font-semibold hover:bg-[#333]" onClick={move |_| {
+                    let mut s = settings.clone();
+                    s.h24 = !s.h24;
+                    settings = s;
+                }}>
+                    <IconClock size={14} />
+                    {clock_label}
+                </button>
+            </div>
+            <Button className="mt-4 h-10 w-full rounded-lg text-[13px] font-semibold" onClick={move |_| {
+                profile_open = false;
+                if let Some(p) = save_settings(&settings) {
+                    toast = format!("Could not save: {p}");
+                    toast_tick = 0;
+                }
+            }}>Save</Button>
+        </PopoverContent>
+    </Popover>;
+}
+
+// ---- the calendar -------------------------------------------------------
+
+fn Calendar() -> Element {
+    let view = match mode.as_str() {
+        "month" => Month(),
+        "week" => Timeline((0..7).map(|i| week_start(anchor) + i).collect()),
+        _ => Timeline(vec![anchor]),
+    };
+    return <div className="flex min-h-0 flex-1 flex-col">
+        {Top()}
+        {view}
+    </div>;
+}
+
+fn ModeTab(id: String, label: String) -> Element {
+    let active = mode == id;
+    let target = id.clone();
+    let look = if active { "border-white text-white" } else { "border-transparent text-[#6b6b6b] hover:text-[#bdbdbd]" };
+    return <button className={format!("border-b-2 pb-1 text-[13px] font-medium transition-colors {look}")} onClick={move |_| { mode = target.clone(); }}>
+        {label.clone()}
+    </button>;
+}
+
+fn Top() -> Element {
+    let title = period_title(anchor, &mode);
+    let (head, tail) = match title.rsplit_once(' ') {
+        Some((a, b)) => (a.to_string(), format!(" {b}")),
+        None => (title.clone(), String::new()),
+    };
+    return <header className="flex h-10 shrink-0 items-center">
+        <button className="flex h-8 w-8 items-center justify-center rounded-full text-[#d4d4d4] hover:bg-[#141414] hover:text-white" aria-label="Previous" onClick={move |_| {
+            anchor = step(anchor, &mode, -1);
+            mini = month_start(anchor);
+        }}><IconLeft size={17} strokeWidth={2.2} /></button>
+        <button className="px-1 text-[17px] tracking-[-0.01em]" title="Back to today (Ctrl+T)" onClick={move |_| {
+            anchor = now_day;
+            picked = now_day;
+            mini = month_start(now_day);
+        }}>
+            <span className="font-bold">{head.clone()}</span>
+            <span className="font-normal text-[#a3a3a3]">{tail.clone()}</span>
+        </button>
+        <button className="flex h-8 w-8 items-center justify-center rounded-full text-[#d4d4d4] hover:bg-[#141414] hover:text-white" aria-label="Next" onClick={move |_| {
+            anchor = step(anchor, &mode, 1);
+            mini = month_start(anchor);
+        }}><IconRight size={17} strokeWidth={2.2} /></button>
+        <div className="ml-auto flex items-center gap-8 pr-1">
+            {ModeTab("day".to_string(), "Day".to_string())}
+            {ModeTab("week".to_string(), "Week".to_string())}
+            {ModeTab("month".to_string(), "Month".to_string())}
         </div>
-        <div className="hours">
-            <div className="hours-inner">
-                <div className="hour-labels">{labels}</div>
-                {columns}
+    </header>;
+}
+
+fn Month() -> Element {
+    let days = month_weeks(anchor);
+    let rows = days.len() / 7;
+    let look = format!("grid-template-rows: repeat({rows}, minmax(0, 1fr))");
+    return <div className="mt-4 grid min-h-0 flex-1 grid-cols-7 overflow-hidden rounded-2xl bg-cell" style={look}>
+        {days.iter().enumerate().map(|(i, d)| Cell(*d, i)).collect::<Vec<_>>()}
+    </div>;
+}
+
+fn Cell(day: i64, index: usize) -> Element {
+    let (_, month, number) = date_of(day);
+    let (_, shown_month, _) = date_of(anchor);
+    let inside = month == shown_month;
+    let list = of_day(&events, day, query.trim());
+    let first_row = index < 7;
+    let left = if index % 7 == 0 { "" } else { "border-l" };
+    let top = if first_row { "" } else { "border-t" };
+    let number_look = if day == now_day {
+        "bg-violet text-white"
+    } else if day == picked {
+        "bg-[#262626] text-white"
+    } else if inside {
+        "text-white"
+    } else {
+        "text-[#6b6b6b]"
+    };
+    let one = list.len() == 1;
+    let shown: Vec<Event> = list.iter().take(if one { 1 } else { 2 }).cloned().collect();
+    let more = list.len().saturating_sub(shown.len());
+    let has_more = more > 0;
+    let more_label = format!("+{more} more");
+    let head = SHORT_DAYS[index % 7].to_string();
+    return <div className={format!("flex min-h-0 flex-col items-center border-line px-1.5 pb-1.5 {left} {top} hover:bg-[#141414]")} onClick={move |_| {
+        picked = day;
+        mini = month_start(day);
+    }} onDoubleClick={move |_| {
+        draft = Draft::on(day, 9 * 60, &settings.me);
+        form_error = String::new();
+        form_open = true;
+    }}>
+        {if first_row {
+            <span className="pt-2.5 text-[9px] font-semibold uppercase tracking-wide text-[#bdbdbd]">{head.clone()}</span>
+        } else {
+            <span className="pt-2.5"></span>
+        }}
+        <span className={format!("mt-0.5 flex h-7 min-w-7 items-center justify-center rounded-full px-1 text-[16px] font-medium {number_look}")}>{number.to_string()}</span>
+        <div className="mt-1 flex min-h-0 w-full flex-col gap-1 overflow-hidden">
+            {shown.iter().map(|e| if one { Chip(e.clone()) } else { Line(e.clone()) }).collect::<Vec<_>>()}
+            {if has_more {
+                <button className="rounded px-1 text-left text-[10px] font-semibold text-muted hover:text-white" onClick={move |_| {
+                    picked = day;
+                    anchor = day;
+                    mode = "day".to_string();
+                }}>{more_label.clone()}</button>
+            } else {
+                <span></span>
+            }}
+        </div>
+    </div>;
+}
+
+/// An event alone in its day: the card of the reference, small.
+fn Chip(e: Event) -> Element {
+    let id = e.id;
+    let bar = format!("background:{}", accent(&e.color));
+    let rest = format!(" · {}", duration(e.minutes));
+    return <button className="flex w-full min-w-0 gap-1.5 rounded-md bg-[#1a1a1a] py-1 pl-1 pr-1.5 text-left hover:bg-[#222]" onClick={move |_| { opened = id; }}>
+        <span className="w-[2px] shrink-0 self-stretch rounded-full" style={bar}></span>
+        <span className="min-w-0 leading-tight">
+            <span className="block truncate text-[8px] text-muted">{e.kind.clone()}</span>
+            <span className="block truncate text-[9px] text-[#a3a3a3]">{e.host.clone()}</span>
+            <span className="block truncate text-[10px] font-semibold text-white">{e.title.clone()}</span>
+            <span className="block truncate text-[9px] text-[#a3a3a3]"><b className="font-semibold text-white">{time_label(e.start, settings.h24)}</b>{rest}</span>
+        </span>
+    </button>;
+}
+
+/// An event among others in its day: one line.
+fn Line(e: Event) -> Element {
+    let id = e.id;
+    let bar = format!("background:{}", accent(&e.color));
+    return <button className="flex w-full min-w-0 items-center gap-1.5 rounded-md bg-[#1a1a1a] px-1 py-[3px] text-left hover:bg-[#222]" onClick={move |_| { opened = id; }}>
+        <span className="h-3 w-[2px] shrink-0 rounded-full" style={bar}></span>
+        <span className="shrink-0 text-[9px] font-semibold text-white">{time_label(e.start, settings.h24)}</span>
+        <span className="truncate text-[9px] text-[#bdbdbd]">{e.title.clone()}</span>
+    </button>;
+}
+
+/// The week and day views: a grid of quarter hours. Events are grid
+/// items, not absolute boxes, so the scroller clips them (BOUNTY B-066).
+fn Timeline(days: Vec<i64>) -> Element {
+    let count = days.len();
+    let cols = format!("grid-template-columns: 56px repeat({count}, minmax(0, 1fr))");
+    let rows = format!("{cols};grid-template-rows: repeat(96, {}px)", HOUR_PX / 4);
+    let hours: Vec<u32> = (1..24).collect();
+    return <div className="mt-4 flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-cell">
+        <div className="grid shrink-0 border-b border-line" style={cols.clone()}>
+            <span></span>
+            {days.iter().map(|d| DayHead(*d)).collect::<Vec<_>>()}
+        </div>
+        <div className="thin-scroll min-h-0 flex-1 overflow-y-auto">
+            <div className="grid" style={rows}>
+                {hours.iter().map(|h| HourLabel(*h)).collect::<Vec<_>>()}
+                {days.iter().enumerate().map(|(i, d)| Column(*d, i)).collect::<Vec<_>>()}
             </div>
         </div>
     </div>;
+}
+
+fn HourLabel(hour: u32) -> Element {
+    let at = format!("grid-column: 1; grid-row: {} / span 1", hour * 4 + 1);
+    return <span className="-translate-y-1/2 pr-2 text-right text-[10px] leading-none text-faint" style={at}>{time_label(hour * 60, settings.h24)}</span>;
 }
 
 fn DayHead(day: i64) -> Element {
-    let (_, _, d) = date_of(day);
-    let num = if day == now_day { "num now" } else { "num" };
-    return <button key={day.to_string()} className="day-head" onClick={move |_| {
-        anchor = day;
+    let (_, _, number) = date_of(day);
+    let look = if day == now_day { "bg-violet text-white" } else if day == picked { "bg-[#262626] text-white" } else { "text-white" };
+    let head = SHORT_DAYS[weekday(day) as usize].to_string();
+    return <button className="flex flex-col items-center gap-0.5 border-l border-line py-2.5" onClick={move |_| {
         picked = day;
-        mode = "day".to_string();
+        mini = month_start(day);
     }}>
-        <span>{SHORT_DAYS[weekday(day) as usize].to_string()}</span>
-        <span className={num}>{d.to_string()}</span>
+        <span className="text-[9px] font-semibold uppercase tracking-wide text-[#bdbdbd]">{head}</span>
+        <span className={format!("flex h-7 min-w-7 items-center justify-center rounded-full px-1 text-[16px] font-medium {look}")}>{number.to_string()}</span>
     </button>;
 }
 
-fn Column(day: i64) -> Element {
-    let list = of_day(&events, day, &query);
-    let places = columns(&list);
-    let slots: Vec<Element> = (FIRST_HOUR..24).map(|h| Slot(day, h)).collect();
-    let blocks: Vec<Element> = list.iter().zip(places.iter()).map(|(e, place)| Block(e.clone(), place.0, place.1)).collect();
-    let top = now_min.saturating_sub(FIRST_HOUR * 60) * HOUR_PX / 60;
-    let line = if day == now_day && now_min >= FIRST_HOUR * 60 {
-        <div className="now-line" style={format!("top:{top}px")}></div>
-    } else {
-        <span></span>
-    };
-    return <div key={day.to_string()} className="col">
-        {slots}
-        {blocks}
-        {line}
+/// One day: its hour lines, its events, the line of now. A double click
+/// on a free hour makes an event there.
+fn Column(day: i64, index: usize) -> Element {
+    let list = of_day(&events, day, query.trim());
+    let cols = columns(&list);
+    let lines = format!("grid-column: {}; grid-row: 1 / span 96; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent {}px, #1a1a1a {}px, #1a1a1a {}px)", index + 2, HOUR_PX - 1, HOUR_PX - 1, HOUR_PX);
+    let inner = "display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:repeat(96,minmax(0,1fr));height:100%".to_string();
+    let now_line = day == now_day;
+    let now_at = format!("grid-column: 1 / span 12; grid-row: {} / span 1; margin-top: {}px", now_min / 15 + 1, (now_min % 15) * HOUR_PX / 60);
+    return <div className="border-l border-line hover:bg-[#121212]" style={lines} title="Double-click to add an event" onClick={move |_| {
+        picked = day;
+        mini = month_start(day);
+    }} onDoubleClick={move |event| {
+        let hour = ((event.local_y.max(0.0) as u32) / HOUR_PX).min(23);
+        draft = Draft::on(day, hour * 60, &settings.me);
+        form_error = String::new();
+        form_open = true;
+    }}>
+        <div style={inner}>
+            {list.iter().zip(cols.iter()).map(|(e, c)| Block(e.clone(), c.0, c.1)).collect::<Vec<_>>()}
+            {if now_line {
+                <div className="pointer-events-none z-10 h-[2px] self-start bg-[#ff4d4d]" style={now_at}></div>
+            } else {
+                <span className="hidden"></span>
+            }}
+        </div>
     </div>;
 }
 
-fn Slot(day: i64, hour: u32) -> Element {
-    let start = hour * 60;
-    return <div key={hour.to_string()} className="slot" onClick={move |_| picked = day} onDoubleClick={move |_| {
-        if opened == 0 {
-            draft = Draft::on(day, start, &settings.me);
-            form_error = String::new();
-            form_open = true;
-        }
-    }}></div>;
-}
-
-fn Block(e: Event, column: usize, of: usize) -> Element {
+fn Block(e: Event, col: usize, of: usize) -> Element {
     let id = e.id;
-    let first = FIRST_HOUR * 60;
-    let top = e.start.saturating_sub(first) * HOUR_PX / 60;
-    let height = (e.end().saturating_sub(first.max(e.start)) * HOUR_PX / 60).max(24);
-    let width = 100.0 / of as f64;
-    let look = format!(
-        "top:{top}px;height:{height}px;left:{:.2}%;width:{:.2}%;border-left-color:{}",
-        width * column as f64,
-        width - 0.8,
-        accent(&e.color)
-    );
-    let when = format!("{} – {}", time_label(e.start, settings.h24), time_label(e.end(), settings.h24));
-    return <button key={e.id.to_string()} className="block" style={look} onClick={move |_| opened = id}>
-        <span className="chip-title">{e.title.clone()}</span>
-        <span className="chip-name">{when}</span>
-        <span className="chip-name">{e.host.clone()}</span>
+    let span = 12 / of.clamp(1, 12);
+    let rows = (e.minutes / 15).max(1);
+    let at = format!("grid-column: {} / span {span}; grid-row: {} / span {rows}", col * span + 1, e.start / 15 + 1);
+    let bar = format!("background:{}", accent(&e.color));
+    let tall = e.minutes >= 45;
+    let line = format!("{} – {} · {}", time_label(e.start, settings.h24), time_label(e.end(), settings.h24), e.host);
+    return <button className="z-[5] m-[2px] flex min-h-0 gap-1.5 overflow-hidden rounded-md bg-[#1c1c1c] py-1 pl-1 pr-1.5 text-left hover:bg-[#242424]" style={at} onClick={move |_| { opened = id; }}>
+        <span className="w-[2px] shrink-0 self-stretch rounded-full" style={bar}></span>
+        <span className="min-w-0 leading-tight">
+            <span className="block truncate text-[11px] font-semibold text-white">{e.title.clone()}</span>
+            {if tall {
+                <span className="block truncate text-[10px] text-[#a3a3a3]">{line.clone()}</span>
+            } else {
+                <span></span>
+            }}
+        </span>
     </button>;
 }
 
-// ---- the right panel -------------------------------------------------------
+// ---- the right column ---------------------------------------------------
 
 fn Right() -> Element {
-    let names: Vec<Element> = SHORT_DAYS.iter().map(|d| <div key={d.to_string()} className="mini-day-name">{d[..1].to_string()}</div>).collect();
-    let days: Vec<Element> = month_grid(mini).into_iter().map(MiniDay).collect();
-    let mut groups: Vec<Element> = Vec::new();
-    let mut shown = 0;
-    for day in picked..picked + 14 {
-        let list = of_day(&events, day, &query);
-        if list.is_empty() {
-            continue;
-        }
-        let cards: Vec<Element> = list.iter().map(|e| Card(e.clone())).collect();
-        groups.push(<div key={day.to_string()} className="agenda">
-            <div className="agenda-day">{long_day(day)}</div>
-            {cards}
-        </div>);
-        shown += 1;
-        if shown == 4 {
-            break;
-        }
-    }
-    let empty = groups.is_empty();
-    return <aside className="right">
-        <div className="mini-head">
-            <span className="mini-title">{format!("{} {}", MONTHS[date_of(mini).1 as usize - 1], date_of(mini).0)}</span>
-            <div style="display:flex;gap:8px">
-                <button className="round" aria-label="Previous month" onClick={move |_| mini = add_months(mini, -1)}>{Icon(ICON_LEFT.to_string(), 14)}</button>
-                <button className="round" aria-label="Next month" onClick={move |_| mini = add_months(mini, 1)}>{Icon(ICON_RIGHT.to_string(), 14)}</button>
-            </div>
+    let has_query = !query.is_empty();
+    let agenda: Vec<Event> = upcoming(&events, picked, 0, "", 40).into_iter().filter(|e| e.matches(query.trim())).collect();
+    let mut days: Vec<i64> = agenda.iter().map(|e| e.day).collect();
+    days.dedup();
+    let nothing = agenda.is_empty();
+    let empty_text = if has_query { "Nothing matches this search." } else { "Nothing planned from this day on. Double-click a day, or press Create." };
+    return <aside className="flex w-[318px] shrink-0 flex-col pb-5 pr-6 pt-5">
+        <div className="flex h-10 shrink-0 items-center gap-2.5 rounded-full bg-[#121212] px-4">
+            <IconSearch size={17} strokeWidth={2} />
+            <input className="min-w-0 flex-1 bg-transparent text-[13px]" placeholder="Search" value={query.clone()} onInput={move |event| query = event.value} />
+            {if has_query {
+                <button className="text-[#8a8a8a] hover:text-white" aria-label="Clear the search" onClick={move |_| { query = String::new(); }}><IconClear size={16} /></button>
+            } else {
+                <span></span>
+            }}
         </div>
-        <div className="mini">
-            {names}
-            {days}
+        {Mini()}
+        <div className="thin-scroll mt-1 min-h-0 flex-1 overflow-y-auto pr-1">
+            {if nothing {
+                <p className="mt-8 px-4 text-center text-[12px] leading-relaxed text-muted">{empty_text}</p>
+            } else {
+                <span></span>
+            }}
+            {days.iter().map(|d| AgendaDay(*d, agenda.iter().filter(|e| e.day == *d).cloned().collect())).collect::<Vec<_>>()}
         </div>
-        {if empty {
-            <div className="empty">Nothing in the next two weeks. Double-click a day to plan something.</div>
-        } else {
-            <div className="agenda">{groups}</div>
-        }}
     </aside>;
 }
 
-fn MiniDay(day: i64) -> Element {
-    let (_, m, d) = date_of(day);
-    let mut classes = "mini-day".to_string();
-    if m != date_of(mini).1 {
-        classes.push_str(" other");
-    }
-    if day == now_day {
-        classes.push_str(" now");
-    }
-    if day == picked {
-        classes.push_str(" on");
-    }
-    let dot = if events.iter().any(|e| e.day == day) { "mini-dot" } else { "mini-dot none" };
-    return <button key={day.to_string()} className={classes} onClick={move |_| {
+fn Mini() -> Element {
+    let days = month_grid(mini);
+    let (year, month, _) = date_of(mini);
+    let name = MONTHS[month as usize - 1].to_string();
+    let year_text = format!(" {year}");
+    return <div className="mt-4 shrink-0 rounded-2xl bg-cell px-3 pb-3 pt-3.5">
+        <div className="flex items-center justify-between">
+            <button className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-black hover:bg-[#e5e5e5]" aria-label="Previous month" onClick={move |_| { mini = add_months(mini, -1); }}><IconLeft size={17} strokeWidth={2.4} /></button>
+            <span className="text-[16px]"><b className="font-bold">{name}</b><span className="text-[#a3a3a3]">{year_text}</span></span>
+            <button className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-black hover:bg-[#e5e5e5]" aria-label="Next month" onClick={move |_| { mini = add_months(mini, 1); }}><IconRight size={17} strokeWidth={2.4} /></button>
+        </div>
+        <div className="mt-3 grid grid-cols-7 text-center text-[9px] font-medium text-[#8a8a8a]">
+            <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+        </div>
+        <div className="mt-1.5 grid grid-cols-7">
+            {days.iter().map(|d| MiniDay(*d, month)).collect::<Vec<_>>()}
+        </div>
+    </div>;
+}
+
+fn MiniDay(day: i64, month: u32) -> Element {
+    let (_, m, number) = date_of(day);
+    let list = of_day(&events, day, "");
+    let mark = list.first().map(|e| format!("background:{}", accent(&e.color))).unwrap_or_default();
+    let has = !list.is_empty();
+    let dot = if list.len() > 1 { "-mt-[3px] h-[2px] w-3 rounded-full" } else { "-mt-[3px] h-[3px] w-[3px] rounded-full" };
+    let look = if day == picked {
+        "bg-violet text-white"
+    } else if day == now_day {
+        "text-violet"
+    } else if m == month {
+        "text-white hover:bg-[#1f1f1f]"
+    } else {
+        "text-[#5a5a5a] hover:bg-[#1a1a1a]"
+    };
+    return <button className="flex h-[30px] flex-col items-center justify-center" onClick={move |_| {
         picked = day;
         anchor = day;
-        mini = month_start(day);
+    }} onDoubleClick={move |_| {
+        draft = Draft::on(day, 9 * 60, &settings.me);
+        form_error = String::new();
+        form_open = true;
     }}>
-        <span>{d.to_string()}</span>
-        <span className={dot}></span>
+        <span className={format!("flex h-[26px] w-[26px] items-center justify-center rounded-full text-[11px] font-medium {look}")}>{number.to_string()}</span>
+        {if has {
+            <span className={dot} style={mark.clone()}></span>
+        } else {
+            <span className="-mt-[3px] h-[3px]"></span>
+        }}
     </button>;
+}
+
+fn AgendaDay(day: i64, list: Vec<Event>) -> Element {
+    let (_, month, number) = date_of(day);
+    let title = format!("{}, {} {number}", WEEKDAYS[weekday(day) as usize], MONTHS[month as usize - 1]);
+    return <section className="mt-5">
+        <h3 className="mb-2.5 text-[13px] font-semibold text-[#8a8a8a]">{title}</h3>
+        <div className="flex flex-col gap-2.5">
+            {list.iter().map(|e| Card(e.clone())).collect::<Vec<_>>()}
+        </div>
+    </section>;
 }
 
 fn Card(e: Event) -> Element {
     let id = e.id;
-    let look = format!("border-left-color:{}", accent(&e.color));
-    let pill = format!("color:{}", accent(&e.color));
-    return <button key={e.id.to_string()} className="card" style={look} onClick={move |_| opened = id}>
-        <div className="card-row">
-            {Avatar(e.host.clone(), 24)}
-            <span className="card-host">{e.host.clone()}</span>
-            <span className="pill" style={pill}>{e.kind.clone()}</span>
-        </div>
-        <div className="card-title">{e.title.clone()}</div>
-        <div className="card-meta">
-            {Icon(ICON_CLOCK.to_string(), 14)}
-            <span>{time_label(e.start, settings.h24)}</span>
-            <span>{duration(e.minutes)}</span>
-        </div>
+    let bar = format!("background:{}", accent(&e.color));
+    let host = if e.host.is_empty() { "No host".to_string() } else { e.host.clone() };
+    return <button className="flex w-full gap-3 rounded-xl bg-cell py-3 pl-2.5 pr-3.5 text-left hover:bg-[#161616]" onClick={move |_| { opened = id; }}>
+        <span className="w-[3px] shrink-0 self-stretch rounded-full" style={bar}></span>
+        <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-2">
+                {Face(e.host.clone(), "h-6 w-6".to_string())}
+                <span className="truncate text-[11px] text-[#bdbdbd]">{host}</span>
+                <span className="ml-auto text-[11px] text-[#bdbdbd]">{e.kind.clone()}</span>
+            </span>
+            <span className="mt-1.5 block truncate text-[17px] font-bold tracking-[-0.01em]">{e.title.clone()}</span>
+            <span className="mt-2 flex items-center gap-3">
+                <span className="rounded-md bg-[#1f1f1f] px-2 py-[3px] text-[10px] font-semibold">{time_label(e.start, settings.h24)}</span>
+                <span className="flex items-center gap-1 text-[10px] font-semibold text-[#d4d4d4]"><IconClock size={11} strokeWidth={2.2} />{duration(e.minutes)}</span>
+            </span>
+        </span>
     </button>;
 }
 
-// ---- the event, opened -------------------------------------------------------
+// ---- the event, opened ----------------------------------------------------
 
 fn Detail() -> Element {
-    let Some(e) = events.iter().find(|e| e.id == opened).cloned() else {
-        return <span></span>;
-    };
+    let found = events.iter().find(|e| e.id == opened).cloned();
+    let is_open = found.is_some();
+    let e = found.unwrap_or_default();
     let id = e.id;
-    let art = format!("background:linear-gradient(135deg, {} 0%, #1b1035 100%)", accent(&e.color));
-    let faces: Vec<Element> = std::iter::once(e.host.clone()).chain(e.guests.iter().cloned()).take(3).map(|n| Avatar(n, 30)).collect();
-    let extra = (e.guests.len() + 1).saturating_sub(3);
-    let tag = if e.tag.is_empty() { "General".to_string() } else { e.tag.clone() };
-    let copy = e.clone();
-    let editing = e.clone();
-    let guests = if e.guests.is_empty() { "Nobody else yet.".to_string() } else { format!("With {}.", e.guests.join(", ")) };
-    return <div className="veil" style="background:transparent">
-        <div style="position:absolute;left:0;top:0;right:0;bottom:0;background:rgba(5,5,8,0.6)" onClick={move |_| opened = 0}></div>
-        <div className="modal" style="position:relative" role="dialog">
-            <div className="modal-head">
-                <span className="modal-kind">{e.kind.clone()}</span>
-                <button className="round" aria-label="Close" onClick={move |_| opened = 0}>{Icon(ICON_X.to_string(), 14)}</button>
-            </div>
-            <div className="modal-art" style={art}>
-                <div className="art-ring" style="left:-30px;top:40px;width:140px;height:140px"></div>
-                <div className="art-ring" style="right:-20px;top:-40px;width:160px;height:160px"></div>
-                <div className="art-ring" style="right:60px;bottom:-50px;width:90px;height:90px"></div>
-                <div style="position:absolute;left:18px;bottom:16px;display:flex;align-items:center;gap:8px;color:#ffffff">
-                    {Icon(ICON_LIVE.to_string(), 22)}
-                    <span style="font-weight:700;font-size:15px">{e.host.clone()}</span>
-                </div>
-            </div>
-            <div className="modal-body">
-                <div style="display:flex;align-items:center;justify-content:space-between">
-                    <div className="stack" style="padding-left:6px">
-                        {faces}
-                        {if extra > 0 {
-                            <div className="avatar" style="width:30px;height:30px;font-size:11px;background:#2a2a33;margin-left:-6px;border:2px solid var(--panel)">{format!("+{extra}")}</div>
+    let mut names: Vec<String> = Vec::new();
+    if !e.host.is_empty() {
+        names.push(e.host.clone());
+    }
+    names.extend(e.guests.iter().cloned());
+    let cover = pictures.iter().find(|(p, _)| *p == e.cover).map(|(_, u)| u.clone()).unwrap_or_default();
+    let has_cover = !cover.is_empty();
+    let art = format!("background: linear-gradient(160deg, {} 0%, #141414 100%)", accent(&e.color));
+    let has_tag = !e.tag.is_empty();
+    let has_notes = !e.notes.is_empty();
+    let has_people = !names.is_empty();
+    let about = format!("{} on {}", e.title, short_date(e.day));
+    return <Dialog open={is_open} onOpenChange={move |given: rustx::Value| {
+        if !given.as_bool().unwrap_or(false) {
+            opened = 0;
+        }
+    }}>
+        <DialogContent className="left-[calc(50%-230px)] top-[calc(50%-220px)] w-[460px] max-w-[calc(100vw-2rem)] translate-x-0 translate-y-0 gap-0 rounded-2xl border-0 bg-raise p-7 text-text sm:max-w-[460px]">
+            <DialogTitle className="text-center text-[26px] font-bold tracking-[-0.02em]">{e.kind.clone()}</DialogTitle>
+            <DialogDescription className="sr-only">{about}</DialogDescription>
+            <div className="mt-6 flex items-center gap-5">
+                {if has_cover {
+                    <img src={cover.clone()} className="h-[150px] w-[118px] shrink-0 rounded-xl object-cover" alt="" />
+                } else {
+                    Cover(id, initials(&e.host), art.clone())
+                }}
+                <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                        {if has_people {
+                            Stack(names.clone(), 2, "h-7 w-7 border-2 border-[#1c1c1c]".to_string())
+                        } else {
+                            <span></span>
+                        }}
+                        {if has_tag {
+                            <span className="rounded-full bg-chip px-3 py-1 text-[11px] font-medium">{e.tag.clone()}</span>
                         } else {
                             <span></span>
                         }}
                     </div>
-                    <span className="pill" style="background:rgba(255,138,61,0.16);color:#ff8a3d">{tag}</span>
-                </div>
-                <div className="modal-title">{e.title.clone()}</div>
-                <div className="chips">
-                    <span className="meta-chip">{Icon(ICON_CAL.to_string(), 14)}{short_date(e.day)}</span>
-                    <span className="meta-chip purple">{Icon(ICON_CLOCK.to_string(), 14)}{time_label(e.start, settings.h24)}</span>
-                    <span className="meta-chip">{duration(e.minutes)}</span>
-                </div>
-                <div className="notes">{guests}</div>
-                {if e.notes.is_empty() { <span></span> } else { <div className="notes">{e.notes.clone()}</div> }}
-                <div className="actions">
-                    <button className="btn danger" onClick={move |_| {
-                        let gone: Vec<Event> = events.iter().filter(|x| x.id == id).cloned().collect();
-                        events = events.iter().filter(|x| x.id != id).cloned().collect();
-                        deleted = gone;
-                        opened = 0;
-                        toast = match save(&events) { None => "Deleted.".to_string(), Some(err) => format!("Deleted, but not saved: {err}") };
-                        toast_tick = 0;
-                    }}>Delete</button>
-                    <button className="btn" onClick={move |_| {
-                        let mut twin = Draft::of(&copy);
-                        twin.id = 0;
-                        twin.title = format!("{} (copy)", copy.title);
-                        draft = twin;
-                        form_error = String::new();
-                        opened = 0;
-                        form_open = true;
-                    }}>Duplicate</button>
-                    <button className="btn primary" onClick={move |_| {
-                        draft = Draft::of(&editing);
-                        form_error = String::new();
-                        opened = 0;
-                        form_open = true;
-                    }}>Edit</button>
+                    <p className="mt-3 text-[19px] font-semibold leading-snug tracking-[-0.01em]">{e.title.clone()}</p>
+                    {if has_notes {
+                        <p className="mt-2 line-clamp-3 text-[12px] leading-relaxed text-muted">{e.notes.clone()}</p>
+                    } else {
+                        <span></span>
+                    }}
                 </div>
             </div>
+            <div className="my-6 h-px bg-[#2a2a2a]"></div>
+            <div className="flex items-center gap-2">
+                <span className="rounded-md bg-chip px-2.5 py-1.5 text-[12px] font-medium">{short_date(e.day)}</span>
+                <span className="rounded-md bg-violet px-2.5 py-1.5 text-[12px] font-semibold text-white">{time_label(e.start, settings.h24)}</span>
+                <span className="ml-auto flex items-center gap-2 text-[16px] font-semibold"><IconClock size={18} strokeWidth={2} />{duration(e.minutes)}</span>
+            </div>
+            <div className="mt-6 flex items-center justify-end gap-1 text-[12px] font-medium text-muted">
+                <button className="flex items-center gap-1.5 rounded-lg px-3 py-2 hover:bg-chip hover:text-[#ff6b6b]" onClick={move |_| {
+                    let gone: Vec<Event> = events.iter().filter(|x| x.id == id).cloned().collect();
+                    let all: Vec<Event> = events.iter().filter(|x| x.id != id).cloned().collect();
+                    if let Some(p) = save(&all) {
+                        toast = format!("Could not save: {p}");
+                    } else {
+                        toast = "Event deleted.".to_string();
+                        deleted = gone;
+                        events = all;
+                    }
+                    toast_tick = 0;
+                    opened = 0;
+                }}><IconTrash size={14} />Delete</button>
+                <button className="flex items-center gap-1.5 rounded-lg px-3 py-2 hover:bg-chip hover:text-white" onClick={move |_| {
+                    let mut d = Draft::of(&events.iter().find(|x| x.id == id).cloned().unwrap_or_default());
+                    d.id = 0;
+                    draft = d;
+                    form_error = String::new();
+                    opened = 0;
+                    form_open = true;
+                }}><IconCopy size={14} />Duplicate</button>
+                <button className="flex items-center gap-1.5 rounded-lg px-3 py-2 hover:bg-chip hover:text-white" onClick={move |_| {
+                    draft = Draft::of(&events.iter().find(|x| x.id == id).cloned().unwrap_or_default());
+                    form_error = String::new();
+                    opened = 0;
+                    form_open = true;
+                }}><IconEdit size={14} />Edit</button>
+            </div>
+        </DialogContent>
+    </Dialog>;
+}
+
+/// The place of an event's picture before it has one: a click chooses it.
+fn Cover(id: u64, letters: String, art: String) -> Element {
+    return <button className="flex h-[150px] w-[118px] shrink-0 flex-col items-center justify-center gap-2 rounded-xl text-[11px] text-white/80" style={art} title="Choose a picture for this event" onClick={move |_| {
+        if let Some(path) = pick_picture("Choose a picture for the event") {
+            pictures = with_picture(&pictures, &path);
+            let all: Vec<Event> = events.iter().map(|x| if x.id == id { Event { cover: path.clone(), ..x.clone() } } else { x.clone() }).collect();
+            if let Some(p) = save(&all) {
+                toast = format!("Could not save: {p}");
+                toast_tick = 0;
+            }
+            events = all;
+        }
+    }}>
+        <span className="text-[28px] font-bold text-white">{letters.clone()}</span>
+        <span className="flex items-center gap-1"><IconImage size={12} />Add a picture</span>
+    </button>;
+}
+
+// ---- the form -------------------------------------------------------------
+
+fn Field(label: String, value: String, hint: String, which: String) -> Element {
+    return <label className="flex min-w-0 flex-col gap-1.5">
+        <span className="text-[11px] font-medium text-muted">{label.clone()}</span>
+        <input className="h-10 rounded-lg bg-chip px-3 text-[13px] focus:ring-1 focus:ring-violet" placeholder={hint.clone()} value={value.clone()} onInput={move |event| {
+            let mut d = draft.clone();
+            match which.as_str() {
+                "title" => d.title = event.value,
+                "host" => d.host = event.value,
+                "date" => d.date = event.value,
+                "time" => d.time = event.value,
+                "tag" => d.tag = event.value,
+                _ => d.guests = event.value,
+            }
+            draft = d;
+        }} />
+    </label>;
+}
+
+/// A pick among a few: a list under the field. Radix's Select, and a
+/// Popover inside a Dialog, lose their clicks in this engine (BOUNTY
+/// B-063, B-065), so the list is the page's own.
+fn Choice(label: String, value: String, options: Vec<(String, String)>, which: String) -> Element {
+    let shown = options.iter().find(|(v, _)| *v == value).map(|(_, l)| l.clone()).unwrap_or(value.clone());
+    let is_open = choosing == which;
+    let key = which.clone();
+    return <div className="relative flex min-w-0 flex-col gap-1.5">
+        <span className="text-[11px] font-medium text-muted">{label.clone()}</span>
+        <button type="button" className="flex h-10 w-full items-center justify-between rounded-lg bg-chip px-3 text-[13px] hover:bg-[#2c2c2c]" onClick={move |_| {
+            choosing = if choosing == key { String::new() } else { key.clone() };
+        }}>
+            <span className="truncate">{shown}</span>
+            <IconDown size={15} />
+        </button>
+        <div className={if is_open { "absolute left-0 right-0 top-full z-20 mt-1 rounded-xl border border-[#333] bg-[#232323] p-1 shadow-2xl" } else { "hidden" }}>
+            {options.iter().map(|(v, l)| Option(v.clone(), l.clone(), *v == value, which.clone())).collect::<Vec<_>>()}
         </div>
     </div>;
 }
 
-// ---- the form ------------------------------------------------------------------
+fn Option(value: String, label: String, on: bool, which: String) -> Element {
+    let look = if on { "bg-[#2a2a2a] text-white" } else { "text-[#d4d4d4] hover:bg-[#262626]" };
+    return <button type="button" className={format!("flex h-9 w-full items-center justify-between rounded-lg px-2.5 text-[13px] {look}")} onClick={move |_| {
+        let mut d = draft.clone();
+        if which == "kind" {
+            d.kind = value.clone();
+        } else {
+            d.minutes = value.clone();
+        }
+        draft = d;
+        choosing = String::new();
+    }}>
+        <span>{label.clone()}</span>
+        {if on { <IconCheck size={14} /> } else { <span></span> }}
+    </button>;
+}
 
 fn Swatch(color: String) -> Element {
-    let classes = if draft.color == color { "swatch on" } else { "swatch" };
+    let on = draft.color == color;
     let look = format!("background:{}", accent(&color));
-    let picked_color = color.clone();
-    return <button key={color.clone()} className={classes} style={look} aria-label={color.clone()} onClick={move |_| {
+    let ring = if on { "ring-2 ring-white ring-offset-2 ring-offset-[#1c1c1c]" } else { "" };
+    let pick = color.clone();
+    return <button type="button" className={format!("h-7 w-7 rounded-full {ring}")} style={look} aria-label={color.clone()} onClick={move |_| {
         let mut d = draft.clone();
-        d.color = picked_color.clone();
+        d.color = pick.clone();
         draft = d;
     }}></button>;
 }
 
 fn Form() -> Element {
-    if !form_open {
-        return <span></span>;
+    let editing = draft.id != 0;
+    let kinds: Vec<(String, String)> = ["Call", "Class", "Live", "Meeting"].iter().map(|k| (k.to_string(), k.to_string())).collect();
+    let mut lengths: Vec<(String, String)> = [15u32, 20, 30, 45, 60, 90, 120, 180].iter().map(|m| (m.to_string(), duration(*m))).collect();
+    if !lengths.iter().any(|(v, _)| *v == draft.minutes) {
+        lengths.push((draft.minutes.clone(), format!("{} min", draft.minutes)));
     }
-    let heading = if draft.id == 0 { "New event" } else { "Edit event" };
-    let swatches: Vec<Element> = ["purple", "green", "red", "orange", "blue"].iter().map(|c| Swatch(c.to_string())).collect();
-    let kinds: Vec<Element> = ["Call", "Class", "Live", "Meeting"].iter().map(|k| <option key={k.to_string()} value={k.to_string()}>{k.to_string()}</option>).collect();
-    let lengths: Vec<Element> = ["15", "20", "30", "45", "60", "90", "120", "180"]
-        .iter()
-        .map(|m| <option key={m.to_string()} value={m.to_string()}>{duration(m.parse().unwrap_or(30))}</option>)
-        .collect();
-    return <div className="veil" style="background:transparent">
-        <div style="position:absolute;left:0;top:0;right:0;bottom:0;background:rgba(5,5,8,0.6)" onClick={move |_| form_open = false}></div>
-        <form className="modal form" style="position:relative" onSubmit={move |_| {
-            match put(&events, &draft) {
-                Ok((all, saved)) => {
-                    events = all;
-                    anchor = saved.day;
-                    picked = saved.day;
-                    mini = month_start(saved.day);
-                    form_open = false;
-                    toast = match save(&events) { None => "Saved.".to_string(), Some(err) => format!("Not saved to disk: {err}") };
-                    toast_tick = 0;
+    let has_error = !form_error.is_empty();
+    let cover = pictures.iter().find(|(p, _)| *p == draft.cover).map(|(_, u)| u.clone()).unwrap_or_default();
+    let has_cover = !cover.is_empty();
+    let heading = if editing { "Edit event" } else { "New event" };
+    let picture_label = if has_cover { "Change picture" } else { "Add a picture" };
+    return <Dialog open={form_open} onOpenChange={move |given: rustx::Value| { form_open = given.as_bool().unwrap_or(false); }}>
+        <DialogContent className="thin-scroll left-[calc(50%-270px)] top-4 max-h-[calc(100vh-2rem)] w-[540px] max-w-[calc(100vw-2rem)] translate-x-0 translate-y-0 gap-0 overflow-y-auto rounded-2xl border-0 bg-raise p-6 text-text sm:max-w-[540px]">
+            <DialogTitle className="text-[20px] font-bold">{heading}</DialogTitle>
+            <DialogDescription className="mt-1 text-[12px] text-muted">Saved on this computer as soon as you press Save.</DialogDescription>
+            <form className="mt-4 flex flex-col gap-3" onSubmit={move |_| {
+                match commit(&events, &draft) {
+                    Ok((all, saved)) => {
+                        events = all;
+                        form_open = false;
+                        anchor = saved.day;
+                        picked = saved.day;
+                        mini = month_start(saved.day);
+                        toast = if editing { "Event updated.".to_string() } else { "Event created.".to_string() };
+                        deleted = Vec::new();
+                        toast_tick = 0;
+                    }
+                    Err(problem) => form_error = problem,
                 }
-                Err(why) => form_error = why,
-            }
-        }}>
-            <div className="modal-head">
-                <span className="modal-kind">{heading}</span>
-                <button type="button" className="round" aria-label="Close" onClick={move |_| form_open = false}>{Icon(ICON_X.to_string(), 14)}</button>
-            </div>
-            <div className="fields">
-                <label className="field">
-                    <span className="field-label">Title</span>
-                    <input className="input" autofocus="" placeholder="What is the blockchain?" value={draft.title.clone()} onInput={move |event| {
-                        let mut d = draft.clone();
-                        d.title = event.value;
-                        draft = d;
-                    }} />
-                </label>
-                <div className="row">
-                    <label className="field">
-                        <span className="field-label">Host</span>
-                        <input className="input" value={draft.host.clone()} onInput={move |event| {
-                            let mut d = draft.clone();
-                            d.host = event.value;
-                            draft = d;
-                        }} />
-                    </label>
-                    <label className="field">
-                        <span className="field-label">Type</span>
-                        <select className="input" value={draft.kind.clone()} onChange={move |event| {
-                            let mut d = draft.clone();
-                            d.kind = event.value;
-                            draft = d;
-                        }}>{kinds}</select>
-                    </label>
+            }}>
+                {Field("Title".to_string(), draft.title.clone(), "What is it about?".to_string(), "title".to_string())}
+                <div className="grid grid-cols-2 gap-3">
+                    {Field("Host".to_string(), draft.host.clone(), "Who leads it".to_string(), "host".to_string())}
+                    {Choice("Type".to_string(), draft.kind.clone(), kinds, "kind".to_string())}
                 </div>
-                <div className="row">
-                    <label className="field">
-                        <span className="field-label">Date</span>
-                        <input className="input" placeholder="2023-04-07" value={draft.date.clone()} onInput={move |event| {
-                            let mut d = draft.clone();
-                            d.date = event.value;
-                            draft = d;
-                        }} />
-                    </label>
-                    <label className="field">
-                        <span className="field-label">Time</span>
-                        <input className="input" placeholder="8:30 am" value={draft.time.clone()} onInput={move |event| {
-                            let mut d = draft.clone();
-                            d.time = event.value;
-                            draft = d;
-                        }} />
-                    </label>
-                    <label className="field">
-                        <span className="field-label">Duration</span>
-                        <select className="input" value={draft.minutes.clone()} onChange={move |event| {
-                            let mut d = draft.clone();
-                            d.minutes = event.value;
-                            draft = d;
-                        }}>{lengths}</select>
-                    </label>
+                <div className="grid grid-cols-3 gap-3">
+                    {Field("Date".to_string(), draft.date.clone(), "YYYY-MM-DD".to_string(), "date".to_string())}
+                    {Field("Time".to_string(), draft.time.clone(), "08:30".to_string(), "time".to_string())}
+                    {Choice("Duration".to_string(), draft.minutes.clone(), lengths, "minutes".to_string())}
                 </div>
-                <div className="row">
-                    <label className="field">
-                        <span className="field-label">Subject</span>
-                        <input className="input" placeholder="Stocks" value={draft.tag.clone()} onInput={move |event| {
-                            let mut d = draft.clone();
-                            d.tag = event.value;
-                            draft = d;
-                        }} />
-                    </label>
-                    <div className="field">
-                        <span className="field-label">Color</span>
-                        <div className="swatches">{swatches}</div>
+                <div className="grid grid-cols-2 gap-3">
+                    {Field("Subject".to_string(), draft.tag.clone(), "Stocks, Design, Team…".to_string(), "tag".to_string())}
+                    <div className="flex flex-col gap-1.5">
+                        <span className="text-[11px] font-medium text-muted">Colour</span>
+                        <div className="flex h-10 items-center gap-2.5">
+                            {Swatch("purple".to_string())}
+                            {Swatch("green".to_string())}
+                            {Swatch("red".to_string())}
+                            {Swatch("orange".to_string())}
+                            {Swatch("blue".to_string())}
+                        </div>
                     </div>
                 </div>
-                <label className="field">
-                    <span className="field-label">Guests, separated by commas</span>
-                    <input className="input" placeholder="Marc Bell, William Perry" value={draft.guests.clone()} onInput={move |event| {
-                        let mut d = draft.clone();
-                        d.guests = event.value;
-                        draft = d;
-                    }} />
-                </label>
-                <label className="field">
-                    <span className="field-label">Notes</span>
-                    <textarea className="input" value={draft.notes.clone()} onInput={move |event| {
+                {Field("Guests".to_string(), draft.guests.clone(), "Names, separated by commas".to_string(), "guests".to_string())}
+                <label className="flex flex-col gap-1.5">
+                    <span className="text-[11px] font-medium text-muted">Notes</span>
+                    <textarea className="h-14 resize-none rounded-lg bg-chip px-3 py-2 text-[13px] focus:ring-1 focus:ring-violet" value={draft.notes.clone()} onInput={move |event| {
                         let mut d = draft.clone();
                         d.notes = event.value;
                         draft = d;
                     }}></textarea>
                 </label>
-                {if form_error.is_empty() { <span></span> } else { <div className="error">{form_error.clone()}</div> }}
-                <div className="actions">
-                    <button type="button" className="btn" onClick={move |_| form_open = false}>Cancel</button>
-                    <button type="submit" className="btn primary">Save</button>
+                {if has_error {
+                    <p className="rounded-lg bg-[#3a1414] px-3 py-2 text-[12px] text-[#ff9b9b]">{form_error.clone()}</p>
+                } else {
+                    <span></span>
+                }}
+                <div className="mt-1 flex items-center justify-end gap-2">
+                <div className="mr-auto flex items-center gap-3">
+                    {if has_cover {
+                        <img src={cover.clone()} className="h-10 w-10 rounded-lg object-cover" alt="" />
+                    } else {
+                        <span className="hidden"></span>
+                    }}
+                    <button type="button" className="flex h-9 items-center gap-2 rounded-lg bg-chip px-3 text-[12px] font-semibold hover:bg-[#333]" onClick={move |_| {
+                        if let Some(path) = pick_picture("Choose a picture for the event") {
+                            pictures = with_picture(&pictures, &path);
+                            let mut d = draft.clone();
+                            d.cover = path;
+                            draft = d;
+                        }
+                    }}><IconImage size={14} />{picture_label}</button>
+                    {if has_cover {
+                        <button type="button" className="text-[12px] text-muted hover:text-white" onClick={move |_| {
+                            let mut d = draft.clone();
+                            d.cover = String::new();
+                            draft = d;
+                        }}>Remove</button>
+                    } else {
+                        <span></span>
+                    }}
                 </div>
-            </div>
-        </form>
-    </div>;
+                    <Button type="button" variant="secondary" className="h-10 rounded-lg px-5 text-[13px]" onClick={move |_| { form_open = false; }}>Cancel</Button>
+                    <Button type="button" className="h-10 rounded-lg px-6 text-[13px] font-semibold" onClick={move |_| {
+                        match commit(&events, &draft) {
+                            Ok((all, saved)) => {
+                                events = all;
+                                form_open = false;
+                                anchor = saved.day;
+                                picked = saved.day;
+                                mini = month_start(saved.day);
+                                toast = if editing { "Event updated.".to_string() } else { "Event created.".to_string() };
+                                deleted = Vec::new();
+                                toast_tick = 0;
+                            }
+                            Err(problem) => form_error = problem,
+                        }
+                    }}>Save</Button>
+                </div>
+            </form>
+        </DialogContent>
+    </Dialog>;
 }
 
-// ---- the bell and the profile ------------------------------------------------------
+// ---- the other screens ---------------------------------------------------
 
-fn Bell() -> Element {
-    if !bell_open {
-        return <span></span>;
-    }
-    let soon: Vec<Event> = upcoming(&events, now_day, now_min, "", 8);
-    let rows: Vec<Element> = soon.iter().map(|e| SearchResult(e.clone())).collect();
-    return <div className="popover" style="left:120px;top:56px">
-        <div className="pop-title">Coming up</div>
-        {if rows.is_empty() { <div className="empty" style="padding:6px 8px">Nothing planned.</div> } else { <div>{rows}</div> }}
-    </div>;
-}
-
-fn Profile() -> Element {
-    if !profile_open {
-        return <span></span>;
-    }
-    let plan = if settings.pro { "Pro plan" } else { "Free plan" };
-    return <div className="popover" style="left:150px;top:56px;padding:12px;gap:10px">
-        <div style="display:flex;align-items:center;gap:10px">
-            {Avatar(settings.me.clone(), 36)}
-            <div style="display:flex;flex-direction:column">
-                <span style="font-weight:700">{settings.me.clone()}</span>
-                <span className="result-sub">{plan}</span>
-            </div>
+fn Screen(title: String, lead: String, body: Element) -> Element {
+    return <div className="flex min-h-0 flex-1 flex-col">
+        <header className="flex h-10 shrink-0 items-center">
+            <h1 className="text-[17px] font-bold">{title.clone()}</h1>
+        </header>
+        <p className="mt-1 text-[13px] text-muted">{lead.clone()}</p>
+        <div className="thin-scroll mt-5 min-h-0 flex-1 overflow-y-auto rounded-2xl bg-cell p-5">
+            {body}
         </div>
-        <label className="field">
-            <span className="field-label">Your name, as new events are hosted by</span>
-            <input className="input" value={settings.me.clone()} onInput={move |event| {
-                let mut s = settings.clone();
-                s.me = event.value;
-                settings = s;
-                save_settings(&settings);
-            }} />
-        </label>
-        <button className="btn" onClick={move |_| {
-            section = "pro".to_string();
-            profile_open = false;
-        }}>Settings and plan</button>
     </div>;
 }
 
-// ---- the other screens ------------------------------------------------------------
+fn Empty(text: String) -> Element {
+    return <div className="flex h-full min-h-40 flex-col items-center justify-center gap-3 text-center text-muted">
+        <IconCalendar size={28} strokeWidth={1.5} />
+        <p className="max-w-sm text-[13px] leading-relaxed">{text.clone()}</p>
+    </div>;
+}
 
-fn Tile(e: Event) -> Element {
-    let (id, day) = (e.id, e.day);
-    let look = format!("border-left:3px solid {}", accent(&e.color));
-    let when = format!("{} · {} · {}", long_day(e.day), time_label(e.start, settings.h24), duration(e.minutes));
-    return <button key={e.id.to_string()} className="tile" style={look} onClick={move |_| {
+fn Row(e: Event) -> Element {
+    let id = e.id;
+    let day = e.day;
+    let bar = format!("background:{}", accent(&e.color));
+    let host = if e.host.is_empty() { "No host".to_string() } else { e.host.clone() };
+    let tag = if e.tag.is_empty() { "General".to_string() } else { e.tag.clone() };
+    let about = format!("{host} · {} · {tag}", e.kind);
+    let when = format!("{} · {}", time_label(e.start, settings.h24), duration(e.minutes));
+    return <button className="flex w-full items-center gap-4 rounded-xl px-3 py-3 text-left hover:bg-[#161616]" onClick={move |_| {
+        section = "home".to_string();
         anchor = day;
         picked = day;
         mini = month_start(day);
         opened = id;
     }}>
-        <div className="card-row">
-            {Avatar(e.host.clone(), 24)}
-            <span className="card-host">{e.host.clone()}</span>
-            <span className="pill">{if e.tag.is_empty() { "General".to_string() } else { e.tag.clone() }}</span>
-        </div>
-        <div className="tile-title">{e.title.clone()}</div>
-        <div className="result-sub">{when}</div>
+        <span className="h-10 w-[3px] shrink-0 rounded-full" style={bar}></span>
+        {Face(e.host.clone(), "h-9 w-9".to_string())}
+        <span className="min-w-0 flex-1">
+            <span className="block truncate text-[14px] font-semibold">{e.title.clone()}</span>
+            <span className="block truncate text-[12px] text-muted">{about}</span>
+        </span>
+        <span className="text-right">
+            <span className="block text-[12px] font-semibold">{short_date(e.day)}</span>
+            <span className="block text-[11px] text-muted">{when}</span>
+        </span>
     </button>;
 }
 
-fn Listing(title: String, sub: String, kind: String) -> Element {
-    let list: Vec<Element> = upcoming(&events, now_day, now_min, &kind, 60).iter().map(|e| Tile(e.clone())).collect();
-    let empty = list.is_empty();
-    return <div className="page">
-        <div className="page-title">{title}</div>
-        <div className="page-sub">{sub}</div>
-        {if empty { <div className="empty">Nothing planned. Create one from the left bar.</div> } else { <div className="tiles">{list}</div> }}
-    </div>;
+fn Listing(title: String, lead: String, kind: String) -> Element {
+    let list = upcoming(&events, now_day, now_min, &kind, 200);
+    let body = if list.is_empty() {
+        Empty(format!("No {} planned. Create an event of type {kind} and it appears here.", kind.to_lowercase()))
+    } else {
+        <div className="flex flex-col gap-1">{list.iter().map(|e| Row(e.clone())).collect::<Vec<_>>()}</div>
+    };
+    return Screen(title, lead, body);
 }
 
 fn LiveNow() -> Element {
-    let on_air: Vec<Element> = events
-        .iter()
-        .filter(|e| e.kind == "Live" && e.day == now_day && e.start <= now_min && now_min < e.end())
-        .map(|e| Tile(e.clone()))
-        .collect();
-    let today: Vec<Element> = events
-        .iter()
-        .filter(|e| e.kind == "Live" && e.day == now_day && e.start > now_min)
-        .map(|e| Tile(e.clone()))
-        .collect();
-    let (a, b) = (on_air.is_empty(), today.is_empty());
-    return <div className="page">
-        <div className="page-title">Live</div>
-        <div className="page-sub">On air right now, then the rest of today.</div>
-        {if a { <div className="empty">Nothing on air.</div> } else { <div className="tiles">{on_air}</div> }}
-        <div className="agenda-day">Later today</div>
-        {if b { <div className="empty">No more lives today.</div> } else { <div className="tiles">{today}</div> }}
+    let on_air: Vec<Event> = events.iter().filter(|e| e.kind == "Live" && e.day == now_day && e.start <= now_min && e.end() > now_min).cloned().collect();
+    let next = upcoming(&events, now_day, now_min, "Live", 6);
+    let live = !on_air.is_empty();
+    let none_next = next.is_empty();
+    let light = if live { "h-2 w-2 rounded-full bg-[#ff4d4d]" } else { "h-2 w-2 rounded-full bg-[#3f3f3f]" };
+    let state = if live { "On air now" } else { "Nothing on air right now" };
+    let body = <div className="flex flex-col gap-6">
+        <section>
+            <h2 className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-muted">
+                <span className={light}></span>
+                {state}
+            </h2>
+            {on_air.iter().map(|e| Row(e.clone())).collect::<Vec<_>>()}
+        </section>
+        <section>
+            <h2 className="mb-2 text-[13px] font-semibold text-muted">Next lives</h2>
+            {if none_next { Empty("No live is planned. Create an event of type Live.".to_string()) } else { <span></span> }}
+            {next.iter().map(|e| Row(e.clone())).collect::<Vec<_>>()}
+        </section>
     </div>;
+    return Screen("Live".to_string(), "What is streaming now, and what comes next.".to_string(), body);
 }
 
 fn Person(name: String, leads: usize, joins: usize) -> Element {
     let who = name.clone();
-    let line = format!("Leads {leads} · joins {joins}");
-    return <button key={name.clone()} className="tile" onClick={move |_| {
-        query = who.clone();
-        section = "home".to_string();
-    }}>
-        <div className="card-row">
-            {Avatar(name.clone(), 36)}
-            <div style="display:flex;flex-direction:column">
-                <span className="tile-title">{name.clone()}</span>
-                <span className="result-sub">{line}</span>
-            </div>
+    let for_photo = name.clone();
+    let counts = format!("leads {leads} · joins {joins}");
+    return <div className="flex items-center gap-4 rounded-xl px-3 py-3 hover:bg-[#161616]">
+        {Face(name.clone(), "h-10 w-10".to_string())}
+        <div className="min-w-0 flex-1">
+            <p className="truncate text-[14px] font-semibold">{name.clone()}</p>
+            <p className="text-[12px] text-muted">{counts}</p>
         </div>
-    </button>;
+        <button className="rounded-lg bg-chip px-3 py-1.5 text-[12px] font-medium hover:bg-[#333]" onClick={move |_| {
+            if let Some(path) = pick_picture("Choose a picture") {
+                pictures = with_picture(&pictures, &path);
+                let mut all: Vec<(String, String)> = photos.iter().filter(|(n, _)| *n != for_photo).cloned().collect();
+                all.push((for_photo.clone(), path));
+                if let Some(p) = save_photos(&all) {
+                    toast = format!("Could not save: {p}");
+                    toast_tick = 0;
+                }
+                photos = all;
+            }
+        }}>Picture</button>
+        <button className="rounded-lg bg-chip px-3 py-1.5 text-[12px] font-medium hover:bg-[#333]" onClick={move |_| {
+            query = who.clone();
+            section = "home".to_string();
+        }}>Events</button>
+    </div>;
 }
 
 fn Community() -> Element {
-    let all: Vec<Element> = people(&events).into_iter().map(|(n, l, j)| Person(n, l, j)).collect();
-    return <div className="page">
-        <div className="page-title">Community</div>
-        <div className="page-sub">Everyone on the agenda. Open a person to see their events on the calendar.</div>
-        <div className="tiles">{all}</div>
-    </div>;
+    let all = people(&events);
+    let body = if all.is_empty() {
+        Empty("The people of your events appear here: hosts and guests.".to_string())
+    } else {
+        <div className="flex flex-col gap-1">{all.iter().map(|p| Person(p.0.clone(), p.1, p.2)).collect::<Vec<_>>()}</div>
+    };
+    return Screen("Community".to_string(), "Everyone your agenda names, the most present first.".to_string(), body);
 }
 
 fn Experts() -> Element {
-    let all: Vec<Element> = people(&events)
-        .into_iter()
-        .filter(|p| p.1 > 0 && (expert_query.trim().is_empty() || p.0.to_lowercase().contains(&expert_query.trim().to_lowercase())))
-        .map(|(n, l, j)| Person(n, l, j))
-        .collect();
-    let empty = all.is_empty();
-    return <div className="page">
-        <div className="page-title">Find Experts</div>
-        <div className="page-sub">The people who lead events.</div>
-        <label className="search" style="max-width:360px">
-            {Icon(ICON_SEARCH.to_string(), 16)}
-            <input placeholder="A name" value={expert_query.clone()} onInput={move |event| expert_query = event.value} />
-        </label>
-        {if empty { <div className="empty">No expert by that name.</div> } else { <div className="tiles">{all}</div> }}
+    let q = people_query.trim().to_lowercase();
+    let found: Vec<(String, usize, usize)> = people(&events).into_iter().filter(|p| p.1 > 0).filter(|p| {
+        q.is_empty() || p.0.to_lowercase().contains(&q) || events.iter().any(|e| e.host == p.0 && e.tag.to_lowercase().contains(&q))
+    }).collect();
+    let empty = found.is_empty();
+    let body = <div className="flex flex-col gap-3">
+        <div className="flex h-10 items-center gap-2.5 rounded-full bg-[#181818] px-4">
+            <IconSearch size={16} />
+            <input className="min-w-0 flex-1 bg-transparent text-[13px]" placeholder="A name or a subject" value={people_query.clone()} onInput={move |event| people_query = event.value} />
+        </div>
+        {if empty { Empty("No host matches. Hosts are the people who lead your events.".to_string()) } else { <span></span> }}
+        {found.iter().map(|p| Person(p.0.clone(), p.1, p.2)).collect::<Vec<_>>()}
     </div>;
+    return Screen("Find Experts".to_string(), "The people who lead your events, by name or by subject.".to_string(), body);
 }
 
-fn Subject(tag: String, count: usize) -> Element {
-    let looking = tag.clone();
-    return <button key={tag.clone()} className="tile" onClick={move |_| {
-        query = looking.clone();
+fn Subject(name: String, count: usize, kind: String) -> Element {
+    let pick = if name == "General" { String::new() } else { name.clone() };
+    let next = upcoming(&events, now_day, 0, &kind, 999).into_iter().find(|e| e.tag == pick);
+    let when = next.map(|e| format!("Next: {} · {}", short_date(e.day), time_label(e.start, settings.h24))).unwrap_or_else(|| "Nothing coming".to_string());
+    let search = name.clone();
+    let counted = format!("{count} event{}", if count == 1 { "" } else { "s" });
+    return <button className="flex flex-col items-start rounded-xl bg-[#161616] p-4 text-left hover:bg-[#1c1c1c]" onClick={move |_| {
+        query = search.clone();
         section = "home".to_string();
     }}>
-        <span className="tile-title">{tag.clone()}</span>
-        <span className="result-sub">{format!("{count} event{}", if count == 1 { "" } else { "s" })}</span>
+        <span className="rounded-full bg-chip px-2.5 py-0.5 text-[11px] font-medium">{counted}</span>
+        <span className="mt-3 text-[16px] font-bold">{name.clone()}</span>
+        <span className="mt-1 text-[12px] text-muted">{when}</span>
     </button>;
 }
 
-fn Courses(title: String, sub: String) -> Element {
-    let kind = if title == "Academy" { "Class" } else { "" };
-    let all: Vec<Element> = tags(&events, kind).into_iter().map(|(t, n)| Subject(t, n)).collect();
-    let classes: Vec<Element> = upcoming(&events, now_day, now_min, "Class", 30).iter().map(|e| Tile(e.clone())).collect();
-    return <div className="page">
-        <div className="page-title">{title}</div>
-        <div className="page-sub">{sub}</div>
-        <div className="tiles">{all}</div>
-        <div className="agenda-day">Next classes</div>
-        <div className="tiles">{classes}</div>
-    </div>;
+fn Subjects(title: String, lead: String, kind: String) -> Element {
+    let all = tags(&events, &kind);
+    let hint = if kind.is_empty() { "Subjects come from your events: give an event a subject and it appears here.".to_string() } else { format!("Create an event of type {kind} with a subject and it appears here.") };
+    let body = if all.is_empty() {
+        Empty(hint)
+    } else {
+        <div className="grid grid-cols-3 gap-3">{all.iter().map(|t| Subject(t.0.clone(), t.1, kind.clone())).collect::<Vec<_>>()}</div>
+    };
+    return Screen(title, lead, body);
+}
+
+fn Perk(text: String) -> Element {
+    return <li className="flex items-center gap-2 text-[13px]"><IconCheck size={15} strokeWidth={2.5} />{text.clone()}</li>;
 }
 
 fn ProAccess() -> Element {
-    let pro_switch = if settings.pro { "switch on" } else { "switch" };
-    let clock_switch = if settings.h24 { "switch on" } else { "switch" };
-    return <div className="page">
-        <div className="page-title">Pro Access</div>
-        <div className="page-sub">Your plan and how the agenda shows time. Kept on this machine.</div>
-        <div className="tile" style="max-width:520px">
-            <div className="card-row">
-                <span className="tile-title" style="flex:1">Pro plan</span>
-                <button className={pro_switch} aria-label="Pro plan" onClick={move |_| {
-                    let mut s = settings.clone();
-                    s.pro = !s.pro;
-                    settings = s;
-                    save_settings(&settings);
-                }}><span className="knob"></span></button>
-            </div>
-            <span className="result-sub">Unlimited events, every screen of the left bar, and the 24-hour clock.</span>
+    let pro = settings.pro;
+    let state = if pro { "Active" } else { "Not active" };
+    let action = if pro { "Turn off" } else { "Turn on" };
+    let body = <div className="flex flex-col items-start gap-5">
+        <div className="w-full rounded-2xl bg-[#161616] p-6">
+            <p className="text-[12px] font-semibold uppercase tracking-wider text-violet">{state}</p>
+            <p className="mt-2 text-[22px] font-bold">Eyeball Pro</p>
+            <ul className="mt-4 flex flex-col gap-2 text-muted">
+                {Perk("Every view of the calendar, and the 24-hour clock".to_string())}
+                {Perk("Pictures for every person and every event".to_string())}
+                {Perk("Reminders for the next day under the bell".to_string())}
+            </ul>
+            <Button className="mt-6 h-10 rounded-full px-6 text-[13px] font-semibold" onClick={move |_| {
+                let mut s = settings.clone();
+                s.pro = !s.pro;
+                settings = s;
+                if let Some(p) = save_settings(&settings) {
+                    toast = format!("Could not save: {p}");
+                } else if settings.pro {
+                    toast = "Pro Access is on.".to_string();
+                } else {
+                    toast = "Pro Access is off.".to_string();
+                }
+                toast_tick = 0;
+            }}>{action}</Button>
         </div>
-        <div className="tile" style="max-width:520px">
-            <div className="card-row">
-                <span className="tile-title" style="flex:1">24-hour clock</span>
-                <button className={clock_switch} aria-label="24-hour clock" onClick={move |_| {
-                    let mut s = settings.clone();
-                    s.h24 = !s.h24;
-                    settings = s;
-                    save_settings(&settings);
-                }}><span className="knob"></span></button>
-            </div>
-            <span className="result-sub">{format!("Times read {} instead of {}.", if settings.h24 { clock(510) } else { hhmm(510) }, time_label(510, settings.h24))}</span>
-        </div>
-        <div className="tile" style="max-width:520px">
-            <span className="tile-title">Your data</span>
-            <span className="result-sub">{format!("{} events, saved in this application's folder.", events.len())}</span>
-        </div>
+        <p className="text-[12px] text-muted">Everything runs on this computer; Pro is a preference stored with your agenda.</p>
+    </div>;
+    return Screen("Pro Access".to_string(), "What the Pro plan adds.".to_string(), body);
+}
+
+fn Key(keys: String, what: String) -> Element {
+    return <div className="flex items-center justify-between border-b border-line py-2.5 text-[13px]">
+        <span className="text-muted">{what.clone()}</span>
+        <kbd className="rounded-md bg-chip px-2 py-0.5 text-[12px] font-semibold">{keys.clone()}</kbd>
     </div>;
 }
 
 fn Help() -> Element {
-    return <div className="page">
-        <div className="page-title">Help</div>
-        <div className="prose">Click a day to see its events on the right; double-click it, or press Create, to plan one. Click an event to open it, then edit, duplicate or delete it. Deleting can be undone from the message at the bottom.</div>
-        <div className="keys">
-            <kbd>Ctrl+N</kbd><span>A new event on the selected day</span>
-            <kbd>PageUp / PageDown</kbd><span>The month, week or day before or after</span>
-            <kbd>Ctrl+T</kbd><span>Back to today</span>
-            <kbd>Ctrl+1 / 2 / 3</kbd><span>Month, week, day</span>
-            <kbd>Escape</kbd><span>Close what is open</span>
-            <kbd>Tab</kbd><span>Move through the buttons and fields</span>
-        </div>
+    let body = <div className="flex max-w-xl flex-col gap-6 text-[13px] leading-relaxed">
+        <section>
+            <h2 className="mb-2 text-[15px] font-bold">Getting started</h2>
+            <p className="text-muted">Press Create, or double-click a day, to add an event. Click an event to open it; from there you can edit, duplicate or delete it, and a delete can be undone for six seconds.</p>
+        </section>
+        <section>
+            <h2 className="mb-1 text-[15px] font-bold">Keyboard</h2>
+            {Key("Ctrl N".to_string(), "New event".to_string())}
+            {Key("Ctrl T".to_string(), "Today".to_string())}
+            {Key("Ctrl 1 · 2 · 3".to_string(), "Month, week, day".to_string())}
+            {Key("Page Up · Page Down".to_string(), "Previous, next period".to_string())}
+            {Key("Esc".to_string(), "Close a dialog".to_string())}
+        </section>
     </div>;
+    return Screen("Help".to_string(), "How the agenda works.".to_string(), body);
 }
 
 fn Privacy() -> Element {
-    return <div className="page">
-        <div className="page-title">{"Privacy & Policy"}</div>
-        <div className="prose">The agenda keeps everything on this machine: your events and your settings are two files in the application's data folder. Nothing is sent anywhere, there is no account and no tracking.</div>
+    let body = <div className="max-w-xl text-[13px] leading-relaxed text-muted">
+        <p>Your agenda, your settings and the paths of the pictures you choose are written in this application's data folder on this computer. Nothing is sent anywhere: the agenda has no account and no server.</p>
+        <p className="mt-3">To remove everything, delete the application's data folder.</p>
     </div>;
+    return Screen("Privacy & Policy".to_string(), "Where your data lives.".to_string(), body);
 }
 
 fn Terms() -> Element {
-    return <div className="page">
-        <div className="page-title">{"Terms & Conditions"}</div>
-        <div className="prose">This agenda is provided as it is, without warranty. You own what you write in it. Removing the application's data folder removes every event.</div>
+    let body = <div className="max-w-xl text-[13px] leading-relaxed text-muted">
+        <p>The agenda is provided as it is. You are responsible for the events and pictures you put in it, and for keeping a copy of its data folder.</p>
     </div>;
+    return Screen("Terms & Conditions".to_string(), "The terms of use.".to_string(), body);
 }

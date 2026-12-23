@@ -4,7 +4,7 @@ publish = false
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "A professional agenda: month, week and day views, a mini calendar, an agenda list and event cards, stored on this machine. Drawn by rustx's own engine."
+description = "A professional agenda: month, week and day views, a mini calendar, an agenda list and event cards, stored on this machine. shadcn/ui, Magic UI and lucide on Tailwind, assembled in Rust."
 
 [dependencies]
-rustx = { package = "rustx-app", path = "../../crates/rustx", default-features = false, features = ["view"] }
+rustx = { package = "rustx-app", path = "../../crates/rustx", features = ["js"] }
