@@ -5,6 +5,7 @@ import {
   GaugeIcon,
   LayersIcon,
   PackageIcon,
+  ArrowRight,
 } from "lucide-react";
 
 import { siteConfig } from "@/lib/config";
@@ -121,7 +122,7 @@ const OS = [
     logo: windows_logo,
   },
   {
-    os: "MacOS",
+    os: "macOS",
     version: RUSTX_VERSION,
     logo: apple_logo,
   },
@@ -210,25 +211,38 @@ export default async function HomePage() {
         <HeroRays />
         <div className="flex flex-col items-center gap-3 px-6 py-12 text-center md:py-16 lg:py-20 xl:gap-4">
           <FadeIn>
-            <ul className="flex flex-row flex-wrap justify-center gap-2">
-              {OS.map((os) => (
-                <li
-                  className="flex flex-row items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 font-mono text-xs"
-                  key={os.os}
-                >
-                  <Image
-                    alt=""
-                    src={os.logo}
-                    height={14}
-                    width={14}
-                    className="rounded-full"
-                  />
-                  <AnimatedShinyText className="mx-0 text-muted-foreground dark:text-muted-foreground">
-                    {os.version} {os.os}
-                  </AnimatedShinyText>
-                </li>
-              ))}
-            </ul>
+            {/* One capsule: the release, then the three systems it targets. */}
+            <Link
+              href="/changelog"
+              className="group inline-flex max-w-full items-center rounded-full border border-border bg-background/70 p-1 text-xs shadow-sm backdrop-blur-sm transition-colors hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <span className="rounded-full bg-orange-500/10 px-2.5 py-1 font-mono font-medium text-orange-600 ring-1 ring-orange-500/20 ring-inset dark:text-orange-400">
+                v{RUSTX_VERSION}
+              </span>
+              <ul
+                aria-label="Targets"
+                className="flex items-center gap-3 px-3 text-muted-foreground"
+              >
+                {OS.map((os) => (
+                  <li key={os.os} className="flex items-center gap-1.5">
+                    <Image
+                      alt=""
+                      src={os.logo}
+                      height={16}
+                      width={16}
+                      className="size-4 rounded-full ring-1 ring-border"
+                    />
+                    <AnimatedShinyText className="mx-0 text-muted-foreground dark:text-muted-foreground">
+                      {os.os}
+                    </AnimatedShinyText>
+                  </li>
+                ))}
+              </ul>
+              <ArrowRight
+                aria-hidden
+                className="mr-1.5 size-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none"
+              />
+            </Link>
           </FadeIn>
           <FadeIn delay={0.08}>
             <PageHeaderHeading>
