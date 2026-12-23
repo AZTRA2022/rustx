@@ -17,6 +17,10 @@
 //! # Ok::<(), rustx_os::OsError>(())
 //! ```
 //!
+//! A live preview in the native engine skips the image file:
+//! `rustx::frame::publish("preview", &frame)` hands the pixels to the
+//! window, and `<img src="rustx-frame://preview">` paints them.
+//!
 //! # Per platform
 //!
 //! - **Linux**: V4L2, by its `ioctl`s and `mmap` directly — no crate,
@@ -26,8 +30,9 @@
 //!   if asked, with the `camera` feature.
 //! - **Windows**: Media Foundation's source reader, which converts to
 //!   RGB32 itself. Compiled from this machine, never run.
-//! - **macOS**: not written yet (AVFoundation needs a delegate class);
-//!   [`open`] refuses and says so.
+//! - **macOS**: AVFoundation, an `AVCaptureSession` whose video output
+//!   converts to BGRA itself; [`open`] asks the user for the camera the
+//!   first time. Compiled from a Linux machine, never run.
 //!
 //! [`TEST_PATTERN`] opens on every platform: moving colour bars, at the
 //! size and rate asked. It is what a test, a CI machine or the
@@ -51,7 +56,10 @@ mod backend;
 #[cfg(windows)]
 #[path = "windows.rs"]
 mod backend;
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(target_os = "macos")]
+#[path = "macos.rs"]
+mod backend;
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 #[path = "unsupported.rs"]
 mod backend;
 
@@ -112,7 +120,7 @@ pub enum Source {
     Mjpeg,
     /// Packed 24-bit RGB.
     Rgb,
-    /// 32-bit BGRX, Media Foundation's `RGB32`.
+    /// 32-bit BGRX: Media Foundation's `RGB32`, AVFoundation's `32BGRA`.
     Bgrx,
     /// [`TEST_PATTERN`].
     Pattern,

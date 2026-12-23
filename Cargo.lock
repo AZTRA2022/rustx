@@ -4048,6 +4048,7 @@ dependencies = [
 name = "rustx-os"
 version = "0.6.1"
 dependencies = [
+ "block2 0.6.2",
  "cpal",
  "flate2",
  "objc2 0.6.5",

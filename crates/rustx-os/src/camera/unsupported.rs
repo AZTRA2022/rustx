@@ -1,6 +1,4 @@
-//! The camera where it is not written yet: macOS (AVFoundation needs an
-//! `AVCaptureVideoDataOutput` delegate class, which is its own piece of
-//! work) and whatever else is neither Linux nor Windows.
+//! The camera where it is not written: neither Linux, Windows nor macOS.
 //!
 //! [`super::TEST_PATTERN`] still opens here.
 
@@ -13,6 +11,6 @@ pub fn can_capture(_id: &str) -> bool {
 
 pub fn open(_id: &str, _request: Request) -> Result<Box<dyn Capture>, OsError> {
     Err(OsError::Unsupported(
-        "reading the camera (AVFoundation capture is not written yet; the list of cameras is)",
+        "reading the camera on this platform",
     ))
 }
