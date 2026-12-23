@@ -32,20 +32,34 @@ fn Elsewhere() -> Element {
 - **inside a component**: one cell per place in the tree. Two
   `{Card(…)}` each have their own, and leaving the screen frees them.
 
-<Mermaid chart={`
-flowchart TB
-  subgraph App["The application (one process)"]
-    S["let mut points (top of a file)<br/>store::shared(name)"]
-    T["store::store::<Settings>()<br/>one value per type"]
-  end
-  subgraph Tree["The page tree"]
-    A["Page: let mut open"] --> B["Card 1: its own cell"]
-    A --> C["Card 2: its own cell"]
-  end
-  S -. read and written by .-> A
-  S -. read by .-> X[Elsewhere]
-  W[["a write"]] --> F["marks the screen"] --> R["one render per frame"]
-`} caption="Where a state lives, and what a write does." />
+<BeamFlow
+  columns={[
+    [
+      { id: "shared", label: "let mut points (top of a file)\nstore::shared(name)", note: "the application (one process)" },
+      { id: "typed", label: "store::store::<Settings>()\none value per type", note: "the application (one process)" },
+      { id: "write", label: "a write" },
+    ],
+    [
+      { id: "page", label: "Page: let mut open", note: "the page tree" },
+      { id: "elsewhere", label: "Elsewhere" },
+      { id: "mark", label: "marks the screen" },
+    ],
+    [
+      { id: "card1", label: "Card 1: its own cell", note: "the page tree" },
+      { id: "card2", label: "Card 2: its own cell", note: "the page tree" },
+      { id: "render", label: "one render per frame" },
+    ],
+  ]}
+  edges={[
+    ["shared", "page", "read and written by"],
+    ["shared", "elsewhere", "read by"],
+    ["page", "card1"],
+    ["page", "card2"],
+    ["write", "mark"],
+    ["mark", "render"],
+  ]}
+  caption="Where a state lives, and what a write does."
+/>
 
 The **whole application's context** is the first kind: a `let mut` at
 the top of any page, shared by name across every page of the router,

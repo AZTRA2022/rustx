@@ -14,12 +14,12 @@ import promise6 from "@/assets/promise-6.webp";
 import promise7 from "@/assets/promise-7.webp";
 import promise8 from "@/assets/promise-8.webp";
 import Image, { StaticImageData } from "next/image";
-import {
-  ArrowBigUpDash,
-  SquareArrowOutUpLeft,
-  SquareArrowOutUpRight,
-  SquareArrowRight,
-} from "lucide-react";
+import { SquareArrowOutUpRight } from "lucide-react";
+
+import { BlurFade } from "@/components/magicui/blur-fade";
+import { BorderBeam } from "@/components/magicui/border-beam";
+import { MagicCard } from "@/components/magicui/magic-card";
+import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {
   title: "Showcase",
@@ -103,6 +103,18 @@ const APPLICATIONS: Vitrine[] = [
   },
 ];
 
+/** MagicCard colours from the theme tokens, so light and dark both hold. */
+const CARD = {
+  gradientFrom: "var(--color-primary)",
+  gradientTo: "var(--color-muted-foreground)",
+  gradientColor: "var(--color-accent)",
+  gradientOpacity: 0.5,
+} as const;
+
+/** With reduced motion, BlurFade shows its content at rest at once. */
+const STILL =
+  "motion-reduce:opacity-100! motion-reduce:transform-none! motion-reduce:filter-none!";
+
 export default function ShowcasePage() {
   return (
     <div className="flex flex-1 flex-col">
@@ -115,53 +127,72 @@ export default function ShowcasePage() {
         </PageHeaderDescription>
       </PageHeader>
 
-      <section className="border-t border-grid pb-16">
-        <div className="">
-          <div className=" grid gap-px bg-border/60 lg:grid-cols-2">
-            {APPLICATIONS.map((application) => (
-              <article
-                key={application.name}
-                className="flex flex-col gap-4 bg-background p-6 lg:p-8"
-              >
-                <header className="flex flex-col   ">
-                  <div className="flex flex-row gap-4 items-center">
-                    <h2 className="font-mono text-lg font-semibold tracking-tight">
-                      {application.name}
-                    </h2>
-                    <p className="text-sm text-muted-foreground">
-                      {" "}
-                      {application.description}{" "}
+      <section className="border-t border-grid px-4 pt-6 pb-16 sm:px-6 lg:pt-8">
+        <div className="mx-auto grid w-full max-w-7xl gap-4 lg:grid-cols-2 lg:gap-6">
+          {APPLICATIONS.map((application, index) => (
+            <BlurFade
+              key={application.name}
+              inView
+              delay={(index % 2) * 0.08}
+              className={cn("min-w-0", STILL)}
+            >
+              <article className="relative h-full rounded-xl">
+                <MagicCard {...CARD} className="h-full rounded-xl">
+                  <div className="flex h-full flex-col gap-4 p-6 lg:p-8">
+                    <header className="flex flex-col">
+                      <div className="flex flex-row flex-wrap items-center gap-x-4 gap-y-1">
+                        <h2 className="font-mono text-lg font-semibold tracking-tight">
+                          {application.name}
+                        </h2>
+                        <p className="text-sm text-muted-foreground">
+                          {" "}
+                          {application.description}{" "}
+                        </p>
+                      </div>
+                      <p className="flex flex-row flex-wrap items-center gap-1 text-sm text-muted-foreground">
+                        {" "}
+                        Inpired by
+                        <a
+                          href={application.inpired_by.url}
+                          className="flex flex-row items-center gap-1 underline-offset-4 hover:text-foreground hover:underline"
+                        >
+                          {application.inpired_by.name}
+                          <SquareArrowOutUpRight size={12} aria-hidden="true" />
+                        </a>
+                      </p>
+                    </header>
+                    <Image
+                      alt={application.name}
+                      src={application.image}
+                      className="h-auto w-full rounded-lg border border-border"
+                    />
+                    <p className="border-l-2 border-border pl-4 text-sm leading-relaxed text-muted-foreground">
+                      {application.what}
                     </p>
+                    <ul className="mt-auto flex flex-wrap gap-1.5 pt-2">
+                      {application.related.map((mot) => (
+                        <li
+                          key={mot}
+                          className="rounded-full border border-border bg-surface px-2.5 py-0.5 font-mono text-[0.7rem] text-muted-foreground"
+                        >
+                          {mot}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-                  <p className="text-sm text-muted-foreground flex flex-row items-center gap-1">
-                    {" "}
-                    Inpired by
-                    <a
-                      href={application.inpired_by.url}
-                      className="hover:text-white flex flex-row items-center gap-1"
-                    >
-                      {application.inpired_by.name}
-                      <SquareArrowOutUpRight size={12} />
-                    </a>
-                  </p>
-                </header>
-                <Image alt={application.name} src={application.image} />
-                <p className="border-l-2 border-border pl-4 text-sm leading-relaxed text-muted-foreground">
-                  {application.what}
-                </p>
-                <ul className="mt-auto flex flex-wrap gap-1.5 pt-2">
-                  {application.related.map((mot) => (
-                    <li
-                      key={mot}
-                      className="rounded-full border border-border bg-surface px-2.5 py-0.5 font-mono text-[0.7rem] text-muted-foreground"
-                    >
-                      {mot}
-                    </li>
-                  ))}
-                </ul>
+                </MagicCard>
+                {index === 0 ? (
+                  <BorderBeam
+                    size={120}
+                    duration={10}
+                    borderWidth={1.5}
+                    colorFrom="var(--color-primary)"
+                    colorTo="var(--color-muted-foreground)"
+                  />
+                ) : null}
               </article>
-            ))}
-          </div>
+            </BlurFade>
+          ))}
         </div>
       </section>
     </div>

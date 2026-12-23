@@ -5,6 +5,7 @@ import { notFound } from "next/navigation"
 import { formatDate, getPosts } from "@/lib/blog"
 import { absoluteUrl } from "@/lib/utils"
 import { mdxComponents } from "@/mdx-components"
+import { BlurFade } from "@/components/magicui/blur-fade"
 
 export const revalidate = false
 export const dynamic = "force-static"
@@ -56,7 +57,9 @@ export default async function PostPage(props: {
   return (
     <div className="flex flex-1 flex-col pb-8 text-[1.05rem] sm:text-[15px]">
       <div className="mx-auto flex w-full max-w-160 min-w-0 flex-1 flex-col gap-6 px-4 py-6 text-foreground md:px-0 lg:py-8">
-        <div className="flex flex-col gap-2">
+        <BlurFade
+          className="flex flex-col gap-2 motion-reduce:opacity-100! motion-reduce:transform-none! motion-reduce:filter-none!"
+        >
           <Link
             href="/blog"
             className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
@@ -74,7 +77,7 @@ export default async function PostPage(props: {
               {post.description}
             </p>
           ) : null}
-        </div>
+        </BlurFade>
         <div className="typeset w-full flex-1 pb-16 sm:pb-0">
           <MDX components={mdxComponents} />
         </div>

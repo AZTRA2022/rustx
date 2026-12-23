@@ -6,6 +6,8 @@ import {
   PageHeaderDescription,
   PageHeaderHeading,
 } from "@/components/page-header"
+import { BlurFade } from "@/components/magicui/blur-fade"
+import { MagicCard } from "@/components/magicui/magic-card"
 import { RUSTX_VERSION } from "@/lib/rustx-version"
 
 export const metadata: Metadata = {
@@ -128,6 +130,18 @@ const ANSWERS: Answer[] = [
   },
 ]
 
+/** MagicCard colours from the theme tokens, so light and dark both hold. */
+const CARD = {
+  gradientFrom: "var(--color-primary)",
+  gradientTo: "var(--color-muted-foreground)",
+  gradientColor: "var(--color-accent)",
+  gradientOpacity: 0.5,
+} as const
+
+/** With reduced motion, BlurFade shows its content at rest at once. */
+const STILL =
+  "motion-reduce:opacity-100! motion-reduce:transform-none! motion-reduce:filter-none!"
+
 export default function FaqPage() {
   return (
     <div className="flex flex-1 flex-col">
@@ -139,39 +153,43 @@ export default function FaqPage() {
         </PageHeaderDescription>
       </PageHeader>
 
-      <section className="border-t border-grid pb-16">
-        <div className="">
-          <div className=" grid gap-px bg-border/60">
-            {ANSWERS.map((answer) => (
-              <article
-                key={answer.question}
-                className="flex flex-col gap-3 bg-background p-6 lg:p-8"
-              >
-                <h2 className="text-lg font-semibold tracking-tight">
-                  {answer.question}
-                </h2>
-                <div className="flex max-w-3xl flex-col gap-3 text-sm leading-relaxed">
-                  {answer.paragraphs.map((paragraph) => (
-                    <p key={paragraph}>{paragraph}</p>
-                  ))}
-                </div>
-                {answer.links ? (
-                  <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                    {answer.links.map(([label, href]) => (
-                      <li key={href}>
-                        <Link
-                          href={href}
-                          className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
-                        >
-                          {label}
-                        </Link>
-                      </li>
+      <section className="border-t border-grid px-4 pt-6 pb-16 sm:px-6 lg:pt-8">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
+          {ANSWERS.map((answer, index) => (
+            <BlurFade
+              key={answer.question}
+              inView
+              delay={Math.min(index, 3) * 0.05}
+              className={STILL}
+            >
+              <MagicCard {...CARD} className="rounded-xl">
+                <article className="flex flex-col gap-3 p-6 lg:p-8">
+                  <h2 className="text-lg font-semibold tracking-tight">
+                    {answer.question}
+                  </h2>
+                  <div className="flex max-w-3xl flex-col gap-3 text-sm leading-relaxed">
+                    {answer.paragraphs.map((paragraph) => (
+                      <p key={paragraph}>{paragraph}</p>
                     ))}
-                  </ul>
-                ) : null}
-              </article>
-            ))}
-          </div>
+                  </div>
+                  {answer.links ? (
+                    <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                      {answer.links.map(([label, href]) => (
+                        <li key={href}>
+                          <Link
+                            href={href}
+                            className="text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                          >
+                            {label}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </article>
+              </MagicCard>
+            </BlurFade>
+          ))}
         </div>
       </section>
     </div>

@@ -10,6 +10,7 @@ import { absoluteUrl } from "@/lib/utils"
 import { DocsCopyPage } from "@/components/docs-copy-page"
 import { DocsPageLinks } from "@/components/docs-page-links"
 import { DocsTableOfContents } from "@/components/docs-toc"
+import { MagicCard } from "@/components/magicui/magic-card"
 import { Button } from "@/components/ui/button"
 
 export const revalidate = false
@@ -126,28 +127,32 @@ export default async function Page(props: {
           </div>
           <div className="hidden h-16 w-full items-center gap-2 px-4 sm:flex sm:px-0">
             {neighbours.previous && (
-              <Button
-                variant="secondary"
-                size="sm"
-                asChild
-                className="shadow-none"
+              <MagicCard
+                className="rounded-lg"
+                gradientColor="var(--color-muted)"
+                gradientSize={120}
               >
-                <Link href={neighbours.previous.url}>
+                <Link
+                  href={neighbours.previous.url}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[inherit] px-3 text-sm font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&_svg]:size-4 [&_svg]:shrink-0"
+                >
                   <IconArrowLeft /> {neighbours.previous.name}
                 </Link>
-              </Button>
+              </MagicCard>
             )}
             {neighbours.next && (
-              <Button
-                variant="secondary"
-                size="sm"
-                className="ml-auto shadow-none"
-                asChild
+              <MagicCard
+                className="ml-auto rounded-lg"
+                gradientColor="var(--color-muted)"
+                gradientSize={120}
               >
-                <Link href={neighbours.next.url}>
+                <Link
+                  href={neighbours.next.url}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[inherit] px-3 text-sm font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&_svg]:size-4 [&_svg]:shrink-0"
+                >
                   {neighbours.next.name} <IconArrowRight />
                 </Link>
-              </Button>
+              </MagicCard>
             )}
           </div>
         </div>

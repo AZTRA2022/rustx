@@ -2,7 +2,7 @@ import Link from "next/link"
 
 import { siteConfig } from "@/lib/config"
 import { Icons } from "@/components/icons"
-import { Button } from "@/components/ui/button"
+import { RainbowButton } from "@/components/magicui/rainbow-button"
 
 /**
  * The link to the code.
@@ -14,11 +14,16 @@ import { Button } from "@/components/ui/button"
  */
 export function GitHubLink() {
   return (
-    <Button asChild size="sm" variant="ghost" className="h-8 shadow-none">
+    <RainbowButton
+      asChild
+      size="sm"
+      variant="outline"
+      className="h-8 shadow-none"
+    >
       <Link href={siteConfig.links.repository} target="_blank" rel="noreferrer">
         <Icons.repository className="size-4" />
         <span className="text-xs text-muted-foreground">the packages</span>
       </Link>
-    </Button>
+    </RainbowButton>
   )
 }

@@ -2,6 +2,8 @@ import type { Metadata } from "next"
 import Link from "next/link"
 
 import { formatDate, getPosts } from "@/lib/blog"
+import { BlurFade } from "@/components/magicui/blur-fade"
+import { MagicCard } from "@/components/magicui/magic-card"
 import {
   PageHeader,
   PageHeaderDescription,
@@ -12,6 +14,18 @@ export const metadata: Metadata = {
   title: "Blog",
   description: "Posts about the rustx releases and the work behind them.",
 }
+
+/** MagicCard colours from the theme tokens, so light and dark both hold. */
+const CARD = {
+  gradientFrom: "var(--color-primary)",
+  gradientTo: "var(--color-muted-foreground)",
+  gradientColor: "var(--color-accent)",
+  gradientOpacity: 0.5,
+} as const
+
+/** With reduced motion, BlurFade shows its content at rest at once. */
+const STILL =
+  "motion-reduce:opacity-100! motion-reduce:transform-none! motion-reduce:filter-none!"
 
 export default function BlogPage() {
   const posts = getPosts()
@@ -30,33 +44,37 @@ export default function BlogPage() {
         </PageHeaderDescription>
       </PageHeader>
 
-      <section className="border-t border-grid pb-16">
-        <div className="">
-          <div className=" grid gap-px bg-border/60">
-            {posts.map((post) => (
-              <article
-                key={post.slug}
-                className="flex flex-col gap-2 bg-background p-6 lg:p-8"
-              >
-                <p className="font-mono text-xs text-muted-foreground">
-                  <time dateTime={post.date}>{formatDate(post.date)}</time>
-                </p>
-                <h2 className="text-lg font-semibold tracking-tight">
-                  <Link
-                    href={`/blog/${post.slug}`}
-                    className="underline-offset-4 hover:underline"
-                  >
-                    {post.title}
-                  </Link>
-                </h2>
-                {post.description ? (
-                  <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
-                    {post.description}
+      <section className="border-t border-grid px-4 pt-6 pb-16 sm:px-6 lg:pt-8">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
+          {posts.map((post, index) => (
+            <BlurFade
+              key={post.slug}
+              inView
+              delay={Math.min(index, 3) * 0.05}
+              className={STILL}
+            >
+              <MagicCard {...CARD} className="rounded-xl">
+                <article className="flex flex-col gap-2 p-6 lg:p-8">
+                  <p className="font-mono text-xs text-muted-foreground">
+                    <time dateTime={post.date}>{formatDate(post.date)}</time>
                   </p>
-                ) : null}
-              </article>
-            ))}
-          </div>
+                  <h2 className="text-lg font-semibold tracking-tight">
+                    <Link
+                      href={`/blog/${post.slug}`}
+                      className="underline-offset-4 hover:underline"
+                    >
+                      {post.title}
+                    </Link>
+                  </h2>
+                  {post.description ? (
+                    <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">
+                      {post.description}
+                    </p>
+                  ) : null}
+                </article>
+              </MagicCard>
+            </BlurFade>
+          ))}
         </div>
       </section>
     </div>

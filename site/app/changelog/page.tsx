@@ -7,6 +7,9 @@ import {
   PageHeaderDescription,
   PageHeaderHeading,
 } from "@/components/page-header";
+import { BlurFade } from "@/components/magicui/blur-fade";
+import { MagicCard } from "@/components/magicui/magic-card";
+import { ShineBorder } from "@/components/magicui/shine-border";
 
 export const metadata: Metadata = {
   title: "Changelog",
@@ -262,6 +265,18 @@ function Text({ children }: { children: string }) {
   );
 }
 
+/** MagicCard colours from the theme tokens, so light and dark both hold. */
+const CARD = {
+  gradientFrom: "var(--color-primary)",
+  gradientTo: "var(--color-muted-foreground)",
+  gradientColor: "var(--color-accent)",
+  gradientOpacity: 0.5,
+} as const;
+
+/** With reduced motion, BlurFade shows its content at rest at once. */
+const STILL =
+  "motion-reduce:opacity-100! motion-reduce:transform-none! motion-reduce:filter-none!";
+
 export default function ChangelogPage() {
   return (
     <div className="flex flex-1 flex-col">
@@ -281,56 +296,75 @@ export default function ChangelogPage() {
         </PageHeaderDescription>
       </PageHeader>
 
-      <section className="border-t border-grid pb-16">
-        <div className="">
-          <div className=" grid gap-px bg-border/60">
-            {RELEASES.map((release) => (
+      <section className="border-t border-grid px-4 pt-6 pb-16 sm:px-6 lg:pt-8">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
+          {RELEASES.map((release, index) => (
+            <BlurFade
+              key={release.version}
+              inView
+              delay={Math.min(index, 3) * 0.05}
+              className={STILL}
+            >
               <article
-                key={release.version}
                 id={release.version}
-                className="flex flex-col gap-6 bg-background p-6 lg:p-8"
+                className="relative scroll-mt-24 rounded-xl"
               >
-                <header className="flex flex-col gap-2">
-                  <h2 className="font-mono text-2xl font-semibold tracking-tight">
-                    {release.version}
-                  </h2>
-                  {release.date ? (
-                    <p className="font-mono text-xs text-muted-foreground">
-                      {release.date}
-                    </p>
-                  ) : null}
-                  {release.summary ? (
-                    <p className="max-w-3xl text-sm leading-relaxed">
-                      <Text>{release.summary}</Text>
-                    </p>
-                  ) : null}
-                </header>
-                {release.groups.map((group) => (
-                  <div key={group.title} className="flex flex-col gap-2">
-                    <h3 className="text-sm font-semibold">{group.title}</h3>
-                    <ul className="flex max-w-3xl list-disc flex-col gap-2 pl-5 text-sm leading-relaxed">
-                      {group.items.map((item) => (
-                        <li key={item.text}>
-                          <Text>{item.text}</Text>
-                          {item.href ? (
-                            <>
-                              {" "}
-                              <Link
-                                href={item.href}
-                                className="whitespace-nowrap text-muted-foreground underline underline-offset-4 hover:text-foreground"
-                              >
-                                Read more
-                              </Link>
-                            </>
-                          ) : null}
-                        </li>
-                      ))}
-                    </ul>
+                <MagicCard {...CARD} className="rounded-xl">
+                  <div className="flex min-w-0 flex-col gap-6 p-6 lg:p-8">
+                    <header className="flex flex-col gap-2">
+                      <h2 className="font-mono text-2xl font-semibold tracking-tight">
+                        {release.version}
+                      </h2>
+                      {release.date ? (
+                        <p className="font-mono text-xs text-muted-foreground">
+                          {release.date}
+                        </p>
+                      ) : null}
+                      {release.summary ? (
+                        <p className="max-w-3xl text-sm leading-relaxed">
+                          <Text>{release.summary}</Text>
+                        </p>
+                      ) : null}
+                    </header>
+                    {release.groups.map((group) => (
+                      <div key={group.title} className="flex flex-col gap-2">
+                        <h3 className="text-sm font-semibold">{group.title}</h3>
+                        <ul className="flex max-w-3xl list-disc flex-col gap-2 pl-5 text-sm leading-relaxed [overflow-wrap:anywhere]">
+                          {group.items.map((item) => (
+                            <li key={item.text}>
+                              <Text>{item.text}</Text>
+                              {item.href ? (
+                                <>
+                                  {" "}
+                                  <Link
+                                    href={item.href}
+                                    className="whitespace-nowrap text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                                  >
+                                    Read more
+                                  </Link>
+                                </>
+                              ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                </MagicCard>
+                {index === 0 ? (
+                  <ShineBorder
+                    aria-hidden="true"
+                    borderWidth={1.5}
+                    duration={12}
+                    shineColor={[
+                      "var(--color-primary)",
+                      "var(--color-muted-foreground)",
+                    ]}
+                  />
+                ) : null}
               </article>
-            ))}
-          </div>
+            </BlurFade>
+          ))}
         </div>
       </section>
     </div>

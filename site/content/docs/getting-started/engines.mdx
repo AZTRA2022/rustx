@@ -26,19 +26,27 @@ The figures come from `docs/architecture/rendering-engine-evaluation.md`
 (§13.1), measured in the repository on Linux. They are one machine and one
 application, not a promise.
 
-<Mermaid chart={`
-flowchart LR
-  subgraph P["your process, one thread"]
-    RSX[".rsx pages<br/>state, router"] --> RT["runtime<br/>render, diff"]
-    RT -->|"commands: el, tx, sa, on…"| N
-    subgraph N["native engine"]
-      B["Blitz document<br/>Stylo + Taffy + Parley"] --> V["Vello"]
-      JS["QuickJS-NG + dom.js<br/>(feature js)"] -.->|"React writes"| B
-    end
-    V --> W["the window<br/>(softbuffer or wgpu)"]
-    B -->|"events"| RT
-  end
-`} caption="One process: your Rust, the document and the JavaScript of npm components share the window's thread." />
+<BeamFlow
+  columns={[
+    [{ id: "rsx", label: ".rsx pages\nstate, router", note: "your process, one thread" }],
+    [{ id: "runtime", label: "runtime\nrender, diff", note: "your process, one thread" }],
+    [
+      { id: "js", label: "QuickJS-NG + dom.js", note: "native engine (feature js)" },
+      { id: "blitz", label: "Blitz document\nStylo + Taffy + Parley", note: "native engine" },
+    ],
+    [{ id: "vello", label: "Vello", note: "native engine" }],
+    [{ id: "window", label: "the window", note: "softbuffer or wgpu" }],
+  ]}
+  edges={[
+    ["rsx", "runtime"],
+    ["runtime", "blitz", "commands: el, tx, sa, on…"],
+    ["js", "blitz", "React writes"],
+    ["blitz", "vello"],
+    ["vello", "window"],
+    ["blitz", "runtime", "events"],
+  ]}
+  caption="One process: your Rust, the document and the JavaScript of npm components share the window's thread."
+/>
 
 ## Which one you get
 
@@ -349,15 +357,27 @@ The GPU path uses the same area antialiasing as the processor's, so both
 paint the same picture; its shaders are compiled at the first frame (the
 driver caches them for the next start).
 
-<Mermaid chart={`
-flowchart TD
-  S["window opens"] --> E{"RUSTX_RENDERER"}
-  E -->|"cpu"| CPU["Vello on the processor"]
-  E -->|"gpu"| G2["wgpu, even a software adapter"]
-  E -->|"unset"| H{"hardware GPU found?<br/>(about 45 ms to ask)"}
-  H -->|"yes"| GPU["Vello on wgpu"]
-  H -->|"no: VM, remote desktop, llvmpipe"| CPU
-`} caption="With the gpu feature, the painter is chosen once, at start-up." />
+<BeamFlow
+  columns={[
+    [{ id: "start", label: "window opens" }],
+    [{ id: "env", label: "RUSTX_RENDERER?" }],
+    [
+      { id: "wgpu", label: "wgpu, even a software adapter" },
+      { id: "probe", label: "hardware GPU found?", note: "about 45 ms to ask" },
+      { id: "cpu", label: "Vello on the processor" },
+    ],
+    [{ id: "gpu", label: "Vello on wgpu" }],
+  ]}
+  edges={[
+    ["start", "env"],
+    ["env", "cpu", "cpu"],
+    ["env", "wgpu", "gpu"],
+    ["env", "probe", "unset"],
+    ["probe", "gpu", "yes"],
+    ["probe", "cpu", "no: VM, remote desktop, llvmpipe"],
+  ]}
+  caption="With the gpu feature, the painter is chosen once, at start-up."
+/>
 
 ### OpenGL
 

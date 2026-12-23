@@ -18,6 +18,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
 import { Mermaid } from "@/components/mermaid"
+import { BeamFlow } from "@/components/beam-flow"
+import { MagicCard } from "@/components/magicui/magic-card"
 import {
   Tabs,
   TabsContent,
@@ -235,6 +237,7 @@ export const mdxComponents = {
   Brand,
   Callout,
   Mermaid,
+  BeamFlow,
   Accordion: ({
     className,
     ...props
@@ -249,15 +252,26 @@ export const mdxComponents = {
   AlertDescription,
   CodeTabs,
   Link,
-  LinkedCard: ({ className, ...props }: React.ComponentProps<typeof Link>) => (
+  // A link as a card; Magic UI's MagicCard draws the glow under the pointer.
+  LinkedCard: ({
+    className,
+    children,
+    ...props
+  }: React.ComponentProps<typeof Link>) => (
     <Link
       data-not-typeset
-      className={cn(
-        "flex w-full flex-col items-center rounded-2xl bg-surface p-6 text-surface-foreground transition-colors hover:bg-surface/80 sm:p-10",
-        className
-      )}
+      className={cn("block w-full rounded-2xl", className)}
       {...props}
-    />
+    >
+      <MagicCard
+        className="h-full rounded-2xl"
+        gradientColor="color-mix(in oklab, var(--color-foreground) 8%, transparent)"
+      >
+        <div className="flex w-full flex-col items-center p-6 text-surface-foreground sm:p-10">
+          {children}
+        </div>
+      </MagicCard>
+    </Link>
   ),
   Kbd,
 }
