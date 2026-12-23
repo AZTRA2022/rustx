@@ -1562,7 +1562,27 @@ fn names_used(source: &str, name: &str, spans: &[Span]) -> Vec<Span> {
         .into_iter()
         .filter(|span| !reaches_into_something_else(source.as_bytes(), span.start))
         .filter(|span| !bound_by_a_let(source, span.start))
+        .filter(|span| !names_a_field(source.as_bytes(), *span))
         .collect()
+}
+
+/// Is this occurrence the field of a struct, as `Entry { path: p }`
+/// builds it or `Done::Listed { path: at, .. }` takes it apart? It is
+/// then the struct's name for a field, not the page's value: rewritten
+/// as a read it gave `{ path.get(): at }`, which is not Rust. A typed
+/// parameter (`|a, path: &str|`) passes the same test, and is not a
+/// read either.
+fn names_a_field(bytes: &[u8], span: Span) -> bool {
+    let after = skip_spaces(bytes, span.end);
+    let one_colon = bytes.get(after) == Some(&b':') && bytes.get(after + 1) != Some(&b':');
+    if !one_colon {
+        return false;
+    }
+    let mut before = span.start;
+    while before > 0 && bytes[before - 1].is_ascii_whitespace() {
+        before -= 1;
+    }
+    before > 0 && matches!(bytes[before - 1], b'{' | b',' | b'|' | b'(')
 }
 
 /// Is this occurrence a name a `let` is **binding**, rather than a
@@ -1646,8 +1666,12 @@ fn code_spans(source: &str, body: Span, regions: &[Span]) -> Vec<Span> {
             },
             &mut spans,
         );
+        // A `{…}` may hold markup of its own (`{if a { <section/> } …}`):
+        // its tag and attribute names are not the page's names, so that
+        // markup is skipped the same way, down to its own braces.
         for braced in braced_spans(source, *region) {
-            push_code(source, braced, &mut spans);
+            let inner = crate::scan::find_jsx_range(source, braced.start, braced.end).unwrap_or_default();
+            spans.extend(code_spans(source, braced, &inner));
         }
         cursor = region.end;
     }

@@ -104,6 +104,13 @@ n'est pas triviale. Statut : **corrigé** ou **ouvert** (avec la raison).
 | B-068 | compiler | Une entité HTML dans le texte rsx (`&amp;`) est affichée telle quelle. | agenda | Ouvert ; écrire `{"&"}`. | ouvert |
 | B-069 | native | Un `Button` shadcn `type="submit"` dans un `<form>` rsx ne soumet pas le formulaire. | agenda | Ouvert ; le bouton appelle la même fonction que `onSubmit`. | ouvert |
 | B-070 | blitz | Un `<span>` de libellé long dans un `<label>` en `flex-col` passe à la ligne en recouvrant le champ suivant. | agenda | Ouvert ; libellé raccourci. | ouvert |
+| B-071 | compiler | Un état de page nommé comme une balise (`section`) ou un attribut (`title`) était réécrit en lecture dans le JSX imbriqué d'un `{…}` : `<section.get()>`, puis « expected an attribute name » à une ligne fausse. | remote-files | Le JSX imbriqué est exclu du code analysé, à chaque niveau. Test `tests/names.rs`. | corrigé |
+| B-072 | compiler | Un nom de champ égal à un état (`Entry { path: p }`, `Done::Listed { path: at, .. }`) était réécrit en `path.get(): p`. | remote-files | Un nom suivi d'un seul `:` après `{`, `,`, `(` ou `\|` n'est pas une lecture. Test `tests/names.rs`. | corrigé |
+| B-073 | compiler | La page importe tous les modules de la crate en glob : une fonction de `main.rs` nommée comme une fonction d'un module (`take_done`, `discovered`) devient ambiguë (E0659). | remote-files | Ouvert ; fonctions renommées dans l'app. | ouvert |
+| B-074 | compiler | Les numéros de ligne des erreurs de transpilation sont ceux du texte réécrit, pas du fichier `.rsx` : l'erreur de B-071 pointait la colonne 1 d'une autre ligne. | remote-files | Ouvert ; `examples/rsx_check.rs` aide à isoler. | ouvert |
+| B-075 | blitz | Les `<text>` d'un SVG n'héritent pas de la `font-family` CSS : les axes recharts s'affichaient en serif. | remote-files | Ouvert ; police donnée en prop. | ouvert |
+| B-076 | native | Le texte indicatif (`placeholder`) d'un champ hors du dialogue disparaît tant qu'un Dialog Radix est ouvert. | remote-files | Ouvert. | ouvert |
+| B-077 | blitz | Un `<span>` `truncate` à `max-w` dans une colonne flex `items-center` est coupé bien avant sa largeur maximale (« Phot… » pour « Photos »). | remote-files | Ouvert ; le libellé prend toute la largeur (`block w-full`). | ouvert |
 
 ## Mises à jour
 
@@ -144,3 +151,4 @@ n'est pas triviale. Statut : **corrigé** ou **ouvert** (avec la raison).
 | U-033 | outillage | `shadcn add` (registre actuel) écrit `import { cn } from "cn"` et installe le paquet npm `cn`, sans rapport avec shadcn : `rustx` devrait réécrire l'import vers l'alias `utils` de `components.json`. | agenda |
 | U-034 | moteur | Le moteur hybride (Blitz + QuickJS) reste nécessaire pour les composants React ; `rustx-view` devrait pouvoir héberger un sous-arbre React. | agenda |
 | U-035 | outillage | Aucun moyen de piloter une app (clic, frappe, capture) depuis un test : l'agenda a été vérifié avec un script XTest ; un mode « scénario » public avec capture d'image le remplacerait. | agenda |
+| U-036 | outillage | Une app ne peut pas nommer sa fenêtre après son chargement : le titre fixe le dossier de données, donc deux copies de l'explorateur sur une même machine ont deux fenêtres « Fichiers » indiscernables. | remote-files |

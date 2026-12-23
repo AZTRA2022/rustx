@@ -1,0 +1,89 @@
+/* The explorer. Near-black panes on a black stage, hairline rules, one
+   red mark for the place you are, and grey folders lit from above.
+   Tailwind 4 is configured in CSS; `@theme inline` is the configuration. */
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/* Shipped, not fetched: `url()` is relative to `assets/index.html`.
+   Inter, under the SIL Open Font License. */
+@font-face { font-family: "Inter"; font-weight: 400; font-display: block; src: url("fonts/inter-400.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 500; font-display: block; src: url("fonts/inter-500.woff2") format("woff2"); }
+@font-face { font-family: "Inter"; font-weight: 600; font-display: block; src: url("fonts/inter-600.woff2") format("woff2"); }
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --stage: #000000;
+  --pane: #161616;
+  --side: #121212;
+  --rule: #262626;
+  --well: #1c1c1c;
+  --raise: #202020;
+  --chip: #2a2a2a;
+  --text: #f2f2f2;
+  --muted: #8c8c8c;
+  --faint: #5e5e5e;
+  --mark: #e5292f;
+
+  --background: var(--stage);
+  --foreground: var(--text);
+  --popover: var(--raise);
+  --popover-foreground: var(--text);
+  --primary: #f2f2f2;
+  --primary-foreground: #000000;
+  --secondary: var(--chip);
+  --secondary-foreground: var(--text);
+  --muted-foreground: var(--muted);
+  --accent: var(--chip);
+  --accent-foreground: var(--text);
+  --destructive: #e5484d;
+  --border: var(--rule);
+  --input: var(--chip);
+  --ring: #5e5e5e;
+  --radius: 0.75rem;
+}
+
+@theme inline {
+  --font-sans: "Inter", "Noto Sans", sans-serif;
+  --color-stage: var(--stage);
+  --color-pane: var(--pane);
+  --color-side: var(--side);
+  --color-rule: var(--rule);
+  --color-well: var(--well);
+  --color-raise: var(--raise);
+  --color-chip: var(--chip);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-mark: var(--mark);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * { border-color: var(--rule); }
+  html, body { height: 100%; margin: 0; background: var(--stage); color: var(--text); font-family: var(--font-sans); }
+  #app { height: 100%; }
+  input, textarea { outline: none; }
+  button { text-align: left; }
+  ::placeholder { color: var(--faint); }
+}
+
+.thin-scroll { scrollbar-width: thin; scrollbar-color: #2a2a2a transparent; }
