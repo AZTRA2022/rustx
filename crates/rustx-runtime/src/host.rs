@@ -15,15 +15,6 @@ pub struct Config {
     pub root: PathBuf,
     /// The page loaded first, as a path: `/index.html`.
     pub entry: String,
-    /// The custom protocol's name. It becomes the origin: see [`origin`].
-    pub scheme: String,
-    /// Origins that may load in the window. They get no native access.
-    pub allow: Vec<String>,
-    /// Where the engine keeps its profile (storage, caches). `None` lets the
-    /// engine choose: fixed by [`default_data_dir`] for an installed
-    /// application on Windows.
-    pub data_dir: Option<PathBuf>,
-    pub devtools: bool,
     /// What follows `#` in the first address: how a second window learns its route.
     pub fragment: Option<String>,
     /// The system's frame around the window.
@@ -46,45 +37,11 @@ impl Config {
             size: (900, 640),
             root: root.into(),
             entry: "/index.html".to_string(),
-            scheme: "rustx".to_string(),
-            allow: Vec::new(),
-            data_dir: default_data_dir(title),
-            devtools: cfg!(debug_assertions),
             fragment: None,
             decorations: true,
             scripts: Vec::new(),
             document: None,
         }
-    }
-}
-
-/// Where a profile belongs on Windows: under the user's local app data, so
-/// that an application installed in Program Files can write it. Other
-/// platforms keep the engine's own choice, which is already a user folder.
-pub fn default_data_dir(app: &str) -> Option<PathBuf> {
-    if !cfg!(windows) {
-        return None;
-    }
-    let base = std::env::var_os("LOCALAPPDATA")?;
-    let safe: String = app
-        .chars()
-        .map(
-            |c| match c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                true => c,
-                false => '_',
-            },
-        )
-        .collect();
-    Some(PathBuf::from(base).join(safe).join("webview"))
-}
-
-/// The origin pages of the custom protocol have: `http://<name>.localhost`
-/// on Windows, `<name>://localhost` on the other platforms, as a browser
-/// engine writes it.
-pub fn origin(scheme: &str) -> String {
-    match cfg!(windows) {
-        true => format!("http://{scheme}.localhost"),
-        false => format!("{scheme}://localhost"),
     }
 }
 
