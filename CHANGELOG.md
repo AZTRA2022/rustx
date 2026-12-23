@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`rustx-view`'s `a11y` feature**: what a screen reader reads (AT-SPI, UI Automation, NSAccessibility). Each element on screen with its role, name, value and place, and a reader's click and focus; the tree is built only while a reader listens.
+
+### Changed
+
+- **`<rx-editor>`: a key in 10,000 paragraphs, 5.96 to 1.1–1.4 ms.** The editor says which blocks a change reached, and only those are compared and shaped again; peak memory of that document 210 to 82 MB.
+
 ## 0.7.0
 
 ### Changed

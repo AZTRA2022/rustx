@@ -32,9 +32,15 @@ pollster = { version = "1", optional = true }
 png = "0.18"
 zune-jpeg = "=0.5.15"
 zune-core = "0.5"
+# `a11y`: the tree a screen reader reads (AT-SPI on Linux, UIA, NSAccessibility).
+accesskit = { version = "0.25", optional = true }
+accesskit_xplat = { version = "0.2", optional = true }
 
 [features]
 # Paint on the GPU (Vello on wgpu) where there is one; the processor's painter
 # otherwise, or with `RUSTX_RENDERER=cpu`. `RUSTX_RENDERER=gpu` takes even a
 # software adapter (lavapipe), which is how the GPU path is tested here.
 gpu = ["dep:anyrender_vello", "dep:pollster"]
+# What a screen reader reads: the elements on screen, their roles, names and
+# values, and a reader's click and focus. Built only while a reader listens.
+a11y = ["dep:accesskit", "dep:accesskit_xplat"]

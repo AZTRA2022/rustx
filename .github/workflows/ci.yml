@@ -139,6 +139,8 @@ jobs:
         run: cargo clippy -p rustx-native --features gpu -- -D warnings
       - name: rustx-native, <video> and <audio> (GStreamer)
         run: cargo test -p rustx-native --features media --test media
+      - name: rustx-view with its screen reader tree (a11y)
+        run: cargo test -p rustx-view --features a11y --lib a11y && cargo clippy -p rustx-view --features a11y --all-targets -- -D warnings
       - name: Every application, headless
         run: ./scripts/headless.sh
 

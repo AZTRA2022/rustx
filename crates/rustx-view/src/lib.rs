@@ -11,6 +11,8 @@
 //! when the tree or what the style sheets react to changed, and draws only
 //! when something did.
 
+#[cfg(feature = "a11y")]
+mod a11y;
 pub mod css;
 #[allow(dead_code)] // The copy keeps what rustx-native reads (frame log, shares).
 mod damage;
@@ -202,6 +204,9 @@ struct Engine {
     /// Vello on wgpu, when the window has a GPU to paint on.
     #[cfg(feature = "gpu")]
     gpu: Option<gpu::Gpu>,
+    /// The screen reader's tree, while one listens.
+    #[cfg(feature = "a11y")]
+    access: Option<a11y::Access>,
     pointer: (f64, f64),
     pressed_on: Option<Id>,
     selecting: bool,
@@ -244,6 +249,8 @@ impl Engine {
             painter: damage::Painter::new(),
             #[cfg(feature = "gpu")]
             gpu: None,
+            #[cfg(feature = "a11y")]
+            access: None,
             pixels: Vec::new(),
             pointer: (-1.0, -1.0),
             pressed_on: None,
@@ -524,6 +531,10 @@ impl Engine {
         let (w, h) = (size.width.max(1), size.height.max(1));
         let scale = window.scale_factor();
         self.render_frame(w, h, scale);
+        #[cfg(feature = "a11y")]
+        if let Some(access) = &mut self.access {
+            access.update(&self.tree, &self.view, scale);
+        }
         #[cfg(feature = "gpu")]
         if self.gpu.is_some() {
             return;
@@ -1199,6 +1210,31 @@ impl Engine {
         true
     }
 
+    /// What a screen reader asked: its first tree, a click, the focus.
+    #[cfg(feature = "a11y")]
+    fn reader(&mut self) {
+        let Some(access) = &self.access else { return };
+        for request in access.asked() {
+            match request {
+                a11y::Request::Tree => {
+                    let scale = self.window.as_ref().map_or(1.0, |w| w.scale_factor());
+                    if let Some(access) = &mut self.access {
+                        access.update(&self.tree, &self.view, scale);
+                    }
+                }
+                a11y::Request::Focus(id) if self.alive(id) => self.focus(Some(id)),
+                a11y::Request::Click(id) if self.alive(id) => {
+                    if view::is_check(&self.tree, id) {
+                        self.activate(id);
+                    }
+                    self.send(id, "click", json!({}));
+                    self.follow_link(id);
+                }
+                _ => {}
+            }
+        }
+    }
+
     /// A click's effect on form controls: a box ticked, a label's field.
     fn activate(&mut self, node: Id) {
         // A label acts on its field: the one it names, or the one inside it.
@@ -1727,8 +1763,16 @@ impl ApplicationHandler for Engine {
                 self.config.size.1 as f64,
             ))
             .with_decorations(self.config.decorations);
+        // AccessKit must know the window before it is shown.
+        #[cfg(feature = "a11y")]
+        let attributes = attributes.with_visible(false);
         let window: Arc<dyn Window> =
             Arc::from(event_loop.create_window(attributes).expect("a window"));
+        #[cfg(feature = "a11y")]
+        {
+            self.access = a11y::Access::new(window.as_ref());
+            window.set_visible(true);
+        }
         #[cfg(feature = "gpu")]
         {
             let size = window.surface_size();
@@ -1760,6 +1804,10 @@ impl ApplicationHandler for Engine {
         _id: WindowId,
         event: WindowEvent,
     ) {
+        #[cfg(feature = "a11y")]
+        if let (Some(access), Some(window)) = (&mut self.access, &self.window) {
+            access.window_event(window.as_ref(), &event);
+        }
         match event {
             WindowEvent::CloseRequested => {
                 if rustx_runtime::engine::close_requested() {
@@ -1858,6 +1906,8 @@ impl ApplicationHandler for Engine {
             return;
         }
         self.frame();
+        #[cfg(feature = "a11y")]
+        self.reader();
         // The first frames after the window opens: it may not be on screen yet.
         self.early = self.early.saturating_sub(1);
         // The caret blinks, at the usual 530 ms.

@@ -44,7 +44,7 @@ program instead of 36.1.
 | feature | default | what it compiles in |
 |---|---|---|
 | `parallel-paint` | off | turns `native-core` on, and lets Vello paint on every core but one. For large windows at full frame rate; each worker thread costs a few hundred KB |
-| `view` | off | rustx's own experimental engine (`rustx-view`: its element tree, Taffy, Parley, Vello on the CPU), without Blitz or Stylo. A prototype: inline styles, clicks, no text fields. Used with `default-features = false` |
+| `view` | off | rustx's own experimental engine (`rustx-view`: its element tree, Taffy, Parley, Vello on the CPU), without Blitz, Stylo or JavaScript: a subset of CSS (see [styling](/docs/getting-started/styling)), fields, `<rx-editor>`. Used with `default-features = false` |
 
 There is no `webview` feature since 0.7: the system web view engine was
 removed (see [upgrading](/docs/tooling/upgrading)). See
@@ -98,6 +98,21 @@ rustx-native = { version = "{{rustx_version}}", features = ["a11y"] }
 Blitz itself is compiled with `svg`, `woff`, `system-fonts`, `scrollbars` and
 `autofocus`, and without its ICU data, its file input and its custom widgets.
 Those are fixed in `rustx-native`'s manifest: there is no switch for them.
+
+## `rustx-view`
+
+| feature | default | what it does |
+|---|---|---|
+| `gpu` | off | Vello on wgpu where there is a hardware GPU; the processor's painter otherwise. `rustx-app`'s `view-gpu` turns this on |
+| `a11y` | off | What a screen reader reads (AT-SPI on Linux, UI Automation on Windows, NSAccessibility on macOS): each element on screen with its role, name, value and place, and a reader's click and focus. The tree is built only while a reader listens |
+
+`a11y` is turned on as `rustx-native`'s is, by naming the crate:
+
+```toml
+[dependencies]
+rustx = { package = "rustx-app", version = "{{rustx_version}}", default-features = false, features = ["view"] }
+rustx-view = { version = "{{rustx_version}}", features = ["a11y"] }
+```
 
 ## `rustx-runtime`
 
