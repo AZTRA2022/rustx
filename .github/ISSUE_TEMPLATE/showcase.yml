@@ -1,0 +1,55 @@
+name: Showcase submission
+description: Submit an app built with rustx for the showcase on the site.
+title: "[Showcase] "
+labels: ["showcase"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for sharing what you built. Each app in the showcase says what it demonstrates, so tell us what yours shows.
+  - type: input
+    id: name
+    attributes:
+      label: App name
+      placeholder: Glass Notes
+    validations:
+      required: true
+  - type: input
+    id: repository
+    attributes:
+      label: Repository URL
+      description: A public repository with the app's source.
+      placeholder: https://github.com/you/your-app
+    validations:
+      required: true
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot
+      description: Drag and drop an image here. A window at its natural size, light or dark.
+    validations:
+      required: true
+  - type: textarea
+    id: shows
+    attributes:
+      label: What it shows
+      description: What the app demonstrates, in a sentence or two.
+    validations:
+      required: true
+  - type: textarea
+    id: features
+    attributes:
+      label: Which rustx features
+      description: The parts of rustx it leans on, e.g. the router, async, the window, JavaScript libraries.
+      placeholder: |
+        - the router, with layouts
+        - async network calls
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: The screenshot shows no private data (names, emails, tokens, files or anything else that is not mine to share).
+          required: true

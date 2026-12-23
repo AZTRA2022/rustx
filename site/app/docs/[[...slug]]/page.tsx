@@ -7,10 +7,12 @@ import { findNeighbour } from "fumadocs-core/page-tree"
 import { withVersion } from "@/lib/rustx-version"
 import { source } from "@/lib/source"
 import { absoluteUrl } from "@/lib/utils"
+import { Comments } from "@/components/comments"
 import { DocsCopyPage } from "@/components/docs-copy-page"
 import { DocsPageLinks } from "@/components/docs-page-links"
 import { DocsTableOfContents, DocsTocScroll } from "@/components/docs-toc"
 import { MagicCard } from "@/components/magicui/magic-card"
+import { PageFeedback } from "@/components/page-feedback"
 import { Button } from "@/components/ui/button"
 
 export const revalidate = false
@@ -68,6 +70,9 @@ export default async function Page(props: {
   const neighbours = findNeighbour(source.pageTree, page.url)
   // The Markdown a reader copies says the version, not the token.
   const raw = withVersion(await page.data.getText("raw"))
+  // The page's file under content/docs, `index.mdx` pages included.
+  const filePath = page.path
+  const slugPath = page.slugs.join("/") || "index"
 
   return (
     <div
@@ -155,6 +160,15 @@ export default async function Page(props: {
               </MagicCard>
             )}
           </div>
+          <PageFeedback
+            title={doc.title ?? slugPath}
+            url={absoluteUrl(page.url)}
+            path={filePath}
+          />
+          <Comments
+            term={`docs/${slugPath}`}
+            collapsible="Discuss this page"
+          />
         </div>
       </div>
       <div className="sticky top-[calc(var(--header-height)+1px)] z-30 ml-auto hidden h-[90svh] w-(--sidebar-width) flex-col gap-4 overflow-hidden overscroll-none pb-8 xl:flex">

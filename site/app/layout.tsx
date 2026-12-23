@@ -1,4 +1,5 @@
 import type { Metadata } from "next"
+import { Analytics } from "@vercel/analytics/next"
 
 import { META_THEME_COLORS, siteConfig } from "@/lib/config"
 import { DOCS_SIDEBAR_SCROLL_RESTORE_SCRIPT } from "@/lib/docs-sidebar-scroll"
@@ -87,6 +88,7 @@ export default function RootLayout({
             </TooltipProvider>
           </ActiveThemeProvider>
         </ThemeProvider>
+        <Analytics />
       </body>
     </html>
   )

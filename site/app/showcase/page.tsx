@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import {
+  PageActions,
   PageHeader,
   PageHeaderDescription,
   PageHeaderHeading,
@@ -30,6 +31,8 @@ import { GlareCard } from "@/components/showcase/glare-card";
 import { ListEndBlur } from "@/components/showcase/list-end-blur";
 import { RevealedShot } from "@/components/showcase/revealed-shot";
 import { cn } from "@/lib/utils";
+import { SHOWCASE_SUBMIT_URL } from "@/lib/giscus";
+import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = {
   title: "Showcase",
@@ -159,6 +162,19 @@ export default function ShowcasePage() {
           exists for a specific reason, and says which: what matters is what
           each one demonstrates.
         </PageHeaderDescription>
+        <PageActions>
+          <Button asChild size="sm">
+            <a
+              href={SHOWCASE_SUBMIT_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Submit your app
+              <SquareArrowOutUpRight aria-hidden="true" />
+              <span className="sr-only">(opens a GitHub issue form in a new tab)</span>
+            </a>
+          </Button>
+        </PageActions>
       </PageHeader>
 
       <section className="relative isolate border-t border-grid px-4 pt-6 pb-8 sm:px-6 lg:pt-8">
