@@ -12,6 +12,7 @@
 //! when something did.
 
 pub mod css;
+#[allow(dead_code)] // The copy keeps what rustx-native reads (frame log, shares).
 mod damage;
 pub mod headless;
 pub mod style;
@@ -1059,7 +1060,8 @@ impl Engine {
 
     fn scroll(&mut self, node: Id, delta: Vec2) {
         if let Some(scroller) = self.view.scroll_by(&self.tree, node, delta) {
-            self.dirty.place = true;
+            // `scroll_by` moved what was placed: a paint is enough.
+            self.dirty.paint = true;
             self.redraw();
             // `scroll` goes to the box that moved, as in the DOM.
             self.send(scroller, "scroll", json!({}));
@@ -1381,5 +1383,53 @@ mod tests {
         assert_eq!(key_name(&Key::Named(NamedKey::Enter)), "Enter");
         assert_eq!(key_name(&Key::Character(" ".into())), " ");
         assert_eq!(key_name(&Key::Character("a".into())), "a");
+    }
+
+    /// `cargo test --release -p rustx-view --lib -- --ignored --nocapture`:
+    /// a list of 10,000 rows in a scroll box, a wheel notch at a time, each
+    /// timed from the notch to its painted pixels (place and damage paint).
+    #[test]
+    #[ignore]
+    fn ten_thousand_rows_scroll() {
+        let mut ops = vec![json!(["by", 1, "app"]), json!(["el", 2, "ul"]), json!(["sa", 2, "style", "height:600px;overflow:auto;margin:0"])];
+        for i in 0..10_000u64 {
+            let (li, tx) = (10 + i * 2, 11 + i * 2);
+            ops.push(json!(["el", li, "li"]));
+            ops.push(json!(["tx", tx, format!("row {i}: some text in the row")]));
+            ops.push(json!(["ap", li, tx]));
+            ops.push(json!(["ap", 2, li]));
+        }
+        ops.push(json!(["ap", 1, 2]));
+        let mut tree = Tree::new(&["app".into()]);
+        tree.apply(&ops);
+        let mut view = View::new();
+        view.sheet.add("body{margin:0}");
+        let started = Instant::now();
+        view.layout(&tree, (800.0, 600.0));
+        let laid = started.elapsed();
+        let list = tree.of_runtime(2).unwrap();
+        let mut painter = damage::Painter::new();
+        let mut pixels = vec![0u8; 800 * 600 * 4];
+        let mut frame = |view: &View, pixels: &mut Vec<u8>, age: u8| {
+            let scene = damage::record(800, 600, |s| view.paint(&tree, s, kurbo::Affine::IDENTITY));
+            let _ = painter.paint(scene, 800, 600, age, pixels);
+        };
+        frame(&view, &mut pixels, 0);
+        let mut times = Vec::new();
+        let (mut placing, mut painting) = (0.0, 0.0);
+        for _ in 0..200 {
+            let t = Instant::now();
+            view.scroll_by(&tree, list, Vec2::new(0.0, 48.0));
+            let placed = t.elapsed().as_secs_f64() * 1000.0;
+            frame(&view, &mut pixels, 1);
+            let all = t.elapsed().as_secs_f64() * 1000.0;
+            placing += placed / 200.0;
+            painting += (all - placed) / 200.0;
+            times.push(all);
+        }
+        println!("place {placing:.3} ms, record and paint {painting:.3} ms on average");
+        times.sort_by(f64::total_cmp);
+        let rss = std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find(|l| l.starts_with("VmHWM")).map(str::to_string)).unwrap_or_default();
+        println!("10000 rows: layout {:.1} ms; scroll notch median {:.3} ms, worst {:.3} ms; {}", laid.as_secs_f64() * 1000.0, times[times.len() / 2], times[times.len() - 1], rss);
     }
 }

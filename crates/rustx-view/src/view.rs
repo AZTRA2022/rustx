@@ -93,7 +93,26 @@ pub struct Placed {
     pub xf: Affine,
     pub clip_xf: Affine,
     order: (i32, u8),
+    /// The scroll boxes it moves with (an index in `View::chains`).
+    chain: usize,
+    /// Its clip in two parts: the clips from outside its nearest scroll box
+    /// (and that box's own), which stay when it scrolls, and those inside,
+    /// which move with it.
+    clip_outer: Option<Rect>,
+    clip_inner: Option<Rect>,
 }
+
+/// Two clips intersected; `None` clips nothing.
+fn meet(a: Option<Rect>, b: Option<Rect>) -> Option<Rect> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.intersect(b)),
+        (a, None) => a,
+        (None, b) => b,
+    }
+}
+
+/// No scroll box: the end of a chain.
+const NO_CHAIN: usize = usize::MAX;
 
 pub struct View {
     fonts: FontContext,
@@ -119,6 +138,10 @@ pub struct View {
     keys: Vec<String>,
     shaped: HashMap<String, parley::Layout<Ink>>,
     markers: Vec<parley::Layout<Ink>>,
+    /// Scroll boxes as linked lists: each with the one it is in.
+    chains: Vec<(Id, usize)>,
+    /// Each distinct marker (its label and style) shaped once, by key.
+    marker_keys: HashMap<(String, Id, [u8; 4], u32, u32, bool), usize>,
     fixed: Vec<NodeId>,
     pub background: Color,
     /// The caret's half of its blink.
@@ -351,6 +374,8 @@ impl View {
             keys: Vec::new(),
             shaped: HashMap::new(),
             markers: Vec::new(),
+            chains: Vec::new(),
+            marker_keys: HashMap::new(),
             fixed: Vec::new(),
             background: Color::WHITE,
             caret_on: true,
@@ -773,17 +798,25 @@ impl View {
     pub fn place(&mut self, tree: &Tree) {
         self.placed.clear();
         self.scroll_max.clear();
-        self.markers.clear();
+        // A list's markers, shaped once each, and each item's place in its list.
+        if self.markers.len() > 256 {
+            self.markers.clear();
+            self.marker_keys.clear();
+        }
+        let mut li_index: HashMap<Id, usize> = HashMap::new();
         let Some(root) = self.root else { return };
         let fixed: std::collections::HashSet<NodeId> = self.fixed.iter().copied().collect();
         // (taffy node, parent origin, clip, alpha, stacking order, transform, clip's transform)
-        type Item = (NodeId, Vec2, Option<Rect>, f32, (i32, u8), Affine, Affine);
-        let mut stack: Vec<Item> = vec![(root, Vec2::ZERO, None, 1.0, (0, 0), Affine::IDENTITY, Affine::IDENTITY)];
-        while let Some((t, origin, clip, alpha, order, xf, clip_xf)) = stack.pop() {
+        // (…, scroll chain, clip outside the scroll box, clip inside)
+        type Item = (NodeId, Vec2, f32, (i32, u8), Affine, Affine, usize, Option<Rect>, Option<Rect>);
+        self.chains.clear();
+        let mut stack: Vec<Item> = vec![(root, Vec2::ZERO, 1.0, (0, 0), Affine::IDENTITY, Affine::IDENTITY, NO_CHAIN, None, None)];
+        while let Some((t, origin, alpha, order, xf, clip_xf, chain, outer, inner)) = stack.pop() {
             let Some(&(node, anonymous)) = self.owners.get(&t) else { continue };
             let Some(s) = self.styles[node].as_ref() else { continue };
             let l = *self.taffy.layout(t).expect("laid out");
-            let (origin, clip, xf) = if fixed.contains(&t) { (Vec2::ZERO, None, Affine::IDENTITY) } else { (origin, clip, xf) };
+            let (origin, xf, chain, outer, inner) =
+                if fixed.contains(&t) { (Vec2::ZERO, Affine::IDENTITY, NO_CHAIN, None, None) } else { (origin, xf, chain, outer, inner) };
             let x = origin.x + l.location.x as f64;
             let y = origin.y + l.location.y as f64;
             let rect = Rect::new(x, y, x + l.size.width as f64, y + l.size.height as f64);
@@ -882,11 +915,29 @@ impl View {
                 && let Some(parent) = tree.get(node).parent
             {
                 let p = tree.get(parent);
-                let index = p.children.iter().filter(|&&c| tree.get(c).tag == "li").position(|&c| c == node).unwrap_or(0);
-                let label = if p.tag == "ol" { format!("{}.", index + 1) } else { "•".to_string() };
-                let run = Run { text: label, style: s.text.clone(), node };
-                self.markers.push(text_layout(&mut self.fonts, &mut self.layouts, &[run], None, Align::Start));
-                marker = Some(self.markers.len() - 1);
+                let label = if p.tag == "ol" {
+                    if !li_index.contains_key(&node) {
+                        for (i, &c) in p.children.iter().filter(|&&c| tree.get(c).tag == "li").enumerate() {
+                            li_index.insert(c, i);
+                        }
+                    }
+                    format!("{}.", li_index.get(&node).copied().unwrap_or(0) + 1)
+                } else {
+                    "•".to_string()
+                };
+                // The brush's node is the list's, so one `•` serves every item.
+                let t = &s.text;
+                let key = (label, parent, t.color.to_rgba8().to_u8_array(), t.font_size.to_bits(), t.font_weight.to_bits(), t.monospace);
+                let at = match self.marker_keys.get(&key) {
+                    Some(&at) => at,
+                    None => {
+                        let run = Run { text: key.0.clone(), style: s.text.clone(), node: parent };
+                        self.markers.push(text_layout(&mut self.fonts, &mut self.layouts, &[run], None, Align::Start));
+                        self.marker_keys.insert(key, self.markers.len() - 1);
+                        self.markers.len() - 1
+                    }
+                };
+                marker = Some(at);
             }
             // `text-overflow: ellipsis` on a line that does not fit.
             if let Content::Text(i, at) = content
@@ -898,24 +949,26 @@ impl View {
             }
             let Some(s) = self.styles[node].as_ref() else { continue };
             // `overflow: hidden` on a box that is its own text clips that text too.
-            let clip = if !anonymous && s.clip && matches!(content, Content::Text(..)) {
+            let own_inner = if !anonymous && s.clip && matches!(content, Content::Text(..)) {
                 let own = Rect::new(x + l.border.left as f64, y + l.border.top as f64, rect.x1 - l.border.right as f64, rect.y1 - l.border.bottom as f64);
-                Some(clip.map_or(own, |c| c.intersect(own)))
+                meet(inner, Some(own))
             } else {
-                clip
+                inner
             };
-            self.placed.push(Placed { node, rect, clip, alpha, content, anonymous, marker, xf, clip_xf, order });
+            let clip = meet(outer, own_inner);
+            self.placed.push(Placed { node, rect, clip, alpha, content, anonymous, marker, xf, clip_xf, order, chain, clip_outer: outer, clip_inner: own_inner });
             // What the children see: this box's clip and its scroll.
-            let mut child_clip = clip;
             let mut child_clip_xf = clip_xf;
             let mut child_origin = Vec2::new(x, y);
+            let (mut child_chain, mut child_outer, mut child_inner) = (chain, outer, inner);
             if !anonymous && s.clip {
                 let pad = Rect::new(x + l.border.left as f64, y + l.border.top as f64, rect.x1 - l.border.right as f64, rect.y1 - l.border.bottom as f64);
                 // Clips in two different transforms: the inner one is kept.
-                child_clip = Some(match clip {
-                    Some(c) if clip_xf == xf => c.intersect(pad),
-                    _ => pad,
-                });
+                if clip_xf == xf {
+                    child_inner = meet(inner, Some(pad));
+                } else {
+                    (child_outer, child_inner) = (None, Some(pad));
+                }
                 child_clip_xf = xf;
                 let (sx, sy) = s.scroll;
                 if sx || sy {
@@ -929,11 +982,15 @@ impl View {
                     off.x = off.x.clamp(0.0, max.x);
                     off.y = off.y.clamp(0.0, max.y);
                     child_origin -= *off;
+                    self.chains.push((node, chain));
+                    child_chain = self.chains.len() - 1;
+                    // Above the scroll box's content, everything stays.
+                    (child_outer, child_inner) = (meet(child_outer, child_inner), None);
                 }
             }
-            if let Ok(kids) = self.taffy.children(t) {
-                for &c in kids.iter().rev() {
-                    stack.push((c, child_origin, child_clip, alpha, order, xf, child_clip_xf));
+            for i in (0..self.taffy.child_count(t)).rev() {
+                if let Ok(c) = self.taffy.child_at_index(t, i) {
+                    stack.push((c, child_origin, alpha, order, xf, child_clip_xf, child_chain, child_outer, child_inner));
                 }
             }
         }
@@ -1060,13 +1117,58 @@ impl View {
 
     /// Scroll the nearest box at or above `id` that can move by `delta`.
     /// Returns the box that moved.
+    fn in_chain(&self, mut chain: usize, scroller: Id) -> bool {
+        while chain != NO_CHAIN {
+            let (id, up) = self.chains[chain];
+            if id == scroller {
+                return true;
+            }
+            chain = up;
+        }
+        false
+    }
+
+    /// Move what `scroller` holds by `d` without placing the page again.
+    /// False, and nothing moved, when a box inside is transformed or in a
+    /// scroll box of its own inside this one.
+    fn shift_scrolled(&mut self, scroller: Id, d: Vec2) -> bool {
+        let mut moving = Vec::new();
+        for (i, p) in self.placed.iter().enumerate() {
+            if !self.in_chain(p.chain, scroller) {
+                continue;
+            }
+            if self.chains[p.chain].0 != scroller || p.xf != Affine::IDENTITY || p.clip_xf != Affine::IDENTITY {
+                return false;
+            }
+            moving.push(i);
+        }
+        for i in moving {
+            let p = &mut self.placed[i];
+            p.rect = p.rect + d;
+            p.content = match p.content {
+                Content::Text(t, at) => Content::Text(t, at + d),
+                Content::Field(t, at) => Content::Field(t, at + d),
+                c => c,
+            };
+            p.clip_inner = p.clip_inner.map(|c| c + d);
+            p.clip = meet(p.clip_outer, p.clip_inner);
+        }
+        true
+    }
+
     pub fn scroll_by(&mut self, tree: &Tree, mut id: Id, delta: Vec2) -> Option<Id> {
         loop {
             if let Some(max) = self.scroll_max.get(&id).copied() {
                 let off = self.scroll.entry(id).or_insert(Vec2::ZERO);
                 let next = Vec2::new((off.x + delta.x).clamp(0.0, max.x), (off.y + delta.y).clamp(0.0, max.y));
                 if next != *off {
+                    let moved = *off - next;
                     *off = next;
+                    // What the box holds moves; the rest stays. A transformed
+                    // box inside is placed again from the tree.
+                    if !self.shift_scrolled(id, moved) {
+                        self.place(tree);
+                    }
                     return Some(id);
                 }
             }
@@ -1171,8 +1273,13 @@ impl View {
             let Some(s) = self.style(p.node) else { continue };
             // Outside the window or its clip: nothing to draw.
             let visible = p.clip.map_or(window, |c| p.clip_xf.transform_rect_bbox(c).intersect(window));
-            let bounds = p.xf.transform_rect_bbox(p.rect.inflate(30.0, 30.0));
-            if visible.intersect(bounds).is_zero_area() && p.marker.is_none() {
+            let mut ink = p.rect.inflate(30.0, 30.0);
+            if let Some(m) = p.marker.and_then(|m| self.markers.get(m)) {
+                // The list marker hangs left of the box.
+                ink.x0 -= m.width() as f64 + 8.0;
+            }
+            let bounds = p.xf.transform_rect_bbox(ink);
+            if visible.intersect(bounds).is_zero_area() {
                 continue;
             }
             let clip = p.clip.map(|c| (c, p.clip_xf));
@@ -1956,5 +2063,29 @@ mod tests {
         let r = view.rect_of(tree.of_runtime(2).unwrap()).unwrap();
         assert_eq!(r.width(), 400.0);
         assert!(r.height() > 12.8 * 2.0 + 15.0, "{r:?}");
+    }
+
+    #[test]
+    fn a_scroll_moves_the_boxes_as_placing_them_again_would() {
+        let mut ops = vec![json!(["by", 1, "app"]), json!(["el", 2, "div"]), json!(["sa", 2, "style", "height:100px;overflow:auto"])];
+        for i in 0..20u64 {
+            ops.push(json!(["el", 10 + i * 3, "div"]));
+            ops.push(json!(["sa", 10 + i * 3, "style", "height:30px;overflow:hidden"]));
+            ops.push(json!(["tx", 11 + i * 3, format!("row {i}")]));
+            ops.push(json!(["ap", 10 + i * 3, 11 + i * 3]));
+            ops.push(json!(["ap", 2, 10 + i * 3]));
+        }
+        ops.push(json!(["ap", 1, 2]));
+        let tree = page(&ops);
+        let mut view = View::new();
+        view.sheet.add("body{margin:0}");
+        view.layout(&tree, (200.0, 200.0));
+        let list = tree.of_runtime(2).unwrap();
+        assert_eq!(view.scroll_by(&tree, list, Vec2::new(0.0, 75.0)), Some(list));
+        let shifted: Vec<_> = view.placed.iter().map(|p| (p.node, p.rect, p.clip, p.content)).collect();
+        view.place(&tree);
+        let placed: Vec<_> = view.placed.iter().map(|p| (p.node, p.rect, p.clip, p.content)).collect();
+        assert_eq!(shifted, placed);
+        assert_eq!(view.rect_of(tree.of_runtime(10).unwrap()).map(|r| r.y0), Some(-75.0));
     }
 }
