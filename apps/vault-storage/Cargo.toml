@@ -7,4 +7,4 @@ license.workspace = true
 description = "Hyper secret data storage: a small vault, a toy cipher shown honestly as a toy, and a real QR code for what it holds."
 
 [dependencies]
-rustx = { package = "rustx-app", path = "../../crates/rustx" }
+rustx = { package = "rustx-app", path = "../../crates/rustx", features = ["js"] }

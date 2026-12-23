@@ -7,7 +7,7 @@ license.workspace = true
 description = "Remote resource tracking for the agents a machine runs: CPU, RAM, disk, network, with an alert when one crosses a line."
 
 [dependencies]
-rustx = { package = "rustx-app", path = "../../crates/rustx" }
+rustx = { package = "rustx-app", path = "../../crates/rustx", features = ["js"] }
 # 0.40 and not 0.32: the older line pulls `windows` 0.57, which would
 # put a second, semver-incompatible `windows` in the workspace graph
 # beside the 0.62 `rustx-os` asks for — two copies of the same crate,

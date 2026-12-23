@@ -7,4 +7,4 @@ license.workspace = true
 description = "A page where Rust and JavaScript own one DOM between them."
 
 [dependencies]
-rustx = { package = "rustx-app", path = "../../crates/rustx" }
+rustx = { package = "rustx-app", path = "../../crates/rustx", features = ["js"] }

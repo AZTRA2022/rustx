@@ -191,8 +191,10 @@ fn manifest(name: &str) -> String {
          # The package is called `rustx-app` on crates.io, because\n\
          # `rustx` is taken there. The library is called `rustx`, so the\n\
          # code and the documentation write `rustx::` as if nothing had\n\
-         # happened.\n\
-         rustx = {{ package = \"rustx-app\", version = \"{wanted}\" }}\n\n\
+         # happened. `js` runs the npm components package.json declares;\n\
+         # an application written only in .rsx leaves it out and builds\n\
+         # without QuickJS, WebGL or Web Audio.\n\
+         rustx = {{ package = \"rustx-app\", version = \"{wanted}\", features = [\"js\"] }}\n\n\
          # The framework's 500 crates optimised and without debug\n\
          # information, this application's own code not: unoptimised,\n\
          # QuickJS and Stylo made a key cost 275 ms instead of 75 and a\n\
