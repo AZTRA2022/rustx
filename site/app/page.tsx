@@ -26,6 +26,7 @@ import { LineShadowText } from "@/components/magicui/line-shadow-text";
 import { MagicCard } from "@/components/magicui/magic-card";
 import { NeonGradientCard } from "@/components/magicui/neon-gradient-card";
 import { ArchitectureBeam } from "@/components/home/architecture-beam";
+import { CommunityStrip } from "@/components/home/community-strip";
 import {
   CtaWarp,
   HeroRays,
@@ -583,6 +584,9 @@ export default async function HomePage() {
           </HoverLink>
         </FadeIn>
       </section>
+
+      {/* Live numbers from GitHub and crates.io; absent when none answered. */}
+      <CommunityStrip />
 
       {/* The last call: the warp tunnel behind, sparkles on the heading. */}
       <section className="relative isolate overflow-hidden border-t border-grid px-4 py-20 lg:py-28">

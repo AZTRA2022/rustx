@@ -1,9 +1,14 @@
 import Link from "next/link"
 
 import { siteConfig } from "@/lib/config"
+import { formatDate, getRepoStats } from "@/lib/project-stats"
 import { FooterBrand } from "@/components/footer-brand"
+import { RelativeTime } from "@/components/home/relative-time"
 
-export function SiteFooter() {
+export async function SiteFooter() {
+  // Cached an hour; null when GitHub does not answer, and the line goes.
+  const repo = await getRepoStats()
+
   return (
     <footer className="border-t border-grid group-has-[[data-slot=docs]]/body:hidden">
       <div className=" px-4 xl:px-6">
@@ -37,6 +42,24 @@ export function SiteFooter() {
               on crates.io
             </Link>
             .
+            {repo && (
+              <>
+                {" "}
+                Last updated{" "}
+                <Link
+                  href={`${repo.url}/commits`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline-offset-4 hover:text-foreground hover:underline"
+                >
+                  <RelativeTime
+                    date={repo.pushedAt}
+                    fallback={formatDate(repo.pushedAt)}
+                  />
+                </Link>
+                .
+              </>
+            )}
           </p>
         </div>
       </div>
