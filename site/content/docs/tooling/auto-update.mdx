@@ -160,10 +160,10 @@ rustx package
 ```
 
 ```text
-dist/my-app-0.1.0-linux/        the program, install.sh, uninstall.sh
-dist/my-app-0.1.0-linux.zip     what goes on the release page
-dist/my-app-0.1.0-linux.zip.sha256
-dist/my-app-0.1.0-linux.deb
+dist/my-app-0.1.0-linux-x86_64/        the program, install.sh, uninstall.sh
+dist/my-app-0.1.0-linux-x86_64.zip     what goes on the release page
+dist/my-app-0.1.0-linux-x86_64.zip.sha256
+dist/my-app-0.1.0-linux-x86_64.deb
 ```
 
 (`windows` or `macos` in place of `linux` on those systems.) The `.sha256`
@@ -174,7 +174,7 @@ Install it the way a user would: run the program from the unpacked folder and
 click *Install*, or, from a script:
 
 ```sh
-dist/my-app-0.1.0-linux/my-app --install --silent
+dist/my-app-0.1.0-linux-x86_64/my-app --install --silent
 ```
 
 | | installs to |
@@ -204,7 +204,7 @@ version (`v0.2.0` or `0.2.0`), with the [GitHub CLI](https://cli.github.com):
 ```sh
 gh auth login                       # once
 gh release create v0.2.0 \
-  dist/my-app-0.2.0-linux.zip dist/my-app-0.2.0-linux.zip.sha256 \
+  dist/my-app-0.2.0-linux-x86_64.zip dist/my-app-0.2.0-linux-x86_64.zip.sha256 \
   --title v0.2.0 --notes "Version 0.2.0."
 ```
 
@@ -242,7 +242,7 @@ sequenceDiagram
   G-->>A: tag v0.2.0, assets, GitHub's sha256 digest
   A-->>U: Version 0.2.0 is available.
   U->>A: Install
-  A->>G: download my-app-0.2.0-linux.zip
+  A->>G: download my-app-0.2.0-linux-x86_64.zip
   G-->>C: archive (size, then SHA-256 checked)
   C->>D: unpack into .rustx-update (zip CRC checked, modes kept)
   D->>D: my-app renamed my-app.rustx-old, the new one moved in
@@ -270,14 +270,14 @@ test over loopback, a GitHub Enterprise host.
   "body": "Version 0.2.0.",
   "assets": [
     {
-      "name": "my-app-0.2.0-linux.zip",
+      "name": "my-app-0.2.0-linux-x86_64.zip",
       "size": 11748896,
-      "browser_download_url": "http://127.0.0.1:8765/my-app-0.2.0-linux.zip"
+      "browser_download_url": "http://127.0.0.1:8765/my-app-0.2.0-linux-x86_64.zip"
     },
     {
-      "name": "my-app-0.2.0-linux.zip.sha256",
+      "name": "my-app-0.2.0-linux-x86_64.zip.sha256",
       "size": 89,
-      "browser_download_url": "http://127.0.0.1:8765/my-app-0.2.0-linux.zip.sha256"
+      "browser_download_url": "http://127.0.0.1:8765/my-app-0.2.0-linux-x86_64.zip.sha256"
     }
   ]
 }
@@ -314,11 +314,9 @@ Linux and macOS download with `curl`, which they ship (`wget` if there is no
 
 ## What is not handled yet
 
-- **The architecture** is not part of the choice in a released 0.6: an arm64
-  Linux machine would take an x86_64 archive named `-linux`.
-- **The installed version on record** (`rustx-install.txt` in the install
-  folder) still names the first version after a remote update, so
-  `rustx::setup::info().installed_version` is stale.
+- **An arm64 machine** has only been covered by unit tests: the archive
+  that names this processor (`x86_64`/`amd64`/`x64`, `aarch64`/`arm64`) is
+  taken first, one that names none next, one for another processor never.
 - **No signature.** The digest proves the bytes are the ones the release
   published, not who published them: the GitHub account is the trust.
 - **Windows and macOS** have not been run end to end; Linux has, against a

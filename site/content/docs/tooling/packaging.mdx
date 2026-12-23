@@ -80,7 +80,7 @@ signs it if you set a signing variable (see [Signing](#signing)), and writes, in
 | on | you get |
 |---|---|
 | Windows | `dist/my-app-1.4.0-windows/my-app.exe` (the program, which is its own installer) and `dist/my-app-1.4.0-windows.zip` |
-| Linux | `dist/my-app-1.4.0-linux/` (the program, `install.sh`, `uninstall.sh`), `dist/my-app-1.4.0-linux.deb` beside it, and `dist/my-app-1.4.0-linux.zip` |
+| Linux | `dist/my-app-1.4.0-linux-x86_64/` (the program, `install.sh`, `uninstall.sh`), `dist/my-app-1.4.0-linux-x86_64.deb` beside it, and `dist/my-app-1.4.0-linux-x86_64.zip` |
 | macOS | `dist/my-app-1.4.0-macos/My App.app`, `dist/my-app-1.4.0-macos.pkg` and `.dmg` beside it, and `dist/my-app-1.4.0-macos.zip` |
 
 It prints the path of the `.zip` (or of the folder with `--no-zip`) and, on the error
@@ -102,7 +102,7 @@ when it did not.
 ### 7. Publish
 
 ```sh
-gh release create v1.4.0 dist/my-app-1.4.0-linux.zip dist/my-app-1.4.0-linux.zip.sha256 \
+gh release create v1.4.0 dist/my-app-1.4.0-linux-x86_64.zip dist/my-app-1.4.0-linux-x86_64.zip.sha256 \
   --title v1.4.0 --notes "Version 1.4.0."
 ```
 
@@ -381,7 +381,7 @@ sequenceDiagram
   participant D as Beside the executable
   A->>G: GET /repos/owner/name/releases/latest
   G-->>A: tag v0.2.0, assets, digest sha256:…
-  A->>G: download my-app-0.2.0-linux.zip
+  A->>G: download my-app-0.2.0-linux-x86_64.zip
   G-->>C: archive (size, SHA-256 and zip CRC checked)
   C->>D: unpack into .rustx-update (Unix modes kept)
   D->>D: old files renamed *.rustx-old, new ones moved in
@@ -434,10 +434,8 @@ installed version as it was.
 
 Not handled yet:
 
-- the architecture is not read from the asset's name: an arm64 Linux
-  machine would take an x86_64 archive named `-linux`;
-- the version the installer recorded (`rustx-install.txt`) still names
-  the first version after an update;
+- on Windows, a remote update does not rewrite `DisplayVersion` in the
+  registry (Apps & features shows the first version);
 - Windows and macOS have not been run end to end.
 
 References: [GitHub REST API, releases](https://docs.github.com/en/rest/releases/releases#get-the-latest-release),
