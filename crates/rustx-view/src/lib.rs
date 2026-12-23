@@ -14,6 +14,8 @@
 pub mod css;
 #[allow(dead_code)] // The copy keeps what rustx-native reads (frame log, shares).
 mod damage;
+#[cfg(feature = "gpu")]
+mod gpu;
 pub mod headless;
 pub mod style;
 pub mod tree;
@@ -166,6 +168,9 @@ struct Engine {
     /// Paints only what changed since the last frame into `pixels`.
     painter: damage::Painter,
     pixels: Vec<u8>,
+    /// Vello on wgpu, when the window has a GPU to paint on.
+    #[cfg(feature = "gpu")]
+    gpu: Option<gpu::Gpu>,
     pointer: (f64, f64),
     pressed_on: Option<Id>,
     selecting: bool,
@@ -203,6 +208,8 @@ impl Engine {
             window: None,
             surface: None,
             painter: damage::Painter::new(),
+            #[cfg(feature = "gpu")]
+            gpu: None,
             pixels: Vec::new(),
             pointer: (-1.0, -1.0),
             pressed_on: None,
@@ -424,6 +431,19 @@ impl Engine {
             self.view.place(&self.tree);
         }
         let laid = started.elapsed();
+        #[cfg(feature = "gpu")]
+        if let Some(gpu) = &mut self.gpu {
+            if self.pixels.len() != (w * h * 4) as usize {
+                // `pixels` stands for the surface's size: the GPU keeps none.
+                self.pixels = vec![0; (w * h * 4) as usize];
+                gpu.resize(w, h);
+            }
+            let (tree, view) = (&self.tree, &self.view);
+            let scene = damage::record(w, h, |s| view.paint(tree, s, kurbo::Affine::scale(scale)));
+            gpu.draw(scene, w, h);
+            self.dirty = Dirty::default();
+            return;
+        }
         let fresh = self.pixels.len() != (w * h * 4) as usize;
         if fresh {
             self.pixels = vec![0; (w * h * 4) as usize];
@@ -458,6 +478,10 @@ impl Engine {
         let (w, h) = (size.width.max(1), size.height.max(1));
         let scale = window.scale_factor();
         self.render_frame(w, h, scale);
+        #[cfg(feature = "gpu")]
+        if self.gpu.is_some() {
+            return;
+        }
         let Some(surface) = &mut self.surface else { return };
         let _ = surface.resize(NonZeroU32::new(w).unwrap(), NonZeroU32::new(h).unwrap());
         let Ok(mut buffer) = surface.buffer_mut() else { return };
@@ -1223,8 +1247,20 @@ impl ApplicationHandler for Engine {
             .with_surface_size(LogicalSize::new(self.config.size.0 as f64, self.config.size.1 as f64))
             .with_decorations(self.config.decorations);
         let window: Arc<dyn Window> = Arc::from(event_loop.create_window(attributes).expect("a window"));
-        let context = softbuffer::Context::new(window.clone()).expect("a display");
-        self.surface = Some(softbuffer::Surface::new(&context, window.clone()).expect("a surface"));
+        #[cfg(feature = "gpu")]
+        {
+            let size = window.surface_size();
+            let handle: Arc<dyn anyrender::WindowHandle> = Arc::new(window.clone());
+            self.gpu = gpu::Gpu::start(handle, size.width, size.height);
+        }
+        #[cfg(feature = "gpu")]
+        let processor = self.gpu.is_none();
+        #[cfg(not(feature = "gpu"))]
+        let processor = true;
+        if processor {
+            let context = softbuffer::Context::new(window.clone()).expect("a display");
+            self.surface = Some(softbuffer::Surface::new(&context, window.clone()).expect("a surface"));
+        }
         // `prefers-color-scheme` follows the system.
         self.view.dark = window.theme() == Some(winit::window::Theme::Dark);
         self.window = Some(window);

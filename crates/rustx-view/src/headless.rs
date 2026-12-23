@@ -242,18 +242,37 @@ impl Session {
         Ok(())
     }
 
-    /// The pixels as PNG.
+    /// The pixels as PNG; with `RUSTX_RENDERER=gpu` (feature `gpu`), the
+    /// same scene painted by Vello on wgpu instead.
     pub fn screenshot(&mut self, path: &str) -> Result<(), String> {
         self.engine.dirty.paint = true;
         self.render();
         let (w, h) = self.size;
+        #[cfg(feature = "gpu")]
+        if std::env::var("RUSTX_RENDERER").as_deref() == Ok("gpu") {
+            let (tree, view) = (&self.engine.tree, &self.engine.view);
+            let scene = crate::damage::record(w, h, |s| view.paint(tree, s, kurbo::Affine::IDENTITY));
+            let started = Instant::now();
+            let pixels = crate::gpu::render_image(&scene, w, h).ok_or("no GPU device (wgpu found none)")?;
+            eprintln!("rustx-view headless: painted on the GPU in {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
+            return write_png(path, w, h, &pixels);
+        }
+        write_png(path, w, h, &self.engine.pixels)
+    }
+}
+
+fn write_png(path: &str, w: u32, h: u32, pixels: &[u8]) -> Result<(), String> {
+    {
         let file = std::fs::File::create(path).map_err(|e| format!("{path}: {e}"))?;
         let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
         enc.set_color(png::ColorType::Rgba);
         enc.set_depth(png::BitDepth::Eight);
         let mut writer = enc.write_header().map_err(|e| e.to_string())?;
-        writer.write_image_data(&self.engine.pixels).map_err(|e| e.to_string())
+        writer.write_image_data(pixels).map_err(|e| e.to_string())
     }
+}
+
+impl Session {
 
     fn describe(&self, id: Id) -> String {
         let n = self.engine.tree.get(id);

@@ -63,6 +63,8 @@ gpu = ["native-core", "rustx-native/gpu"]
 # without Blitz, Stylo or JavaScript: style sheets, text fields, IME,
 # scrolling, headless runs. `default-features = false, features = ["view"]`.
 view = ["dep:rustx-view"]
+# rustx's own engine painting on the GPU where there is one (Vello on wgpu).
+view-gpu = ["view", "rustx-view/gpu"]
 # rustx's own engine, and the web engine (Blitz, Stylo, QuickJS) kept for
 # the windows that need it: an application with an npm bundle opens in
 # the web engine, one without opens in rustx's own. `RUSTX_ENGINE=view` or

@@ -16,3 +16,5 @@ native = ["rustx/native-core"]
 # `cargo run --no-default-features --features view`: rustx's own engine
 # (no Blitz, no Stylo).
 view = ["rustx/view"]
+# The same, painting on the GPU where there is one (Vello on wgpu).
+view-gpu = ["rustx/view-gpu"]
