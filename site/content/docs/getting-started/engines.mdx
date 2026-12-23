@@ -3,7 +3,7 @@ title: "Engines: native and view"
 description: "What draws a rustx window: the native engine (Blitz and Vello) by default, the experimental view engine, how to choose between them, and what each one can and cannot do."
 ---
 
-rustx draws its windows itself. There is no system web view: no WebView2, no
+<Highlight action="highlight">rustx draws its windows itself.</Highlight> There is no system web view: no WebView2, no
 WKWebView, no WebKitGTK, and nothing for the user to install. Your `.rsx`
 pages, your state, your router and your `main.rs` are written once; the
 runtime turns each frame into a short list of commands, and the engine applies
@@ -118,8 +118,8 @@ cargo run                       # native
 RUSTX_ENGINE=view cargo run     # the view engine, if it was compiled in
 ```
 
-There is no setting in `Config` and no per-window choice: the engine is chosen
-once per process, and a second window (`window::open`) is the same executable
+There is no setting in `Config` and no per-window choice: <Highlight>the engine is chosen
+once per process</Highlight>, and a second window (`window::open`) is the same executable
 started again, so it follows the same rule.
 
 `RUSTX_HEADLESS` runs the native engine without a window. See
@@ -253,7 +253,7 @@ Each of these is read from the code (`crates/rustx-native`), not guessed.
   [features](/docs/tooling/features)).
 - **Measured on Linux only.** The native engine is built on winit and
   softbuffer, which support Windows and macOS, and the CI job `native` runs
-  on `ubuntu-latest`. Nobody has run it on Windows or macOS yet.
+  on `ubuntu-latest`. <Highlight action="highlight">Nobody has run it on Windows or macOS yet.</Highlight>
 
 ## When the native engine is not enough
 

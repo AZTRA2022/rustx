@@ -5,7 +5,13 @@ import { useReducedMotion } from "motion/react"
 
 import { cn } from "@/lib/utils"
 import { CodeComparison as MagicCodeComparison } from "@/components/magicui/code-comparison"
-import { Tree, type TreeViewElement } from "@/components/magicui/file-tree"
+import {
+  File,
+  Folder,
+  Tree,
+  type TreeViewElement,
+} from "@/components/magicui/file-tree"
+import { FileIcon } from "@/components/file-icon"
 import { Highlighter } from "@/components/magicui/highlighter"
 
 /**
@@ -66,6 +72,25 @@ function toElements(nodes: FileTreeNode[], parent = ""): TreeViewElement[] {
   })
 }
 
+/** The tree's nodes, each file with the mark of its extension. */
+function renderNodes(elements: TreeViewElement[]): React.ReactNode {
+  return elements.map((element) =>
+    element.type === "folder" ? (
+      <Folder key={element.id} value={element.id} element={element.name}>
+        {renderNodes(element.children ?? [])}
+      </Folder>
+    ) : (
+      <File
+        key={element.id}
+        value={element.id}
+        fileIcon={<FileIcon name={element.name} className="size-4" />}
+      >
+        <span>{element.name}</span>
+      </File>
+    )
+  )
+}
+
 function folderIds(elements: TreeViewElement[]): string[] {
   return elements.flatMap((element) =>
     element.children ? [element.id, ...folderIds(element.children)] : []
@@ -105,7 +130,9 @@ export function FileTree({
         sort="none"
         indicator
         className="h-auto"
-      />
+      >
+        {renderNodes(elements)}
+      </Tree>
     </div>
   )
 }

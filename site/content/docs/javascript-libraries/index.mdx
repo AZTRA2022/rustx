@@ -6,7 +6,7 @@ description: "A `package.json`, an `npm install`, and a capitalized tag. React, 
 A `package.json` and an <Brand name="npm">`npm install`</Brand>, and
 that is all: the framework reads the `dependencies`, writes the entry
 point, builds the package with <Brand name="esbuild" />, and a
-capitalized tag is resolved at runtime.
+<Highlight action="highlight">capitalized tag is resolved at runtime.</Highlight>
 
 <p className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
   <span>Known to work with</span>
@@ -87,8 +87,8 @@ is named, because the fix is a command.
 ## What the boundary costs
 
 A library component is a **node rendered by React**, in the page. Your Rust
-runs in another place, so props cross as JSON and a callback is a message
-that runs your closure a moment later.
+runs in another place, so <Highlight>props cross as JSON and a callback is a message
+that runs your closure a moment later</Highlight>.
 What that changes for the code is read in
 [props that cross](/docs/javascript-libraries/props-that-cross).
 
@@ -107,7 +107,7 @@ sequenceDiagram
 `} caption="Props go one way as JSON; callbacks come back as messages that run your closure." />
 
 An application that writes no capitalized tag has neither React, nor
-esbuild, nor `node_modules`: there is no package by default.
+esbuild, nor `node_modules`: <Highlight>there is no package by default</Highlight>.
 
 ## Keeping a library out of the tags
 

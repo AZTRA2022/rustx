@@ -9,7 +9,7 @@ page's concern.
 
 ## The window icon
 
-The window reads **`assets/icon.png`**, by its name, with no declaration:
+<Highlight action="highlight">The window reads **`assets/icon.png`**, by its name</Highlight>, with no declaration:
 any PNG (grey, RGB or with alpha), used for the title bar, the taskbar and
 Alt+Tab. A 256×256 PNG is also what the Linux package uses, so one file
 serves both. Without it the window has the system's default icon.
@@ -23,7 +23,7 @@ Config::new("My app").icon("assets/icon.ico")
 The `.ico` is what `rustx build` and `rustx package` stamp into the `.exe`:
 the explorer, the Start-menu shortcut and Apps & features show it. It is
 found by its name when it is `assets/icon.ico`. The file must be a real
-`.ico`: the framework **reads the header** and refuses in one sentence if it
+`.ico`: <Highlight>the framework **reads the header**</Highlight> and refuses in one sentence if it
 is a `.png` renamed — without this, the icon would not appear and nothing
 would say why.
 

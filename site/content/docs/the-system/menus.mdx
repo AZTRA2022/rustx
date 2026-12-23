@@ -34,8 +34,8 @@ a right-click wants.
 
 It blocks. The system runs its own loop while a menu is open, so the
 window keeps drawing, but the line after the call does not run until the
-menu is gone. `None` comes back when the user clicked away, which is not
-an error and is the common case.
+menu is gone. <Highlight>`None` comes back when the user clicked away, which is not
+an error</Highlight> and is the common case.
 
 `Item` is the same type the tray's menu uses, because it is the same
 list: an id, a label, and `checked(true)` for a tick.
@@ -49,8 +49,8 @@ menu over whatever your page looks like, and it will not match it. A
 right-click handler that shows a positioned `<div>` matches the
 application, animates, works the same on all three platforms, and needs
 nothing from this module — and it is what this framework already does
-for the title bar. Use `popup` when you want the system's menu
-**because** it is the system's.
+for the title bar. <Highlight action="highlight">Use `popup` when you want the system's menu
+**because** it is the system's.</Highlight>
 </Callout>
 
 ## The menu bar

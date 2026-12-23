@@ -3,6 +3,7 @@
 import * as React from "react"
 
 import { cn } from "@/lib/utils"
+import { observeInView } from "@/components/magicui/in-view"
 
 interface ShineBorderProps extends React.HTMLAttributes<HTMLDivElement> {
   /**
@@ -35,8 +36,23 @@ export function ShineBorder({
   style,
   ...props
 }: ShineBorderProps) {
+  const ref = React.useRef<HTMLDivElement>(null)
+
+  // The shine moves a background, which repaints every frame: it runs only
+  // while the border is on screen (a page may hold many callouts). Set on the
+  // element directly, so scrolling never re-renders.
+  React.useEffect(() => {
+    const element = ref.current
+    if (!element) return
+    element.style.animationPlayState = "paused"
+    return observeInView(element, (inView) => {
+      element.style.animationPlayState = inView ? "running" : "paused"
+    })
+  }, [])
+
   return (
     <div
+      ref={ref}
       style={
         {
           "--border-width": `${borderWidth}px`,
@@ -54,7 +70,7 @@ export function ShineBorder({
         } as React.CSSProperties
       }
       className={cn(
-        "motion-safe:animate-shine pointer-events-none absolute inset-0 size-full rounded-[inherit] will-change-[background-position]",
+        "motion-safe:animate-shine pointer-events-none absolute inset-0 size-full rounded-[inherit]",
         className
       )}
       {...props}

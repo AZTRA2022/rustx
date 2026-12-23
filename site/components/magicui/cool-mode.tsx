@@ -217,6 +217,8 @@ const applyParticleEffect = (
   let lastParticleTimestamp = 0
   const particleGenerationDelay = 30
 
+  // The loop runs only while the button is pressed or particles are still
+  // flying: an idle button (there is one on every code block) costs no frame.
   function loop() {
     const currentTime = performance.now()
     if (
@@ -229,10 +231,17 @@ const applyParticleEffect = (
     }
 
     refreshParticles()
-    animationFrame = requestAnimationFrame(loop)
+    animationFrame =
+      autoAddParticle || particles.length > 0
+        ? requestAnimationFrame(loop)
+        : undefined
   }
 
-  loop()
+  const start = () => {
+    if (animationFrame === undefined) {
+      animationFrame = requestAnimationFrame(loop)
+    }
+  }
 
   const isTouchInteraction = "ontouchstart" in window
 
@@ -253,6 +262,7 @@ const applyParticleEffect = (
   const tapHandler = (e: MouseEvent | TouchEvent) => {
     updateMousePosition(e)
     autoAddParticle = true
+    start()
   }
 
   const disableAutoAddParticle = () => {
@@ -276,8 +286,8 @@ const applyParticleEffect = (
     element.removeEventListener("mouseleave", disableAutoAddParticle)
 
     const interval = setInterval(() => {
-      if (animationFrame && particles.length === 0) {
-        cancelAnimationFrame(animationFrame)
+      if (particles.length === 0) {
+        if (animationFrame !== undefined) cancelAnimationFrame(animationFrame)
         clearInterval(interval)
 
         if (--instanceCounter === 0) {

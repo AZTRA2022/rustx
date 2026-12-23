@@ -7,7 +7,13 @@
 // So that a scaled diagram stays readable, the diagram is laid out for the width
 // it is given: sequence messages wrap, and a narrow column (a phone) gets
 // tighter actors and a smaller chart.
+//
+// The mermaid library (large) is fetched only once a diagram comes within a
+// screen of the viewport; until then the figure keeps a placeholder height.
 import * as React from "react"
+
+import { cn } from "@/lib/utils"
+import { observeInView } from "@/components/magicui/in-view"
 
 const NARROW_BELOW = 560
 
@@ -40,17 +46,23 @@ export function Mermaid({ chart, caption }: { chart: string; caption?: string })
   const [narrow, setNarrow] = React.useState<boolean | null>(null)
   const [svg, setSvg] = React.useState<string>("")
   const [failed, setFailed] = React.useState<string>("")
+  const [near, setNear] = React.useState(false)
 
   React.useEffect(() => {
     const el = ref.current
     if (!el) return
     const observer = new ResizeObserver(([entry]) => setNarrow(entry.contentRect.width < NARROW_BELOW))
     observer.observe(el)
-    return () => observer.disconnect()
+    // Once near, it stays drawn: the observer only has to say it once.
+    const stop = observeInView(el, (inView) => inView && setNear(true), "100% 0px")
+    return () => {
+      observer.disconnect()
+      stop()
+    }
   }, [])
 
   React.useEffect(() => {
-    if (narrow === null) return
+    if (narrow === null || !near) return
     let live = true
     import("mermaid")
       .then(async ({ default: mermaid }) => {
@@ -66,7 +78,7 @@ export function Mermaid({ chart, caption }: { chart: string; caption?: string })
     return () => {
       live = false
     }
-  }, [chart, id, narrow])
+  }, [chart, id, narrow, near])
 
   return (
     <figure className="my-6 flex flex-col items-center gap-2">
@@ -75,7 +87,11 @@ export function Mermaid({ chart, caption }: { chart: string; caption?: string })
       ) : (
         <div
           ref={ref}
-          className="w-full overflow-x-clip [&_svg]:mx-auto [&_svg]:block [&_svg]:h-auto [&_svg]:max-w-full"
+          className={cn(
+            "w-full overflow-x-clip [&_svg]:mx-auto [&_svg]:block [&_svg]:h-auto [&_svg]:max-w-full",
+            // Room for the diagram before it is drawn, so the page does not jump as much.
+            !svg && "min-h-32"
+          )}
           dangerouslySetInnerHTML={{ __html: svg }}
         />
       )}

@@ -17,7 +17,7 @@ let where_to = dialog::save(dialog::Ask::new("Save").named("untitled.png"))?;
 let folder = dialog::folder(dialog::Ask::new("Choose a folder"))?;
 ```
 
-A `PathBuf`, and not a browser `File`: that is the whole reason for this module. The path can be reopened tomorrow, written next to, passed to a Rust library.
+<Highlight action="highlight">A `PathBuf`, and not a browser `File`: that is the whole reason for this module.</Highlight> The path can be reopened tomorrow, written next to, passed to a Rust library.
 
 ## `Ask`
 
@@ -38,7 +38,7 @@ dialog::Ask::new("Import")
 
 ## A cancellation is a normal case
 
-Not a failure. The user has the right to change their mind, and an `else`
+Not a failure. <Highlight>The user has the right to change their mind</Highlight>, and an `else`
 is enough:
 
 ```rust

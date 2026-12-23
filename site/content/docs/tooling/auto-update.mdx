@@ -3,7 +3,7 @@ title: "Auto-update, step by step"
 description: "From Config::updates to a published GitHub release, and the installed copy updating itself: the code, the commands, and what you see at each step."
 ---
 
-The whole mechanism is a GitHub release page. There is no update server and no
+<Highlight action="highlight">The whole mechanism is a GitHub release page.</Highlight> There is no update server and no
 key to host: the application asks GitHub for the latest release of its
 repository, downloads the archive for its system, checks it, puts it in place
 and restarts when you say so. This page walks the full cycle, from version
@@ -266,8 +266,8 @@ sequenceDiagram
 The digest the download is checked against is, in this order: GitHub's own
 SHA-256 of the asset (the `digest` field of the release API), a line of the
 release notes that names the archive and gives 64 hex digits, then the
-`<archive>.sha256` asset. A mismatch deletes the download and installs
-nothing.
+`<archive>.sha256` asset. <Highlight>A mismatch deletes the download and installs
+nothing.</Highlight>
 
 ## Trying it without GitHub
 
@@ -329,7 +329,7 @@ Linux and macOS download with `curl`, which they ship (`wget` if there is no
   that names this processor (`x86_64`/`amd64`/`x64`, `aarch64`/`arm64`) is
   taken first, one that names none next, one for another processor never.
 - **No signature.** The digest proves the bytes are the ones the release
-  published, not who published them: the GitHub account is the trust.
+  published, not who published them: <Highlight>the GitHub account is the trust</Highlight>.
 - **Windows and macOS** have not been run end to end; Linux has, against a
   public test repository
   ([AZTRA2022/rustx-update-test](https://github.com/AZTRA2022/rustx-update-test)).

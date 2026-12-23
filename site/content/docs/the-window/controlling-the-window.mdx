@@ -19,8 +19,8 @@ rustx::Config::new("Studio")
     .resizable(true)
 ```
 
-The window is built hidden and shown when the page draws its first frame, so a
-dark application never opens with a white flash. If the page never answers it
+The window is built hidden and shown when the page draws its first frame, so <Highlight action="highlight">a
+dark application never opens with a white flash</Highlight>. If the page never answers it
 is shown after a second and a bit.
 
 `remember_window()` writes `window-state.json` in the application's data folder
@@ -30,7 +30,7 @@ closes. A saved place that is no longer on a screen is ignored.
 <Callout type="warn" title="Not applied at opening yet">
 The engine opens the window with the title, the size and the frame only:
 `min_size`, `max_size`, `resizable`, `centered`, `position`, `background`,
-`remember_window` and `always_on_top` are not applied at opening, and the
+`remember_window` and `always_on_top` <Highlight>are not applied at opening</Highlight>, and the
 window is not held hidden until the first frame. Call the functions below from
 the first page instead (an `effect((), …)` in `app/layout.rsx` runs once).
 </Callout>

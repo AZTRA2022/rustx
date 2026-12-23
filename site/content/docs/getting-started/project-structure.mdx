@@ -3,7 +3,7 @@ title: "Project structure"
 description: "Where pages, Rust, React components, and assets go — and what the framework generates."
 ---
 
-A rustx project is an ordinary cargo project, with two extra folders that the
+<Highlight action="highlight">A rustx project is an ordinary cargo project</Highlight>, with two extra folders that the
 framework reads: `app/` for the screens, `assets/` for what the
 page loads.
 
@@ -109,7 +109,7 @@ writes the route table, builds the JavaScript package and the
 style sheet if there is a `package.json`, finds or writes `assets/index.html`,
 and starts the window.
 
-There is **no `build.rs`**, and nothing to configure.
+<Highlight>There is **no `build.rs`**</Highlight>, and nothing to configure.
 
 ## What the framework generates
 
@@ -182,6 +182,6 @@ fn Page() -> Element {
 }
 ```
 
-The framework provides no HTTP client, no ORM, no decoder: these are
+<Highlight>The framework provides no HTTP client, no ORM, no decoder</Highlight>: these are
 the application's choices, and `.await` works with whatever the ecosystem
 writes.

@@ -3,7 +3,7 @@ title: "State"
 description: "A `let mut`, and where it sits sets its scope. Plus `keep`, `effect` and `task`."
 ---
 
-A `let mut`, and **where it sits sets its scope**. There is nothing else to
+<Highlight action="highlight">A `let mut`, and **where it sits sets its scope**.</Highlight> There is nothing else to
 learn.
 
 ```rust
@@ -74,11 +74,11 @@ the theme, data from a server kept for every screen), as React does with
 [data used everywhere](/docs/getting-started/global-state).
 
 Reading is just reading. Writing marks the screen for the next frame:
-ten thousand writes in the same frame draw **once**. The rate is set by
+<Highlight>ten thousand writes in the same frame draw **once**</Highlight>. The rate is set by
 the render loop, not by the developer's `for` loop — there is no *debounce* to
 tune and no throttling to learn.
 
-A state is not written **during** a render: a component that computes
+<Highlight>A state is not written **during** a render</Highlight>: a component that computes
 its screen does not change it at the same time. The write goes in a
 handler (`onClick={…}`), in an `effect`, or in a `task`, and the compiler
 says so with these three words when one forgets.

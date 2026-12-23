@@ -43,15 +43,15 @@ pub const OFFLINE: &str = "size-2 rounded-full bg-zinc-400";
 return <span className={if online { crate::styles::ONLINE } else { crate::styles::OFFLINE }} />;
 ```
 
-A class built by `format!("bg-{colour}-500")` is not found: Tailwind reads the
-files, it does not run them. See
+A class built by `format!("bg-{colour}-500")` is not found: <Highlight>Tailwind reads the
+files, it does not run them.</Highlight> See
 [detecting classes in the Tailwind docs](https://tailwindcss.com/docs/detecting-classes-in-source-files).
 
 ## Tokens are not enough
 
 A style sheet that declares `--background` and `--foreground` does
-**not** give `bg-background` or `text-foreground`: a CSS variable
-is not a Tailwind utility. Without the bridge, the classes are words in attributes, the window is white, and nothing complains.
+**not** give `bg-background` or `text-foreground`: <Highlight action="highlight">a CSS variable
+is not a Tailwind utility.</Highlight> Without the bridge, the classes are words in attributes, the window is white, and nothing complains.
 
 This bridge is `@theme inline`, in `assets/tailwind.css`:
 
@@ -123,7 +123,7 @@ fn Shell(children: Element) -> Element {
 ```
 
 With `@custom-variant dark (&:is(.dark *))`, `dark:bg-background` follows
-the class. Without this line, Tailwind 4 follows only the media query.
+the class. <Highlight>Without this line, Tailwind 4 follows only the media query.</Highlight>
 
 ## Without Tailwind
 

@@ -8,8 +8,8 @@ read. What it does not see, and what the browser deliberately hides from it, is 
 
 <Callout title="Both sides get it">
 The engine delivers a drop twice: the page gets its `drop` event with
-`File` objects it can read, and `rustx::dropped` gets the paths, whether or
-not the page took the drop.
+`File` objects it can read, and <Highlight action="highlight">`rustx::dropped` gets the paths, whether or
+not the page took the drop</Highlight>.
 </Callout>
 
 ```rust
@@ -36,7 +36,7 @@ for path in dropped::files() {
 }
 ```
 
-`files()` is **taken**: read once. Without this, a page that reads on
+<Highlight>`files()` is **taken**: read once.</Highlight> Without this, a page that reads on
 every frame would reopen the same file endlessly.
 
 ## The two forms

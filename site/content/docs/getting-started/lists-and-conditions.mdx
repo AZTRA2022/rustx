@@ -54,7 +54,7 @@ return <div>
 
 ## Nothing at all
 
-`Element::Empty` is the element that draws nothing, and it is the branch
+<Highlight action="highlight">`Element::Empty` is the element that draws nothing</Highlight>, and it is the branch
 that is often missing:
 
 ```rust
@@ -81,8 +81,8 @@ for the reconciler **and** the state it holds — the same meaning as in
 React, and both from a single word. Outside of markup, it is `Element::tag("li").key(id)`.
 
 Without a key, the diff compares by position, which is right for a list
-that only grows at the end. With a key, a row inserted in the middle
-costs one insertion and not a thousand corrections.
+that only grows at the end. With a key, <Highlight>a row inserted in the middle
+costs one insertion and not a thousand corrections</Highlight>.
 
 <BeamFlow
   columns={[

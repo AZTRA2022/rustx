@@ -9,6 +9,7 @@ import React, {
 } from "react"
 
 import { cn } from "@/lib/utils"
+import { observeInView } from "@/components/magicui/in-view"
 
 interface MousePosition {
   x: number
@@ -106,7 +107,10 @@ export const Particles: React.FC<ParticlesProps> = ({
   const mousePosition = MousePosition()
   const mouse = useRef<{ x: number; y: number }>({ x: 0, y: 0 })
   const canvasSize = useRef<{ w: number; h: number }>({ w: 0, h: 0 })
-  const dpr = typeof window !== "undefined" ? window.devicePixelRatio : 1
+  // At most 2 device pixels per CSS pixel: finer dots are not seen, and cost.
+  const dpr =
+    typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1
+  const visibleRef = useRef(true)
   const rafID = useRef<number | null>(null)
   const resizeTimeout = useRef<NodeJS.Timeout | null>(null)
   const initCanvasRef = useRef<() => void>(() => {})
@@ -120,6 +124,14 @@ export const Particles: React.FC<ParticlesProps> = ({
     initCanvasRef.current()
     animateRef.current()
 
+    // The loop stops while the canvas is off screen, and starts again on return.
+    const stopObserving = canvasContainerRef.current
+      ? observeInView(canvasContainerRef.current, (inView) => {
+          visibleRef.current = inView
+          if (inView && rafID.current == null) animateRef.current()
+        })
+      : () => {}
+
     const handleResize = () => {
       if (resizeTimeout.current) {
         clearTimeout(resizeTimeout.current)
@@ -132,8 +144,10 @@ export const Particles: React.FC<ParticlesProps> = ({
     window.addEventListener("resize", handleResize)
 
     return () => {
+      stopObserving()
       if (rafID.current != null) {
         window.cancelAnimationFrame(rafID.current)
+        rafID.current = null
       }
       if (resizeTimeout.current) {
         clearTimeout(resizeTimeout.current)
@@ -311,7 +325,9 @@ export const Particles: React.FC<ParticlesProps> = ({
         drawCircle(newCircle)
       }
     })
-    rafID.current = window.requestAnimationFrame(animateRef.current)
+    rafID.current = visibleRef.current
+      ? window.requestAnimationFrame(animateRef.current)
+      : null
   }
 
   // Layout effects run before the passive effects above that call these.

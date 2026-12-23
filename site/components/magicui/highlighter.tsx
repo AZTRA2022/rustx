@@ -3,8 +3,7 @@
 import { useLayoutEffect, useRef } from "react"
 import type React from "react"
 import { useInView } from "motion/react"
-import { annotate } from "rough-notation"
-import { type RoughAnnotation } from "rough-notation/lib/model"
+import type { RoughAnnotation } from "rough-notation/lib/model"
 
 type AnnotationAction =
   | "highlight"
@@ -61,6 +60,7 @@ export function Highlighter({
     const element = elementRef.current
     let annotation: RoughAnnotation | null = null
     let resizeObserver: ResizeObserver | null = null
+    let cancelled = false
 
     if (shouldShow && element) {
       const annotationConfig = {
@@ -73,20 +73,25 @@ export function Highlighter({
         multiline,
       }
 
-      const currentAnnotation = annotate(element, annotationConfig)
-      annotation = currentAnnotation
-      currentAnnotation.show()
-
-      resizeObserver = new ResizeObserver(() => {
-        currentAnnotation.hide()
+      // rough-notation is loaded with the first mark that is drawn, not with the page.
+      import("rough-notation").then(({ annotate }) => {
+        if (cancelled) return
+        const currentAnnotation = annotate(element, annotationConfig)
+        annotation = currentAnnotation
         currentAnnotation.show()
-      })
 
-      resizeObserver.observe(element)
-      resizeObserver.observe(document.body)
+        resizeObserver = new ResizeObserver(() => {
+          currentAnnotation.hide()
+          currentAnnotation.show()
+        })
+
+        resizeObserver.observe(element)
+        resizeObserver.observe(document.body)
+      })
     }
 
     return () => {
+      cancelled = true
       annotation?.remove()
       if (resizeObserver) {
         resizeObserver.disconnect()
@@ -104,7 +109,13 @@ export function Highlighter({
   ])
 
   return (
-    <span ref={elementRef} className="relative inline-block bg-transparent">
+    // Inline, not inline-block: a long phrase wraps with the sentence instead
+    // of becoming a box that breaks the line before it; `multiline` then
+    // draws the mark under each line the phrase spans.
+    <span
+      ref={elementRef}
+      className="relative inline bg-transparent [box-decoration-break:clone]"
+    >
       {children}
     </span>
   )

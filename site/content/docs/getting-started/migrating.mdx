@@ -18,8 +18,8 @@ to guess: look in [what's left](/docs/whats-left).
 | platforms | Windows, macOS, Linux | Windows, macOS, Linux | Windows is written and run. Linux and macOS are written, compiled by their own target in CI, and have never been *run* — see [platforms](/docs/the-system/platforms) |
 | the backend process | the main process (Node) | the Rust core | none. Your Rust runs in the page's process |
 
-The last row is the one that changes how you design. There is no backend to
-call. See [where your code runs](/docs/getting-started/where-code-runs).
+The last row is the one that changes how you design. <Highlight action="highlight">There is no backend to
+call.</Highlight> See [where your code runs](/docs/getting-started/where-code-runs).
 
 <BeamFlow
   columns={[
@@ -236,7 +236,7 @@ the model this mirrors.
 6. Move state out of React as you go. There is no need to do it all at once: the
    two trees share one frame loop.
 
-A rustx component is not a React component. React draws inside rustx, and
+<Highlight>A rustx component is not a React component.</Highlight> React draws inside rustx, and
 rustx can draw inside a node React owns. See
 [a rustx component in React](/docs/javascript-libraries/a-rustx-component-in-react).
 

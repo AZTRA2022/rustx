@@ -7,7 +7,7 @@ The other pages of this section explain each rule. This one is the lookup.
 
 ## Files
 
-A file is special by its **name**, in any folder under `app/`. Each one declares
+<Highlight action="highlight">A file is special by its **name**</Highlight>, in any folder under `app/`. Each one declares
 a component of a fixed name.
 
 | file | component | takes | does |
@@ -23,7 +23,7 @@ Any other `.rsx` is an ordinary file of components. A page reaches it through
 A `layout.rsx` that does not take `children` first, or that asks for a segment
 its folder does not have, is a compile error that names the file.
 
-For `loading.rsx` and `error.rsx`, the **nearest** one above a page wins. A layout
+For `loading.rsx` and `error.rsx`, <Highlight>the **nearest** one above a page wins</Highlight>. A layout
 nests: outermost first, so the layout of `app/` wraps the one of `app/repos/`.
 
 One folder with all four, as they are written:

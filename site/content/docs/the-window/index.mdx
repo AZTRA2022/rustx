@@ -3,7 +3,7 @@ title: "The window"
 description: "What Config holds: the title, size, logo, document, and opening screen."
 ---
 
-`Config` holds what a window is. Everything is optional except the title.
+`Config` holds what a window is. <Highlight action="highlight">Everything is optional except the title.</Highlight>
 
 | | |
 |---|---|
@@ -82,7 +82,7 @@ Config::new("Console").frameless().without_scrollbars()
 
 Nothing stops scrolling. The wheel, the trackpad, the arrow keys, Page
 Down, a drag against the edge and `scrollIntoView` all work exactly as
-before. The bar itself is not painted, and it **takes no width** — so a
+before. The bar itself is not painted, and <Highlight>it **takes no width**</Highlight> — so a
 panel that was eight pixels narrower than its neighbour because one of
 them overflowed lines up again.
 

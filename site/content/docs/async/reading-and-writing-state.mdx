@@ -34,12 +34,12 @@ why a loop that watches a filter sees the one the user has just typed, and why a
 
 This is intended.
 
-A **read** is direct. A **write** goes out through the frame: it is what marks the
+<Highlight action="highlight">A **read** is direct. A **write** goes out through the frame</Highlight>: it is what marks the
 page, what makes a thousand writes cost a single render, and what refuses the
 write of a component that has already left.
 
-What follows from this, stated once: *a future that writes and then reads sees the
-old value until the frame that applies the write.*
+What follows from this, stated once: <Highlight>*a future that writes and then reads sees the
+old value until the frame that applies the write.*</Highlight>
 
 <Mermaid chart={`
 sequenceDiagram
@@ -80,7 +80,7 @@ fn Page() -> Element {
 
 ## The three consequences
 
-- **a thousand writes in an `async` loop make one render**, because they dirty
+- <Highlight action="highlight">**a thousand writes in an `async` loop make one render**</Highlight>, because they dirty
   the same value once. There is no *debounce* to tune and no throttling to learn;
 - a write posted **after the window is closed** is refused, and a write that a task
   had posted **before leaving** is refused too. This matters mostly for a `let mut`

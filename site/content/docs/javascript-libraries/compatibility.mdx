@@ -7,8 +7,8 @@ shadcn/ui has more than sixty components and a page for each. This site does not
 copy them. This page says what is **measured** in this repository, what the code
 supports without a test, and what nobody has tried.
 
-A library works in rustx if esbuild can bundle it and React can draw it in a
-page. The framework adds one thing: a capitalized tag in a `.rsx` file is
+<Highlight action="highlight">A library works in rustx if esbuild can bundle it and React can draw it in a
+page.</Highlight> The framework adds one thing: a capitalized tag in a `.rsx` file is
 resolved against the libraries in `package.json` at run time. See
 [JavaScript libraries](/docs/javascript-libraries).
 
@@ -53,7 +53,7 @@ the repository's own measurements, the shadcn `Button` and the Radix
 `Checkbox` render from a 4.8 MB bundle with React 19, and a click toggles the
 checkbox.
 
-What decides whether a library works there is the browser surface it touches.
+<Highlight>What decides whether a library works there is the browser surface it touches.</Highlight>
 What exists, what is a stand-in, and what is missing:
 
 | | native engine |

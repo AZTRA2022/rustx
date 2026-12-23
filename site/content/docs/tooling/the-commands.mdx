@@ -29,8 +29,8 @@ looks anonymous in the explorer — `rustx build` adds nothing beyond the icon a
 
 One build of this framework is several GB (a debug build of the whole workspace
 was 22 GB before `debug = "line-tables-only"`). Every application in `apps/` has a `target/` of its own, and
-each one with JavaScript libraries has a `node_modules` too. A machine
-fills up in a week — and a full disk is a bad thing to debug, because
+each one with JavaScript libraries has a `node_modules` too. <Highlight>A machine
+fills up in a week</Highlight> — and a full disk is a bad thing to debug, because
 cargo reports a lint, `tsc` reports a type error and `cargo doc`
 reports a broken doc link. None of them says "the disk".
 
@@ -51,8 +51,8 @@ every folder with its size, asks before deleting more than a gigabyte,
 and names anything a running editor or window is holding open instead of
 saying "some files could not be deleted".
 
-What it will **not** take: anything a person typed, and anything
-belonging to an installed program. A `node_modules` with a
+<Highlight>What it will **not** take: anything a person typed, and anything
+belonging to an installed program.</Highlight> A `node_modules` with a
 `package.json` beside it inside an Electron application's
 `app.asar.unpacked`, or inside a VS Code extension, is that program's
 own code — deleting it uninstalls the program. The first version of this
@@ -60,7 +60,7 @@ script found five of those, which is why the exclusion list exists.
 
 ## What `rustx dev` keeps, and what it does not
 
-`rustx dev` **relaunches** the application; it does not reload native code while
+<Highlight action="highlight">`rustx dev` **relaunches** the application</Highlight>; it does not reload native code while
 keeping the process alive, and does not claim to. What crosses the relaunch:
 
 - the shared state — the `let mut` written **at the top** of a `.rsx` file, which bears a

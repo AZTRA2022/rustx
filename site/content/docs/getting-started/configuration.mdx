@@ -3,7 +3,7 @@ title: "Configuration"
 description: "Every place a rustx project is configured: Config, the manifests, the assets folder, and what has no setting."
 ---
 
-There is **no rustx configuration file**. No `rustx.toml` exists and nothing
+<Highlight action="highlight">There is **no rustx configuration file**.</Highlight> No `rustx.toml` exists and nothing
 reads one. A project is configured in four places, each the tool's own: Rust
 for the window, `Cargo.toml` for the identity, `package.json` for the
 JavaScript libraries, and the `assets/` folder for the rest.
@@ -162,8 +162,8 @@ target-dir = "../shared-target"
 This is cargo's own setting. `rustx build` reads it for one thing: the check
 that no running window holds the executable in that folder. Finding the binary
 to stamp, it looks in `target/` only, beside the project or in a workspace
-above. Until that changes, leave `target-dir` alone in a project you build with
-`rustx build`.
+above. Until that changes, <Highlight>leave `target-dir` alone in a project you build with
+`rustx build`</Highlight>.
 
 ## `package.json`
 

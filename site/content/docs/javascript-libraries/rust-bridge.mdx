@@ -7,7 +7,7 @@ A Route Handler, a Server Action or a Tauri command is how a web page asks the
 other side to do something. In rustx the other side is your process.
 A **native** is a Rust function installed on the page's JavaScript global. It
 is called like any function and answers with its value, or throws: under the
-hood a synchronous request, so the page waits while it runs.
+hood a synchronous request, so <Highlight>the page waits while it runs</Highlight>.
 
 The other direction, Rust drawing inside a React tree, has its own pages:
 [props that cross](/docs/javascript-libraries/props-that-cross) and
@@ -64,7 +64,7 @@ export function Words({ text }: { text: string }) {
 ```
 
 The call returns before the next line runs. There is no promise and no
-callback. A native that takes a long time freezes the window, for the same reason
+callback. <Highlight action="highlight">A native that takes a long time freezes the window</Highlight>, for the same reason
 a slow component does. Start a [task](/docs/getting-started/keep-effect-task)
 and let it write state.
 
@@ -158,8 +158,8 @@ const text = await forecast("Lyon")
 ```
 
 `fetch_forecast` is your own `async fn`. Keep the address and any key on the
-Rust side: what ships in the JavaScript bundle is readable by anyone with the
-executable.
+Rust side: <Highlight>what ships in the JavaScript bundle is readable by anyone with the
+executable.</Highlight>
 
 ## What a native cannot do
 

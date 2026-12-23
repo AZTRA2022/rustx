@@ -56,6 +56,7 @@ import { TechCloud } from "@/components/home/tech-cloud";
 import windows_logo from "@/assets/windows.webp";
 import linux_logo from "@/assets/linux.webp";
 import apple_logo from "@/assets/apple.webp";
+import { FileName } from "@/components/file-icon"
 
 const EXEMPLE = `let mut order = vec!["a".to_string(), "b".to_string(), "c".to_string()];
 
@@ -238,7 +239,10 @@ export default async function HomePage() {
           </FadeIn>
           <FadeIn delay={0.16}>
             <PageHeaderDescription className="text-muted-foreground">
-              Pages in <code className="font-mono">.rsx</code> — the syntax of
+              Pages in{" "}
+              <code className="font-mono">
+                <FileName>.rsx</FileName>
+              </code> — the syntax of
               JSX, the language of Rust —, a state made of{" "}
               <code className="font-mono">let mut</code>, routes by folders, and
               npm libraries usable from tags. There is no JavaScript to write.

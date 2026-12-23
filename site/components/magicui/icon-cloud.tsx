@@ -5,6 +5,7 @@ import { Pause, Play } from "lucide-react"
 import { renderToString } from "react-dom/server"
 
 import { Button } from "@/components/ui/button"
+import { observeInView } from "@/components/magicui/in-view"
 
 interface Icon {
   x: number
@@ -36,6 +37,8 @@ export function IconCloud({
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [isDragging, setIsDragging] = useState(false)
   const [isPaused, setIsPaused] = useState(false)
+  // Off screen, the cloud stops turning (its loop would run every frame).
+  const [onScreen, setOnScreen] = useState(true)
   const [lastMousePos, setLastMousePos] = useState({ x: 0, y: 0 })
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 })
   const [targetRotation, setTargetRotation] = useState<{
@@ -51,6 +54,12 @@ export function IconCloud({
   const rotationRef = useRef({ x: 0, y: 0 })
   const iconCanvasesRef = useRef<HTMLCanvasElement[]>([])
   const imagesLoadedRef = useRef<boolean[]>([])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    return observeInView(canvas, setOnScreen)
+  }, [])
 
   // Pause animation if user prefers reduced motion
   useEffect(() => {
@@ -324,7 +333,8 @@ export function IconCloud({
           Boolean(icons || images) &&
           !imagesLoadedRef.current.every((loaded) => loaded)
         const shouldContinue =
-          !isPaused || isDragging || targetRotation !== null || hasPendingAssets
+          onScreen &&
+          (!isPaused || isDragging || targetRotation !== null || hasPendingAssets)
 
         if (shouldContinue) {
           animationFrameRef.current = requestAnimationFrame(animate)
@@ -347,6 +357,7 @@ export function IconCloud({
     isPaused,
     mousePos,
     targetRotation,
+    onScreen,
   ])
 
   return (

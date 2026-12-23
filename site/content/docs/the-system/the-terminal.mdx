@@ -37,8 +37,8 @@ appear in front of their window, take the focus and vanish.
 ## It blocks, so it belongs in a `task`
 
 `run` waits for the script on the thread that called it. A page's
-handler runs on the thread that draws, so a script that takes two
-seconds freezes the window for two seconds. That is what `task` is for:
+handler runs on the thread that draws, so <Highlight>a script that takes two
+seconds freezes the window for two seconds.</Highlight> That is what `task` is for:
 
 ```rust
 let mut state = String::from("idle");
@@ -97,7 +97,7 @@ task(move |alive| {
 <Callout type="warn" title="A script that asks never returns">
 There is nobody at the other end to answer a prompt. `sudo`, a
 `git push` that wants a password, an installer that asks to confirm:
-each is a script that waits forever. A script that needs a person needs
+<Highlight>each is a script that waits forever.</Highlight> A script that needs a person needs
 [`open`](#open).
 </Callout>
 
@@ -114,7 +114,7 @@ pub struct Output {
 }
 ```
 
-`output.worked()` is `code == 0`, and **that** is the test for whether
+<Highlight action="highlight">`output.worked()` is `code == 0`, and **that** is the test</Highlight> for whether
 the script worked. A program can fail with an empty `err` and succeed
 with a full one — `cargo` writes its whole progress to standard error —
 so `err.is_empty()` is not the question.

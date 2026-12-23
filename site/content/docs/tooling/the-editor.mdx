@@ -45,7 +45,7 @@ Then open a project and a `.rsx` file. What you should see:
 1. the file has colours, and the language in the status bar reads **rustx**;
 2. **View → Output → rustx** exists: that is the server's channel;
 3. write `<button onClick={move |_| count += 1}>` with no `count` declared:
-   the red underline is on `count`, in the `.rsx`, not in a generated file.
+   <Highlight action="highlight">the red underline is on `count`, in the `.rsx`, not in a generated file.</Highlight>
 
 <Mermaid chart={`
 sequenceDiagram
@@ -101,7 +101,7 @@ sequenceDiagram
   L-->>E: answer at page.rsx 42:17
 `} caption="One question about the Rust inside a page, and its way back." />
 
-A generated page **keeps its own line numbers**, and inside the markup
+<Highlight>A generated page **keeps its own line numbers**</Highlight>, and inside the markup
 the code between braces is copied **character for character**: the
 compiler records each copied run (`run l c gl gc n` in the page's
 source map), so a column inside `{ time_label(&event) }` lands on the
@@ -144,7 +144,7 @@ Three are deliberately **not** forwarded:
 - **formatting**, because the text being formatted is generated Rust,
   so the answer would be your `.rsx` reformatted as Rust.
 
-A request the server does not answer is **refused** rather than ignored,
+<Highlight>A request the server does not answer is **refused** rather than ignored</Highlight>,
 so the editor stops waiting instead of showing a spinner.
 
 ## Settings

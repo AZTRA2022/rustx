@@ -163,7 +163,7 @@ Three things to see here:
   See [file dialogs](/docs/the-system/file-dialogs).
 - Reading and writing a small file in a handler is fine. The dialog runs its own
   message loop, so the window does not look frozen while it is open.
-- A failure is a **value**: `status` holds the message and the page draws it. No
+- <Highlight action="highlight">A failure is a **value**</Highlight>: `status` holds the message and the page draws it. No
   panic is involved. See [error handling](/docs/getting-started/error-handling).
 
 ## 5. A second screen
@@ -195,8 +195,8 @@ document, and the engine refuses anything but the application's own file. See
 [navigating](/docs/the-router/navigating) and
 [security](/docs/the-system/security).
 
-The note is still there when you come back, because a top-of-file `let mut`
-belongs to the application and not to the screen.
+The note is still there when you come back, because <Highlight>a top-of-file `let mut`
+belongs to the application and not to the screen</Highlight>.
 
 ## 6. A name, a version and an icon
 
@@ -243,7 +243,7 @@ target\release\notes.exe
 ```
 
 To give it to someone, you need more than the `.exe`: the engine's files sit
-beside it, and the program does not start without them. `rustx package` copies
+beside it, and <Highlight>the program does not start without them</Highlight>. `rustx package` copies
 them for you:
 
 ```sh

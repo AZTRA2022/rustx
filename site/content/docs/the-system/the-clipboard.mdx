@@ -4,7 +4,7 @@ description: "Text, image, and a format that a project invents for its own objec
 ---
 
 A page can read the clipboard only after a `Ctrl+V`, and nothing
-else — this is a decision of the web, not a technical limit. Copying a
+else — <Highlight action="highlight">this is a decision of the web, not a technical limit</Highlight>. Copying a
 selection when a button is pressed, pasting on a shortcut, or
 moving a project's objects between two of its own windows is
 work for this layer.
@@ -74,14 +74,14 @@ The name is registered with the system on first use. Another application that do
 
 The clipboard is **one** object for the whole machine, opened by one program at a time. Every function here opens it, does one thing, and closes it again: holding it open while a developer writes would freeze the copy and paste of every other program.
 
-And because someone else may be holding it at the moment it is asked for — a password manager, an editor, the shell — opening it is **retried for 200 ms** before refusing.
+And because someone else may be holding it at the moment it is asked for — a password manager, an editor, the shell — <Highlight>opening it is **retried for 200 ms** before refusing</Highlight>.
 
 ```rust
 clipboard::PATIENCE   // 200 ms
 clipboard::BETWEEN    // 10 ms between two attempts
 ```
 
-A refusal after that is final: the other program does not let go, and retrying within the second will change nothing.
+<Highlight>A refusal after that is final</Highlight>: the other program does not let go, and retrying within the second will change nothing.
 
 ## Pasting on a shortcut
 

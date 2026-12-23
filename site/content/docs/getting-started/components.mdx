@@ -22,7 +22,7 @@ fn Card(title: String, count: u32) -> Element {
 }
 ```
 
-There is **no tag** for the project's components. A capitalized tag is
+<Highlight action="highlight">There is **no tag** for the project's components.</Highlight> A capitalized tag is
 reserved for the components of JavaScript libraries —
 `<Card>` from shadcn, `<LineChart>` from recharts.
 
@@ -53,8 +53,8 @@ fn Row(device: Device, on_pick: impl Fn(String) + 'static) -> Element {
 }
 ```
 
-There is no `PropTypes` and no schema to declare: the signature **is** the
-contract, and a call that gets it wrong is a compile error at the line of the
+There is no `PropTypes` and no schema to declare: <Highlight>the signature **is** the
+contract</Highlight>, and a call that gets it wrong is a compile error at the line of the
 call.
 
 ## Children

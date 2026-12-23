@@ -18,8 +18,8 @@ fn Settings() -> Element {
 A component is asked for the screen **as it is now**, so it does not stop: the first
 frame asks and draws nothing, the frame that follows the arrival of the
 response draws it. The question is asked only **once**, the type written is
-kept, and the rest of the page is drawn in the meantime — the wait belongs to the
-component that wrote it.
+kept, and the rest of the page is drawn in the meantime — <Highlight action="highlight">the wait belongs to the
+component that wrote it</Highlight>.
 
 ## Drawing the wait
 
@@ -46,7 +46,7 @@ router shows it without a component having to know: see
 `api::repo(&name, &owner).await` in a component does not compile: the
 future leaves for the runtime, and a borrow of a local of the thread that draws
 does not follow it. This is ordinary Rust and not a rule of the framework;
-the way out is to take the arguments by value:
+<Highlight>the way out is to take the arguments by value</Highlight>:
 
 ```rust
 let repo = api::repo(name.clone(), owner.clone()).await;

@@ -52,8 +52,8 @@ wants that one, and `screens()?[0]` should be it without searching.
 ### Two rectangles per screen
 
 `bounds` is the whole screen. `work` is what is left when the bars the
-desktop put there are taken off — the taskbar, the Dock, a panel. A
-maximised window occupies `work`, not `bounds`, and that difference is
+desktop put there are taken off — the taskbar, the Dock, a panel. <Highlight>A
+maximised window occupies `work`, not `bounds`</Highlight>, and that difference is
 what keeps a window you place yourself from sitting under a bar.
 
 ### One coordinate space
@@ -90,7 +90,7 @@ is in [what's left](/docs/whats-left).
 
 ## The capture
 
-One image, once — not a recording and not a stream.
+One image, once — <Highlight action="highlight">not a recording and not a stream.</Highlight>
 
 ```rust
 let whole = capture::desktop()?;                      // every screen at once
@@ -145,6 +145,6 @@ so.
 | **macOS** | written. Never compiled for a Mac |
 
 `capture`'s own tests cover the refusals and the size arithmetic;
-**no test takes an actual screenshot**, so the Windows GDI path has been
+<Highlight>**no test takes an actual screenshot**</Highlight>, so the Windows GDI path has been
 exercised by hand and not by the suite. See
 [platforms](/docs/the-system/platforms).

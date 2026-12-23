@@ -28,9 +28,9 @@ and there is no call that hands one over.
 
 <Callout type="warn" title="A page cannot reach its own window here">
 So in practice these two are for an application that is already holding
-`rustx::os::window` itself and knows its `Pane`. A page that only has
+`rustx::os::window` itself and knows its `Pane`. <Highlight>A page that only has
 `rustx::window` has no way to flash or to show progress on its own icon
-today. That is a gap in the facade, not in the capability, and it is in
+today.</Highlight> That is a gap in the facade, not in the capability, and it is in
 [what's left](/docs/whats-left).
 
 `badge` takes no window, so that one is callable from anywhere.
@@ -126,5 +126,5 @@ its own About box and knows it.
 The tests cover the arithmetic — a fraction clamped into range, turned
 into the ten-thousandths Windows wants — and the refusals: a window that
 does not exist is not flashed, a panel with no name does not open.
-**Nothing in the suite flashes a real window or opens a real panel.**
+<Highlight action="highlight">**Nothing in the suite flashes a real window or opens a real panel.**</Highlight>
 See [platforms](/docs/the-system/platforms).

@@ -74,12 +74,12 @@ fn Page(id: String) -> Element {
 
 ## What the URL had encoded
 
-A path parameter arrives **as it was written in the path**, percent-escapes
+<Highlight action="highlight">A path parameter arrives **as it was written in the path**</Highlight>, percent-escapes
 and all: `/search/caf%C3%A9` gives `caf%C3%A9`, not `café`. Only the
 **query string** is decoded — see
 [the query string](/docs/the-router/the-query-string).
 
-This is a gap and not a design decision, and it is recorded in
+<Highlight>This is a gap and not a design decision</Highlight>, and it is recorded in
 [what's left](/docs/whats-left). Until it closes, a page that puts text
 into a path segment decodes it itself, or — simpler, and what the router
 already does for you — carries the text in the query string instead:

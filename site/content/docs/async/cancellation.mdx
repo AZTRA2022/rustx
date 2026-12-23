@@ -5,7 +5,7 @@ description: "Leaving the screen stops the work, and there is nothing to cancel 
 
 The token that `task` returns is a **cell of the component**. The component
 leaves — a route changed, a list shortened, a condition that became false — the
-cell is released, and the work stops.
+<Highlight action="highlight">cell is released, and the work stops</Highlight>.
 
 The two forms do not stop in the same way, and that is the only
 thing to know:
@@ -42,7 +42,7 @@ fn Preview(id: String) -> Element {
 
 ## A thread must watch its flag
 
-A thread that never consults `alive` never stops: there is no clean way to kill
+<Highlight>A thread that never consults `alive` never stops</Highlight>: there is no clean way to kill
 a thread, and the framework does not invent one. That is why the loop is written around the flag:
 
 ```rust
@@ -98,8 +98,8 @@ see [reading and writing state](/docs/async/reading-and-writing-state).
 
 The last window closed stops the message loop and the application
 goes away: a thread sees `Err(PostError::WindowClosed)`, and a future is
-abandoned along with the process. What must survive is written when it
-changes, and not at the moment of leaving — see
+abandoned along with the process. <Highlight>What must survive is written when it
+changes, and not at the moment of leaving</Highlight> — see
 [closing](/docs/the-window/closing).
 
 <Mermaid chart={`

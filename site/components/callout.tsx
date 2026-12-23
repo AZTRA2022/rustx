@@ -39,7 +39,11 @@ export function Callout({
     <Alert
       data-variant={variant}
       className={cn(
-        "not-typeset mt-6 w-auto rounded-2xl border-surface bg-surface text-surface-foreground md:-mx-1 **:[a]:font-medium **:[a]:underline **:[a]:decoration-current/30 **:[a]:hover:decoration-current **:[code]:border",
+        // minmax(0, 1fr), not 1fr: a 1fr track is at least as wide as its
+        // widest line, so a code block inside pushed the callout out of the
+        // page instead of scrolling. Only inline code gets the border; a
+        // block's <code> is the whole block.
+        "not-typeset mt-6 w-auto grid-cols-[0_minmax(0,1fr)] rounded-2xl border-surface bg-surface text-surface-foreground has-[>svg]:grid-cols-[calc(var(--spacing)*4)_minmax(0,1fr)] md:-mx-1 **:[a]:font-medium **:[a]:underline **:[a]:decoration-current/30 **:[a]:hover:decoration-current **:[:not(pre)>code]:border",
         className
       )}
       {...props}
@@ -47,7 +51,7 @@ export function Callout({
       <ShineBorder aria-hidden="true" shineColor={shineColors[variant]} />
       {icon}
       {title && <AlertTitle>{title}</AlertTitle>}
-      <AlertDescription className="text-card-foreground/80">
+      <AlertDescription className="min-w-0 text-card-foreground/80 *:[figure]:w-full *:[figure]:min-w-0">
         {children}
       </AlertDescription>
     </Alert>

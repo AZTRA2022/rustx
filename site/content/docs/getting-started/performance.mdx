@@ -34,8 +34,8 @@ time leaves out what the graphics chip does.
 - **Memory.** Most of GPUI's is the graphics driver (Mesa and LLVM, mapped
   from disk); its private memory is four times rustx's. Most of rustx's is
   the program's own code, read from disk as it runs.
-- **Idle.** rustx draws only when something changed: no timer runs while
-  the window is still. GPUI refreshes every 16 ms.
+- **Idle.** <Highlight action="highlight">rustx draws only when something changed: no timer runs while
+  the window is still.</Highlight> GPUI refreshes every 16 ms.
 
 <Mermaid chart={`
 xychart-beta

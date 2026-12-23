@@ -55,10 +55,10 @@ fn Page() -> Element {
   caption="Where the alpha goes, from the page to the screen."
 />
 
-A compositor must be running: on X11 that is Xfwm with compositing on, KWin, Mutter, picom… Without one, the see-through parts are black. With XFCE, turn it on in *Window Manager Tweaks → Compositor*.
+A compositor must be running: on X11 that is Xfwm with compositing on, KWin, Mutter, picom… <Highlight>Without one, the see-through parts are black.</Highlight> With XFCE, turn it on in *Window Manager Tweaks → Compositor*.
 
 <Callout type="info" title="Platforms">
-X11 carries the alpha through a 32-bit visual, Windows through the DWM (winit's transparent window, and GDI keeps the alpha byte when it copies a 32-bit buffer). On macOS and Wayland, `rustx-softbuffer` (softbuffer 0.4.8 with one switch, `present_alpha`, in `vendor/softbuffer`) presents premultiplied ARGB instead of opaque XRGB; it comes with `rustx-native`, no `[patch]` needed. A see-through window is always painted on the processor, even with the `gpu` feature.
+X11 carries the alpha through a 32-bit visual, Windows through the DWM (winit's transparent window, and GDI keeps the alpha byte when it copies a 32-bit buffer). On macOS and Wayland, `rustx-softbuffer` (softbuffer 0.4.8 with one switch, `present_alpha`, in `vendor/softbuffer`) presents premultiplied ARGB instead of opaque XRGB; it comes with `rustx-native`, no `[patch]` needed. <Highlight action="highlight">A see-through window is always painted on the processor</Highlight>, even with the `gpu` feature.
 </Callout>
 
 ## `blur_behind()`

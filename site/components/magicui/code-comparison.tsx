@@ -1,13 +1,10 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import {
-  transformerNotationDiff,
-  transformerNotationFocus,
-} from "@shikijs/transformers"
-import { FileIcon } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
 
 import { cn } from "@/lib/utils"
+import { FileIcon, fileExtension } from "@/components/file-icon"
+import { observeInView } from "@/components/magicui/in-view"
 
 interface CodeComparisonProps {
   /** The code snippet to display in the "before" section. */
@@ -39,15 +36,29 @@ export function CodeComparison({
   const [highlightedAfter, setHighlightedAfter] = useState("")
   const hasLeftFocus = highlightedBefore.includes('class="line focused"')
   const hasRightFocus = highlightedAfter.includes('class="line focused"')
+  const rootRef = useRef<HTMLDivElement>(null)
+  // Shiki is fetched only once the comparison comes near the viewport; until
+  // then (and if it fails) the code is shown plain.
+  const [near, setNear] = useState(false)
 
   useEffect(() => {
+    const root = rootRef.current
+    if (!root) return
+    return observeInView(root, (inView) => inView && setNear(true), "100% 0px")
+  }, [])
+
+  useEffect(() => {
+    if (!near) return
     let isStale = false
 
     async function highlightCode() {
       try {
         const { codeToHtml } = await import("shiki")
-        const { transformerNotationHighlight } =
-          await import("@shikijs/transformers")
+        const {
+          transformerNotationDiff,
+          transformerNotationFocus,
+          transformerNotationHighlight,
+        } = await import("@shikijs/transformers")
 
         const before = await codeToHtml(beforeCode, {
           lang: language,
@@ -82,7 +93,7 @@ export function CodeComparison({
     return () => {
       isStale = true
     }
-  }, [beforeCode, afterCode, language, lightTheme, darkTheme])
+  }, [near, beforeCode, afterCode, language, lightTheme, darkTheme])
 
   const renderCode = (code: string, highlighted: string) => {
     if (highlighted) {
@@ -116,7 +127,7 @@ export function CodeComparison({
   }
 
   return (
-    <div className="mx-auto w-full max-w-5xl">
+    <div ref={rootRef} className="mx-auto w-full max-w-5xl">
       <div className="group border-border relative w-full overflow-hidden rounded-md border">
         <div className="relative grid md:grid-cols-2">
           <div
@@ -128,7 +139,10 @@ export function CodeComparison({
             )}
           >
             <div className="border-primary/20 bg-accent text-foreground flex items-center border-b p-2 text-sm">
-              <FileIcon className="mr-2 h-4 w-4" />
+              <FileIcon
+                name={fileExtension(filename) ? filename : language}
+                className="mr-2 size-4"
+              />
               {filename}
               <span className="ml-auto hidden md:block">before</span>
             </div>
@@ -143,7 +157,10 @@ export function CodeComparison({
             )}
           >
             <div className="border-primary/20 bg-accent text-foreground flex items-center border-b p-2 text-sm">
-              <FileIcon className="mr-2 h-4 w-4" />
+              <FileIcon
+                name={fileExtension(filename) ? filename : language}
+                className="mr-2 size-4"
+              />
               {filename}
               <span className="ml-auto hidden md:block">after</span>
             </div>

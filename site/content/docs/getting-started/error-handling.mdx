@@ -3,8 +3,8 @@ title: "Error handling"
 description: "Expected errors as values, what a panic does in a page, a handler and a task, and what error.rsx catches."
 ---
 
-Two kinds of failure need two tools. An **expected** failure, such as a missing
-file, a refused login or a network error, is a `Result` and gets drawn. An
+Two kinds of failure need two tools. <Highlight action="highlight">An **expected** failure, such as a missing
+file, a refused login or a network error, is a `Result` and gets drawn.</Highlight> An
 **unexpected** one is a panic, and the framework decides how far it spreads. This
 page follows both.
 
@@ -92,7 +92,7 @@ rustx: an event handler panicked; the engine carried on
 ```
 
 Rust's own message, with the file and line, is printed before it. The window
-stays. **`error.rsx` is not involved**: it covers the drawing of the page, not
+stays. <Highlight>**`error.rsx` is not involved**</Highlight>: it covers the drawing of the page, not
 its handlers. If the user needs to hear about a failure, the handler has to
 catch it itself, as in the first example.
 
@@ -120,8 +120,8 @@ rustx: a background task panicked; the application carried on
 ```
 
 The task ends. The component that started it is not told, and it keeps running
-without whatever the task was doing. A capture loop that died looks like a
-camera that froze.
+without whatever the task was doing. <Highlight>A capture loop that died looks like a
+camera that froze.</Highlight>
 
 To make it visible, turn the failure into state instead of letting it unwind:
 

@@ -5,7 +5,7 @@ description: "What we know is imperfect, kept up to date while writing real appl
 
 This page is the one place that says what is missing and what is
 broken. It is written while building real applications on top of the
-framework, and it is kept current rather than kept tidy: an entry
+framework, and <Highlight>it is kept current rather than kept tidy</Highlight>: an entry
 leaves it when the thing works, not when somebody decides it has been
 open too long.
 
@@ -40,7 +40,7 @@ stateDiagram-v2
 - **Completion and auto-import for an installed crate's own functions and components inside a `.rsx`.** `rustx-lsp` already relays `rust-analyzer` for the generated file; what a `.rsx` cannot yet do is list a crate's public items before the full path (`rustx::dialog::open`, `std::fs::read`) is typed out by hand, the way the Rust Analyzer extension does for ordinary `.rs` files. What exists today (`libraries.rs`, `suggest.rs`) covers the JavaScript libraries declared in `package.json`, not Rust crates.
 - **Half-closed: a component name that collides with a library's.** `LineChart` written without its library's name can resolve to the wrong one if two installed libraries both export something by that name — `recharts` and `lucide-react` both do. The silent failure this used to cause is fixed (see below); the collision itself is not yet flagged at build time.
 - **Half-closed: global shortcuts, the tray and window control on Linux and macOS.** The clipboard, notifications, autostart, a single instance, the camera list, and the file dialog are now real on both, and global shortcuts are real on Linux (`XGrabKey` under X11, the GlobalShortcuts portal under Wayland). The tray is real on Linux too (a StatusNotifierItem and its dbusmenu on the session bus), and window control under X11 has been seen working under a real window manager (Xfwm4: maximize, restore, keep above, no frame, close). On macOS, shortcuts (Carbon `RegisterEventHotKey`) and the tray (`NSStatusItem`) are written and type-check against the Apple target, but have never run on a Mac. See [What is not written](#what-is-not-written).
-- **Open, and the largest of them: nothing has been used on a real Mac or Linux desktop.** The engine's test suite, the install, update and uninstall of the packaged application, the seven `system/` screens, the frameless window's controls and the update check run on Windows, Ubuntu (under Xvfb) and macOS runners on every push, and a picture of each screen is uploaded. That proves they start and answer a script. It does not prove they look right on a person's desktop, that a drag works, or that a signed build passes Gatekeeper. Running the application on the system it was written for, and saying what happened, is still the most useful contribution. See [platforms](/docs/the-system/platforms).
+- <Highlight>**Open, and the largest of them: nothing has been used on a real Mac or Linux desktop.**</Highlight> The engine's test suite, the install, update and uninstall of the packaged application, the seven `system/` screens, the frameless window's controls and the update check run on Windows, Ubuntu (under Xvfb) and macOS runners on every push, and a picture of each screen is uploaded. That proves they start and answer a script. It does not prove they look right on a person's desktop, that a drag works, or that a signed build passes Gatekeeper. Running the application on the system it was written for, and saying what happened, is still the most useful contribution. See [platforms](/docs/the-system/platforms).
 
 ## The native engine
 
@@ -53,7 +53,7 @@ yet, each read from `crates/rustx-native` (the list with the reasons is on
   `assets/index.html` and those the framework injects run then. A window made
   only of `.rsx` runs none of them, which means **no compiled Tailwind
   stylesheet**, no `Config::without_scrollbars()` and no `RUSTX_THEME` there.
-  This is the largest gap, because it is silent.
+  <Highlight action="highlight">This is the largest gap, because it is silent.</Highlight>
 - **The framework's default font.** In headless runs on Linux, text that only
   inherited the framework's `html` font was sometimes drawn in the serif
   fallback (in a page that declared its own `@font-face`), and `RUSTX_INTER`

@@ -13,7 +13,7 @@ if capture.pressed() > 0 {
 }
 ```
 
-They work when the window does **not** have focus: that is the whole point.
+<Highlight action="highlight">They work when the window does **not** have focus: that is the whole point.</Highlight>
 A web page cannot hear a keyboard that is not meant for it.
 
 ## What is read
@@ -101,7 +101,7 @@ fn Capture() -> Element {
 }
 ```
 
-The difference that matters: a frame callback cannot be removed, so this
+The difference that matters: <Highlight>a frame callback cannot be removed</Highlight>, so this
 form belongs in a component that lives as long as the window — the root
 `layout.rsx`. A `task` is the form for a screen that comes and goes.
 </Callout>
@@ -137,7 +137,7 @@ match on.
 
 ## A combination already taken
 
-The system gives it out only once. If another application holds
+<Highlight>The system gives it out only once.</Highlight> If another application holds
 `Ctrl+Shift+R`, `listen` refuses, and this is a case to draw rather than ignore:
 
 ```rust

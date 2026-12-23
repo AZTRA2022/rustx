@@ -70,7 +70,7 @@ can be moved into a closure while the component keeps reading it.
 
 <Callout type="warn" title="There is no Deref">
 `kept.len()`, `kept.iter()` and `kept.as_ref()` do not compile:
-`Kept<T>` is not a smart pointer to `T`. A value that is not `Clone`,
+<Highlight>`Kept<T>` is not a smart pointer to `T`.</Highlight> A value that is not `Clone`,
 such as a `Shortcut` or a `tray::Icon`, is reached only through
 `with`:
 
@@ -128,7 +128,7 @@ sync by hand.
 ## `task`
 
 `task(WORK)` starts a thread whose token is a cell of the component:
-leaving the screen stops it, without a single cleanup written by hand.
+<Highlight>leaving the screen stops it, without a single cleanup written by hand.</Highlight>
 
 ```rust
 task(move |alive| {
@@ -149,7 +149,7 @@ task(move |alive| {
   stop; `Err(PostError::Cancelled)`: the component that started this
   thread is leaving.
 
-A thread **never** touches the state directly. It posts a piece of work, and the
+<Highlight action="highlight">A thread **never** touches the state directly.</Highlight> It posts a piece of work, and the
 frame will drain it.
 
 `task(async { … })` also exists, and means the same thing as an `async` block

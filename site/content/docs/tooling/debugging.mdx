@@ -10,7 +10,7 @@ nothing was said.
 ## Start from a terminal
 
 Everything the framework tells you goes to the terminal that started the
-application: `rustx dev`, `rustx run` or `cargo run`. A shortcut hides it. These
+application: `rustx dev`, `rustx run` or `cargo run`. <Highlight>A shortcut hides it.</Highlight> These
 are the lines to know:
 
 | | |
@@ -27,8 +27,8 @@ the line to fix. Set `RUST_BACKTRACE=1` in the environment, as for any Rust
 program, to get the backtrace.
 
 A JavaScript library that throws in its first line often leaves a blank screen
-and a complaint about a container nobody filled. The `page error:` line is the
-real cause. Look for it first.
+and a complaint about a container nobody filled. <Highlight action="highlight">The `page error:` line is the
+real cause.</Highlight> Look for it first.
 
 ## Compiler errors
 
@@ -65,7 +65,7 @@ The engine has no developer tools. What it has instead:
 RUSTX_JS_DEBUG=1 RUSTX_JS_DUMP=/tmp/js RUSTX_JS_LOG=1 cargo run
 ```
 
-Everything runs in **one process, on one thread**: the window, your pages, your
+<Highlight>Everything runs in **one process, on one thread**</Highlight>: the window, your pages, your
 handlers and the JavaScript. A debugger attached to the process you started
 sees all of it; the async workers are threads named `rustx-async`. A
 breakpoint freezes the window, as a long handler does. See

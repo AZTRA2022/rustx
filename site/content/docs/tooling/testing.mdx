@@ -16,12 +16,12 @@ application, runs in CI without a display, and fails on any JavaScript error,
 rejected promise, `console.error` or panic. Scenarios came first, when the
 system web view drew the window (removed in 0.7): their script runs inside the
 page, and the engine runs page scripts only with the `js` feature and once a
-library component is mounted. Prefer a headless run for anything new.
+library component is mounted. <Highlight action="highlight">Prefer a headless run for anything new.</Highlight>
 
 ## Logic: `cargo test`
 
-Put what can be wrong in ordinary Rust modules under `src/`, and keep the
-`.rsx` pages thin. A function that parses, validates or computes is tested like
+Put what can be wrong in ordinary Rust modules under `src/`, and <Highlight>keep the
+`.rsx` pages thin</Highlight>. A function that parses, validates or computes is tested like
 any other:
 
 ```rust
@@ -156,7 +156,7 @@ the dashes of the crate name.
   together. Several windows starting at once make each other slow.
 - **A unique report file** for each run, containing the process id and the time.
   A fixed name was read stale on Windows.
-- **Wait for the report, not for a delay.** Starting a window takes a fraction of a second
+- <Highlight>**Wait for the report, not for a delay.**</Highlight> Starting a window takes a fraction of a second
   on one machine and several on another.
 
 ## In CI

@@ -33,7 +33,7 @@ which is drawn inside the first.
 
 ## What a layout keeps
 
-A layout that **still** wraps the new screen is not rebuilt:
+<Highlight action="highlight">A layout that **still** wraps the new screen is not rebuilt</Highlight>:
 it keeps its cells, its `keep`s, its threads. Navigating from
 `/repos/tokio/tokio` to `/repos/tokio/tokio/issues` does not touch the section's
 frame.
@@ -53,8 +53,8 @@ fn Layout(children: Element) -> Element {
 }
 ```
 
-The screen being left, however, is freed, and the threads it held
-stop.
+The screen being left, however, <Highlight>is freed, and the threads it held
+stop.</Highlight>
 
 <BeamFlow
   direction="TB"

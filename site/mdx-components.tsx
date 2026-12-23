@@ -7,7 +7,7 @@ import { Callout } from "@/components/callout"
 import { CodeBlockCommand } from "@/components/code-block-command"
 import { CodeTabs } from "@/components/code-tabs"
 import { CopyButton } from "@/components/copy-button"
-import { getIconForLanguageExtension } from "@/components/icons"
+import { FileIcon, FileName, fileExtension } from "@/components/file-icon"
 import {
   Accordion,
   AccordionContent,
@@ -17,11 +17,9 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
-import { Mermaid } from "@/components/mermaid"
-import { BeamFlow } from "@/components/beam-flow"
 import { MagicCard } from "@/components/magicui/magic-card"
-import { ClientTweetCard } from "@/components/magicui/client-tweet-card"
 import { TweetCard } from "@/components/magicui/tweet-card"
+import { BeamFlow, ClientTweetCard, Mermaid } from "@/components/mdx-lazy"
 import { CodeComparison, FileTree, Highlight } from "@/components/mdx-magic"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
@@ -123,15 +121,24 @@ export const mdxComponents = {
     children,
     ...props
   }: React.ComponentProps<"figcaption">) => {
-    const iconExtension =
+    // The title's own extension first (`app/page.rsx` is written in a
+    // `rust` block), the block's language otherwise.
+    const title = typeof children === "string" ? children : ""
+    const language =
       "data-language" in props && typeof props["data-language"] === "string"
-        ? getIconForLanguageExtension(props["data-language"])
-        : null
+        ? props["data-language"]
+        : ""
+    const iconExtension =
+      title && fileExtension(title) ? (
+        <FileIcon name={title} />
+      ) : language ? (
+        <FileIcon name={language} />
+      ) : null
 
     return (
       <figcaption
         className={cn(
-          "flex items-center gap-2 text-code-foreground [&_svg]:size-4 [&_svg]:text-code-foreground [&_svg]:opacity-70",
+          "flex items-center gap-2 text-code-foreground [&_svg]:size-4",
           className
         )}
         {...props}
@@ -160,6 +167,14 @@ export const mdxComponents = {
   }) => {
     // Du code dans une phrase.
     if (typeof props.children === "string") {
+      // A file name (`app/page.rsx`, `Cargo.toml`) carries its mark.
+      if (fileExtension(props.children)) {
+        return (
+          <code className={className} {...props}>
+            <FileName>{props.children}</FileName>
+          </code>
+        )
+      }
       return <code className={className} {...props} />
     }
 

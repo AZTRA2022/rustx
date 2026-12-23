@@ -47,7 +47,7 @@ return <img src="logo.png" alt="" width="48" height="48" />;   // assets/logo.pn
 return <img src="/icons/save.svg" alt="Save" />;               // assets/icons/save.svg
 ```
 
-A path that climbs out of `assets/` (`../secret.txt`) is refused with a 403, and
+<Highlight>A path that climbs out of `assets/` (`../secret.txt`) is refused with a 403</Highlight>, and
 a file that is not there is a 404.
 
 <BeamFlow
@@ -124,7 +124,7 @@ which formats are read and how fallback works are on
 The native engine decodes PNG, JPEG, GIF, WebP and SVG, and not AVIF. The framework does not
 touch them, so:
 
-- save an image at the size it is shown, or at twice that for a high-density
+- <Highlight>save an image at the size it is shown</Highlight>, or at twice that for a high-density
   screen. A 4000-pixel photo shown at 200 pixels is decoded in full;
 - prefer WebP for photographs, SVG for icons and drawings;
 - there is no lazy-loading helper. `loading="lazy"` is an attribute of the tag
@@ -175,7 +175,7 @@ its name, and the `.exe` carries an `.ico`, named with
 
 ## When you ship
 
-The executable **does** carry `assets/`. `#[rustx::main]` walks the folder at
+<Highlight action="highlight">The executable **does** carry `assets/`.</Highlight> `#[rustx::main]` walks the folder at
 compile time and puts every file in the binary with `include_bytes!`, so a
 build hands to somebody else has its document, its bundle, its icon and its
 images, whether or not the folder travels with it.

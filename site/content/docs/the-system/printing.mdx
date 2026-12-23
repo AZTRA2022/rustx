@@ -11,8 +11,8 @@ print::silently(&label)?;        // straight to the default printer
 let all = print::printers()?;    // the default first
 ```
 
-These print **files**, through the system. Printing the **window's page** is
-not available: see below.
+These print **files**, through the system. <Highlight action="highlight">Printing the **window's page** is
+not available</Highlight>: see below.
 
 `print` is on the facade as `rustx::print`, and under `rustx::os` too — see
 [the system](/docs/the-system).
@@ -111,6 +111,6 @@ is exposed. `dialog` is the way to let the user choose any of them.
 The tests cover the refusals — a file that is not there, a directory
 instead of a document — and assert that the printer list is consistent
 (at most one default, the default first, no empty names) on whatever
-machine runs them. **Nothing in the suite prints**, so the Windows path
+machine runs them. <Highlight>**Nothing in the suite prints**</Highlight>, so the Windows path
 from the Shell verb to actual paper has been exercised by hand, not by
 the suite. See [platforms](/docs/the-system/platforms).

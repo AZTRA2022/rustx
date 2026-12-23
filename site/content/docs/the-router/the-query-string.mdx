@@ -33,7 +33,7 @@ fn Page() -> Element {
 }
 ```
 
-The value arrives **decoded**: `?q=caf%C3%A9` gives `café`.
+<Highlight action="highlight">The value arrives **decoded**</Highlight>: `?q=caf%C3%A9` gives `café`.
 
 ## `has_query`
 
@@ -72,8 +72,8 @@ The web's equivalent is [`URLSearchParams`](https://developer.mozilla.org/en-US/
 
 ## The state of a screen in the URL
 
-A search term, a tab, a sort order: they belong in the URL, so that going
-back finds them again. With
+A search term, a tab, a sort order: <Highlight>they belong in the URL, so that going
+back finds them again</Highlight>. With
 [`replace`](/docs/the-router/navigating), they do not clutter
 the history:
 

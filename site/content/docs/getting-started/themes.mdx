@@ -4,7 +4,7 @@ description: "The default palette as CSS variables, how light and dark follow th
 ---
 
 A theme in rustx is CSS: variables on an element, and rules that read them.
-There is no theme object in Rust and no provider. This page covers the palette
+<Highlight action="highlight">There is no theme object in Rust and no provider.</Highlight> This page covers the palette
 the framework gives every window, how it follows the system, and how an
 application lets the user choose, at run time, and keeps the choice.
 
@@ -101,8 +101,8 @@ By default, **the system**. The palette changes through the CSS media query
 | `RUSTX_THEME=light` or `RUSTX_THEME=dark` | sets `data-rx-theme` on `<html>` through a page script, so it works only once a page script runs. In a window made only of `.rsx` it does nothing |
 
 `RUSTX_THEME` is for looking at both palettes without changing the system's
-setting. It is not a way to ship a theme: the user does not set environment
-variables.
+setting. It is not a way to ship a theme: <Highlight>the user does not set environment
+variables</Highlight>.
 
 Rust can also ask the system directly, with [`rustx::system::theme()`](/docs/the-system/the-machine):
 
@@ -247,7 +247,7 @@ sequenceDiagram
 `} caption="The choice survives a restart because Rust wrote it, not the page." />
 
 A cookie, or a library that keeps its theme in the page's storage (such as
-`next-themes`), is not the place: the window is not a browser profile, and
+`next-themes`), is not the place: <Highlight>the window is not a browser profile</Highlight>, and
 Rust cannot read what a page script stored.
 
 ### With Tailwind and shadcn/ui

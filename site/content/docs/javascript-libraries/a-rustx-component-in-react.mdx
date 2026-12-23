@@ -41,7 +41,7 @@ carries `null`, a boolean, a number, a string, an array or an object — and not
 
 ## What React receives
 
-Not a snapshot. The component becomes a **root of its own**, redrawn by the same frame as everything else on the page, with its own cells, effects and tasks. Releasing the node releases all of that, like unmounting any root.
+Not a snapshot. <Highlight action="highlight">The component becomes a **root of its own**</Highlight>, redrawn by the same frame as everything else on the page, with its own cells, effects and tasks. Releasing the node releases all of that, like unmounting any root.
 
 <BeamFlow
   columns={[
@@ -104,4 +104,4 @@ It is the same boundary, and the same router:
 rustx_navigate("/settings")
 ```
 
-There is only one history, and it is the rustx router's: a React component that wants to change screen calls this, and the page follows.
+<Highlight>There is only one history, and it is the rustx router's</Highlight>: a React component that wants to change screen calls this, and the page follows.

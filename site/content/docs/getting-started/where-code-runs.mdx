@@ -4,7 +4,7 @@ description: "Which process runs what, and why there is no server, no client and
 ---
 
 Next.js splits an application into server code and client code, and a good
-part of learning it is knowing which side a line is on. rustx has no such split.
+part of learning it is knowing which side a line is on. <Highlight action="highlight">rustx has no such split.</Highlight>
 There is no server, no `use client`, no server rendering and no hydration.
 Everything you write runs on the machine of the person using the window, in
 one place. This page says where.
@@ -112,7 +112,7 @@ A function crosses only as a callback: the library calls it, and your Rust closu
 runs in your process a moment later. Its return value does not come back to the
 library.
 
-Code in your own `.rsx` pages is never compiled to JavaScript. See
+<Highlight>Code in your own `.rsx` pages is never compiled to JavaScript.</Highlight> See
 [JavaScript libraries](/docs/javascript-libraries) and
 [props that cross](/docs/javascript-libraries/props-that-cross).
 
@@ -139,7 +139,7 @@ sequenceDiagram
 
 A native registered with `register_native` runs on the window thread while the
 page waits for it (in the native engine there is no request at all: the
-JavaScript engine calls your closure directly), so a slow one freezes the page. Short answers are what it is
+JavaScript engine calls your closure directly), <Highlight>so a slow one freezes the page</Highlight>. Short answers are what it is
 for. For work that takes time, register it with `register_async_native`: the
 page gets a promise, the future runs on the async runtime, and the window keeps
 drawing and answering clicks until the promise settles, as with a Server Action

@@ -23,7 +23,7 @@ return <Editor content="<p>Write here.</p>" />;
 ```
 
 This is the way out for everything a hook does that a page cannot: TipTap, a map, a code editor, a video player, a library that wants a `ref` or a *render prop*. The page keeps the state
-and the props; the hook stays in TypeScript, where it belongs.
+and the props; <Highlight action="highlight">the hook stays in TypeScript, where it belongs.</Highlight>
 
 ## Handing control back to the page
 
@@ -81,7 +81,7 @@ A prop invented by the library — `onValueChange`, `onOpenChange`
 TypeScript or JavaScript, with or without JSX. There is no configuration to write beyond the `tsconfig.json` that says what `@/`
 means; the rest is read from `package.json`.
 
-A build error is written to the terminal console with the file and the line, as esbuild reports them, and the window does not open on a half-working package.
+A build error is written to the terminal console with the file and the line, as esbuild reports them, and <Highlight>the window does not open on a half-working package</Highlight>.
 
 <BeamFlow
   columns={[

@@ -107,7 +107,7 @@ use rustx::tray;
 let icon = tray::Icon::new(Path::new("assets/icon.ico"), "My software")?;
 ```
 
-The icon is **removed when the token is released**. In a page, it is `keep` that holds it:
+<Highlight>The icon is **removed when the token is released**.</Highlight> In a page, it is `keep` that holds it:
 
 ```rust
 fn Shell(children: Element) -> Element {
@@ -122,7 +122,7 @@ fn Shell(children: Element) -> Element {
 
 Set in the root `layout.rsx`, it lives as long as the application: it is the only component that never leaves.
 
-The file must be a readable `.ico`. `tray::readable(path)` says so before trying, with the absolute path in the sentence — this is the most frequent failure, and it almost always comes from a path relative to a working directory that is not the one you think.
+<Highlight>The file must be a readable `.ico`.</Highlight> `tray::readable(path)` says so before trying, with the absolute path in the sentence — this is the most frequent failure, and it almost always comes from a path relative to a working directory that is not the one you think.
 
 ### On each system
 
@@ -225,5 +225,5 @@ tray::shown()   // useful in tests, and to check that a token was released
 ## Living in the system tray
 
 An application that keeps its icon and closes its window must know that the
-**message loop stops with the last window**: the icon does not keep the application alive. The "minimize to the tray" behavior is therefore `window::minimize()`, and not `window::shut()` — see
+<Highlight action="highlight">**message loop stops with the last window**: the icon does not keep the application alive.</Highlight> The "minimize to the tray" behavior is therefore `window::minimize()`, and not `window::shut()` — see
 [closing](/docs/the-window/closing).

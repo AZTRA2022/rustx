@@ -7,8 +7,8 @@ With `RUSTX_HEADLESS` set, the native engine runs your application **without
 opening a window**. Everything else is the real thing: the same document, the
 same runtime, the same JavaScript and React, the same events, the same CSS
 layout and painting. A short script plays the part of the person in front of
-the screen, and the process exits with `0` when every step passed and `1`
-otherwise. Nothing has to be added to the application.
+the screen, and <Highlight>the process exits with `0` when every step passed and `1`
+otherwise</Highlight>. <Highlight action="highlight">Nothing has to be added to the application.</Highlight>
 
 ```sh
 RUSTX_HEADLESS="expect button 'Clicked 0 times'; click button; expect button 'Clicked 1 times'" cargo run
@@ -108,7 +108,7 @@ monkey 200
 
 ## A headless run does not touch the machine
 
-A run that clicks every button must not change the computer it runs on. With
+<Highlight>A run that clicks every button must not change the computer it runs on.</Highlight> With
 `RUSTX_HEADLESS` set:
 
 | | what happens instead |

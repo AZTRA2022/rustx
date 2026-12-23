@@ -8,8 +8,8 @@ cargo install rustx-cli      # rustx new, dev, build, run
 ```
 
 You need <Brand name="rust">Rust</Brand> 1.88 or later. The window is drawn by
-rustx's own engine, compiled into your program, so nothing is downloaded at
-run time and an application that uses no npm library needs neither
+rustx's own engine, compiled into your program, so <Highlight>nothing is downloaded at
+run time</Highlight> and an application that uses no npm library needs neither
 <Brand name="node" /> nor <Brand name="npm" />.
 
 For JavaScript libraries, you need <Brand name="node" /> and
@@ -130,4 +130,4 @@ application to another, so none of them has to be written.
   caption="Everything a build.rs would do elsewhere happens inside the attribute."
 />
 
-There is **no `build.rs`**, and nothing to configure.
+<Highlight action="highlight">There is **no `build.rs`**</Highlight>, and nothing to configure.

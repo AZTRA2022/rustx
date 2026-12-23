@@ -13,6 +13,9 @@ import promise5 from "@/assets/promise-5.webp";
 import promise6 from "@/assets/promise-6.webp";
 import promise7 from "@/assets/promise-7.webp";
 import promise8 from "@/assets/promise-8.webp";
+import agendaShot from "@/assets/agenda.webp";
+import glassNotesShot from "@/assets/glass-notes.webp";
+import remoteFilesShot from "@/assets/remote-files.webp";
 import type { StaticImageData } from "next/image";
 import { SquareArrowOutUpRight } from "lucide-react";
 
@@ -37,7 +40,8 @@ export const metadata: Metadata = {
 type Vitrine = {
   name: string;
   description: string;
-  inpired_by: { name: string; url: string };
+  /** Absent when nothing inspired the app: the line is not rendered. */
+  inpired_by?: { name: string; url: string };
   what: string;
   related: string[];
   image: StaticImageData;
@@ -108,6 +112,27 @@ const APPLICATIONS: Vitrine[] = [
     related: ["ThreeJS", "Shadcn", "Ffmpeg", "OpenRouter"],
     image: promise8,
   },
+  {
+    name: "Glass Notes",
+    description: "A note in a frosted-glass window.",
+    what: "A frameless, see-through rustx window (transparent, blur_behind where the compositor can, as on KWin): the panel, its rounded corners and its tint are drawn by the page, with a formatting bar and an editable body. Only the rustx crate, on Blitz + Vello, or on rustx's own view engine with the `view` feature.",
+    related: ["Frameless", "Transparency", "Blur behind", "Blitz + Vello"],
+    image: glassNotesShot,
+  },
+  {
+    name: "Fichiers",
+    description: "A file explorer between the PCs of the local network.",
+    what: "Remote Share: browse another machine, download from it, send files to one or several machines. Each copy serves its files over HTTP behind a six-digit pairing code and finds the others with UDP announcements on every active IPv4 interface. Rust: socket2, serde, serde_json, libc. Page: shadcn/ui (Radix), Recharts for the storage and activity charts, Lucide icons, Tailwind 4.",
+    related: ["LAN", "HTTP", "UDP discovery", "Recharts", "Shadcn"],
+    image: remoteFilesShot,
+  },
+  {
+    name: "Agenda",
+    description: "A professional calendar, stored on this machine.",
+    what: "Month, week and day views, a mini calendar, an agenda list and event cards; every event is a real record in the application's data folder (events.tsv), created, edited, moved and deleted from the window. shadcn/ui (Radix), Magic UI and Lucide on Tailwind 4, assembled in Rust with rustx's js and parallel-paint features.",
+    related: ["Calendar", "Local data", "Shadcn", "Magic UI"],
+    image: agendaShot,
+  },
 ];
 
 /** MagicCard colours from the theme tokens, so light and dark both hold. */
@@ -162,20 +187,22 @@ export default function ShowcasePage() {
                             {application.description}{" "}
                           </p>
                         </div>
-                        <p className="flex flex-row flex-wrap items-center gap-1 text-sm text-muted-foreground">
-                          {" "}
-                          Inpired by
-                          <a
-                            href={application.inpired_by.url}
-                            className="flex flex-row items-center gap-1 underline-offset-4 hover:text-foreground hover:underline"
-                          >
-                            {application.inpired_by.name}
-                            <SquareArrowOutUpRight
-                              size={12}
-                              aria-hidden="true"
-                            />
-                          </a>
-                        </p>
+                        {application.inpired_by ? (
+                          <p className="flex flex-row flex-wrap items-center gap-1 text-sm text-muted-foreground">
+                            {" "}
+                            Inpired by
+                            <a
+                              href={application.inpired_by.url}
+                              className="flex flex-row items-center gap-1 underline-offset-4 hover:text-foreground hover:underline"
+                            >
+                              {application.inpired_by.name}
+                              <SquareArrowOutUpRight
+                                size={12}
+                                aria-hidden="true"
+                              />
+                            </a>
+                          </p>
+                        ) : null}
                       </header>
                       {index === 0 ? (
                         <FeaturedShot

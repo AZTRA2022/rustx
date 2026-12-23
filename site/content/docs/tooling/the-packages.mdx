@@ -15,7 +15,7 @@ description: "The crates of the workspace, the one an application names, and the
 | [`rustx-cli`](https://crates.io/crates/rustx-cli) | `rustx new`, `dev`, `build`, `run`, `package` |
 | [`rustx-lsp`](https://crates.io/crates/rustx-lsp) | what an editor asks about a `.rsx` file |
 
-An application names only one: `rustx-app`. The others come with it, and which
+<Highlight action="highlight">An application names only one: `rustx-app`.</Highlight> The others come with it, and which
 engine is compiled in is a feature of `rustx-app`: see
 [Cargo features](/docs/tooling/features) and
 [engines](/docs/getting-started/engines).
@@ -26,5 +26,5 @@ check crates.io before you depend on a released `rustx-app` with its default
 features.
 
 An application that goes beyond the facade can call `rustx_engine` (the
-facade's name for `rustx-runtime`) directly: nothing is hidden, and every line
+facade's name for `rustx-runtime`) directly: <Highlight>nothing is hidden</Highlight>, and every line
 that the attribute adds is code that could have been written by hand.

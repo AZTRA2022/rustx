@@ -3,9 +3,9 @@ title: "Async"
 description: "An `async` block written like a statement of a component: work that runs next to the rendering."
 ---
 
-A component is **never** `async`. It is asked for the screen as it
+<Highlight action="highlight">A component is **never** `async`.</Highlight> It is asked for the screen as it
 is now: if it could stop to wait, the frame
-would wait with it, and a window that waits is a frozen window.
+would wait with it, and <Highlight>a window that waits is a frozen window</Highlight>.
 `async fn Page()` is therefore refused outright, and the refusal names
 what to write instead.
 
@@ -81,8 +81,8 @@ before: an application that writes no `async` pays for no extra thread.
 ## `.await` works on everything
 
 Nothing here is a future of the framework. `reqwest`, `sqlx`, a `Future`
-from `std`, a timer, a library written this morning: if it awaits
-elsewhere, it awaits here.
+from `std`, a timer, a library written this morning: <Highlight action="highlight">if it awaits
+elsewhere, it awaits here.</Highlight>
 
 Here a child process from `tokio::process` and a plain `std` future, in the
 same block, with nothing in `Cargo.toml`:

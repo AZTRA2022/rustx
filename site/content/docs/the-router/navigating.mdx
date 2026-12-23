@@ -26,8 +26,8 @@ let (visited, at) = rustx::router::history();
 
 ## The history is a list and a finger on it
 
-Going back moves the finger and **keeps** what is ahead; going somewhere else
-erases that future. This is the rule of a browser, and `history()` makes it
+<Highlight>Going back moves the finger and **keeps** what is ahead; going somewhere else
+erases that future.</Highlight> This is the rule of a browser, and `history()` makes it
 readable: the list of paths, and the index where we are.
 
 ```rust
@@ -103,7 +103,7 @@ fn Search() -> Element {
 
 ## A link
 
-There is no `<Link>` component: a button or an `<a>` tag that
+<Highlight action="highlight">There is no `<Link>` component</Highlight>: a button or an `<a>` tag that
 calls `navigate` is a link, and it is the same code everywhere.
 
 ```rust

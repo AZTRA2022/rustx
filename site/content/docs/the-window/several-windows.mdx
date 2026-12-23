@@ -45,7 +45,7 @@ let window = rustx::window::open(rustx::window::What::new("tool"))?;
 window.close();
 ```
 
-The `Drop` of the token does **not** close it, and this is intended: a page opens a
+<Highlight>The `Drop` of the token does **not** close it</Highlight>, and this is intended: a page opens a
 window from an event handler, and the token dies at the end of the
 handler. A window that died with it would never be seen.
 
@@ -62,7 +62,7 @@ rustx::window::page_asked_for()   // Some("/settings"), or None for the first
 
 ## Each window has its own state
 
-Two windows are **two render processes**, so two states: the `let mut` at the top
+<Highlight action="highlight">Two windows are **two render processes**, so two states</Highlight>: the `let mut` at the top
 of a `.rsx` file is not shared between them. What they share, they share through a
 message — a file, a database, a channel — and not through a variable.
 

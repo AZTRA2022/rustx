@@ -21,7 +21,7 @@ async fn main() -> Result<(), rustx::Error> {
 ```
 
 `main` itself cannot be `async` — it is Rust that says so, not the framework — so the attribute removes its `async` and runs the body
-on the runtime. There is nothing else to know: no `#[tokio::main]` to write alongside, and no hand-written `block_on`.
+on the runtime. There is nothing else to know: <Highlight action="highlight">no `#[tokio::main]` to write alongside, and no hand-written `block_on`</Highlight>.
 
 ## What belongs there
 
@@ -63,7 +63,7 @@ exits with status 0: no window ever appears.
 
 ## What does not belong there
 
-Opening a window. `window::open` can only be called from a page: the request
+Opening a window. <Highlight>`window::open` can only be called from a page</Highlight>: the request
 travels through the bridge, and `main` runs in the process that does not yet have a page.
 What an application wants to do at startup is done from the opening page, or from
 `on_context_created`.

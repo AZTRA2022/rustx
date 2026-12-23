@@ -5,7 +5,7 @@ description: "A rich text editor drawn by rustx itself, with no JavaScript: its 
 
 `<rx-editor>` is a rich text editor written in Rust: the document and its
 commands are `rustx-ui`, the drawing is the [view engine](/docs/getting-started/engines).
-There is no JavaScript and no npm package behind it. The native engine does
+<Highlight>There is no JavaScript and no npm package behind it.</Highlight> The native engine does
 not know the tag: for a window drawn by Blitz, use a library editor such as
 TipTap (see [JavaScript libraries](/docs/javascript-libraries)).
 
@@ -88,4 +88,4 @@ in under 2 ms a notch (release build, see
 
 - Images, tables, task lists and mentions.
 - Pasting rich text: a paste is plain text.
-- The native engine: `<rx-editor>` is drawn only by `view`.
+- The native engine: <Highlight action="highlight">`<rx-editor>` is drawn only by `view`.</Highlight>

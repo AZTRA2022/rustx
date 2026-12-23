@@ -3,7 +3,7 @@ title: "Environment"
 description: "The environment variables rustx reads, constants fixed at build time, and why a secret does not belong in either."
 ---
 
-There is no `.env` file support. rustx does not read one, in `rustx dev` or in
+<Highlight action="highlight">There is no `.env` file support.</Highlight> rustx does not read one, in `rustx dev` or in
 a shipped application. Next.js loads `.env.local` for you. Here, the
 environment is the process's own.
 
@@ -72,8 +72,8 @@ let level = std::env::var("MY_APP_LEVEL").unwrap_or_else(|_| "info".to_string())
 ```
 
 A desktop application is started from a shortcut, not from a shell with your
-variables in it, so a variable that works in your terminal is usually absent
-for the user. Treat every variable as optional and give it a default.
+variables in it, so <Highlight>a variable that works in your terminal is usually absent
+for the user.</Highlight> Treat every variable as optional and give it a default.
 
 ## Fixed at build time
 
@@ -97,7 +97,7 @@ This is the way to keep the version in one place. See
 ## Secrets
 
 A value read by `env!` or written in a `const` is **in the executable**, and
-anyone with the file can read it. A distributed application therefore cannot
+<Highlight>anyone with the file can read it</Highlight>. A distributed application therefore cannot
 keep a secret key in either place. The same goes for the JavaScript bundle and
 for any file in `assets/`.
 

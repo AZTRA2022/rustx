@@ -4,7 +4,7 @@ description: "`shadcn add` works, `shadcn init` does not — and the two files i
 ---
 
 <Brand name="shadcn" />'s `npx shadcn add` works. `npx shadcn init`
-**does not**: it looks for a framework it knows — Next,
+<Highlight action="highlight">**does not**: it looks for a framework it knows</Highlight> — Next,
 <Brand name="vite" />, Remix — and stops, saying it finds none. What it would have written is written by hand, once, and there are two files.
 
 ## `components.json`
@@ -78,7 +78,7 @@ Pairs that shadcn does not always install itself are requested like the rest: `n
 
 ## The theme
 
-This is where a style sheet copied by hand goes wrong, and it shows first: a white window whose `className`s are all words in attributes. `@theme inline` is the missing bridge, and it is explained in [Tailwind](/docs/javascript-libraries/tailwind).
+This is where a style sheet copied by hand goes wrong, and it shows first: a white window whose `className`s are all words in attributes. <Highlight>`@theme inline` is the missing bridge</Highlight>, and it is explained in [Tailwind](/docs/javascript-libraries/tailwind).
 
 ```css title="assets/tailwind.css (the part that is forgotten)"
 :root { --background: oklch(1 0 0); --foreground: oklch(0.141 0.005 285.823); }

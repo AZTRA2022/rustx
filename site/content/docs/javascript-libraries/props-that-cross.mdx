@@ -3,9 +3,9 @@ title: "Props that cross"
 description: "`#[derive(ToValue)]`, `record(…)`, children, callbacks, and what `Value` can carry."
 ---
 
-What is passed to a JavaScript component is JSON: `null`, booleans, numbers,
+<Highlight action="highlight">What is passed to a JavaScript component is JSON</Highlight>: `null`, booleans, numbers,
 strings, lists and objects of these. A function becomes a callback that sends a
-message back, and its return value does not cross.
+message back, and <Highlight>its return value does not cross</Highlight>.
 
 ```rust
 #[derive(ToValue)]
@@ -36,7 +36,7 @@ record([("at", 1.0.to_value()), ("value", 4.0.to_value())])
 | `Value::List` | an array |
 | `Value::Record` | an object, in the order it was written |
 
-And nothing else. A function, a `Date`, a DOM node, a `Map` do not cross: whatever needs those things keeps them on the TypeScript side, in
+And nothing else. <Highlight>A function, a `Date`, a DOM node, a `Map` do not cross</Highlight>: whatever needs those things keeps them on the TypeScript side, in
 [a component of your own](/docs/javascript-libraries/your-own-components).
 
 ```rust

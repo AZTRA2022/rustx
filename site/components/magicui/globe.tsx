@@ -5,6 +5,7 @@ import createGlobe, { type COBEOptions } from "cobe"
 import { useMotionValue, useSpring } from "motion/react"
 
 import { cn } from "@/lib/utils"
+import { observeInView } from "@/components/magicui/in-view"
 
 const MOVEMENT_DAMPING = 1400
 
@@ -90,24 +91,32 @@ export function Globe({
     window.addEventListener("resize", onResize)
     onResize()
 
+    // At most 2 device pixels per CSS pixel, and no more than the screen has.
+    const dpr = Math.min(window.devicePixelRatio || 1, config.devicePixelRatio || 2, 2)
+
     const globe = createGlobe(canvas, {
       ...config,
-      width: widthRef.current * 2,
-      height: widthRef.current * 2,
+      devicePixelRatio: dpr,
+      width: widthRef.current * dpr,
+      height: widthRef.current * dpr,
       onRender: (state) => {
         if (!pointerInteracting.current) phiRef.current += 0.005
         state.phi = phiRef.current + rs.get()
         config.onRender(state)
-        state.width = widthRef.current * 2
-        state.height = widthRef.current * 2
+        state.width = widthRef.current * dpr
+        state.height = widthRef.current * dpr
       },
     })
+
+    // The render loop stops while the globe is off screen.
+    const stopObserving = observeInView(canvas, (inView) => globe.toggle(inView))
 
     const revealTimer = setTimeout(() => {
       canvas.style.opacity = "1"
     }, 0)
     return () => {
       clearTimeout(revealTimer)
+      stopObserving()
       globe.destroy()
       window.removeEventListener("resize", onResize)
     }

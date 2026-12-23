@@ -13,7 +13,7 @@ the API may still move. `1.0.0` will say that it will not. What remains to be
 written (macOS, Linux, media, parts of async) will still touch signatures before
 then.
 
-Cargo treats a change of the **minor** number before 1.0 as a breaking change.
+<Highlight action="highlight">Cargo treats a change of the **minor** number before 1.0 as a breaking change.</Highlight>
 A dependency written `0.3` accepts `0.3.x` and does not select `0.4.0`.
 
 ## Moving a project
@@ -70,7 +70,7 @@ that declares libraries) adds `js`:
 rustx = { package = "rustx-app", version = "0.7", features = ["js"] }
 ```
 
-Forgetting it is a compile error that names the feature, not an empty page.
+<Highlight>Forgetting it is a compile error that names the feature, not an empty page.</Highlight>
 A project that used WebGL or Web Audio writes `features = ["native"]`, which
 brings all three back.
 
@@ -218,5 +218,5 @@ that moved. When they do not, an issue is welcome. See
 
 ## Deprecation and support
 
-No deprecation policy and no support window are written down. Pin the version
-you ship with, and move when you choose to.
+No deprecation policy and no support window are written down. <Highlight>Pin the version
+you ship with, and move when you choose to.</Highlight>

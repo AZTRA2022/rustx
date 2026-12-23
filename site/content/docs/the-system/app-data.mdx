@@ -37,7 +37,7 @@ one bug this would otherwise ship with.
 | `cache` | `%LOCALAPPDATA%\<name>\cache` | `~/Library/Caches/<name>` | `$XDG_CACHE_HOME/<name>`, or `~/.cache/<name>` |
 | `logs` | `%LOCALAPPDATA%\<name>\logs` | `~/Library/Logs/<name>` | `$XDG_STATE_HOME/<name>/logs`, or `~/.local/state/<name>/logs` |
 
-`write` is atomic: it writes a temporary file beside the real one and
+<Highlight action="highlight">`write` is atomic</Highlight>: it writes a temporary file beside the real one and
 renames it over, so a crash halfway through loses the new contents and
 not the old ones. That is the difference between this and
 `std::fs::write`, and the reason to prefer it for a settings file.
@@ -65,7 +65,7 @@ large scripts, in `$XDG_CACHE_HOME/rustx/js` (or `~/.cache/rustx/js`), which
 can be deleted at any time.
 
 Changing `Config::new("…")` changes the name of the folder under `assets\`
-and of the `rustx::data` folder: choose the title before the first release.
+and of the `rustx::data` folder: <Highlight>choose the title before the first release.</Highlight>
 
 ## A settings file
 
@@ -198,7 +198,7 @@ do the work in a `task`, so that the window does not wait for the disk. See
 The file outlives the version of the application that wrote it. Two habits
 keep an upgrade from losing it:
 
-- give every field a default with `#[serde(default)]`, so a file written by an
+- <Highlight>give every field a default with `#[serde(default)]`</Highlight>, so a file written by an
   older version still loads;
 - on a failure to parse, keep the old file under another name before writing
   the defaults over it.

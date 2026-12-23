@@ -41,8 +41,8 @@ address to put in `src`. Do not point `src` at a path you did not check.
 
 A camera gives a frame 30 or 60 times a second. Turning each frame into an
 image file (a `data:` URL) costs a decode, a restyle and a relayout every
-time, and caps the preview near 10 pictures a second. `rustx::frame` gives
-the window the camera's own pixels instead:
+time, and caps the preview near 10 pictures a second. <Highlight action="highlight">`rustx::frame` gives
+the window the camera's own pixels instead</Highlight>:
 
 ```rust title="src/live.rs"
 use rustx::os::camera::{self, Request};
@@ -106,7 +106,7 @@ fn Player(path: std::path::PathBuf) -> Element {
 - **Attributes**: `autoplay`, `loop`, `muted`, `preload`. CSS sizes the
   picture and `object-fit` places it.
 - **Events in the `.rsx`**: `onEnded`, `onTimeUpdate`, `onError`.
-- **There is no built-in control bar.** `controls` is accepted and draws
+- <Highlight>**There is no built-in control bar.**</Highlight> `controls` is accepted and draws
   nothing: draw your own buttons.
 - **Play, pause, seek, volume and rate** are calls on the element
   (`video.play()`, `video.currentTime = 12`), so they are made by a page

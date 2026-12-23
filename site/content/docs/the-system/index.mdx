@@ -72,7 +72,7 @@ thing. Call them and read the refusal; there is nothing to ask first.
 
 ### What is registered is a token
 
-A tray icon, a global shortcut, an instance lock: the token that is released removes the thing. A dead icon next to the clock or a `Ctrl+Shift+R` that no application handles are defects that
+A tray icon, a global shortcut, an instance lock: <Highlight>the token that is released removes the thing.</Highlight> A dead icon next to the clock or a `Ctrl+Shift+R` that no application handles are defects that
 the user can only fix by restarting, and that is why these objects have a lifetime rather than a `register` and an `unregister`.
 
 ```rust
@@ -103,15 +103,15 @@ names the thing it is about:
 | `Platform(said)` | "the system refused: …" — the platform's own words, passed through |
 | `File(said)` | the sentence about the file, as the module wrote it |
 
-Nothing panics, and nothing pretends to have succeeded.
+Nothing panics, and <Highlight action="highlight">nothing pretends to have succeeded.</Highlight>
 
 <Callout type="warn" title="Two things these messages do not do yet">
 `Unsupported` names the platform, but **not** the file that would have
 to be written to support the capability there, which earlier versions of
 this page claimed. And several of the strings inside `Platform(…)` — the
 shortcut parser's, the tray's and the dialogs' on the platforms that
-refuse — are still written in French; they are being translated. Read
-the variant, not the prose, when you are matching on a failure.
+refuse — are still written in French; they are being translated. <Highlight>Read
+the variant, not the prose</Highlight>, when you are matching on a failure.
 </Callout>
 
 ## The pages

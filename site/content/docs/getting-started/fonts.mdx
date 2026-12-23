@@ -24,8 +24,8 @@ code, pre, kbd {
 ```
 
 To be sure the font is there on every machine, ship it in `assets/` and declare
-it with `@font-face` (below). That is the only way to get the same letters on
-every system.
+it with `@font-face` (below). <Highlight action="highlight">That is the only way to get the same letters on
+every system.</Highlight>
 
 ## What the framework sets when you say nothing
 
@@ -99,7 +99,7 @@ The fonts it can use are, in this order of preference:
 1. the faces the page declares with `@font-face`;
 2. **every font installed on the machine**, read through the system's font
    list (fontconfig on Linux), with fallback for any script that has an
-   installed font. A machine with no CJK font draws no CJK text;
+   installed font. <Highlight>A machine with no CJK font draws no CJK text</Highlight>;
 3. nothing else: there is no bundled fallback font.
 
 Two environment variables change this:
@@ -122,8 +122,8 @@ not depend on until they are fixed:
   the list, is drawn in the default **serif** face.
 
 The rule at the top of this page avoids all three: name the family on `html`
-or `body` yourself, ship the font with `@font-face` if it matters, and end
-every list with a generic family.
+or `body` yourself, ship the font with `@font-face` if it matters, and <Highlight>end
+every list with a generic family</Highlight>.
 </Callout>
 
 ## Shipping a font with `@font-face`

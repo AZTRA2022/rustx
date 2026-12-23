@@ -39,7 +39,7 @@ authors = ["Ada <ada@example.com>"]     # the first one is the publisher
 Config::new("My App")                   // the name users see, the Start-menu entry, the data folder
 ```
 
-Choose the title now: the user's data folder is named from it, so changing it later
+<Highlight action="highlight">Choose the title now: the user's data folder is named from it</Highlight>, so changing it later
 moves their data.
 
 ### 3. Give it a logo
@@ -144,8 +144,8 @@ for `--release` says so instead of doing nothing.
 The engine is **inside** the binary: Blitz, Stylo and Vello are linked in,
 and nothing else is needed on the user's machine beyond a font and a
 display. Nothing is downloaded at run time. What it reads from beside itself is the
-application's own `assets/`, which is why the folder, and not the `.exe`
-alone, is what ships.
+application's own `assets/`, which is why <Highlight>the folder, and not the `.exe`
+alone, is what ships.</Highlight>
 
 `rustx package` copies what the program reads and leaves what cargo
 left for cargo: no `.pdb`, no `.d`, no build scripts, no other binary
@@ -280,7 +280,7 @@ copy. The same binary removes itself with `--uninstall`.
 | macOS | `~/Applications/<name>.app` | the bundle |
 | Linux | `~/.local/share/<name>/` | a `.desktop` entry and a link in `~/.local/bin` |
 
-No administrator anywhere. A newer binary run over an older install shows the
+<Highlight>No administrator anywhere.</Highlight> A newer binary run over an older install shows the
 update wizard. `--install --silent` and `--uninstall --silent` skip every
 screen, for scripts and CI. It never happens in a debug build, under
 `cargo run` or `rustx dev`; `Config::portable()` opts an application out.

@@ -5,7 +5,7 @@ description: "Install, update, uninstall, licence, permissions, about and settin
 
 Every application gets seven screens that talk about the application rather
 than inside it. They are RSX pages like yours, drawn with the framework's
-theme, and each can be replaced by a file in your project.
+theme, and <Highlight action="highlight">each can be replaced by a file in your project.</Highlight>
 
 | screen | shown | file to replace it |
 |---|---|---|
@@ -238,7 +238,7 @@ Where it goes, and what is registered:
 | macOS | `~/Applications/My App.app` | the bundle |
 | Linux | `$XDG_DATA_HOME/my-app/` (`~/.local/share/my-app/`) | a `.desktop` entry and a link in `~/.local/bin` |
 
-No administrator rights anywhere. The user's own data
+<Highlight>No administrator rights anywhere.</Highlight> The user's own data
 ([`rustx::data`](/docs/the-system/app-data)) is not touched by an uninstall.
 
 An application that should never install itself (a tool run from a USB key, a

@@ -20,8 +20,8 @@ Config::new("My app")
 ## The screen itself
 
 `not_found` takes a `fn() -> Element`. It lives next to the window, so
-in `src/main.rs` and not in `app/`: it is not a `.rsx` file, and tags are a
-privilege of the `app/` folder.
+in `src/main.rs` and not in `app/`: it is not a `.rsx` file, and <Highlight>tags are a
+privilege of the `app/` folder</Highlight>.
 
 ```rust
 use rustx::{AttributeValue, Element, Handler};
@@ -76,7 +76,7 @@ this specific case.
 The opening screen. `/` by default, and `start("/settings")` for an
 application whose first thing to do is a setting.
 
-A second window, however, opens on the route it is given —
+<Highlight action="highlight">A second window, however, opens on the route it is given</Highlight> —
 `What::new("tool").at("/tool")` — and not on `start`. See
 [several windows](/docs/the-window/several-windows).
 

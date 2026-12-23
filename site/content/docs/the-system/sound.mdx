@@ -73,7 +73,7 @@ list that changes when somebody plugs in a headset does not need asking
 for sixty times a second.
 
 <Callout type="warn" title="This does not choose the device">
-There is no `set_default_endpoint`. Listing them and knowing which one
+<Highlight>There is no `set_default_endpoint`.</Highlight> Listing them and knowing which one
 is default is all this module does; which device a stream actually comes
 out of is chosen by the system. To listen to a given microphone, open
 it by the id `rustx::os::microphone::microphones()` gives: see
@@ -84,7 +84,7 @@ it by the id `rustx::os::microphone::microphones()` gives: see
 
 `volume` and `set_volume` read and write the volume of the **default
 output device** — the same slider as the speaker icon in the taskbar.
-Turning it down turns down the whole machine, and that is intended: it
+<Highlight action="highlight">Turning it down turns down the whole machine</Highlight>, and that is intended: it
 is what a video-conferencing application or a full-screen player
 commands.
 

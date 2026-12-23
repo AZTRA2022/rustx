@@ -23,7 +23,7 @@ fn main() -> Result<(), rustx::Error> {
 }
 ```
 
-The `_only` token **must** be kept: released, it frees the name, and the
+<Highlight action="highlight">The `_only` token **must** be kept</Highlight>: released, it frees the name, and the
 next launch will open as a second one. This is why it is named and not ignored with a `let _ =`.
 
 ## What the second instance handed over
@@ -105,7 +105,7 @@ fn Page() -> Element {
 ```
 
 One place reads `handed_over()`, because the read takes what it found.
-Two components that both read it would each see half the handovers.
+<Highlight>Two components that both read it would each see half the handovers.</Highlight>
 
 ## The name
 

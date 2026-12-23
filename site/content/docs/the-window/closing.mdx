@@ -23,7 +23,7 @@ tool.close();
 
 ## What stops the application
 
-The **last** window closed stops the message loop, and the application
+<Highlight action="highlight">The **last** window closed stops the message loop</Highlight>, and the application
 goes away. Closing a window when another one remains stops nothing: this is the only
 place that knows it, and that is why the framework counts the open windows.
 
@@ -52,8 +52,8 @@ task(move |alive| {
 
 ## Save before leaving
 
-There is no "before closing" hook: what must survive is written when it changes,
-not at the moment of leaving. An `async` block that saves periodically is the form that holds,
+There is no "before closing" hook: <Highlight>what must survive is written when it changes,
+not at the moment of leaving.</Highlight> An `async` block that saves periodically is the form that holds,
 because it also survives a power cut.
 
 ```rust

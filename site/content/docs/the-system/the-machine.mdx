@@ -3,8 +3,8 @@ title: "The machine's state"
 description: "Theme, battery, idle time, a locked session, locale, time zone, screen scale — and whether the network is reachable."
 ---
 
-Reads, all of them. Nothing on this page changes the state of the
-machine. A page that wants to follow the dark theme, go quiet on
+Reads, all of them. <Highlight action="highlight">Nothing on this page changes the state of the
+machine.</Highlight> A page that wants to follow the dark theme, go quiet on
 battery, or pause what nobody is watching has to ask the system: the
 browser tells only part of it, and never the lock screen or the idle
 time.
@@ -173,8 +173,8 @@ that, and it is the failure that otherwise looks like a broken server.
 
 `Link::Unknown` is the system not saying, and is distinct from
 `Link::Other`, which is a known-but-different kind of link such as a
-VPN or a bridge. `metered()` is `false` for `Unknown`: billing somebody
-by default is worse than downloading too much.
+VPN or a bridge. `metered()` is `false` for `Unknown`: <Highlight>billing somebody
+by default is worse than downloading too much.</Highlight>
 
 ```rust
 let link = net::network()?;
@@ -183,7 +183,7 @@ if link.link.metered() {
 }
 ```
 
-**No request is made.** This is a read, and a fast one. Nothing here
+<Highlight>**No request is made.**</Highlight> This is a read, and a fast one. Nothing here
 promises that a particular server answers — only a call to that server
 says that.
 

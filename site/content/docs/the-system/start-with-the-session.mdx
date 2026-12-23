@@ -13,7 +13,7 @@ autostart::set(false, "my-software")?;
 
 On Windows, this is a value in
 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`: the user's hive, so
-**without elevation**. An application that asks for administrator rights to tick a box is an application that gets uninstalled.
+<Highlight action="highlight">**without elevation**</Highlight>. An application that asks for administrator rights to tick a box is an application that gets uninstalled.
 
 ## The registered path is that of the current executable
 
@@ -50,7 +50,7 @@ fn Settings() -> Element {
 }
 ```
 
-`is_on` is the **truth of the system** and not a preference that the
+`is_on` <Highlight>is the **truth of the system**</Highlight> and not a preference that the
 application keeps on its own side: the user can remove the entry through the task manager, and the box must reflect it. This is why the value is read at the start of the page, and not from a settings file.
 
 ## Starting minimized

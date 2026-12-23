@@ -7,8 +7,8 @@ description: "Show the webcam in a page, measure the microphone, and take a phot
 **reads** it: the camera's pictures in an `<img>`, the microphone's level
 and samples, from Rust, in the native engine (no webview, no
 `getUserMedia`). The pictures reach the window as pixels
-(`rustx::frame`): no image file is made for them, and a 1280×720 camera
-is shown at its full 30 frames a second.
+(`rustx::frame`): no image file is made for them, and <Highlight action="highlight">a 1280×720 camera
+is shown at its full 30 frames a second</Highlight>.
 
 <figure className="my-6">
   <img src="/images/docs/camera-demo.png" alt="The camera-demo example: 1280 by 720 colour bars in a 640 by 360 preview, a level meter under it, a blue Take a photo button and the rates, camera and shown" />
@@ -300,7 +300,7 @@ is (i16, i32, f32…) arrives as `f32` in `-1.0..=1.0`, mixed to mono.
 <Callout type="warn" title="macOS ends an application that does not say why">
 An application that touches the camera or the microphone without
 `NSCameraUsageDescription` / `NSMicrophoneUsageDescription` in its
-`Info.plist` is killed by the system on first use. `rustx package`
+`Info.plist` <Highlight>is killed by the system on first use</Highlight>. `rustx package`
 writes both when the Config names them:
 `Config::new("…").permissions(&["camera", "microphone"])`. The same
 list feeds the built-in [permissions screen](/docs/tooling/system-screens), and [packaging](/docs/tooling/packaging) covers the bundle, which
@@ -400,8 +400,8 @@ adb forward tcp:8080 tcp:8080     # then http://127.0.0.1:8080/video
 ```
 
 <Callout type="warn" title="IP Webcam is open to the whole network">
-Unless a login and password are set in the app, anybody on the same
-Wi-Fi can open `http://PHONE_IP:8080/video` and watch. Set them (and
+Unless a login and password are set in the app, <Highlight>anybody on the same
+Wi-Fi can open `http://PHONE_IP:8080/video` and watch</Highlight>. Set them (and
 use `http://user:password@PHONE_IP:8080/video` in the ffmpeg line), or
 use the USB forward, or stop the server when done.
 </Callout>

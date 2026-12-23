@@ -26,7 +26,7 @@ return <button
 
 On a lowercase tag there is no JavaScript object to build — the attribute goes
 onto a DOM node, and a DOM attribute is text. So `{…}` is converted
-with `to_string()`, and **anything that implements `Display` works**:
+with `to_string()`, and <Highlight action="highlight">**anything that implements `Display` works**</Highlight>:
 
 ```rust
 <progress value={done} max={total} />                 // integers
@@ -47,7 +47,7 @@ Three things do not go through `Display`:
 A **boolean** attribute — `disabled`, `checked`, `readOnly`, `required`,
 `hidden`, `multiple`, `selected`, `open`, `muted`, `loop` and the rest —
 is presence, not text. HTML never looks at what one is set to:
-`disabled="false"` is still disabled, and the only way to say *not*
+<Highlight>`disabled="false"` is still disabled</Highlight>, and the only way to say *not*
 disabled is for the attribute to be gone. So those take the `bool`
 itself and the attribute is added or removed; they are the one group
 that does not go through `Display`.
@@ -129,7 +129,7 @@ return <div style={{
 }}>…</div>;
 ```
 
-An unknown property name is refused by the compiler, with the closest name.
+<Highlight>An unknown property name is refused by the compiler</Highlight>, with the closest name.
 
 ### The object is read at compile time, and a value may still be computed
 

@@ -4,7 +4,7 @@ description: "Inputs bound to state, validation computed from it, and a submit t
 ---
 
 A form is a few inputs, some state and a button. In rustx the state is a `let mut`
-and the inputs read and write it. There is no form library to learn.
+and the inputs read and write it. <Highlight action="highlight">There is no form library to learn.</Highlight>
 
 <Callout type="warn" title="Do not write a form tag">
 `event` has no way to cancel the browser's default action. A `<form>` would
@@ -65,7 +65,7 @@ everything a handler can read: there is no `FormData`.
 
 ## Validation
 
-Compute it from the state, in the component. A rule is a function. An error is a
+Compute it from the state, in the component. <Highlight>A rule is a function.</Highlight> An error is a
 value that is drawn or not.
 
 ```rust

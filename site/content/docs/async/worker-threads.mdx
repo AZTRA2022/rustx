@@ -3,8 +3,8 @@ title: "Worker threads"
 description: "`task(…)`: a real thread, for work that does not wait but computes."
 ---
 
-An `async` block is for what **waits**: a network, a disk, a
-timer. A thread is for what **computes**: decoding a video, reading a
+<Highlight action="highlight">An `async` block is for what **waits**</Highlight>: a network, a disk, a
+timer. <Highlight action="highlight">A thread is for what **computes**</Highlight>: decoding a video, reading a
 camera, scanning a million lines. A computing loop inside a future would monopolize a
 runtime thread, and the rest of the application would wait behind it.
 
@@ -85,7 +85,7 @@ std::thread::spawn(move || {
 
 A thread that posts at every camera frame does not trigger thirty renders a second for
 nothing: the work items are drained at the start of the frame, and the writes dirty
-the same value once. What costs is what the page draws, not the number of messages.
+the same value once. <Highlight>What costs is what the page draws, not the number of messages.</Highlight>
 
 ```rust title="app/scan/page.rsx"
 let mut scanned = 0usize;

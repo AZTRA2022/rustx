@@ -10,7 +10,7 @@ passed to `navigate`, the name of the folder in `app/`, and the `.start(…)` of
 
 **"the page asked for `Button`, and nothing has it"** — the name is neither
 a function of the page nor an export of an installed library. The message
-lists the libraries found. Often: a forgotten `npm install`, or a component of the page called as a tag
+lists the libraries found. <Highlight>Often: a forgotten `npm install`</Highlight>, or a component of the page called as a tag
 (`<Card />` instead of `{Card()}`).
 
 **"this application declares JavaScript libraries … and has no
@@ -32,7 +32,7 @@ gives `<Editor>`; a function exported by its name gives that name.
 
 **The compiler speaks of an `onClick`, an `effect` or a `task`** — a state was written during the render. The write goes in one of the three.
 
-**The window opens, all the `className`s are there, and there is no style at all** — the style sheet declares variables and no theme tokens: `--background` is not `bg-background`. The `@theme inline` block is missing; the block is in [Tailwind](/docs/javascript-libraries/tailwind). This is the failure that nothing signals.
+**The window opens, all the `className`s are there, and there is no style at all** — the style sheet declares variables and no theme tokens: `--background` is not `bg-background`. The `@theme inline` block is missing; the block is in [Tailwind](/docs/javascript-libraries/tailwind). <Highlight action="highlight">This is the failure that nothing signals.</Highlight>
 
 **The editor underlines an error that the compiler does not report** — the installed `rustx-lsp` is older than the repository. **rustx: Restart the language server** in the palette, then `cargo install --path crates/rustx-lsp --force` — in that order, because the running server holds its own file.
 

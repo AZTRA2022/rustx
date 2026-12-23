@@ -4,7 +4,7 @@ description: "Routes are the app/ folder: dynamic segments, groups, nested layou
 ---
 
 Routes are the `app/` folder. There is no table to write and no
-`<Route>` to declare: a `page.rsx` file **is** a route, and its
+`<Route>` to declare: <Highlight action="highlight">a `page.rsx` file **is** a route</Highlight>, and its
 path inside `app/` is its URL.
 
 ```text
@@ -90,6 +90,6 @@ fn Page(owner: String, name: String) -> Element {
 ```
 
 <Callout title="What differs from Next.js">
-There is no server rendering, so no `generateStaticParams`, no cached
+<Highlight>There is no server rendering</Highlight>, so no `generateStaticParams`, no cached
 `fetch`, no `revalidate`: a desktop application draws what it has at hand. Everything else — the folders, the brackets, the groups, the layouts, `loading`, `error`, the precedence of routes, the history — reads the same as there.
 </Callout>

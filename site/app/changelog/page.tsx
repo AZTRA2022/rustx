@@ -17,6 +17,7 @@ import { DiaTextReveal } from "@/components/magicui/dia-text-reveal";
 import { GridPattern } from "@/components/magicui/grid-pattern";
 import { MagicCard } from "@/components/magicui/magic-card";
 import { ShineBorder } from "@/components/magicui/shine-border";
+import { FileName } from "@/components/file-icon";
 
 export const metadata: Metadata = {
   title: "Changelog",
@@ -242,7 +243,7 @@ function Text({ children }: { children: string }) {
                 key={index}
                 className="rounded border border-border bg-surface px-1 py-0.5 font-mono text-[0.8em]"
               >
-                {part.slice(1, -1)}
+                <FileName>{part.slice(1, -1)}</FileName>
               </code>
             );
           }

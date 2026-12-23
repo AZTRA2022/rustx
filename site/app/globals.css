@@ -273,6 +273,10 @@
     font-size: var(--text-sm);
     outline: none;
     position: relative;
+    /* Never wider than its column, in a grid or flex parent too: long
+       lines scroll inside the <pre>, the page does not. */
+    min-width: 0;
+    max-width: calc(100% + var(--spacing) * 2);
     @apply -mx-1 md:-mx-1;
 
     &:has([data-rehype-pretty-code-title]) [data-slot="copy-button"] {
@@ -423,44 +427,80 @@
  * of shadcn lights up on scroll with `animation-timeline: scroll()`,
  * these are always there. That is the only difference.
  */
+/* Edge fades for scrolling boxes. They follow the scroll (a scroll-driven
+   animation): an edge fades only when there is more to see past it. A box
+   that does not scroll, or a browser without scroll timelines, shows its
+   content whole -- a fixed fade used to wash out the first letters of every
+   table row, a "shadow" on the left of the text. */
+@property --scroll-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --scroll-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes scroll-fade-edges {
+  from {
+    --scroll-fade-start: 0px;
+    --scroll-fade-end: var(--scroll-fade-size);
+  }
+  10%,
+  90% {
+    --scroll-fade-start: var(--scroll-fade-size);
+    --scroll-fade-end: var(--scroll-fade-size);
+  }
+  to {
+    --scroll-fade-start: var(--scroll-fade-size);
+    --scroll-fade-end: 0px;
+  }
+}
+
 @utility scroll-fade {
-  --scroll-fade-size: min(12%, calc(var(--spacing) * 10));
+  --scroll-fade-size: calc(var(--spacing) * 10);
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0,
-    #000 var(--scroll-fade-size),
-    #000 calc(100% - var(--scroll-fade-size)),
+    #000 var(--scroll-fade-start),
+    #000 calc(100% - var(--scroll-fade-end)),
     transparent 100%
   );
   mask-image: linear-gradient(
     to bottom,
     transparent 0,
-    #000 var(--scroll-fade-size),
-    #000 calc(100% - var(--scroll-fade-size)),
+    #000 var(--scroll-fade-start),
+    #000 calc(100% - var(--scroll-fade-end)),
     transparent 100%
   );
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
+  animation: scroll-fade-edges linear both;
+  animation-timeline: scroll(self block);
 }
 
 @utility scroll-fade-x {
-  --scroll-fade-size: min(12%, calc(var(--spacing) * 10));
+  --scroll-fade-size: calc(var(--spacing) * 10);
   -webkit-mask-image: linear-gradient(
     to right,
     transparent 0,
-    #000 var(--scroll-fade-size),
-    #000 calc(100% - var(--scroll-fade-size)),
+    #000 var(--scroll-fade-start),
+    #000 calc(100% - var(--scroll-fade-end)),
     transparent 100%
   );
   mask-image: linear-gradient(
     to right,
     transparent 0,
-    #000 var(--scroll-fade-size),
-    #000 calc(100% - var(--scroll-fade-size)),
+    #000 var(--scroll-fade-start),
+    #000 calc(100% - var(--scroll-fade-end)),
     transparent 100%
   );
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
+  animation: scroll-fade-edges linear both;
+  animation-timeline: scroll(self inline);
 }
 
 @utility scrollbar-none {

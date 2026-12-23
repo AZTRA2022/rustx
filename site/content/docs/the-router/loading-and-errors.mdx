@@ -42,8 +42,8 @@ fn Error(why: String) -> Element {
 `why` is the message of the panic, as Rust wrote it.
 
 <Callout type="warn" title="Without error.rsx, nothing is caught">
-A page that fails with no `error.rsx` above it behaves as before:
-nothing is caught. This is intended — catching everywhere would turn a bug into a
+<Highlight>A page that fails with no `error.rsx` above it behaves as before:
+nothing is caught.</Highlight> This is intended — catching everywhere would turn a bug into a
 screen nobody asked for, and a lost call stack is a bug that can no longer be found.
 </Callout>
 
@@ -57,7 +57,7 @@ app/repos/loading.rsx   while waiting
 app/repos/error.rsx     if it fails
 ```
 
-And in the page, an **expected** failure is not a panic: it is a screen.
+And in the page, <Highlight action="highlight">an **expected** failure is not a panic: it is a screen.</Highlight>
 
 ```rust
 // app/repos/page.rsx

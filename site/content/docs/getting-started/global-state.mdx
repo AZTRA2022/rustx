@@ -6,10 +6,10 @@ description: "The application's context: what React does with useContext, a stor
 In React, a value many components need (the signed-in user, the theme, the
 settings, the data a server sent) is passed down through props, put in a
 `<Context.Provider>`, or kept in a store library. In rustx it is simpler:
-**a value declared outside every component is the application's**. Any
+<Highlight action="highlight">**a value declared outside every component is the application's**</Highlight>. Any
 component reads it, any handler writes it, and every component that showed
-it is drawn again. There is no provider to wrap, no hook to call, no prop to
-thread through components that do not use it.
+it is drawn again. <Highlight>There is no provider to wrap, no hook to call, no prop to
+thread through components that do not use it.</Highlight>
 
 | in React | in rustx |
 |---|---|

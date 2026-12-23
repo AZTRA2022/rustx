@@ -1,9 +1,10 @@
 "use client"
 
-import { useEffect, useId, useState, type RefObject } from "react"
+import { useEffect, useId, useRef, useState, type RefObject } from "react"
 import { motion, useReducedMotion } from "motion/react"
 
 import { cn } from "@/lib/utils"
+import { observeInView } from "@/components/magicui/in-view"
 
 export interface AnimatedBeamProps {
   /** The class name for the component. */
@@ -71,6 +72,16 @@ export const AnimatedBeam: React.FC<AnimatedBeamProps> = ({
   const prefersReducedMotion = useReducedMotion()
   const [pathD, setPathD] = useState("")
   const [svgDimensions, setSvgDimensions] = useState({ width: 0, height: 0 })
+  const svgRef = useRef<SVGSVGElement>(null)
+  // The gradient is moved by a JS animation each frame: it runs only while
+  // the beam is near the viewport (a page may hold dozens of beams).
+  const [inView, setInView] = useState(false)
+
+  useEffect(() => {
+    const svg = svgRef.current
+    if (!svg) return
+    return observeInView(svg, setInView, "100px")
+  }, [])
 
   // Calculate the gradient coordinates based on the reverse prop
   const gradientCoordinates = reverse
@@ -159,6 +170,7 @@ export const AnimatedBeam: React.FC<AnimatedBeamProps> = ({
 
   return (
     <svg
+      ref={svgRef}
       aria-hidden="true"
       fill="none"
       width={svgDimensions.width}
@@ -198,15 +210,17 @@ export const AnimatedBeam: React.FC<AnimatedBeamProps> = ({
           animate={
             prefersReducedMotion
               ? staticGradientCoordinates
-              : {
-                  x1: gradientCoordinates.x1,
-                  x2: gradientCoordinates.x2,
-                  y1: gradientCoordinates.y1,
-                  y2: gradientCoordinates.y2,
-                }
+              : !inView
+                ? { x1: "0%", x2: "0%", y1: "0%", y2: "0%" }
+                : {
+                    x1: gradientCoordinates.x1,
+                    x2: gradientCoordinates.x2,
+                    y1: gradientCoordinates.y1,
+                    y2: gradientCoordinates.y2,
+                  }
           }
           transition={
-            prefersReducedMotion
+            prefersReducedMotion || !inView
               ? { duration: 0 }
               : {
                   delay,
