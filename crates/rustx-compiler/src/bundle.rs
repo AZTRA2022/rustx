@@ -659,6 +659,31 @@ pub struct Built {
     pub stylesheet: Option<PathBuf>,
 }
 
+/// `npm install` in `app`, its output kept for the error it may become.
+fn install(app: &Path, npm: &str) -> Result<(), String> {
+    let finished = std::process::Command::new(npm)
+        .arg("install")
+        .arg("--no-audit")
+        .arg("--no-fund")
+        .current_dir(app)
+        .output()
+        .map_err(|error| {
+            format!(
+                "this application declares JavaScript libraries in {} and has no `node_modules`; rustx could not run `npm install` there ({error}). Install Node.js, or run `npm install` in {}.",
+                app.join("package.json").display(),
+                app.display()
+            )
+        })?;
+    if !finished.status.success() {
+        return Err(format!(
+            "`npm install` failed in {}:\n{}",
+            app.display(),
+            String::from_utf8_lossy(&finished.stderr).trim()
+        ));
+    }
+    Ok(())
+}
+
 /// Write and build this application's JavaScript and CSS.
 ///
 /// Everything empty when the application has no `package.json`: it uses
@@ -668,6 +693,11 @@ pub fn build(app: &Path) -> Result<Built, String> {
     let Ok(declared) = std::fs::read_to_string(&manifest) else {
         return Ok(Built::default());
     };
+    // A fresh project, or one just cloned: install what it declares, as
+    // its first build would otherwise stop and ask for it.
+    if !app.join("node_modules").is_dir() {
+        install(app, if cfg!(windows) { "npm.cmd" } else { "npm" })?;
+    }
     let stylesheet = styles(app)?;
     // The build tools go first, and before anything else is asked of
     // the disk: an application whose only dependencies are Tailwind and
@@ -1478,6 +1508,29 @@ fn tool_in(app: &Path, tool: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_npm_says_what_to_do() {
+        let app = std::env::temp_dir().join(format!("rustx-install-{}", std::process::id()));
+        std::fs::create_dir_all(&app).unwrap();
+        let said = install(&app, "/nonexistent/npm").unwrap_err();
+        assert!(said.contains("run `npm install` in"), "{said}");
+        std::fs::remove_dir(&app).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn npm_runs_in_the_application() {
+        use std::os::unix::fs::PermissionsExt;
+        let app = std::env::temp_dir().join(format!("rustx-npm-{}", std::process::id()));
+        std::fs::create_dir_all(&app).unwrap();
+        let npm = app.join("npm");
+        std::fs::write(&npm, "#!/bin/sh\n[ \"$1\" = install ] && mkdir node_modules\n").unwrap();
+        std::fs::set_permissions(&npm, std::fs::Permissions::from_mode(0o755)).unwrap();
+        install(&app, npm.to_str().unwrap()).unwrap();
+        assert!(app.join("node_modules").is_dir());
+        std::fs::remove_dir_all(&app).unwrap();
+    }
 
     #[test]
     fn a_scoped_package_becomes_an_identifier() {
