@@ -7,4 +7,12 @@ license.workspace = true
 description = "A note in a frosted-glass window: a see-through, frameless rustx window whose panel is drawn by the page, with a formatting bar and an editable body."
 
 [dependencies]
-rustx = { package = "rustx-app", path = "../../crates/rustx", default-features = false, features = ["native-core"] }
+rustx = { package = "rustx-app", path = "../../crates/rustx", default-features = false }
+
+[features]
+default = ["native"]
+# Blitz + Vello.
+native = ["rustx/native-core"]
+# `cargo run --no-default-features --features view`: rustx's own engine
+# (no Blitz, no Stylo).
+view = ["rustx/view"]

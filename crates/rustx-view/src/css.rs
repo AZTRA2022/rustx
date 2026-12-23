@@ -570,6 +570,17 @@ fn selector_list(text: &str, stateful: &mut bool) -> Vec<Selector> {
         .collect()
 }
 
+/// The elements under the root that `selectors` match, in document order,
+/// with no hover, focus or press: what a test script asks for.
+pub fn query(tree: &Tree, selectors: &str) -> Vec<Id> {
+    let list = selector_list(selectors, &mut false);
+    let state = State::default();
+    tree.descendants(tree.root)
+        .into_iter()
+        .filter(|&n| !tree.get(n).is_text() && list.iter().any(|s| matches(s, tree, n, &state)))
+        .collect()
+}
+
 fn parse_compound(text: &str, spec: &mut (u16, u16, u16), stateful: &mut bool) -> Option<Vec<Simple>> {
     let mut out = Vec::new();
     let mut rest = text.trim();

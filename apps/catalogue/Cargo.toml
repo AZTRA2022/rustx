@@ -7,4 +7,12 @@ license.workspace = true
 description = "A rustx application, written the way anyone will write one."
 
 [dependencies]
-rustx = { package = "rustx-app", path = "../../crates/rustx" }
+rustx = { package = "rustx-app", path = "../../crates/rustx", default-features = false }
+
+[features]
+default = ["native"]
+# Blitz + Vello.
+native = ["rustx/native-core"]
+# `cargo run --no-default-features --features view`: rustx's own engine
+# (no Blitz, no Stylo).
+view = ["rustx/view"]

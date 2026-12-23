@@ -12,6 +12,7 @@
 //! when something did.
 
 pub mod css;
+pub mod headless;
 pub mod style;
 pub mod tree;
 pub mod view;
@@ -189,6 +190,42 @@ struct Engine {
 }
 
 impl Engine {
+    fn new(config: Config, hooks: Hooks, ids: Vec<String>) -> Engine {
+        let mut engine = Engine {
+            tree: Tree::new(&ids),
+            view: View::new(),
+            tick: hooks.on_tick,
+            ids: Some(ids),
+            config,
+            window: None,
+            surface: None,
+            renderer: VelloCpuImageRenderer::new(1, 1),
+            pixels: Vec::new(),
+            pointer: (-1.0, -1.0),
+            pressed_on: None,
+            selecting: false,
+            modifiers: ModifiersState::empty(),
+            last_click: None,
+            seq: 0,
+            typed: HashMap::new(),
+            dirty: Dirty { layout: true, ..Default::default() },
+            version: 0,
+            size: (0, 0),
+            scale: 1.0,
+            early: 6,
+            cursor: style::Cursor::Default,
+            blink_from: Instant::now(),
+            window_focused: true,
+            history: HashMap::new(),
+            last_typed: Instant::now(),
+            autofocused: std::collections::HashSet::new(),
+            focus_return: Vec::new(),
+        };
+        engine.view.root_dir = engine.config.root.clone();
+        engine.load_sheets();
+        engine
+    }
+
     /// One rustx frame: the runtime runs, its commands are applied.
     fn frame(&mut self) {
         rustx_webview::engine::frame_begun();
@@ -364,17 +401,14 @@ impl Engine {
         }
     }
 
-    fn paint(&mut self) {
-        let (Some(window), Some(surface)) = (&self.window, &mut self.surface) else { return };
-        let size = window.surface_size();
-        let (w, h) = (size.width.max(1), size.height.max(1));
-        let scale = window.scale_factor();
+    /// Restyle, lay out and paint what changed into `pixels`, at `w`x`h`
+    /// device pixels: the window's frame, and a headless run's.
+    fn render_frame(&mut self, w: u32, h: u32, scale: f64) {
         if (w, h) != self.size || scale != self.scale {
             self.size = (w, h);
             self.scale = scale;
             self.dirty.layout = true;
         }
-        let _ = surface.resize(NonZeroU32::new(w).unwrap(), NonZeroU32::new(h).unwrap());
         let started = Instant::now();
         let viewport = ((w as f64 / scale) as f32, (h as f64 / scale) as f32);
         if self.dirty.style && !self.dirty.layout && !self.view.restyle_light(&self.tree) {
@@ -399,6 +433,16 @@ impl Engine {
                 h
             );
         }
+    }
+
+    fn paint(&mut self) {
+        let Some(window) = &self.window else { return };
+        let size = window.surface_size();
+        let (w, h) = (size.width.max(1), size.height.max(1));
+        let scale = window.scale_factor();
+        self.render_frame(w, h, scale);
+        let Some(surface) = &mut self.surface else { return };
+        let _ = surface.resize(NonZeroU32::new(w).unwrap(), NonZeroU32::new(h).unwrap());
         let Ok(mut buffer) = surface.buffer_mut() else { return };
         for (px, rgba) in buffer.iter_mut().zip(self.pixels.chunks_exact(4)) {
             *px = (rgba[0] as u32) << 16 | (rgba[1] as u32) << 8 | rgba[2] as u32;
@@ -1278,6 +1322,9 @@ fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
         add_stylesheet(&sheet);
     }
     window::install();
+    if std::env::var_os("RUSTX_HEADLESS").is_some() {
+        return headless::run(config, hooks, ids);
+    }
     let event_loop = EventLoop::new().map_err(|e| HostError(format!("no event loop: {e}")))?;
     event_loop.set_control_flow(ControlFlow::Wait);
     let proxy = event_loop.create_proxy();
@@ -1289,38 +1336,7 @@ fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
             rustx_webview::host::wake();
         }
     });
-    let mut engine = Engine {
-        tree: Tree::new(&ids),
-        view: View::new(),
-        tick: hooks.on_tick,
-        ids: Some(ids),
-        config,
-        window: None,
-        surface: None,
-        renderer: VelloCpuImageRenderer::new(1, 1),
-        pixels: Vec::new(),
-        pointer: (-1.0, -1.0),
-        pressed_on: None,
-        selecting: false,
-        modifiers: ModifiersState::empty(),
-        last_click: None,
-        seq: 0,
-        typed: HashMap::new(),
-        dirty: Dirty { layout: true, ..Default::default() },
-        version: 0,
-        size: (0, 0),
-        scale: 1.0,
-        early: 6,
-        cursor: style::Cursor::Default,
-        blink_from: Instant::now(),
-        window_focused: true,
-        history: HashMap::new(),
-        last_typed: Instant::now(),
-        autofocused: std::collections::HashSet::new(),
-        focus_return: Vec::new(),
-    };
-    engine.view.root_dir = engine.config.root.clone();
-    engine.load_sheets();
+    let engine = Engine::new(config, hooks, ids);
     event_loop.run_app(Box::new(engine)).map_err(|e| HostError(format!("the window could not run: {e}")))?;
     std::process::exit(0)
 }

@@ -14,8 +14,6 @@ default = ["native"]
 # Drawn by rustx itself (Blitz + Vello), no webview linked. No npm
 # component here, so no JavaScript engine either.
 native = ["rustx/native-core"]
-# `cargo run --no-default-features --features webview`: the system webview.
-webview = ["rustx/webview"]
 # `cargo run --no-default-features --features view`: rustx's own engine
 # (no Blitz, no Stylo), the prototype of the pure-Rust plan.
 view = ["rustx/view"]
