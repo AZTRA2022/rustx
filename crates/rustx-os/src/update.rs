@@ -585,7 +585,12 @@ fn release_in(text: &str) -> Option<Release> {
 fn choose(names: &[&str], platform: &[&str], arch: &str) -> Option<usize> {
     let lowered: Vec<String> = names.iter().map(|name| name.to_ascii_lowercase()).collect();
     let mut candidates: Vec<usize> = (0..names.len())
-        .filter(|&at| platform.iter().any(|word| lowered[at].contains(word)))
+        // Whole words: `win` is in `darwin`.
+        .filter(|&at| {
+            lowered[at]
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|token| platform.contains(&token))
+        })
         .collect();
     if candidates.is_empty() && names.len() == 1 {
         candidates.push(0);
@@ -850,6 +855,9 @@ mod tests {
         // Only an x86_64 archive: an arm64 machine gets nothing, not it.
         let only = ["mon-app-1.0.0-linux-x86_64.zip"];
         assert_eq!(super::choose(&only, linux, "aarch64"), None);
+        let windows: &[&str] = &["windows", "win64", "win32", "win"];
+        let apple_and_windows = ["app-1.0-darwin-x86_64.zip", "app-1.0-win-x86_64.zip"];
+        assert_eq!(super::choose(&apple_and_windows, windows, "x86_64"), Some(1));
         assert_eq!(super::choose(&only, linux, "x86_64"), Some(0));
         // The names written before the processor was: still taken, after
         // the one that names this processor.
