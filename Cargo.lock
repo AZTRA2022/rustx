@@ -4134,6 +4134,8 @@ dependencies = [
  "parley",
  "peniko",
  "png 0.18.1",
+ "pollster",
+ "rustx-anyrender-vello",
  "rustx-anyrender-vello-cpu",
  "rustx-os",
  "rustx-taffy",
