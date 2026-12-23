@@ -174,7 +174,58 @@ pub fn record_version(program_dir: &Path, version: &str) -> bool {
     } else {
         program_dir.join(MARK)
     };
-    mark.is_file() && std::fs::write(&mark, version).is_ok()
+    let written = mark.is_file() && std::fs::write(&mark, version).is_ok();
+    #[cfg(windows)]
+    if written {
+        registry_version(program_dir, version);
+    }
+    written
+}
+
+#[cfg(windows)]
+const UNINSTALL_KEYS: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall";
+
+/// The Settings › Apps line of the program in `program_dir` says
+/// `version`: its key is the one whose `InstallLocation` is that folder.
+#[cfg(windows)]
+fn registry_version(program_dir: &Path, version: &str) {
+    use std::os::windows::process::CommandExt;
+    let reg = || {
+        let mut command = std::process::Command::new("reg");
+        command.creation_flags(0x0800_0000);
+        command
+    };
+    let place = program_dir.display().to_string();
+    let Ok(found) = reg()
+        .args(["query", UNINSTALL_KEYS, "/s", "/f", &place, "/d", "/e"])
+        .output()
+    else {
+        return;
+    };
+    if let Some(key) = key_of(&String::from_utf8_lossy(&found.stdout)) {
+        let _ = reg()
+            .args([
+                "add",
+                key,
+                "/v",
+                "DisplayVersion",
+                "/t",
+                "REG_SZ",
+                "/d",
+                version,
+                "/f",
+            ])
+            .status();
+    }
+}
+
+/// The first key `reg query` names (a line that starts with the hive).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn key_of(query: &str) -> Option<&str> {
+    query
+        .lines()
+        .map(str::trim)
+        .find(|line| line.starts_with("HKEY_"))
 }
 
 /// Copy a file, then check the copy by size and digest: a half-copied binary
@@ -427,6 +478,16 @@ fn delete_when_this_ends(_: &Path) -> Result<(), OsError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_key_is_the_first_line_reg_query_names() {
+        let out = "\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Notes\r\n    InstallLocation    REG_SZ    C:\\Users\\a\\Notes\r\n\r\nEnd of search: 1 match(es) found.\r\n";
+        assert_eq!(
+            key_of(out),
+            Some(r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\Notes")
+        );
+        assert_eq!(key_of("End of search: 0 match(es) found."), None);
+    }
 
     #[test]
     fn xdg_data_home_is_where_it_installs_when_it_is_set_and_absolute() {

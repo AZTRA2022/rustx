@@ -75,7 +75,7 @@ pub fn css_with(inter: bool) -> String {
         ));
     }
     format!(
-        "@layer rustx-base{{{faces}         :root{{--rx-bg:#fff;--rx-fg:#000;--rx-muted:#666;--rx-border:#eaeaea;--rx-accent:#0070f3;--rx-danger:#c62a2f}}         @media (prefers-color-scheme:dark){{:root{{--rx-bg:#000;--rx-fg:#fff;--rx-muted:#a1a1a1;--rx-border:#333;--rx-accent:#3291ff;--rx-danger:#ff6369}}}}         :root[data-rx-theme=light]{{--rx-bg:#fff;--rx-fg:#000;--rx-muted:#666;--rx-border:#eaeaea;--rx-accent:#0070f3;--rx-danger:#c62a2f}}         :root[data-rx-theme=dark]{{--rx-bg:#000;--rx-fg:#fff;--rx-muted:#a1a1a1;--rx-border:#333;--rx-accent:#3291ff;--rx-danger:#ff6369}}         html{{font-family:Inter,system-ui,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif;         -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}}}}"
+        "@layer rustx-base{{{faces}         :root{{--rx-bg:#fff;--rx-fg:#000;--rx-muted:#666;--rx-border:#eaeaea;--rx-accent:#0070f3;--rx-danger:#c62a2f}}         @media (prefers-color-scheme:dark){{:root{{--rx-bg:#000;--rx-fg:#fff;--rx-muted:#a1a1a1;--rx-border:#333;--rx-accent:#3291ff;--rx-danger:#ff6369}}}}         :root[data-rx-theme=light]{{--rx-bg:#fff;--rx-fg:#000;--rx-muted:#666;--rx-border:#eaeaea;--rx-accent:#0070f3;--rx-danger:#c62a2f}}         :root[data-rx-theme=dark]{{--rx-bg:#000;--rx-fg:#fff;--rx-muted:#a1a1a1;--rx-border:#333;--rx-accent:#3291ff;--rx-danger:#ff6369}}         html{{font-family:Inter,system-ui,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif;         -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}}         button:disabled{{opacity:.5}}}}"
     )
 }
 
