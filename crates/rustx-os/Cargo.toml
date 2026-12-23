@@ -90,7 +90,7 @@ features = [
 [target.'cfg(target_os = "linux")'.dependencies]
 # Deux extensions X11, chacune derrière sa feature : `screensaver` pour
 # l'inactivité (`system::idle`), `randr` pour la liste des écrans.
-x11rb = { version = "0.13", features = ["screensaver", "randr"] }
+x11rb = { version = "0.14", features = ["screensaver", "randr"] }
 # L'icône de barre système : StatusNotifierItem et dbusmenu sur le bus de
 # session (`linux/tray.rs`), et son image lue d'un `.ico` (entrées PNG).
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"], optional = true }
@@ -120,4 +120,4 @@ required-features = ["shortcut-portal"]
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # Pour presser une touche comme un clavier le ferait, dans le test des raccourcis.
-x11rb = { version = "0.13", features = ["xtest"] }
+x11rb = { version = "0.14", features = ["xtest"] }

@@ -4124,7 +4124,7 @@ dependencies = [
  "objc2 0.6.5",
  "png 0.18.1",
  "windows",
- "x11rb 0.13.2",
+ "x11rb",
  "zbus",
  "zune-jpeg",
 ]
@@ -4141,7 +4141,7 @@ dependencies = [
 
 [[package]]
 name = "rustx-softbuffer"
-version = "0.4.8"
+version = "0.4.9"
 dependencies = [
  "as-raw-xcb-connection",
  "bytemuck",
@@ -4166,7 +4166,7 @@ dependencies = [
  "wayland-sys",
  "web-sys",
  "windows-sys 0.61.2",
- "x11rb 0.13.2",
+ "x11rb",
 ]
 
 [[package]]
@@ -4226,10 +4226,10 @@ dependencies = [
  "rustx-anyrender-vello-cpu",
  "rustx-os",
  "rustx-runtime",
+ "rustx-softbuffer",
  "rustx-taffy",
  "rustx-ui",
  "serde_json",
- "softbuffer",
  "winit",
  "zune-core",
  "zune-jpeg",
@@ -4513,38 +4513,6 @@ checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "softbuffer"
-version = "0.4.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aac18da81ebbf05109ab275b157c22a653bb3c12cf884450179942f81bcbf6c3"
-dependencies = [
- "as-raw-xcb-connection",
- "bytemuck",
- "drm",
- "fastrand",
- "js-sys",
- "memmap2",
- "ndk",
- "objc2 0.6.5",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation 0.3.2",
- "objc2-quartz-core 0.3.2",
- "raw-window-handle",
- "redox_syscall 0.5.18",
- "rustix 1.1.6",
- "tiny-xlib",
- "tracing",
- "wasm-bindgen",
- "wayland-backend",
- "wayland-client",
- "wayland-sys",
- "web-sys",
- "windows-sys 0.61.2",
- "x11rb 0.13.2",
 ]
 
 [[package]]
@@ -6699,7 +6667,7 @@ dependencies = [
  "winit-common",
  "winit-core",
  "x11-dl",
- "x11rb 0.14.0",
+ "x11rb",
  "xkbcommon-dl",
 ]
 
@@ -6742,21 +6710,6 @@ dependencies = [
 
 [[package]]
 name = "x11rb"
-version = "0.13.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9993aa5be5a26815fe2c3eacfc1fde061fc1a1f094bf1ad2a18bf9c495dd7414"
-dependencies = [
- "as-raw-xcb-connection",
- "gethostname",
- "libc",
- "libloading 0.8.9",
- "once_cell",
- "rustix 1.1.6",
- "x11rb-protocol 0.13.2",
-]
-
-[[package]]
-name = "x11rb"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5a8885a854a8bfdf87a301e53e41b17c5f8f33639903131338b997b1eb614f44"
@@ -6767,15 +6720,9 @@ dependencies = [
  "libloading 0.9.1",
  "once_cell",
  "rustix 1.1.6",
- "x11rb-protocol 0.14.0",
+ "x11rb-protocol",
  "xcursor",
 ]
-
-[[package]]
-name = "x11rb-protocol"
-version = "0.13.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
 
 [[package]]
 name = "x11rb-protocol"

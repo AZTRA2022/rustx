@@ -13,7 +13,7 @@
 edition = "2021"
 rust-version = "1.71.0"
 name = "rustx-softbuffer"
-version = "0.4.8"
+version = "0.4.9"
 build = false
 exclude = ["examples", "Cargo.toml.orig"]
 autolib = false
@@ -174,7 +174,7 @@ version = "0.31.0"
 optional = true
 
 [target.'cfg(not(any(target_os = "android", target_vendor = "apple", target_os = "redox", target_family = "wasm", target_os = "windows")))'.dependencies.x11rb]
-version = "0.13.0"
+version = "0.14.0"
 features = [
     "allow-unsafe-code",
     "shm",

@@ -23,7 +23,8 @@ anyrender = "0.16"
 anyrender_vello_cpu = { package = "rustx-anyrender-vello-cpu", path = "../../vendor/anyrender_vello_cpu", version = "=0.20.0" }
 kurbo = "0.13.1"
 peniko = "0.6"
-softbuffer = "0.4"
+# The fork, as rustx-native: one x11rb (0.14, winit's) in the build.
+softbuffer = { package = "rustx-softbuffer", path = "../../vendor/softbuffer", version = "=0.4.9" }
 winit = "=0.31.0-beta.5"
 # `gpu`: Vello on wgpu paints the window where there is a GPU.
 anyrender_vello = { package = "rustx-anyrender-vello", path = "../../vendor/anyrender_vello", version = "=0.17.1", optional = true }

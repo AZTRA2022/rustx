@@ -33,7 +33,7 @@ pollster = { version = "1", optional = true }
 anyrender_vello_cpu = { package = "rustx-anyrender-vello-cpu", path = "../../vendor/anyrender_vello_cpu", version = "=0.20.0" }
 # softbuffer 0.4.8 with `present_alpha` (vendor/softbuffer/README.rustx.md),
 # under its own name so that it travels with a published rustx-native.
-softbuffer = { package = "rustx-softbuffer", path = "../../vendor/softbuffer", version = "=0.4.8" }
+softbuffer = { package = "rustx-softbuffer", path = "../../vendor/softbuffer", version = "=0.4.9" }
 kurbo = "0.13.1"
 peniko = "0.6"
 winit = "=0.31.0-beta.5"
