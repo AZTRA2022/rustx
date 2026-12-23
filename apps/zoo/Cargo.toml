@@ -8,3 +8,8 @@ description = "Many JavaScript libraries, one page, to find out what the boundar
 
 [dependencies]
 rustx = { package = "rustx-app", path = "../../crates/rustx", features = ["js"] }
+
+[features]
+# rustx's own engine beside the web engine: zoo has an npm bundle, so its
+# window still opens in the web engine (`cargo run --features compat`).
+compat = ["rustx/compat"]

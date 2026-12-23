@@ -1042,20 +1042,32 @@ impl App {
 
     /// Open the window and run until it closes.
     pub fn run(self) -> Result<(), Error> {
-        // rustx's own engine, without Blitz or Stylo. The first installed
-        // wins: with both, `RUSTX_ENGINE=view` picks this one.
+        // rustx's own engine, without Blitz or Stylo.
+        #[allow(unused_mut)]
+        let mut own_engine = false;
         #[cfg(feature = "view")]
         {
             if let Some(css) = STYLESHEET.with(Cell::get) {
                 rustx_view::add_stylesheet(css);
             }
-            if !cfg!(feature = "native-core") || std::env::var("RUSTX_ENGINE").as_deref() == Ok("view") {
+            // With the web engine beside it (`compat`): rustx's own draws a
+            // window that has no npm bundle to run.
+            let engine = std::env::var("RUSTX_ENGINE");
+            let own = match engine.as_deref() {
+                Ok("view") => true,
+                Ok("native") => false,
+                _ => BUNDLE.with(Cell::get).is_none(),
+            };
+            if !cfg!(feature = "native-core") || own {
                 rustx_view::install();
+                own_engine = true;
             }
         }
-        // The native engine draws the window.
+        // The native engine draws the window rustx's own does not.
         #[cfg(feature = "native-core")]
-        rustx_native::install();
+        if !own_engine {
+            rustx_native::install();
+        }
         self.inner.run()
     }
 }

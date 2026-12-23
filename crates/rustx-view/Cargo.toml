@@ -13,7 +13,9 @@ rustx-webview = { path = "../rustx-webview", version = "0.6.1", default-features
 rustx-os = { path = "../rustx-os", version = "0.6.1" }
 serde_json = "1"
 bytemuck = "1"
-taffy = { package = "rustx-taffy", path = "../../vendor/taffy", version = "=0.16.1" }
+# Without `float_layout`: the same features as Blitz, so a build with both
+# engines (`compat`) agrees on what a `taffy::Style` holds.
+taffy = { package = "rustx-taffy", path = "../../vendor/taffy", version = "=0.16.1", default-features = false, features = ["std", "taffy_tree", "flexbox", "flexbox_balance", "grid", "block_layout", "content_size", "calc", "detailed_layout_info"] }
 parley = { version = "0.14", features = ["bytemuck"] }
 anyrender = "0.16"
 anyrender_vello_cpu = { package = "rustx-anyrender-vello-cpu", path = "../../vendor/anyrender_vello_cpu", version = "=0.20.0" }
