@@ -273,6 +273,20 @@ impl Session {
     }
 
     pub fn key(&mut self, name: &str) {
+        // `Ctrl+k`, `Shift+Tab`, `Ctrl+Shift+p`: the modifiers held during the key.
+        let mut modifiers = Modifiers::empty();
+        let mut name = name;
+        while let Some((held, rest)) = name.split_once('+').filter(|(_, rest)| !rest.is_empty()) {
+            let one = match held {
+                "Ctrl" | "Control" => Modifiers::CONTROL,
+                "Shift" => Modifiers::SHIFT,
+                "Alt" => Modifiers::ALT,
+                "Meta" | "Super" => Modifiers::META,
+                _ => break,
+            };
+            modifiers |= one;
+            name = rest;
+        }
         let key = match name {
             "Enter" => Key::Named(NamedKey::Enter),
             "Tab" => Key::Named(NamedKey::Tab),
@@ -294,7 +308,7 @@ impl Session {
             let event = BlitzKeyEvent {
                 key: key.clone(),
                 code: Code::Unidentified,
-                modifiers: Modifiers::empty(),
+                modifiers,
                 location: Location::Standard,
                 is_auto_repeating: false,
                 is_composing: false,

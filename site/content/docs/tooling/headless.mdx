@@ -36,7 +36,7 @@ moment; when several elements match, the first one is used.
 |---|---|---|
 | `click <selector>` | runs a frame, moves the pointer to the centre of the element, presses and releases the main button, runs two frames | nothing matches, or the element has no box or a zero width or height |
 | `type <selector> '<text>'` | clicks the element, then presses and releases one key per character, then runs two frames | as `click` |
-| `key <name>` | presses and releases a key on the focused element, then runs a frame. Names: `Enter`, `Tab`, `Escape`, `Backspace`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Space`; anything else is typed as that character | never |
+| `key <name>` | presses and releases a key on the focused element, then runs a frame. Names: `Enter`, `Tab`, `Escape`, `Backspace`, `ArrowUp`, `ArrowDown`, `ArrowLeft`, `ArrowRight`, `Space`; anything else is typed as that character. `Ctrl+`, `Shift+`, `Alt+` and `Meta+` in front hold that modifier: `key Ctrl+k` | never |
 | `expect <selector> '<text>'` | checks that the element's text **contains** the text | nothing matches, or the text is not in it. The message gives what it read |
 | `absent <selector>` | checks that nothing matches | something matches |
 | `count <selector> <n>` | checks that exactly `n` elements match | another number matches |
