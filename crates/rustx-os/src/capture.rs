@@ -32,6 +32,16 @@ pub fn desktop() -> Result<Image, OsError> {
     crate::platform::capture::area(None)
 }
 
+/// Si les captures passent par une mémoire partagée avec le serveur
+/// d'affichage (MIT-SHM sous X11) plutôt que par une copie. `false`
+/// avant la première capture, et hors de Linux.
+pub fn shared_memory() -> bool {
+    #[cfg(target_os = "linux")]
+    return crate::platform::capture::shared_memory();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
 /// Ce rectangle du bureau, en coordonnées d'écran.
 pub fn area(area: Area) -> Result<Image, OsError> {
     if area.width <= 0 || area.height <= 0 {
