@@ -260,7 +260,12 @@ impl WindowRenderer for LeanRenderer {
                         height: NonZero::new(r.height() as u32).unwrap_or(NonZero::<u32>::MIN),
                     })
                     .collect();
-                let _ = buffer.present_with_damage(&damage);
+                if WHOLE.swap(false, std::sync::atomic::Ordering::AcqRel) {
+                    // The buffer holds the whole picture: send all of it.
+                    let _ = buffer.present();
+                } else {
+                    let _ = buffer.present_with_damage(&damage);
+                }
             }
         }
         crate::latency::presented(raster_done, changed);
@@ -270,6 +275,11 @@ impl WindowRenderer for LeanRenderer {
 thread_local! {
     static LAST: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
 }
+
+/// Set when a window is shown again: its next frame is presented whole.
+/// shortcut: one flag for every window, so with several windows only the next
+/// one painted gets it; make it per window if an app opens more than one.
+pub(crate) static WHOLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// `RUSTX_FRAME_LOG=1`: one line per frame on stderr.
 /// Frames in a row that were the same picture as the one before.

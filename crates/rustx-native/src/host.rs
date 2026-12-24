@@ -394,6 +394,17 @@ impl ApplicationHandler for Shell {
             }
             rustx_runtime::engine::shut_down();
         }
+        // Shown again (focused, uncovered): the window system kept none of its
+        // pixels, so the next frame goes out whole, not only what changed.
+        if matches!(
+            event,
+            WindowEvent::Focused(true) | WindowEvent::Occluded(false)
+        ) {
+            crate::render::WHOLE.store(true, Ordering::Release);
+            if let Some(view) = self.app.windows.get(&window_id) {
+                view.window.request_redraw();
+            }
+        }
         self.app.window_event(event_loop, window_id, event);
         // What handlers wrote is applied once the events waiting now are
         // all handled (`about_to_wait`): one frame for a burst of them.
