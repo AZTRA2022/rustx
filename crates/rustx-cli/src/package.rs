@@ -322,12 +322,27 @@ fn finish_the_bundle(into: &Path, read: &build::Project) -> Result<(), String> {
         .as_deref()
         .filter(|path| path.extension().is_some_and(|kind| kind == "icns"));
     let icon_name = format!("{slug}.icns");
-    if let Some(icon) = icon {
+    // Without an `.icns`, the PNG beside the logo is put into one.
+    let png = read
+        .icon
+        .as_deref()
+        .map(|path| path.with_extension("png"))
+        .filter(|path| path.is_file());
+    if icon.is_some() || png.is_some() {
         let resources = contents.join("Resources");
         std::fs::create_dir_all(&resources)
             .map_err(|error| format!("{} could not be made ({error}).", resources.display()))?;
-        std::fs::copy(icon, resources.join(&icon_name))
-            .map_err(|error| format!("{} could not be copied ({error}).", icon.display()))?;
+        if let Some(icon) = icon {
+            std::fs::copy(icon, resources.join(&icon_name))
+                .map_err(|error| format!("{} could not be copied ({error}).", icon.display()))?;
+        } else if let Some(png) = &png {
+            let bytes = std::fs::read(png)
+                .map_err(|error| format!("{} could not be read ({error}).", png.display()))?;
+            let icns = crate::icon::icns_from_png(&bytes)
+                .map_err(|why| format!("{}: {why}", png.display()))?;
+            std::fs::write(resources.join(&icon_name), icns)
+                .map_err(|error| format!("the .icns could not be written ({error})."))?;
+        }
     }
 
     let version = read.about.version.clone();
@@ -350,7 +365,7 @@ fn finish_the_bundle(into: &Path, read: &build::Project) -> Result<(), String> {
         ("RustxInstallable", "true"),
         ("RustxPublisher", &publisher),
     ];
-    if icon.is_some() {
+    if icon.is_some() || png.is_some() {
         keys.push(("CFBundleIconFile", &icon_name));
     }
     // macOS ends an app that touches the camera or microphone without saying why.
@@ -841,6 +856,7 @@ mod tests {
                 publisher: String::new(),
             },
             icon: None,
+            license: String::new(),
             permissions: Vec::new(),
         };
         let gathered = vec![

@@ -23,6 +23,8 @@ pub struct Project {
     pub about: About,
     /// Absolute, so that a stamp does not depend on where it was run.
     pub icon: Option<PathBuf>,
+    /// `license` in `Cargo.toml`: an SPDX expression, or empty.
+    pub license: String,
     /// What `.permissions(&[..])` names in the source: they become the macOS usage descriptions.
     pub permissions: Vec<String>,
 }
@@ -70,8 +72,10 @@ pub fn read(project: &Path) -> Result<Project, String> {
         // is a logo the framework finds, so the file and the window do
         // not end up wearing different ones.
         .or_else(|| {
-            let obvious = project.join("assets").join("icon.ico");
-            obvious.is_file().then_some(obvious)
+            ["icon.ico", "icon.png"]
+                .map(|name| project.join("assets").join(name))
+                .into_iter()
+                .find(|path| path.is_file())
         });
 
     Ok(Project {
@@ -83,6 +87,7 @@ pub fn read(project: &Path) -> Result<Project, String> {
             publisher,
         },
         icon,
+        license: string(&package, "license", project).unwrap_or_default(),
         permissions: permissions_in(&source),
     })
 }

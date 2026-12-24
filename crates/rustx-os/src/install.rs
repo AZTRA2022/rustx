@@ -134,10 +134,12 @@ pub fn is_installed_here(app: &App) -> bool {
 /// Was this binary put in place by the system's package manager? A `.deb`
 /// made by `rustx package` installs under `/opt/<slug>/` (and links it from
 /// `/usr/bin`): that copy is installed, and must not offer to install itself
-/// again into the user's folder.
+/// again into the user's folder. An AppImage is the same: its runtime sets
+/// `APPIMAGE`, and the file the user downloaded is the install.
 pub fn is_packaged(binary: &Path) -> bool {
     cfg!(target_os = "linux")
-        && std::fs::canonicalize(binary).is_ok_and(|real| under_a_package_manager(&real))
+        && (std::env::var_os("APPIMAGE").is_some()
+            || std::fs::canonicalize(binary).is_ok_and(|real| under_a_package_manager(&real)))
 }
 
 fn under_a_package_manager(real: &Path) -> bool {

@@ -67,6 +67,13 @@ struct Group {
 fn group_of(path: &Path) -> Result<Group, String> {
     let bytes = std::fs::read(path)
         .map_err(|error| format!("{} could not be read: {error}", path.display()))?;
+    // A PNG becomes an `.ico` that holds it, which Windows reads as one.
+    let bytes = match crate::icon::png_size(&bytes) {
+        Some(_) => {
+            crate::icon::ico_from_png(&bytes).map_err(|why| format!("{}: {why}", path.display()))?
+        }
+        None => bytes,
+    };
     if bytes.len() < 6 {
         return Err(format!("{} is too short to be an icon", path.display()));
     }
@@ -77,8 +84,7 @@ fn group_of(path: &Path) -> Result<Group, String> {
     let count = word(4) as usize;
     if word(0) != 0 || word(2) != 1 || count == 0 {
         return Err(format!(
-            "{} is not an icon file. An application's logo is an `.ico`; a `.png` \
-             renamed to `.ico` is not one.",
+            "{} is not an icon file. An application's logo is an `.ico` or a `.png`.",
             path.display()
         ));
     }
@@ -648,6 +654,20 @@ mod tests {
             plist.contains("<string>A &amp; B &quot;app&quot;</string>"),
             "got {plist}"
         );
+    }
+
+    #[test]
+    fn a_png_logo_becomes_one_icon_image() {
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        png.extend_from_slice(&64u32.to_be_bytes());
+        png.extend_from_slice(&64u32.to_be_bytes());
+        png.extend_from_slice(&[8, 6, 0, 0, 0]);
+        let path = std::env::temp_dir().join(format!("rustx-logo-{}.png", std::process::id()));
+        std::fs::write(&path, &png).expect("a logo");
+        let group = group_of(&path).expect("a group");
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(group.images, vec![png]);
+        assert_eq!(group.directory[6], 64);
     }
 
     #[test]

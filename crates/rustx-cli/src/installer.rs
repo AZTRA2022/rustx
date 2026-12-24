@@ -39,7 +39,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::{build, deb};
+use crate::{build, deb, rpm};
 
 /// What came of it.
 #[derive(Debug, Clone, Default)]
@@ -637,10 +637,11 @@ fn macos(read: &build::Project, project: &Path, folder: &Path, pages: &Pages) ->
         Err(error) => made.said(format!("`hdiutil` could not be run ({error}).")),
     }
 
-    if pages.icns.is_none() {
+    if pages.icns.is_none() && pages.png.is_none() {
         made.said(
-            "no .icns: add assets/icon.icns and the bundle, the Dock and the installer \
-             will all show it. An .ico is a Windows format and macOS does not read it."
+            "no .icns: add assets/icon.icns, or assets/icon.png which is put into one, \
+             and the bundle, the Dock and the installer will all show it. An .ico is a \
+             Windows format and macOS does not read it."
                 .to_string(),
         );
     }
@@ -1035,6 +1036,29 @@ fn linux(read: &build::Project, folder: &Path, binary: &str, pages: &Pages) -> M
         });
     }
 
+    // The `.rpm`, from the same files: also written directly.
+    let rpm_package = rpm::Package {
+        name: slug.clone(),
+        version: read.about.version.clone(),
+        summary: described(read),
+        // What Fedora writes for "see the licence file" when Cargo.toml names none.
+        license: match read.license.trim() {
+            "" => "LicenseRef-Proprietary".to_string(),
+            named => named.to_string(),
+        },
+        packager: maintainer(&read.about.publisher),
+        architecture: std::env::consts::ARCH.to_string(),
+        requires: rpm::needs_of(&folder.join(binary)),
+        files: files.clone(),
+    };
+    match rpm::write(&rpm_package, beside) {
+        Ok(path) => {
+            made.said(path.display().to_string());
+            made.artifacts.push(path);
+        }
+        Err(why) => made.said(why),
+    }
+
     let package = deb::Package {
         name: slug.clone(),
         version: read.about.version.clone(),
@@ -1057,11 +1081,13 @@ fn linux(read: &build::Project, folder: &Path, binary: &str, pages: &Pages) -> M
     // An AppImage, when the machine has the tool. No download is made
     // on a developer's behalf.
     if looks_runnable("appimagetool", &["--version"]) {
-        made.said(
-            "appimagetool is installed; an AppImage is not written yet. The .deb and \
-             install.sh cover the same ground."
-                .to_string(),
-        );
+        match appimage(read, folder, beside, binary, &slug, pages) {
+            Ok(path) => {
+                made.said(path.display().to_string());
+                made.artifacts.push(path);
+            }
+            Err(why) => made.said(why),
+        }
     }
     if !looks_runnable("dpkg-deb", &["--version"]) {
         made.said(
@@ -1071,6 +1097,78 @@ fn linux(read: &build::Project, folder: &Path, binary: &str, pages: &Pages) -> M
         );
     }
     made
+}
+
+/// The AppDir `appimagetool` turns into one file: the package folder
+/// under `opt/<slug>/`, a desktop entry and an icon at the top, and an
+/// `AppRun` that starts the binary.
+fn appimage(
+    read: &build::Project,
+    folder: &Path,
+    beside: &Path,
+    binary: &str,
+    slug: &str,
+    pages: &Pages,
+) -> Result<PathBuf, String> {
+    let Some(png) = &pages.png else {
+        return Err(
+            "no AppImage: appimagetool needs an icon, so add assets/icon.png (256x256)."
+                .to_string(),
+        );
+    };
+    let dir = beside.join(format!("{slug}.AppDir"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let fail = |error: std::io::Error| format!("{} could not be made ({error}).", dir.display());
+    for entry in under_opt(folder, slug)? {
+        let to = dir.join(entry.path.trim_start_matches('/'));
+        if let Some(parent) = to.parent() {
+            std::fs::create_dir_all(parent).map_err(fail)?;
+        }
+        if let deb::Source::File(from) = &entry.from {
+            std::fs::copy(from, &to).map_err(fail)?;
+        }
+    }
+    let entry = desktop_entry(read, binary, None).replace(
+        &format!("Exec=/opt/{slug}/{binary} %U"),
+        &format!("Exec={binary} %U"),
+    );
+    std::fs::write(dir.join(format!("{slug}.desktop")), entry).map_err(fail)?;
+    std::fs::copy(png, dir.join(format!("{slug}.png"))).map_err(fail)?;
+    let run = dir.join("AppRun");
+    std::fs::write(
+        &run,
+        format!(
+            "#!/bin/sh\nhere=\"$(dirname \"$(readlink -f \"$0\")\")\"\n\
+             exec \"$here/opt/{slug}/{binary}\" \"$@\"\n"
+        ),
+    )
+    .map_err(fail)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755));
+    }
+
+    let out = beside.join(format!(
+        "{slug}-{}-{}.AppImage",
+        read.about.version,
+        std::env::consts::ARCH
+    ));
+    let output = Command::new("appimagetool")
+        .arg("--no-appstream")
+        .arg(&dir)
+        .arg(&out)
+        .env("ARCH", std::env::consts::ARCH)
+        .output()
+        .map_err(|error| format!("`appimagetool` could not be run ({error})."))?;
+    let _ = std::fs::remove_dir_all(&dir);
+    if !output.status.success() {
+        return Err(format!(
+            "appimagetool refused: {}",
+            last_words(&output.stdout, &output.stderr)
+        ));
+    }
+    Ok(out)
 }
 
 /// `Name <email>`, which is the one field `dpkg` is strict about.
@@ -1127,6 +1225,7 @@ mod tests {
                 publisher: "Someone".to_string(),
             },
             icon: None,
+            license: String::new(),
             permissions: Vec::new(),
         }
     }

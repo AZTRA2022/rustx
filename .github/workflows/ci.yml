@@ -308,6 +308,16 @@ jobs:
             kill -0 $pid
             kill $pid || true
             sudo dpkg -r counter
+            # The `.rpm` is written by hand too. `rpmkeys -K` checks the
+            # header and payload digests, and an install into a scratch
+            # root walks every file, mode and link the header lists.
+            sudo apt-get install -y --no-install-recommends rpm
+            rpmkeys -Kv dist/*.rpm
+            rpm -qilp dist/*.rpm
+            root="$RUNNER_TEMP/rpmroot"
+            rpm --root "$root" --dbpath /db --nodeps -ivh dist/*.rpm
+            rpm --root "$root" --dbpath /db -V --nodeps counter
+            test -x "$root/opt/counter/counter"
             ;;
           macOS)
             ls dist/*.pkg || ls dist/*.dmg
