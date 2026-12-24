@@ -6,6 +6,7 @@ import { DOCS_SIDEBAR_SCROLL_RESTORE_SCRIPT } from "@/lib/docs-sidebar-scroll"
 import { fontVariables } from "@/lib/fonts"
 import { cn } from "@/lib/utils"
 import { ActiveThemeProvider } from "@/components/active-theme"
+import { MotionGovernor } from "@/components/motion-governor"
 import { SiteFooter } from "@/components/site-footer"
 import { SiteHeader } from "@/components/site-header"
 import { ThemeProvider } from "@/components/theme-provider"
@@ -88,6 +89,7 @@ export default function RootLayout({
             </TooltipProvider>
           </ActiveThemeProvider>
         </ThemeProvider>
+        <MotionGovernor />
         <Analytics />
       </body>
     </html>

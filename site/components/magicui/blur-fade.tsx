@@ -95,6 +95,9 @@ export function BlurFade({
           ...(shouldTransitionFilter ? { filter: { duration } } : {}),
         }}
         className={className}
+        // Lets globals.css drop the blur where filters are drawn on the
+        // processor (html[data-low-power], see components/motion-governor).
+        data-blur-fade=""
         {...props}
       >
         {children}

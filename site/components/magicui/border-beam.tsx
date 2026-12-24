@@ -1,6 +1,6 @@
 "use client"
 
-import { motion, type MotionStyle, type Transition } from "motion/react"
+import type { Transition } from "motion/react"
 
 import { cn } from "@/lib/utils"
 
@@ -73,9 +73,14 @@ export const BorderBeam = ({
         } as React.CSSProperties
       }
     >
-      <motion.div
+      {/* A CSS animation rather than motion's: offset-distance cannot run
+          on the compositor, and motion drove it from a JavaScript frame loop
+          that never stopped. In CSS it costs no script, and it holds still
+          off screen (components/motion-governor). The `transition` prop is
+          read for its duration and delay only. */}
+      <div
         className={cn(
-          "absolute aspect-square motion-reduce:hidden",
+          "absolute aspect-square animate-[border-beam_var(--beam-duration)_linear_var(--beam-delay)_infinite] motion-reduce:hidden",
           "bg-linear-to-l from-(--color-from) via-(--color-to) to-transparent",
           className
         )}
@@ -85,22 +90,13 @@ export const BorderBeam = ({
             offsetPath: `rect(0 auto auto 0 round ${size}px)`,
             "--color-from": colorFrom,
             "--color-to": colorTo,
+            "--beam-from": reverse ? `${100 - initialOffset}%` : `${initialOffset}%`,
+            "--beam-to": reverse ? `${-initialOffset}%` : `${100 + initialOffset}%`,
+            "--beam-duration": `${transition?.duration ?? duration}s`,
+            "--beam-delay": `${-(transition?.delay ?? delay)}s`,
             ...style,
-          } as MotionStyle
+          } as React.CSSProperties
         }
-        initial={{ offsetDistance: `${initialOffset}%` }}
-        animate={{
-          offsetDistance: reverse
-            ? [`${100 - initialOffset}%`, `${-initialOffset}%`]
-            : [`${initialOffset}%`, `${100 + initialOffset}%`],
-        }}
-        transition={{
-          repeat: Infinity,
-          ease: "linear",
-          duration,
-          delay: -delay,
-          ...transition,
-        }}
       />
     </div>
   )

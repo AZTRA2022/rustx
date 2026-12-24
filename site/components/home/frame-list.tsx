@@ -26,7 +26,7 @@ const STEPS = [
 
 function Step({ step, note, index }: { step: string; note: string; index: number }) {
   return (
-    <div className="flex w-full items-center gap-3 rounded-xl border border-border bg-background/80 px-3 py-2 shadow-sm backdrop-blur-sm">
+    <div className="flex w-full items-center gap-3 rounded-xl border border-border bg-background/90 px-3 py-2 shadow-sm">
       <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-orange-500/15 font-mono text-[0.7rem] font-medium text-orange-700 dark:text-orange-300">
         {index + 1}
       </span>

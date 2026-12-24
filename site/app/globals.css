@@ -732,3 +732,66 @@ html[data-magicui-theme-vt="active"]::view-transition-group(root) {
 html[data-magicui-theme-vt="active"]::view-transition-new(root) {
   clip-path: var(--magicui-theme-vt-clip-from);
 }
+
+/* components/motion-governor.tsx marks an element whose endless animation is
+   out of view; it holds still until it comes back. */
+[data-offscreen],
+[data-offscreen]::before,
+[data-offscreen]::after {
+  animation-play-state: paused !important;
+}
+
+/* components/magicui/light-rays.tsx: a ray swings and fades, then rests. */
+@keyframes light-ray {
+  0% {
+    opacity: 0;
+    transform: rotate(var(--ray-from));
+  }
+  45% {
+    opacity: var(--ray-intensity);
+    transform: rotate(var(--ray-to));
+  }
+  90%,
+  100% {
+    opacity: 0;
+    transform: rotate(var(--ray-from));
+  }
+}
+
+/* components/magicui/border-beam.tsx: once around the border. */
+@keyframes border-beam {
+  from {
+    offset-distance: var(--beam-from);
+  }
+  to {
+    offset-distance: var(--beam-to);
+  }
+}
+
+/* components/magicui/warp-background.tsx: a beam crosses its wall. */
+@keyframes warp-beam {
+  from {
+    transform: translate(-50%, 100cqmax);
+  }
+  to {
+    transform: translate(-50%, -100%);
+  }
+}
+
+/* components/magicui/shine-border.tsx: Magic UI's `shine` (a background
+   moved 0% -> 100% -> 0%), as a transform of a gradient three times the box. */
+@keyframes shine-slide {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(-66.6667%, -66.6667%);
+  }
+}
+
+/* No GPU (components/motion-governor.tsx): the entrance animations fade and
+   rise, without the blur, which was redrawn over whole sections. */
+html[data-low-power] [data-blur-fade] {
+  filter: none !important;
+}

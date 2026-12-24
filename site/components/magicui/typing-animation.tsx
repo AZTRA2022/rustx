@@ -18,6 +18,7 @@ import {
 } from "motion/react"
 
 import { cn } from "@/lib/utils"
+import { useActive } from "@/components/magicui/in-view"
 
 const motionElements = {
   article: motion.article,
@@ -119,7 +120,10 @@ export function TypingAnimation({
   const typingSpeed = typeSpeed ?? duration
   const deletingSpeed = deleteSpeed ?? typingSpeed / 2
 
-  const shouldStart = startOnView ? isInView : true
+  // A timer and a render per letter: they run only while the words can be
+  // seen (and the tab is shown), and pick up where they were on return.
+  const active = useActive(elementRef, "100px")
+  const shouldStart = (startOnView ? isInView : true) && active
   const animationSourceKey = useMemo(
     () => (words ? words.join("\u0000") : (children ?? "")),
     [words, children]

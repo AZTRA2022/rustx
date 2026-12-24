@@ -215,7 +215,7 @@ export default async function HomePage() {
             {/* One capsule: the release, then the three systems it targets. */}
             <Link
               href="/changelog"
-              className="group inline-flex max-w-full items-center rounded-full border border-border bg-background/70 p-1 text-xs shadow-sm backdrop-blur-sm transition-colors hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="group inline-flex max-w-full items-center rounded-full border border-border bg-background/85 p-1 text-xs shadow-sm transition-colors hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               <span className="rounded-full bg-orange-500/10 px-2.5 py-1 font-mono font-medium text-orange-600 ring-1 ring-orange-500/20 ring-inset dark:text-orange-400">
                 v{RUSTX_VERSION}
@@ -442,7 +442,7 @@ export default async function HomePage() {
               pictures a second, 1280×720 at 60, a real window on a 60 Hz
               screen) and getting-started/media.mdx ("60 pictures a second
               from a 60 fps source"). */}
-          <FadeIn delay={0.05} className="rounded-2xl border border-border bg-background/80 p-6 backdrop-blur-sm">
+          <FadeIn delay={0.05} className="rounded-2xl border border-border bg-background/90 p-6">
             <Measure value={60} unit="pictures a second" className="text-4xl font-semibold" />
             <p className="mt-2 text-xs text-muted-foreground">
               A 1280×720 test pattern at 60 fps, shown in a window on a 60 Hz
@@ -451,7 +451,7 @@ export default async function HomePage() {
           </FadeIn>
           {/* content/docs/getting-started/rich-text.mdx, "How fast":
               in 10,000 paragraphs, 1.1 to 1.4 ms from the key to the image. */}
-          <FadeIn delay={0.1} className="rounded-2xl border border-border bg-background/80 p-6 backdrop-blur-sm">
+          <FadeIn delay={0.1} className="rounded-2xl border border-border bg-background/90 p-6">
             <Measure
               value={1.4}
               decimalPlaces={1}
@@ -466,7 +466,7 @@ export default async function HomePage() {
           </FadeIn>
           {/* content/docs/getting-started/performance.mdx, "The numbers":
               memory (RSS) once shown, the counter, native-core. */}
-          <FadeIn delay={0.15} className="rounded-2xl border border-border bg-background/80 p-6 backdrop-blur-sm">
+          <FadeIn delay={0.15} className="rounded-2xl border border-border bg-background/90 p-6">
             <Measure
               value={26.9}
               decimalPlaces={1}
@@ -483,7 +483,7 @@ export default async function HomePage() {
               each against its 16.6 ms frame at 60 Hz. */}
           <FadeIn
             delay={0.2}
-            className="grid grid-cols-1 gap-6 rounded-2xl border border-border bg-background/80 p-6 backdrop-blur-sm sm:grid-cols-3 md:col-span-2 lg:col-span-3"
+            className="grid grid-cols-1 gap-6 rounded-2xl border border-border bg-background/90 p-6 sm:grid-cols-3 md:col-span-2 lg:col-span-3"
           >
             <FrameShare ms={0.63} label="Scrolling a list by 40 px" />
             <FrameShare
@@ -591,7 +591,7 @@ export default async function HomePage() {
       {/* The last call: the warp tunnel behind, sparkles on the heading. */}
       <section className="relative isolate overflow-hidden border-t border-grid px-4 py-20 lg:py-28">
         <CtaWarp />
-        <FadeIn className="mx-auto flex max-w-xl flex-col items-center gap-5 rounded-2xl border border-border bg-background/85 px-6 py-10 text-center backdrop-blur-sm">
+        <FadeIn className="mx-auto flex max-w-xl flex-col items-center gap-5 rounded-2xl border border-border bg-background/90 px-6 py-10 text-center">
           <SparklesHeading>Open your first window</SparklesHeading>
           <p className="text-sm text-muted-foreground">
             The tutorial builds a notes app, one page at a time.

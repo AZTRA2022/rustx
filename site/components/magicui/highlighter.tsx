@@ -80,9 +80,20 @@ export function Highlighter({
         annotation = currentAnnotation
         currentAnnotation.show()
 
+        // A layout change redraws the mark where the text now is. show() on
+        // a mark already shown redraws it at once, without replaying the
+        // stroke (hide() then show() animated it again each time). The body
+        // resizes often while a page loads (lazy figures, fonts): one redraw
+        // per burst, not one per change.
+        let timer: ReturnType<typeof setTimeout> | null = null
         resizeObserver = new ResizeObserver(() => {
-          currentAnnotation.hide()
-          currentAnnotation.show()
+          if (timer) clearTimeout(timer)
+          timer = setTimeout(() => {
+            timer = null
+            if (!cancelled && currentAnnotation.isShowing()) {
+              currentAnnotation.show()
+            }
+          }, 150)
         })
 
         resizeObserver.observe(element)

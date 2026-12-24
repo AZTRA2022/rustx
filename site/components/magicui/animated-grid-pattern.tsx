@@ -11,6 +11,7 @@ import {
 import { motion } from "motion/react"
 
 import { cn } from "@/lib/utils"
+import { useActive } from "@/components/magicui/in-view"
 
 export interface AnimatedGridPatternProps extends ComponentPropsWithoutRef<"svg"> {
   /** Width of the pattern. */
@@ -56,6 +57,9 @@ export function AnimatedGridPattern({
   const containerRef = useRef<SVGSVGElement | null>(null)
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 })
   const [squares, setSquares] = useState<Array<Square>>([])
+  // Each square fades from a script frame loop and repaints the whole SVG:
+  // they are drawn only while the pattern can be seen.
+  const active = useActive(containerRef)
 
   const getPos = useCallback((): [number, number] => {
     return [
@@ -159,7 +163,7 @@ export function AnimatedGridPattern({
       </defs>
       <rect width="100%" height="100%" fill={`url(#${id})`} />
       <svg x={x} y={y} className="overflow-visible">
-        {squares.map(({ pos: [squareX, squareY], id, iteration }, index) => (
+        {active && squares.map(({ pos: [squareX, squareY], id, iteration }, index) => (
           <motion.rect
             initial={{ opacity: 0 }}
             animate={{ opacity: maxOpacity }}

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react"
 import type { CSSProperties, HTMLAttributes } from "react"
 
 import { cn } from "@/lib/utils"
+import { isSoftwareRendering } from "@/components/magicui/render-budget"
 
 const ANIMATION_DURATION_SECONDS = 15
 const GRID_HEIGHT_RATIO = 3
@@ -14,7 +15,9 @@ const GRID_START_OFFSET_RATIO = -0.5
 const GRID_WIDTH_RATIO = 6
 const GRID_X_OFFSET_RATIO = -2
 const MAX_ANGLE = 89
-const MAX_DEVICE_PIXEL_RATIO = 2
+// 1.5, not 2: the shader runs for every pixel of the section on every frame,
+// and on a machine without a GPU each pixel is counted on the processor.
+const MAX_DEVICE_PIXEL_RATIO = 1.5
 const MIN_ANGLE = 1
 const PERSPECTIVE_PX = 200
 const FALLBACK_ANIMATION_NAME = "retro-grid-fallback-scroll"
@@ -519,7 +522,9 @@ export function RetroGrid({
     const getContext = () => {
       const nextGl = canvas.getContext("webgl", {
         alpha: true,
-        antialias: true,
+        // The lines are smoothed in the shader (derivatives); multisampling
+        // on top of it doubled the cost of a frame for no visible change.
+        antialias: false,
         premultipliedAlpha: true,
       })
 
@@ -611,7 +616,7 @@ export function RetroGrid({
 
       currentDevicePixelRatio = Math.min(
         window.devicePixelRatio || 1,
-        MAX_DEVICE_PIXEL_RATIO
+        isSoftwareRendering() ? 1 : MAX_DEVICE_PIXEL_RATIO
       )
 
       canvas.width = Math.floor(currentWidth * currentDevicePixelRatio)
@@ -683,10 +688,14 @@ export function RetroGrid({
       }
     }
 
+    // Drawn on the processor (no GPU), one frame of the shader over the
+    // whole section costs more than a frame of the page: the grid is drawn
+    // once and holds still there, as under reduced motion.
+    const slow = isSoftwareRendering()
     const frame = (timestamp: number) => {
       draw(timestamp)
 
-      if (!reducedMotion.matches && isVisible) {
+      if (!reducedMotion.matches && !slow && isVisible) {
         animationFrameId = requestAnimationFrame(frame)
         return
       }
@@ -720,7 +729,7 @@ export function RetroGrid({
       draw(performance.now())
       setIsWebGlReady(true)
 
-      if (reducedMotion.matches || !isVisible) {
+      if (reducedMotion.matches || slow || !isVisible) {
         stopAnimation()
         return
       }

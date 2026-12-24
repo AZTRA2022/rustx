@@ -17,7 +17,6 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
-import { ProgressiveBlur } from "@/components/magicui/progressive-blur";
 import { useCanScrollDown } from "@/hooks/use-can-scroll-down";
 import { BoxIcon } from "lucide-react";
 
@@ -193,10 +192,12 @@ export function DocsSidebar({
       </SidebarContent>
       {/* More pages below: the last visible ones blur away instead of being cut. */}
       {canScrollDown && (
-        <ProgressiveBlur
-          position="bottom"
-          height="3rem"
-          blurLevels={[0.5, 1, 2, 4, 8]}
+        // A fade, not Magic UI's ProgressiveBlur: five backdrop-filter layers
+        // in a sticky column were blurred again on every scrolled frame of the
+        // page, the main cost of scrolling the docs without a GPU.
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-12 bg-linear-to-b from-transparent to-background"
         />
       )}
     </Sidebar>

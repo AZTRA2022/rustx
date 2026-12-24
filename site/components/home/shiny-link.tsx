@@ -2,9 +2,10 @@
 
 import Link from "next/link"
 import { motion, useReducedMotion, type MotionProps } from "motion/react"
-import type { ComponentProps } from "react"
+import { useRef, type ComponentProps } from "react"
 
 import { cn } from "@/lib/utils"
+import { useActive } from "@/components/magicui/in-view"
 
 // Magic UI's ShinyButton renders a <button>; this is the same markup and the
 // same motion on a next/link, so it can lead to a page. Under reduced motion
@@ -44,16 +45,21 @@ export function ShinyLink({
   className?: string
 }) {
   const reduceMotion = useReducedMotion()
+  // The shine is an endless spring run by script, which repaints a mask on
+  // every frame: it moves only while the link can be seen.
+  const ref = useRef<HTMLAnchorElement>(null)
+  const active = useActive(ref, "100px")
 
   return (
     <MotionLink
+      ref={ref}
       href={href}
       className={cn(
-        "relative inline-flex cursor-pointer items-center rounded-lg border border-border px-6 py-2 font-medium backdrop-blur-xl transition-shadow duration-300 ease-in-out hover:shadow dark:bg-[radial-gradient(circle_at_50%_0%,color-mix(in_oklch,var(--primary)_10%,transparent)_0%,transparent_60%)]",
+        "relative inline-flex cursor-pointer items-center rounded-lg border border-border px-6 py-2 font-medium bg-background/80 transition-shadow duration-300 ease-in-out hover:shadow dark:bg-[radial-gradient(circle_at_50%_0%,color-mix(in_oklch,var(--primary)_10%,transparent)_0%,transparent_60%)]",
         "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none",
         className
       )}
-      {...(reduceMotion ? still : animation)}
+      {...(reduceMotion || !active ? still : animation)}
     >
       <span
         className="relative block size-full text-sm tracking-wide text-foreground/80 uppercase dark:font-light dark:text-foreground/90"

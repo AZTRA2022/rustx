@@ -3,11 +3,14 @@
 import { useCallback, useEffect, useRef } from "react"
 
 import { cn } from "@/lib/utils"
+import { useActive } from "@/components/magicui/in-view"
 
 const morphTime = 1.5
-const cooldownTime = 0.5
+// Each word rests, sharp, between two morphs. The morph blurs and filters
+// large type every frame; at rest nothing is drawn (see the loop below).
+const cooldownTime = 2
 
-const useMorphingText = (texts: string[]) => {
+const useMorphingText = (texts: string[], active: boolean) => {
   const textIndexRef = useRef(0)
   const morphRef = useRef(0)
   const cooldownRef = useRef(0)
@@ -67,26 +70,40 @@ const useMorphingText = (texts: string[]) => {
   }, [])
 
   useEffect(() => {
-    let animationFrameId: number
+    // Frames only while the words can be seen, and only while they morph:
+    // the rest between two words is one timer, not a frame loop.
+    if (!active) return
+    let animationFrameId = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let resting = false
+    timeRef.current = new Date()
 
     const animate = () => {
-      animationFrameId = requestAnimationFrame(animate)
-
       const newTime = new Date()
       const dt = (newTime.getTime() - timeRef.current.getTime()) / 1000
       timeRef.current = newTime
 
       cooldownRef.current -= dt
 
-      if (cooldownRef.current <= 0) doMorph()
-      else doCooldown()
+      if (cooldownRef.current <= 0) {
+        resting = false
+        doMorph()
+        animationFrameId = requestAnimationFrame(animate)
+      } else {
+        if (!resting) {
+          doCooldown()
+          resting = true
+        }
+        timer = setTimeout(animate, cooldownRef.current * 1000)
+      }
     }
 
     animate()
     return () => {
       cancelAnimationFrame(animationFrameId)
+      clearTimeout(timer)
     }
-  }, [doMorph, doCooldown])
+  }, [doMorph, doCooldown, active])
 
   return { text1Ref, text2Ref }
 }
@@ -98,8 +115,11 @@ interface MorphingTextProps {
   texts: string[]
 }
 
-const Texts: React.FC<Pick<MorphingTextProps, "texts">> = ({ texts }) => {
-  const { text1Ref, text2Ref } = useMorphingText(texts)
+const Texts: React.FC<Pick<MorphingTextProps, "texts"> & { active: boolean }> = ({
+  texts,
+  active,
+}) => {
+  const { text1Ref, text2Ref } = useMorphingText(texts, active)
   return (
     <>
       <span
@@ -138,14 +158,19 @@ const SvgFilters: React.FC = () => (
 export const MorphingText: React.FC<MorphingTextProps> = ({
   texts,
   className,
-}) => (
+}) => {
+  const ref = useRef<HTMLDivElement>(null)
+  const active = useActive(ref, "100px")
+  return (
   <div
+    ref={ref}
     className={cn(
       "relative mx-auto h-16 w-full max-w-3xl text-center font-sans text-[40pt] leading-none font-bold filter-[url(#threshold)_blur(0.6px)] md:h-24 lg:text-[6rem]",
       className
     )}
   >
-    <Texts texts={texts} />
+    <Texts texts={texts} active={active} />
     <SvgFilters />
   </div>
-)
+  )
+}

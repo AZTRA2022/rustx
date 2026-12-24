@@ -27,7 +27,7 @@ export function FaqBackdrop() {
       className="pointer-events-none absolute inset-x-0 top-0 h-[40rem] overflow-hidden"
     >
       <AnimatedGridPattern
-        numSquares={24}
+        numSquares={12}
         maxOpacity={0.35}
         duration={4}
         repeatDelay={1}

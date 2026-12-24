@@ -14,10 +14,15 @@ export function SiteHeader() {
   const pageTree = source.pageTree
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-grid bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-      {/* A faint grain under the bar; the content sits above it. */}
+    // No backdrop-filter: a sticky blurred bar re-blurs the page under it on
+    // every scrolled frame, the largest cost of scrolling on a machine
+    // without a GPU. At 95% the background reads the same.
+    <header className="sticky top-0 z-50 w-full border-b border-grid bg-background/95">
+      {/* A faint grain under the bar; the content sits above it. Three
+          octaves: the finer ones are not seen at this opacity. */}
       <NoiseTexture
         aria-hidden="true"
+        octaves={3}
         className="opacity-20 dark:opacity-30"
       />
       <div className="relative z-10 px-6">

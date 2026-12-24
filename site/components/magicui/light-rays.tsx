@@ -1,7 +1,6 @@
 "use client"
 
 import { useEffect, useState, type CSSProperties } from "react"
-import { motion } from "motion/react"
 
 import { cn } from "@/lib/utils"
 
@@ -12,7 +11,7 @@ interface LightRaysProps extends React.HTMLAttributes<HTMLDivElement> {
   count?: number
   /** Base colour used for the gradients. */
   color?: string
-  /** Pixel radius applied to the blur filter. */
+  /** Kept for the API: the rays are soft gradients now, with no blur filter. */
   blur?: number
   /** Average seconds each ray takes to complete a cycle. */
   speed?: number
@@ -56,6 +55,12 @@ const createRays = (count: number, cycle: number): LightRay[] => {
   })
 }
 
+// Each ray is a soft gradient, not a blurred box: a `filter: blur()` of
+// 40px on six large layers was redrawn on every frame they moved, and
+// without a GPU that alone held the hero near 10 fps. The gradient fades on
+// every side the way the blur did, and the ray only turns and fades
+// (transform and opacity), which the compositor runs off the main thread.
+// A CSS animation, so it holds still off screen (components/motion-governor).
 const Ray = ({
   left,
   rotate,
@@ -66,26 +71,21 @@ const Ray = ({
   intensity,
 }: LightRay) => {
   return (
-    <motion.div
-      className="pointer-events-none absolute -top-[12%] left-[var(--ray-left)] h-[var(--light-rays-length)] w-[var(--ray-width)] origin-top -translate-x-1/2 rounded-full bg-linear-to-b from-[color-mix(in_srgb,var(--light-rays-color)_70%,transparent)] to-transparent opacity-0 mix-blend-screen blur-[var(--light-rays-blur)] motion-reduce:hidden"
+    <div
+      className="pointer-events-none absolute -top-[12%] left-[var(--ray-left)] h-[var(--light-rays-length)] w-[var(--ray-width)] origin-top -translate-x-1/2 animate-[light-ray_var(--ray-duration)_ease-in-out_var(--ray-delay)_infinite_both] bg-[radial-gradient(ellipse_50%_100%_at_50%_0%,color-mix(in_srgb,var(--light-rays-color)_70%,transparent),transparent)] opacity-0 motion-reduce:hidden"
       style={
         {
           "--ray-left": `${left}%`,
           "--ray-width": `${width}px`,
+          "--ray-from": `${rotate - swing}deg`,
+          "--ray-to": `${rotate + swing}deg`,
+          "--ray-intensity": intensity,
+          // The pause between two passes (motion's repeatDelay) is in the
+          // keyframes: the last tenth stays dark.
+          "--ray-duration": `${duration * 1.1}s`,
+          "--ray-delay": `${-delay}s`,
         } as CSSProperties
       }
-      initial={{ rotate: rotate }}
-      animate={{
-        opacity: [0, intensity, 0],
-        rotate: [rotate - swing, rotate + swing, rotate - swing],
-      }}
-      transition={{
-        duration: duration,
-        repeat: Infinity,
-        ease: "easeInOut",
-        delay: delay,
-        repeatDelay: duration * 0.1,
-      }}
     />
   )
 }

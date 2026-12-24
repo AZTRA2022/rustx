@@ -370,7 +370,7 @@ export function IconCloud({
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
         onMouseLeave={handleMouseUp}
-        className="rounded-lg"
+        className="rounded-lg will-change-transform"
         aria-label="Interactive 3D Icon Cloud"
         role="img"
       />

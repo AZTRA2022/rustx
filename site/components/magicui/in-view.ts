@@ -4,6 +4,8 @@
 // a page with dozens of animated callouts or beams keeps one observer, not dozens.
 // Used to pause the effects of this folder while they are off screen.
 
+import * as React from "react"
+
 type Listener = (inView: boolean) => void
 
 const observers = new Map<
@@ -70,4 +72,33 @@ export function observeInView(
       observer.unobserve(element)
     }
   }
+}
+
+/**
+ * True while the element is within `rootMargin` of the viewport and the tab
+ * is shown: for effects driven by timers or JavaScript frames, which the
+ * browser does not stop by itself when they cannot be seen. Starts false,
+ * so nothing runs before the first answer.
+ */
+export function useActive(
+  ref: React.RefObject<Element | null>,
+  rootMargin = "0px"
+): boolean {
+  const [inView, setInView] = React.useState(false)
+  const [shown, setShown] = React.useState(true)
+
+  React.useEffect(() => {
+    const element = ref.current
+    if (!element) return
+    return observeInView(element, setInView, rootMargin)
+  }, [ref, rootMargin])
+
+  React.useEffect(() => {
+    const sync = () => setShown(!document.hidden)
+    sync()
+    document.addEventListener("visibilitychange", sync)
+    return () => document.removeEventListener("visibilitychange", sync)
+  }, [])
+
+  return inView && shown
 }

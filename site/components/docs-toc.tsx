@@ -5,7 +5,6 @@ import { IconMenu3 } from "@tabler/icons-react"
 import { cn } from "@/lib/utils"
 
 import { useCanScrollDown } from "@/hooks/use-can-scroll-down"
-import { ProgressiveBlur } from "@/components/magicui/progressive-blur"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -129,8 +128,8 @@ export function DocsTableOfContents({
 
 /**
  * The scrolling box around a long table of contents. When headings are
- * left below, the bottom of the list blurs away (Magic UI's
- * ProgressiveBlur); a list that fits is drawn as it is.
+ * left below, the bottom of the list fades away; a list that fits is drawn
+ * as it is.
  */
 export function DocsTocScroll({
   className,
@@ -148,10 +147,12 @@ export function DocsTocScroll({
         {children}
       </div>
       {canScrollDown && (
-        <ProgressiveBlur
-          position="bottom"
-          height="3rem"
-          blurLevels={[0.5, 1, 2, 4, 8]}
+        // A fade, not Magic UI's ProgressiveBlur: five backdrop-filter layers
+        // in a sticky column were blurred again on every scrolled frame of the
+        // page, the main cost of scrolling the docs without a GPU.
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-12 bg-linear-to-b from-transparent to-background"
         />
       )}
     </div>

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import {
   AnimatePresence,
   motion,
@@ -9,6 +9,7 @@ import {
 } from "motion/react"
 
 import { cn } from "@/lib/utils"
+import { useActive } from "@/components/magicui/in-view"
 
 interface WordRotateProps {
   /** An array of words to rotate through. */
@@ -33,20 +34,9 @@ export function WordRotate({
   className,
 }: WordRotateProps) {
   const [index, setIndex] = useState(0)
-  const [isDocumentVisible, setIsDocumentVisible] = useState(true)
-
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      setIsDocumentVisible(!document.hidden)
-    }
-
-    handleVisibilityChange()
-    document.addEventListener("visibilitychange", handleVisibilityChange)
-
-    return () => {
-      document.removeEventListener("visibilitychange", handleVisibilityChange)
-    }
-  }, [])
+  // Turns only while it can be seen and the tab is shown.
+  const ref = useRef<HTMLDivElement>(null)
+  const isDocumentVisible = useActive(ref, "100px")
 
   useEffect(() => {
     if (
@@ -73,7 +63,7 @@ export function WordRotate({
   const currentIndex = index % words.length
 
   return (
-    <div className="overflow-hidden py-2">
+    <div ref={ref} className="overflow-hidden py-2">
       <MotionConfig reducedMotion="user">
         <AnimatePresence mode="wait">
           <motion.h1

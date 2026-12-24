@@ -155,7 +155,7 @@ export default function FaqPage() {
           aria-hidden="true"
           mainCircleSize={180}
           mainCircleOpacity={0.12}
-          numCircles={6}
+          numCircles={4}
           className="-z-10 mask-[radial-gradient(ellipse_at_center,white,transparent_75%)]"
         />
         <PageHeaderHeading>
@@ -171,7 +171,7 @@ export default function FaqPage() {
         <FaqBackdrop />
         <div className="relative mx-auto flex w-full max-w-4xl flex-col gap-4">
           <p className="flex justify-center">
-            <span className="rounded-full border border-border bg-background/80 px-4 py-1 text-sm backdrop-blur-sm">
+            <span className="rounded-full border border-border bg-background/90 px-4 py-1 text-sm">
               <AnimatedShinyText className="text-muted-foreground dark:text-muted-foreground via-foreground/80 dark:via-foreground/80">
                 <Count value={ANSWERS.length} /> questions
               </AnimatedShinyText>

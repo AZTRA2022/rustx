@@ -72,7 +72,7 @@ export function HeroRays() {
   return (
     <WhenVisible still>
       <LightRays
-        count={6}
+        count={4}
         color="rgba(249, 115, 22, 0.22)"
         blur={40}
         speed={16}
@@ -88,7 +88,7 @@ export function RevealParticles() {
     <WhenVisible still>
       <Particles
         className="size-full"
-        quantity={60}
+        quantity={40}
         staticity={60}
         ease={60}
         size={0.5}

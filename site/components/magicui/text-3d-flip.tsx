@@ -6,6 +6,7 @@ import React, {
   useEffect,
   useMemo,
   useRef,
+  useState,
   type ElementType,
 } from "react"
 import {
@@ -149,9 +150,12 @@ const Text3DFlip = ({
     [staggerFrom, staggerDuration]
   )
 
-  const handleHoverStart = useCallback(async () => {
-    if (isAnimatingRef.current) return
-    isAnimatingRef.current = true
+  // At rest the letters are plain text: the 3D boxes (three composited
+  // layers a letter) exist only while a flip runs. A page of names kept
+  // hundreds of layers alive, which every scrolled frame had to composite.
+  const [flipping, setFlipping] = useState(false)
+
+  const runFlip = useCallback(async () => {
 
     try {
       const totalChars = characters.reduce(
@@ -182,9 +186,20 @@ const Text3DFlip = ({
     } finally {
       if (isMountedRef.current) {
         isAnimatingRef.current = false
+        setFlipping(false)
       }
     }
   }, [characters, transition, getStaggerDelay, rotationTransform, animate])
+
+  const handleHoverStart = useCallback(() => {
+    if (isAnimatingRef.current) return
+    isAnimatingRef.current = true
+    setFlipping(true)
+  }, [])
+
+  useEffect(() => {
+    if (flipping) void runFlip()
+  }, [flipping, runFlip])
 
   return (
     <ElementTag
@@ -197,7 +212,14 @@ const Text3DFlip = ({
 
       {characters.map((wordObj, wordIndex) => (
         <span key={wordIndex} className="inline-flex">
-          {wordObj.characters.map((char, charIndex) => (
+          {wordObj.characters.map((char, charIndex) => !flipping ? (
+            <span
+              key={charOffsets[wordIndex] + charIndex}
+              className={cn("relative", textClassName)}
+            >
+              {char}
+            </span>
+          ) : (
             <CharBox
               key={charOffsets[wordIndex] + charIndex}
               char={char}

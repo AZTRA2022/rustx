@@ -140,7 +140,9 @@ export function CommandMenu({
       </RippleButton>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogPortal>
-          <DialogOverlay className="bg-black/40 backdrop-blur-[2px] motion-reduce:animate-none! dark:bg-black/60" />
+          {/* No backdrop blur: blurring the whole page behind the dialog, on
+              every frame of its opening, is what made it stutter. */}
+          <DialogOverlay className="bg-black/50 motion-reduce:animate-none! dark:bg-black/65" />
           <DialogPrimitive.Content
             data-slot="dialog-content"
             className={cn(
@@ -205,6 +207,16 @@ function SearchPanel({
 }) {
   const [search, setSearch] = React.useState("")
   const query = search.trim()
+  // The documentation's pages (a hundred items) come in after the dialog's
+  // first frame, in a transition React renders in slices: opening it was one
+  // task of 200 ms on a slow machine, all before anything showed.
+  const [allPages, setAllPages] = React.useState(false)
+  React.useEffect(() => {
+    const frame = requestAnimationFrame(() =>
+      React.startTransition(() => setAllPages(true))
+    )
+    return () => cancelAnimationFrame(frame)
+  }, [])
 
   return (
     <CommandPrimitive
@@ -216,6 +228,7 @@ function SearchPanel({
       <div className="relative shrink-0 overflow-hidden border-b bg-gradient-to-b from-muted/70 to-transparent">
         <NoiseTexture
           aria-hidden="true"
+          octaves={3}
           className="opacity-30 dark:opacity-40"
         />
         <div className="relative z-10 flex h-14 items-center gap-3 px-4">
@@ -292,7 +305,7 @@ function SearchPanel({
             />
           ))}
         </CommandGroup>
-        {groups.map((group) => (
+        {allPages && groups.map((group) => (
           <CommandGroup key={group.name} heading={group.name} className="p-0">
             {group.pages.map((page) => (
               <ResultItem

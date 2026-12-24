@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useRef,
   useState,
   type CSSProperties,
   type ReactElement,
@@ -9,6 +10,7 @@ import {
 import { motion, useReducedMotion } from "motion/react"
 
 import { cn } from "@/lib/utils"
+import { useActive } from "@/components/magicui/in-view"
 
 interface Sparkle {
   id: string
@@ -83,6 +85,10 @@ export const SparklesText: React.FC<SparklesTextProps> = ({
 }) => {
   const [sparkles, setSparkles] = useState<Sparkle[]>([])
   const prefersReducedMotion = useReducedMotion()
+  // The stars are re-rendered ten times a second: only while the heading
+  // can be seen. Out of view they are not drawn at all.
+  const rootRef = useRef<HTMLDivElement>(null)
+  const active = useActive(rootRef, "100px")
 
   useEffect(() => {
     const generateStar = (): Sparkle => {
@@ -114,15 +120,16 @@ export const SparklesText: React.FC<SparklesTextProps> = ({
     }
 
     initializeStars()
-    if (prefersReducedMotion) return
+    if (prefersReducedMotion || !active) return
 
     const interval = setInterval(updateStars, 100)
 
     return () => clearInterval(interval)
-  }, [colors.first, colors.second, sparklesCount, prefersReducedMotion])
+  }, [colors.first, colors.second, sparklesCount, prefersReducedMotion, active])
 
   return (
     <div
+      ref={rootRef}
       className={cn("text-6xl font-bold", className)}
       {...props}
       style={
@@ -133,7 +140,7 @@ export const SparklesText: React.FC<SparklesTextProps> = ({
       }
     >
       <span className="relative inline-block">
-        {sparkles.map((sparkle) => (
+        {(active || prefersReducedMotion) && sparkles.map((sparkle) => (
           <Sparkle key={sparkle.id} {...sparkle} />
         ))}
         <strong>{children}</strong>

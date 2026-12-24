@@ -7,6 +7,10 @@ import { cn } from "@/lib/utils"
 const rainbowButtonVariants = cva(
   cn(
     "group animate-rainbow relative cursor-pointer transition-all motion-reduce:animate-none",
+    // The rainbow moves a background (and a blurred glow), which repaints
+    // every frame; in the header it ran on every page, all the time. At rest
+    // it holds still, in the same colours, and flows under the pointer.
+    "[animation-play-state:paused] before:[animation-play-state:paused] hover:[animation-play-state:running] hover:before:[animation-play-state:running] focus-visible:[animation-play-state:running] focus-visible:before:[animation-play-state:running]",
     "inline-flex shrink-0 items-center justify-center gap-2",
     "aria-invalid:border-destructive rounded-sm outline-none focus-visible:ring-[3px]",
     "text-sm font-medium whitespace-nowrap",

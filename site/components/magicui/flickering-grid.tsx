@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { cn } from "@/lib/utils"
 
+const FLICKER_FPS = 15
+
 interface FlickeringGridProps extends React.HTMLAttributes<HTMLDivElement> {
   /** Size of each square in the grid. */
   squareSize?: number
@@ -58,7 +60,9 @@ export const FlickeringGrid: React.FC<FlickeringGridProps> = ({
 
   const setupCanvas = useCallback(
     (canvas: HTMLCanvasElement, width: number, height: number) => {
-      const dpr = window.devicePixelRatio || 1
+      // At most 1.5 device pixels per CSS pixel: the squares are a few
+      // pixels wide, and every one is redrawn on each flicker.
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5)
       canvas.width = width * dpr
       canvas.height = height * dpr
       canvas.style.width = `${width}px`
@@ -76,17 +80,24 @@ export const FlickeringGrid: React.FC<FlickeringGridProps> = ({
     [squareSize, gridGap, maxOpacity]
   )
 
+  // Returns the squares that changed, so only those are drawn again.
   const updateSquares = useCallback(
-    (squares: Float32Array, deltaTime: number) => {
+    (squares: Float32Array, deltaTime: number, changed: number[]) => {
+      changed.length = 0
       for (let i = 0; i < squares.length; i++) {
         if (Math.random() < flickerChance * deltaTime) {
           squares[i] = Math.random() * maxOpacity
+          changed.push(i)
         }
       }
+      return changed
     },
     [flickerChance, maxOpacity]
   )
 
+  // The whole grid once (`only` null), then only the squares that flickered:
+  // a few dozen a frame instead of every square of the canvas, which on a
+  // processor without a GPU took longer than a frame by itself.
   const drawGrid = useCallback(
     (
       ctx: CanvasRenderingContext2D,
@@ -95,24 +106,33 @@ export const FlickeringGrid: React.FC<FlickeringGridProps> = ({
       cols: number,
       rows: number,
       squares: Float32Array,
-      dpr: number
+      dpr: number,
+      only: number[] | null = null
     ) => {
-      ctx.clearRect(0, 0, width, height)
-      ctx.fillStyle = "transparent"
-      ctx.fillRect(0, 0, width, height)
-
-      for (let i = 0; i < cols; i++) {
-        for (let j = 0; j < rows; j++) {
-          const opacity = squares[i * rows + j]
-          ctx.fillStyle = `${memoizedColor}${opacity})`
-          ctx.fillRect(
-            i * (squareSize + gridGap) * dpr,
-            j * (squareSize + gridGap) * dpr,
-            squareSize * dpr,
-            squareSize * dpr
-          )
-        }
+      const size = squareSize * dpr
+      const step = (squareSize + gridGap) * dpr
+      const paint = (index: number) => {
+        const x = Math.floor(index / rows) * step
+        const y = (index % rows) * step
+        ctx.fillStyle = `${memoizedColor}${squares[index]})`
+        ctx.fillRect(x, y, size, size)
       }
+
+      if (only) {
+        for (const index of only) {
+          ctx.clearRect(
+            Math.floor(index / rows) * step,
+            (index % rows) * step,
+            size,
+            size
+          )
+          paint(index)
+        }
+        return
+      }
+
+      ctx.clearRect(0, 0, width, height)
+      for (let index = 0; index < cols * rows; index++) paint(index)
     },
     [memoizedColor, squareSize, gridGap]
   )
@@ -136,14 +156,27 @@ export const FlickeringGrid: React.FC<FlickeringGridProps> = ({
 
       updateCanvasSize()
 
+      // A flicker is a few changes a second: the grid is drawn at most
+      // FLICKER_FPS times a second, not on every display frame (each draw
+      // fills thousands of squares from script). With no flicker it is drawn
+      // once.
       let lastTime = 0
+      let drawnFor: ReturnType<typeof setupCanvas> | null = null
+      const changed: number[] = []
       const animate = (time: number) => {
         if (!isInView || !gridParams) return
 
-        const deltaTime = (time - lastTime) / 1000
+        if (lastTime !== 0 && time - lastTime < 1000 / FLICKER_FPS) {
+          animationFrameId = requestAnimationFrame(animate)
+          return
+        }
+        const first = lastTime === 0 || drawnFor !== gridParams
+        const deltaTime = lastTime === 0 ? 0 : (time - lastTime) / 1000
         lastTime = time
 
-        updateSquares(gridParams.squares, deltaTime)
+        const only = first
+          ? null
+          : updateSquares(gridParams.squares, deltaTime, changed)
         drawGrid(
           ctx,
           canvas.width,
@@ -151,9 +184,11 @@ export const FlickeringGrid: React.FC<FlickeringGridProps> = ({
           gridParams.cols,
           gridParams.rows,
           gridParams.squares,
-          gridParams.dpr
+          gridParams.dpr,
+          only
         )
-        animationFrameId = requestAnimationFrame(animate)
+        drawnFor = gridParams
+        if (flickerChance > 0) animationFrameId = requestAnimationFrame(animate)
       }
 
       resizeObserver = new ResizeObserver(() => {
@@ -193,9 +228,11 @@ export const FlickeringGrid: React.FC<FlickeringGridProps> = ({
       className={cn(`h-full w-full ${className}`)}
       {...props}
     >
+      {/* Its own layer (will-change): without a GPU a 2D canvas is painted
+          into the page, and each flicker repainted everything around it. */}
       <canvas
         ref={canvasRef}
-        className="pointer-events-none"
+        className="pointer-events-none will-change-transform"
         style={{
           width: canvasSize.width,
           height: canvasSize.height,

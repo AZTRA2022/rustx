@@ -6,6 +6,7 @@ import { useMotionValue, useSpring } from "motion/react"
 
 import { cn } from "@/lib/utils"
 import { observeInView } from "@/components/magicui/in-view"
+import { isSoftwareRendering, SOFTWARE_FPS } from "@/components/magicui/render-budget"
 
 const MOVEMENT_DAMPING = 1400
 
@@ -50,6 +51,8 @@ export function Globe({
   const phiRef = useRef(0)
   const widthRef = useRef(0)
   const pointerInteracting = useRef<number | null>(null)
+  // Set by the effect below when the globe is drawn on the processor.
+  const dragFrames = useRef<(dragging: boolean) => void>(() => {})
   const pointerInteractionMovement = useRef(0)
 
   const r = useMotionValue(0)
@@ -61,6 +64,7 @@ export function Globe({
 
   const updatePointerInteraction = (value: number | null) => {
     pointerInteracting.current = value
+    dragFrames.current(value !== null)
     if (canvasRef.current) {
       canvasRef.current.style.cursor = value !== null ? "grabbing" : "grab"
     }
@@ -91,8 +95,11 @@ export function Globe({
     window.addEventListener("resize", onResize)
     onResize()
 
-    // At most 2 device pixels per CSS pixel, and no more than the screen has.
-    const dpr = Math.min(window.devicePixelRatio || 1, config.devicePixelRatio || 2, 2)
+    // At most 1.5 device pixels per CSS pixel, and no more than the screen
+    // has: the globe is redrawn whole on every frame it turns.
+    const dpr = Math.min(window.devicePixelRatio || 1, config.devicePixelRatio || 1.5, 1.5)
+    const slow = isSoftwareRendering()
+    const step = slow ? 60 / SOFTWARE_FPS : 1
 
     const globe = createGlobe(canvas, {
       ...config,
@@ -100,7 +107,7 @@ export function Globe({
       width: widthRef.current * dpr,
       height: widthRef.current * dpr,
       onRender: (state) => {
-        if (!pointerInteracting.current) phiRef.current += 0.005
+        if (!pointerInteracting.current) phiRef.current += 0.005 * step
         state.phi = phiRef.current + rs.get()
         config.onRender(state)
         state.width = widthRef.current * dpr
@@ -108,8 +115,30 @@ export function Globe({
       },
     })
 
-    // The render loop stops while the globe is off screen.
-    const stopObserving = observeInView(canvas, (inView) => globe.toggle(inView))
+    // The render loop stops while the globe is off screen. Drawn on the
+    // processor (no GPU), one frame of its shader costs more than a frame of
+    // the page: the globe is drawn once and holds still, and turns (at
+    // SOFTWARE_FPS) only while it is dragged.
+    let timer: number | undefined
+    const stopObserving = observeInView(canvas, (inView) => {
+      if (!slow) {
+        globe.toggle(inView)
+        return
+      }
+      globe.toggle(false)
+      if (inView) globe.render()
+    })
+    if (slow) {
+      dragFrames.current = (dragging) => {
+        window.clearInterval(timer)
+        if (dragging) {
+          timer = window.setInterval(() => globe.render(), 1000 / SOFTWARE_FPS)
+        } else {
+          // Once more where the drag's spring comes to rest.
+          timer = window.setTimeout(() => globe.render(), 500)
+        }
+      }
+    }
 
     const revealTimer = setTimeout(() => {
       canvas.style.opacity = "1"
@@ -117,6 +146,8 @@ export function Globe({
     return () => {
       clearTimeout(revealTimer)
       stopObserving()
+      window.clearInterval(timer)
+      dragFrames.current = () => {}
       globe.destroy()
       window.removeEventListener("resize", onResize)
     }

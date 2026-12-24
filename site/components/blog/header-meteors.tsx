@@ -18,7 +18,7 @@ export function HeaderMeteors() {
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 -z-10 overflow-hidden [mask-image:linear-gradient(to_bottom,black_40%,transparent)]"
     >
-      <Meteors number={14} minDuration={4} maxDuration={12} />
+      <Meteors number={10} minDuration={4} maxDuration={12} />
     </div>
   )
 }

@@ -6,7 +6,6 @@ import React, {
   useState,
   type HTMLAttributes,
 } from "react"
-import { motion } from "motion/react"
 
 import { cn } from "@/lib/utils"
 
@@ -44,24 +43,20 @@ const Beam = ({
   const [ar] = useState(() => Math.floor(Math.random() * 10) + 1)
 
   return (
-    <motion.div
+    // A CSS animation, not motion's: motion moved each of the sixteen beams
+    // from a JavaScript frame loop. In CSS the transform runs on the
+    // compositor, and it holds still off screen (components/motion-governor).
+    <div
       style={
         {
           "--x": `${x}`,
           "--width": `${width}`,
           "--aspect-ratio": `${ar}`,
           "--background": `linear-gradient(hsl(${hue} 80% 60%), transparent)`,
+          animation: `warp-beam ${duration}s linear ${delay}s infinite both`,
         } as React.CSSProperties
       }
       className={`absolute top-0 left-(--x) aspect-[1/var(--aspect-ratio)] w-(--width) [background:var(--background)] motion-reduce:hidden`}
-      initial={{ y: "100cqmax", x: "-50%" }}
-      animate={{ y: "-100%", x: "-50%" }}
-      transition={{
-        duration,
-        delay,
-        repeat: Infinity,
-        ease: "linear",
-      }}
     />
   )
 }

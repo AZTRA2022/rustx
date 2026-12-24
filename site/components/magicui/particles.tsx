@@ -107,9 +107,10 @@ export const Particles: React.FC<ParticlesProps> = ({
   const mousePosition = MousePosition()
   const mouse = useRef<{ x: number; y: number }>({ x: 0, y: 0 })
   const canvasSize = useRef<{ w: number; h: number }>({ w: 0, h: 0 })
-  // At most 2 device pixels per CSS pixel: finer dots are not seen, and cost.
+  // At most 1.5 device pixels per CSS pixel: finer dots are not seen, and
+  // the whole canvas is cleared and redrawn on every frame.
   const dpr =
-    typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1
+    typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 1.5) : 1
   const visibleRef = useRef(true)
   const rafID = useRef<number | null>(null)
   const resizeTimeout = useRef<NodeJS.Timeout | null>(null)
@@ -344,7 +345,8 @@ export const Particles: React.FC<ParticlesProps> = ({
       aria-hidden="true"
       {...props}
     >
-      <canvas ref={canvasRef} className="size-full" />
+      {/* Its own layer, so a frame of sparks repaints nothing around it. */}
+      <canvas ref={canvasRef} className="size-full will-change-transform" />
     </div>
   )
 }

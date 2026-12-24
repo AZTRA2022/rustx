@@ -139,7 +139,10 @@ function SidebarProvider({
             } as React.CSSProperties
           }
           className={cn(
-            "group/sidebar-wrapper flex min-h-svh w-full has-data-[variant=inset]:bg-sidebar",
+            // No `has-data-[variant=inset]:bg-sidebar`: the site never uses the inset
+            // variant, and that :has() re-checked the whole docs tree on every
+            // node inserted in it.
+            "group/sidebar-wrapper flex min-h-svh w-full",
             className
           )}
           {...props}

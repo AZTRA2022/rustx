@@ -3,6 +3,7 @@ import Link from "next/link"
 import { siteConfig } from "@/lib/config"
 import { formatDate, getRepoStats } from "@/lib/project-stats"
 import { FooterBrand } from "@/components/footer-brand"
+import { FooterGate } from "@/components/footer-gate"
 import { RelativeTime } from "@/components/home/relative-time"
 
 export async function SiteFooter() {
@@ -10,7 +11,8 @@ export async function SiteFooter() {
   const repo = await getRepoStats()
 
   return (
-    <footer className="border-t border-grid group-has-[[data-slot=docs]]/body:hidden">
+    <FooterGate>
+    <footer className="border-t border-grid">
       <div className=" px-4 xl:px-6">
         <div className="flex h-(--footer-height) flex-col items-center justify-center gap-1 text-center text-xs leading-loose text-muted-foreground sm:text-sm">
           <nav className="flex flex-wrap justify-center gap-x-4 gap-y-1">
@@ -65,5 +67,6 @@ export async function SiteFooter() {
         </div>
       </div>
     </footer>
+    </FooterGate>
   )
 }
