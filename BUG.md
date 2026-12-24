@@ -80,3 +80,20 @@ Repro: `/home/aztra/Codes/ioser`, `npx @tiptap/cli@latest add simple-editor`, `<
   - Effet: TipTap, ProseMirror, Lexical, Slate et tout éditeur riche s'affichent, mais restent en lecture seule. Un clic sur les boutons de la barre (ex. `button[aria-label='Bold']`) passe.
   - Correctif (`crates/rustx-native/js/dom.js`, `src/js.rs`, `vendor/blitz-dom/src/document.rs`): `Selection` et `Range` complets (points, comparaison, `collapse`/`extend`/`modify`/`setBaseAndExtent`, rectangles lus dans la mise en page Parley); `MutationObserver` réel (childList, attributes, characterData, subtree, oldValue, livré en microtâche); `compareDocumentPosition` exact; `caretPositionFromPoint`/`caretRangeFromPoint`; `isContentEditable`; `CharacterData.insertData/deleteData/replaceData`, `Text.splitText`. Actions par défaut dans un hôte d'édition quand la page ne les empêche pas: frappe, Retour arrière, Suppr, Entrée, flèches (caractère, mot, ligne), Début/Fin, Ctrl+A/C/X/V, clic qui place le curseur, glisser qui sélectionne (sélection native de Blitz relue au relâchement), avec `beforeinput` puis `input`. Le curseur est dessiné par-dessus la page; la sélection étendue par le surlignage natif de Blitz. Nouvelles fonctions hôte: `caretAt`, `caretRect`, `textSelection`, `select`.
   - Vérifié dans `ioser` (headless, debug): frappe, Entrée (nouveau paragraphe), Retour arrière, flèche gauche, bouton Gras puis frappe (un `<strong>` de plus). Tests `tests/editing.rs`. Non vérifié: IME/composition, sélection au clavier sur plusieurs lignes dans une vraie fenêtre, texte bidirectionnel.
+
+** trouvés en construisant l'app `mnemo` (rustx-app 0.7.2, Linux) **
+Projet `~/Codes/rustx-apps/mnemo`, branche `feat/mnemo-300-features`.
+
+- [moyen] Deux fonctions ou types publics de même nom dans deux modules racine ne compilent pas.
+  - Repro: `pub fn seconds_now()` dans `src/a.rs` et dans `src/b.rs`, puis `#[rustx::main]`.
+  - Cause: la macro importe par nom tous les items publics des modules racine dans les pages.
+  - Effet: erreur d'import ambigu sans dire que la macro en est la source. Contournement dans mnemo: renommer (`links_seen`, `stats_board`, `PrivacyMask`, ...).
+- [moyen] Un `let mut` de page est partagé par nom dans toute l'application.
+  - Repro: `let mut query` dans `app/search/page.rsx` et dans `app/notes/page.rsx`: les deux pages lisent et écrivent la même valeur.
+  - Effet: deux pages sans rapport se marchent dessus en silence. Contournement: préfixer (`sr_*`, `flag_*`).
+- [moyen] `.get(` est lu comme une écriture dès qu'une méthode `get(&mut self)` existe sur un type.
+  - Effet: erreur d'écriture pendant le rendu pour une simple lecture. Contournement: renommer `Cache::get` en `lookup`, `Maps::get` en `mapping`.
+- [moyen] `match … { Ok(p) if cond || dash_present => … }` est lu comme une écriture de `dash_present` pendant le rendu. Même erreur avec `match if dash_present {…} else {…} {`.
+  - Contournement: un `let` avant le `return`.
+- [moyen] Une liste dynamique suivie d'un frère statique dans le même parent s'affiche après ce frère.
+  - Contournement: mettre la liste dans son propre `div`.
