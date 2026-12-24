@@ -13,7 +13,7 @@ React runs in an embedded QuickJS when the application has npm components.
 An `onClick` runs your Rust closure, and props cross the boundary as
 values, and callbacks that call back into Rust.
 
-> **State of the work.** The workspace is `0.7.1` and on crates.io. The
+> **State of the work.** The workspace is `0.7.2` and on crates.io. The
 > API can still move. Windows is written and measured; macOS and Linux
 > compile, and each system call that is not written there refuses by
 > naming the platform and the file that would implement it, rather than
@@ -225,7 +225,7 @@ there, at length.
 
 ## The packages
 
-Eight crates, all published at `0.7.1`.
+Eight crates, all published at `0.7.2`.
 
 | | |
 |---|---|
@@ -249,7 +249,7 @@ you could have written by hand.
 ```sh
 rustup component add rust-analyzer
 cargo install rustx-lsp
-code --install-extension editors/vscode/rustx-framework-extension-0.7.1.vsix
+code --install-extension editors/vscode/rustx-framework-extension-0.7.2.vsix
 ```
 
 `.rsx` highlighting; the compiler's errors underlined at **their real

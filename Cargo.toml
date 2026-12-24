@@ -6,7 +6,7 @@ members = ["apps/catalogue", "apps/capture", "apps/hybrid", "apps/counter", "app
 exclude = ["bench", "vendor"]
 
 [workspace.package]
-version = "0.7.1"
+version = "0.7.2"
 edition = "2024"
 # Edition 2024, so 1.85 is the floor. Said out loud, because a compiler
 # error about an edition is a worse way to learn it than a refusal that
@@ -23,14 +23,14 @@ authors = ["aztra"]
 # rustx-runtime and rustx-native without their defaults: every crate that
 # names them chooses the engine features itself.
 [workspace.dependencies]
-rustx-compiler = { path = "crates/rustx-compiler", version = "0.7.1" }
-rustx-dom = { path = "crates/rustx-dom", version = "0.7.1" }
-rustx-os = { path = "crates/rustx-os", version = "0.7.1" }
-rustx-runtime = { path = "crates/rustx-runtime", version = "0.7.1", default-features = false }
-rustx-native = { path = "crates/rustx-native", version = "0.7.1", default-features = false }
-rustx-view = { path = "crates/rustx-view", version = "0.7.1" }
-rustx-ui = { path = "crates/rustx-ui", version = "0.7.1" }
-rustx-macros = { package = "rustx-macro", path = "crates/rustx-macros", version = "0.7.1" }
+rustx-compiler = { path = "crates/rustx-compiler", version = "0.7.2" }
+rustx-dom = { path = "crates/rustx-dom", version = "0.7.2" }
+rustx-os = { path = "crates/rustx-os", version = "0.7.2" }
+rustx-runtime = { path = "crates/rustx-runtime", version = "0.7.2", default-features = false }
+rustx-native = { path = "crates/rustx-native", version = "0.7.2", default-features = false }
+rustx-view = { path = "crates/rustx-view", version = "0.7.2" }
+rustx-ui = { path = "crates/rustx-ui", version = "0.7.2" }
+rustx-macros = { package = "rustx-macro", path = "crates/rustx-macros", version = "0.7.2" }
 
 # Debug info is most of what a debug build writes and links. Line tables keep
 # backtraces and breakpoints by line, and make `target` and linking much smaller.

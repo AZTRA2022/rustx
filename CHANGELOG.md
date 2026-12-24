@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.2
+
+### Added
+
+- **An `.rpm`**, written directly by `rustx package` on Linux beside the `.deb`, with no `rpmbuild`: SHA-256 header and payload digests, the linked libraries required by soname, the licence from `Cargo.toml`. CI checks it with `rpmkeys -K` and installs it into a scratch root.
+- **An AppImage** when `appimagetool` is on the `PATH`. A program started from an AppImage counts as installed and does not offer to install itself again.
+- **One `assets/icon.png` is enough**: without an `.ico` it is stamped into the `.exe`, and without an `.icns` it becomes the `.app`'s icon, as it is (no rescaling).
+- **A frameless window resizes by its outer pixels**, with the matching cursor.
+- **Headless `key` holds modifiers**: `key Ctrl+k`, `key Shift+Tab`.
+
+### Changed
+
+- **Screen capture on X11 goes through MIT-SHM** when the server offers it, so the picture is not copied through the socket.
+- A window shown again is presented whole.
+
 ## 0.7.1
 
 ### Changed
