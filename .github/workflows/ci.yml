@@ -310,13 +310,14 @@ jobs:
             sudo dpkg -r counter
             # The `.rpm` is written by hand too. `rpmkeys -K` checks the
             # header and payload digests, and an install into a scratch
-            # root walks every file, mode and link the header lists.
+            # root walks every file, mode and link the header lists
+            # (as root: rpm 6 enters the root with chroot).
             sudo apt-get install -y --no-install-recommends rpm
             rpmkeys -Kv dist/*.rpm
             rpm -qilp dist/*.rpm
             root="$RUNNER_TEMP/rpmroot"
-            rpm --root "$root" --dbpath /db --nodeps -ivh dist/*.rpm
-            rpm --root "$root" --dbpath /db -V --nodeps counter
+            sudo rpm --root "$root" --dbpath /db --nodeps -ivh dist/*.rpm
+            sudo rpm --root "$root" --dbpath /db -V --nodeps counter
             test -x "$root/opt/counter/counter"
             ;;
           macOS)
@@ -458,7 +459,8 @@ jobs:
           mkdir -p "$site/repos/owner/counter/releases"
           printf '%s' '{"tag_name":"v9.0.0","body":"new","assets":[{"name":"counter-windows-linux-macos.zip","browser_download_url":"http://127.0.0.1:8765/x.zip","size":4}]}' > "$site/repos/owner/counter/releases/latest"
           (cd "$site" && $(command -v python3 || command -v python) -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &) 
-          sleep 2
+          # Until it answers: Python can take more than a couple of seconds to start on Windows.
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8765/repos/owner/counter/releases/latest >/dev/null && break; sleep 1; done
           rm -f "$home/screen.txt"
           RUSTX_UPDATE_API="http://127.0.0.1:8765" RUSTX_START="/__system/settings" $runner "$installed" --scenario=update --report="$home/screen.txt" &
           pid=$!
