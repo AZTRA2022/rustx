@@ -22,25 +22,29 @@ Config::new("My app").icon("assets/icon.ico")
 
 The `.ico` is what `rustx build` and `rustx package` stamp into the `.exe`:
 the explorer, the Start-menu shortcut and Apps & features show it. It is
-found by its name when it is `assets/icon.ico`. The file must be a real
-`.ico`: <Highlight>the framework **reads the header**</Highlight> and refuses in one sentence if it
-is a `.png` renamed — without this, the icon would not appear and nothing
-would say why.
+found by its name when it is `assets/icon.ico`, and <Highlight>without one,
+`assets/icon.png` is stamped instead</Highlight>: Windows reads a PNG inside an
+icon, so the PNG goes in as it is, at 256x256 or less. The framework **reads
+the header** of whichever file it is given, and refuses in one sentence a file
+that is neither — without this, the icon would not appear and nothing would
+say why.
 
 ```text
-rustx: assets/icon.ico is not an icon file. A window's icon is an `.ico`;
-a `.png` renamed to `.ico` is not one.
+rustx: assets/icon.ico is not an icon file. An application's logo is an `.ico` or a `.png`.
 ```
 
 ```text
 assets/
+  icon.png    the window, on every system, the .deb, the .rpm and the AppImage;
+              the .exe and the .app when the two below are absent
   icon.ico    the .exe in the explorer, and the Start-menu shortcut (Windows)
-  icon.png    the window, on every system, and the .deb
+  icon.icns   the .app, the Dock and the installer (macOS)
 ```
 
 <Callout title="Making an .ico">
 `magick icon.png -define icon:auto-resize=16,32,48,256 icon.ico` with
-ImageMagick, or any online converter. What matters is that it contains several sizes.
+ImageMagick, or any online converter, when you want one drawing per size; a
+single `icon.png` is put into the `.exe` at the one size it is.
 </Callout>
 
 ## The icon of the `.exe` file

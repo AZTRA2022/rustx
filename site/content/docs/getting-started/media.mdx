@@ -101,7 +101,7 @@ fn Player(path: std::path::PathBuf) -> Element {
 - **Formats** are what GStreamer has installed. On Debian,
   `gstreamer1.0-plugins-base` and `-good` play WebM, Ogg, VP8/9, Opus,
   Vorbis, FLAC and WAV; `gstreamer1.0-libav` adds H.264, AAC and MP3.
-  `rustx package` declares them for the `.deb`. A file nothing decodes
+  `rustx package` declares them for the `.deb` and the `.rpm`. A file nothing decodes
   fires `onError`; the element's `error` carries GStreamer's words.
 - **Attributes**: `autoplay`, `loop`, `muted`, `preload`. CSS sizes the
   picture and `object-fit` places it.

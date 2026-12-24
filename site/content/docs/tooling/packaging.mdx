@@ -48,13 +48,16 @@ Put the files in `assets/` and name the one your system uses in `Config`:
 
 | file | used for | how it is found |
 |---|---|---|
+| `assets/icon.png` (256x256) | the native engine's window, on every system; Linux: the `.deb`, the `.rpm`, the AppImage, and the desktop entry of the self-installed copy; and Windows and macOS when the two files below are absent | found by its name |
 | `assets/icon.ico` | Windows: the window, the taskbar, the `.exe` in the explorer, the Start-menu shortcut | found by its name, or `.icon("assets/icon.ico")` |
-| `assets/icon.png` (256x256) | the native engine's window, on every system; Linux: the `.deb`, and the desktop entry of the self-installed copy | found by its name |
-| `assets/icon.icns` | macOS: the `.app`, the Dock, the installer | **named**: `.icon("assets/icon.icns")` (the name lookup is for `icon.ico` only) |
+| `assets/icon.icns` | macOS: the `.app`, the Dock, the installer | **named**: `.icon("assets/icon.icns")` (the name lookup is for `icon.ico` and `icon.png`) |
 
-A file with the wrong extension is refused with a sentence, not shipped: a `.png` renamed
-`.ico` is detected. `rustx package` does not convert between formats. To make a Windows
-icon from a PNG: `magick icon.png -define icon:auto-resize=16,32,48,256 icon.ico`. If a
+**One `icon.png` is enough.** Without an `.ico`, the PNG goes into the `.exe` as it is (Windows
+has read a PNG inside an icon since Vista), and without an `.icns`, into the bundle's `.icns`
+(macOS since 10.7). Nothing is decoded or rescaled: the `.ico` needs a PNG of 256x256 or less,
+and the `.icns` a square of 16, 32, 64, 128, 256, 512 or 1024. Give the two other files when
+you want a drawing per size: `magick icon.png -define icon:auto-resize=16,32,48,256 icon.ico`.
+A file that is not what its extension says is refused with a sentence, not shipped. If a
 logo is missing, `rustx package` says so once and the system icon is used.
 
 ### 4. Add what users click through (all optional)
@@ -209,7 +212,7 @@ what the updater downloads.
 | | |
 |---|---|
 | **Windows** | the stamped application `.exe` itself, which installs itself (see below). `RUSTX_INSTALLER=inno` writes an Inno Setup script and runs `ISCC.exe` instead |
-| **Linux** | a `.deb`, written without any tool at all — see below. It installs under `/opt/<name>`, links `/usr/bin/<name>`, puts the icon in the hicolor theme and the licence in `/usr/share/doc`. An `install.sh` and a matching `uninstall.sh` go in the folder for everywhere else |
+| **Linux** | a `.deb` and an `.rpm`, both written without any tool at all — see below. They install under `/opt/<name>`, link `/usr/bin/<name>`, put the icon in the hicolor theme and the licence in `/usr/share/doc`. An AppImage when `appimagetool` is installed. An `install.sh` and a matching `uninstall.sh` go in the folder for everywhere else |
 | **macOS** | the package *is* a `.app` bundle — `Info.plist` and the binary with its assets under `Contents/MacOS`. `pkgbuild` turns it into a `.pkg` that installs into `/Applications`, and `hdiutil` into a `.dmg` beside it |
 
 ### The `.deb` needs nothing installed
@@ -226,9 +229,30 @@ It declares what the program links (`libfontconfig1`, `libxkbcommon0`,
 `Depends` does. It reports its own installed size, which is what a
 software centre shows before the download begins.
 
-No AppImage and no `.rpm`: `appimagetool` is a download this will not
-make on your behalf, and neither format can be written as directly as a
-`.deb` can.
+### The `.rpm` needs nothing installed either
+
+For Fedora, RHEL and openSUSE, the same files go into an `.rpm`, written
+directly as well: a 96-byte lead, a signature header that holds the size
+and the SHA-256 of what follows, a header of tags, and a gzip'd `cpio`.
+It is named `<name>-<version>-1.<arch>.rpm`, and a pre-release `1.2.0-rc1`
+becomes `1.2.0~rc1`, which rpm sorts before `1.2.0` as semver does.
+
+It requires the libraries the program links by the name the loader asks
+for (`libfontconfig.so.1()(64bit)` and the others), so it installs on any of
+those distributions whatever they call the package that provides them. The
+licence is the `license` of `Cargo.toml`. It is not signed with a GPG key:
+that key is yours, and `rpmsign --addsign` adds it to the file afterwards.
+`rpmkeys -K` checks its header and payload digests.
+
+### An AppImage, when `appimagetool` is there
+
+`appimagetool` is a download this will not make on your behalf. With it on
+the `PATH`, `rustx package` lays out the AppDir (the folder under
+`opt/<name>/`, the desktop entry, `assets/icon.png`, an `AppRun`) and
+writes `<name>-<version>-<arch>.AppImage`. Without an `icon.png` it says
+so and writes none, because `appimagetool` refuses an AppDir without one. A
+program started from an AppImage counts as installed, as one under `/opt`
+does, and does not offer to install itself again.
 
 ### The pages a user clicks through
 
@@ -432,11 +456,10 @@ network, a 404, a truncated download, an HTML page instead of JSON and a
 server that stops answering (60 s) each end in an error and leave the
 installed version as it was.
 
-Not handled yet:
+After an update, the installed copy's record says the new version, and on
+Windows so does `DisplayVersion`, which Settings › Apps shows.
 
-- on Windows, a remote update does not rewrite `DisplayVersion` in the
-  registry (Apps & features shows the first version);
-- Windows and macOS have not been run end to end.
+Not handled yet: Windows and macOS have not been run end to end.
 
 References: [GitHub REST API, releases](https://docs.github.com/en/rest/releases/releases#get-the-latest-release),
 [release assets and their digest](https://docs.github.com/en/rest/releases/assets),
@@ -466,13 +489,10 @@ named after the application that nothing else clears.
 - **A hot patch of the running program.** Measured: the linker is about 10% of an
   edit-to-window rebuild (3.7 s with the default, 3.4 s with `rust-lld`, counter,
   debug), so the compile is what costs; a native hot patch was not worth its risk.
-- **An `.rpm` or an AppImage.** The `.deb` is written directly because
-  its format allows it; these two do not.
 - **An MSI.** The application `.exe` that installs itself is what this writes; an MSI is a
   different tool and a different format.
-- **Converting an icon between formats.** Give it `icon.ico`,
-  `icon.png` and `icon.icns`; rustx will not turn one into another, and
-  it names the one that is missing rather than shipping without it.
+- **Rescaling a logo.** A PNG goes into an `.ico` or an `.icns` at the
+  one size it is; a drawing per size is a file you give.
 - **Cross-packaging.** `rustx package` packages for the machine it runs
   on, because it gathers what that machine's build left beside the
   binary. A macOS release is built on a Mac.
@@ -487,8 +507,8 @@ named after the application that nothing else clears.
 2. `Config::new("…")` holds the final title. The engine's profile folder
    and `rustx::data` are both named from it, so changing it later moves
    the user's data.
-3. The logo for each system you ship exists and is the real format (`assets/icon.ico`,
-   `assets/icon.png`, `assets/icon.icns`).
+3. The logo exists and is the real format: `assets/icon.png` at 256x256 at least, and
+   `assets/icon.ico` or `assets/icon.icns` for a drawing per size.
 4. `LICENSE` is there if the installer should show one.
 5. `rustx package` finishes without a message about the logo or the signature.
 6. The folder runs from a place where the project does not exist: copy
