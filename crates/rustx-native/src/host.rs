@@ -96,6 +96,8 @@ struct Shell {
     /// gives two (the one Blitz asks for, and the one showing what its
     /// handlers wrote), so a click is never held behind an animation.
     unpaced: u8,
+    /// The pointer is on a frameless window's edge: the cursor shows the resize arrows.
+    on_edge: bool,
 }
 
 /// Where the size and position the user left are kept (as the webview host).
@@ -405,6 +407,53 @@ impl ApplicationHandler for Shell {
                 view.window.request_redraw();
             }
         }
+        // A frameless window has no frame to pull: its outer few pixels do it.
+        let pointer = match &event {
+            WindowEvent::PointerMoved { position, .. } => Some((*position, false)),
+            WindowEvent::PointerButton {
+                state,
+                position,
+                button,
+                ..
+            } if state.is_pressed()
+                && button.clone().mouse_button() == Some(winit::event::MouseButton::Left) =>
+            {
+                Some((*position, true))
+            }
+            _ => None,
+        };
+        if let Some((at, pressed)) = pointer
+            && let Some(view) = self.app.windows.get(&window_id)
+        {
+            let w = view.window.as_ref();
+            let side = if w.is_decorated() || w.is_maximized() || !w.is_resizable() {
+                None
+            } else {
+                let size = w.surface_size();
+                edge(
+                    at.x,
+                    at.y,
+                    size.width as f64,
+                    size.height as f64,
+                    6.0 * w.scale_factor(),
+                )
+            };
+            if pressed && let Some(side) = side {
+                let _ = w.drag_resize_window(side);
+                return;
+            }
+            if side.is_some() || self.on_edge {
+                self.app.window_event(event_loop, window_id, event);
+                if let Some(view) = self.app.windows.get(&window_id) {
+                    let icon = side
+                        .map(winit::cursor::CursorIcon::from)
+                        .unwrap_or_default();
+                    view.window.set_cursor(icon.into());
+                }
+                self.on_edge = side.is_some();
+                return;
+            }
+        }
         self.app.window_event(event_loop, window_id, event);
         // What handlers wrote is applied once the events waiting now are
         // all handled (`about_to_wait`): one frame for a burst of them.
@@ -594,6 +643,7 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
         remember,
         urgent: true,
         unpaced: 0,
+        on_edge: false,
     };
     event_loop
         .run_app(Box::new(shell))
@@ -601,8 +651,49 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
     std::process::exit(0)
 }
 
+/// Which edge or corner of a `width` × `height` surface the point is on,
+/// within `band` pixels of it (corners take twice that along each side).
+fn edge(
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    band: f64,
+) -> Option<winit::window::ResizeDirection> {
+    use winit::window::ResizeDirection as D;
+    let corner = band * 2.0;
+    let (left, right) = (x < band, x > width - band);
+    let (top, bottom) = (y < band, y > height - band);
+    let (near_left, near_right) = (x < corner, x > width - corner);
+    let (near_top, near_bottom) = (y < corner, y > height - corner);
+    Some(match () {
+        _ if (top && near_left) || (left && near_top) => D::NorthWest,
+        _ if (top && near_right) || (right && near_top) => D::NorthEast,
+        _ if (bottom && near_left) || (left && near_bottom) => D::SouthWest,
+        _ if (bottom && near_right) || (right && near_bottom) => D::SouthEast,
+        _ if top => D::North,
+        _ if bottom => D::South,
+        _ if left => D::West,
+        _ if right => D::East,
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_edges_of_a_frameless_window_resize_it() {
+        use winit::window::ResizeDirection as D;
+        let at = |x, y| super::edge(x, y, 800.0, 600.0, 6.0);
+        assert_eq!(at(400.0, 300.0), None);
+        assert_eq!(at(2.0, 300.0), Some(D::West));
+        assert_eq!(at(798.0, 300.0), Some(D::East));
+        assert_eq!(at(400.0, 1.0), Some(D::North));
+        assert_eq!(at(400.0, 597.0), Some(D::South));
+        assert_eq!(at(3.0, 10.0), Some(D::NorthWest));
+        assert_eq!(at(795.0, 598.0), Some(D::SouthEast));
+    }
+
     use super::*;
 
     #[test]
