@@ -15,7 +15,7 @@ to guess: look in [what's left](/docs/whats-left).
 | the UI | any web framework | any web framework | `.rsx` pages. React libraries on the side |
 | the editor | VS Code, with JS tooling | VS Code, with JS tooling | a VS Code extension: highlighting, snippets, and `rust-analyzer` answering inside the braces. See [the editor](/docs/tooling/the-editor) |
 | the engine | Chromium, bundled | the system's web view | its own, compiled in: Blitz (HTML and CSS) and Vello (pixels). No web view. See [engines](/docs/getting-started/engines) |
-| platforms | Windows, macOS, Linux | Windows, macOS, Linux | Windows is written and run. Linux and macOS are written, compiled by their own target in CI, and have never been *run* — see [platforms](/docs/the-system/platforms) |
+| platforms | Windows, macOS, Linux | Windows, macOS, Linux | Windows  and Linux are written and run. macOS is written, compiled by is own target in CI, and have never been *run* — see [platforms](/docs/the-system/platforms) |
 | the backend process | the main process (Node) | the Rust core | none. Your Rust runs in the page's process |
 
 The last row is the one that changes how you design. <Highlight action="highlight">There is no backend to
@@ -153,7 +153,7 @@ rather than failing silently — see [platforms](/docs/the-system/platforms).
 |---|---|---|---|
 | where it is set | the main process code | `tauri.conf.json` | `Config` in `main.rs`, and `Cargo.toml`. See [configuration](/docs/getting-started/configuration) |
 | `nodeIntegration`, `contextIsolation` | settings | not applicable | not applicable. The page runs your Rust directly |
-| permissions and capabilities | none | capability files | none. Pages may call every registered native |
+| permissions and capabilities | none | capability files | with `Config::` See [Permissions Configuration](/docs/tooling/packaging#4-add-what-users-click-through-all-optional) |
 | remote content | allowed | allowed, with a policy | **refused**. Only local files load. See [security](/docs/the-system/security) |
 
 What `tauri.conf.json` says about the window, `Config` says in `main.rs`:

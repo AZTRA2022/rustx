@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/command"
 import { Dialog, DialogOverlay, DialogPortal } from "@/components/ui/dialog"
 import { Kbd, KbdGroup } from "@/components/ui/kbd"
+import { Orb } from "@yogesharc/thinking-orbs";
 import {
   ArrowDown,
   ArrowUp,
@@ -132,6 +133,7 @@ export function CommandMenu({
         )}
         onClick={() => setOpen(true)}
       >
+        <Orb state="waiting" size={40}  />
         <span className="truncate">Search the documentation…</span>
         <KbdGroup className="ml-auto hidden md:flex">
           <Kbd>⌘</Kbd>
@@ -206,6 +208,7 @@ function SearchPanel({
   onTheme: (theme: "light" | "dark" | "system") => void
 }) {
   const [search, setSearch] = React.useState("")
+  const [boring, setBoring] = React.useState<React.ComponentProps<typeof Orb>["state"]>("waiting");
   const query = search.trim()
   // The documentation's pages (a hundred items) come in after the dialog's
   // first frame, in a transition React renders in slices: opening it was one
@@ -232,20 +235,12 @@ function SearchPanel({
           className="opacity-30 dark:opacity-40"
         />
         <div className="relative z-10 flex h-14 items-center gap-3 px-4">
-          {opening !== null ? (
-            <LoaderCircle
-              aria-hidden="true"
-              className="size-5 shrink-0 text-foreground motion-safe:animate-spin"
-            />
-          ) : (
-            <Search
-              aria-hidden="true"
-              className="size-5 shrink-0 text-muted-foreground"
-            />
-          )}
+          
+            <Orb state={boring} />
+          
           <CommandPrimitive.Input
             value={search}
-            onValueChange={setSearch}
+            onValueChange={(value) => {setSearch(value); setBoring("reasoning");}}
             placeholder="Search pages and settings…"
             className="h-full min-w-0 flex-1 bg-transparent text-base outline-hidden placeholder:text-muted-foreground/80"
           />
