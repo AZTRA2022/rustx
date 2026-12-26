@@ -59,6 +59,7 @@ import windows_logo from "@/assets/windows.webp";
 import linux_logo from "@/assets/linux.webp";
 import apple_logo from "@/assets/apple.webp";
 import { FileName } from "@/components/file-icon"
+import { Brand } from "@/components/brand";
 
 const EXEMPLE = `let mut order = vec!["a".to_string(), "b".to_string(), "c".to_string()];
 
@@ -217,9 +218,7 @@ export default async function HomePage() {
               href="/changelog"
               className="group inline-flex max-w-full items-center rounded-full border border-border bg-background/85 p-1 text-xs shadow-sm transition-colors hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
-              <span className="rounded-full bg-orange-500/10 px-2.5 py-1 font-mono font-medium text-orange-600 ring-1 ring-orange-500/20 ring-inset dark:text-orange-400">
-                v{RUSTX_VERSION}
-              </span>
+              <Brand name="vscode" />
               <ul
                 aria-label="Targets"
                 className="flex items-center gap-3 px-3 text-muted-foreground"
@@ -258,9 +257,9 @@ export default async function HomePage() {
               <code className="font-mono">
                 <FileName>.rsx</FileName>
               </code> — the syntax of
-              JSX, the language of Rust —, a state made of{" "}
-              <code className="font-mono">let mut</code>, routes by folders, and
+              JSX, the language of Rust —, Routes by folders, and
               npm libraries usable from tags. There is no JavaScript to write.
+              RustX Frameword extension on <Brand name="vscode" />
             </PageHeaderDescription>
           </FadeIn>
           <FadeIn delay={0.24}>
@@ -580,7 +579,7 @@ export default async function HomePage() {
             nobody has run it on Windows or a Mac yet.
           </p>
           <HoverLink href="/docs/the-system/platforms">
-            Written is not run
+            Written at all
           </HoverLink>
         </FadeIn>
       </section>

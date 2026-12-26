@@ -1,33 +1,37 @@
-import type { Metadata } from "next"
-import Link from "next/link"
+import type { Metadata } from "next";
+import Link from "next/link";
 
 import {
   PageHeader,
   PageHeaderDescription,
   PageHeaderHeading,
-} from "@/components/page-header"
-import { Count } from "@/components/faq/count"
-import { FaqBackdrop } from "@/components/faq/faq-backdrop"
-import { ScrambleHeading } from "@/components/faq/scramble-heading"
-import { AnimatedShinyText } from "@/components/magicui/animated-shiny-text"
-import { BlurFade } from "@/components/magicui/blur-fade"
-import { MagicCard } from "@/components/magicui/magic-card"
-import { Ripple } from "@/components/magicui/ripple"
-import { RUSTX_VERSION } from "@/lib/rustx-version"
+} from "@/components/page-header";
+import { Count } from "@/components/faq/count";
+import { FaqBackdrop } from "@/components/faq/faq-backdrop";
+import { ScrambleHeading } from "@/components/faq/scramble-heading";
+import { AnimatedShinyText } from "@/components/magicui/animated-shiny-text";
+import { BlurFade } from "@/components/magicui/blur-fade";
+import { MagicCard } from "@/components/magicui/magic-card";
+import { Ripple } from "@/components/magicui/ripple";
+import { RUSTX_VERSION } from "@/lib/rustx-version";
 
 export const metadata: Metadata = {
   title: "FAQ",
   description:
     "Is rustx ready, what draws the window, which platforms work, does it need Node, fonts and dark mode, testing, and where the state lives. Answered from the repository, limits included.",
-}
+};
 
-type Answer = { question: string; paragraphs: string[]; links?: [string, string][] }
+type Answer = {
+  question: string;
+  paragraphs: string[];
+  links?: [string, string][];
+};
 
 const ANSWERS: Answer[] = [
   {
     question: "Is it ready for production?",
     paragraphs: [
-      `Not yet without care. The workspace is at ${RUSTX_VERSION} and the API may still change. The native engine, now the default, is run in CI on Linux against every example application; nobody has run it on Windows or macOS. The webview engine is written and measured on Windows and run on Ubuntu and macOS runners.`,
+      `Sure, you can almost start to build yours apps. The workspace is at ${RUSTX_VERSION} and the API may still change , but don't worry. The native engine, now the default, is run in CI on Linux against every example application; nobody has run it on Windows or macOS. The webview engine is written and measured on Windows and run on Ubuntu and macOS runners.`,
       "rustx package produces a folder, a .zip, a manifest with a digest per file, and the platform's installer; the application installs, updates and uninstalls itself. Signing is written for Windows and macOS; macOS notarisation has never been run against Apple's service.",
       "What has been tested is a set of real applications, written from the outside against the framework's sources. What is still open is on the what's left page, kept current.",
     ],
@@ -133,7 +137,7 @@ const ANSWERS: Answer[] = [
     ],
     links: [["The editor", "/docs/tooling/the-editor"]],
   },
-]
+];
 
 /** MagicCard colours from the theme tokens, so light and dark both hold. */
 const CARD = {
@@ -141,11 +145,11 @@ const CARD = {
   gradientTo: "var(--color-muted-foreground)",
   gradientColor: "var(--color-accent)",
   gradientOpacity: 0.5,
-} as const
+} as const;
 
 /** With reduced motion, BlurFade shows its content at rest at once. */
 const STILL =
-  "motion-reduce:opacity-100! motion-reduce:transform-none! motion-reduce:filter-none!"
+  "motion-reduce:opacity-100! motion-reduce:transform-none! motion-reduce:filter-none!";
 
 export default function FaqPage() {
   return (
@@ -215,5 +219,5 @@ export default function FaqPage() {
         </div>
       </section>
     </div>
-  )
+  );
 }

@@ -16,38 +16,7 @@ crates/rustx-os/src/
   other/mod.rs          everything else, which refuses
 ```
 
-## Written is not run
 
-This is the distinction the rest of this page is built on, and it is the
-one that matters when you are deciding whether to ship on a platform.
-
-| | |
-|---|---|
-| **written** | the file exists and calls the platform's real API |
-| **compiled** | it type-checks for that target |
-| **run** | somebody executed it on that operating system and watched what happened |
-
-The tests compile `linux/`, `macos/` and `other/` on whatever machine
-they run on, through three `mod *_also_compiles` declarations in
-`lib.rs`. That is worth having — a rename in the API above breaks here
-rather than on somebody else's machine three weeks later — and it is
-<Highlight action="highlight">**much** weaker than it sounds</Highlight>: it type-checks those files against
-*this* machine's target, so it catches a changed signature and a syntax
-error, and nothing else.
-
-<Callout type="warn" title="What the CI runs, and what only a person can">
-Every pull request builds `rustx-os` on a GitHub Windows, macOS and Linux runner
-and runs its tests there (`.github/workflows/ci.yml`): the macOS files compile
-against the real Apple frameworks and the Linux ones against the real
-libraries. The 182 unit tests and the test files for autostart, devices, dialogs, a
-single instance, shortcuts and the notification run on both (counted in the
-CI log); the clipboard, the secret store, the file manager and the screens
-have tests only on Windows, and the window's own tests run on Linux (2) and
-Windows only. What a runner cannot do is
-drive a desktop: no screen, no tray, no dialog answered by a person, no
-camera. Those parts are written and type-checked, and <Highlight>have been seen to work
-only on Windows.</Highlight> Each file says so at its own head.
-</Callout>
 
 ## Capability by capability
 

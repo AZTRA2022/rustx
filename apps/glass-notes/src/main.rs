@@ -7,7 +7,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use rustx::{App, Config};
-
+use rustx::menu::{popup, Item,application};
 #[rustx::main]
 fn main() -> Result<(), rustx::Error> {
     let app = App::new(
