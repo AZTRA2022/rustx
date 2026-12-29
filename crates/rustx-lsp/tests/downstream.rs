@@ -46,7 +46,7 @@ fn a_question_finds_its_own_answer_among_notifications() {
     // An editor's server talks while it works: progress, logs, the
     // diagnostics of its own. A client that takes the first message for
     // its answer shows a log line as a hover.
-    let mut server = canned(&[
+    let server = canned(&[
         "{\"jsonrpc\":\"2.0\",\"method\":\"window/logMessage\",\"params\":{\"message\":\"indexing\"}}",
         "{\"jsonrpc\":\"2.0\",\"method\":\"$/progress\",\"params\":{}}",
         "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"contents\":\"u32\"}}",
@@ -59,7 +59,7 @@ fn a_question_finds_its_own_answer_among_notifications() {
 fn an_answer_that_belongs_to_another_question_is_not_taken() {
     // Two questions in flight, answered out of order: each must find its
     // own. The second ask is the one whose id is 2.
-    let mut server = canned(&[
+    let server = canned(&[
         "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"second\":true}}",
         "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"first\":true}}",
     ]);
@@ -71,7 +71,7 @@ fn an_answer_that_belongs_to_another_question_is_not_taken() {
 fn an_answer_that_never_comes_is_an_empty_answer() {
     // A keystroke must never wait on a server that has stopped
     // answering: what comes back is nothing, and quickly.
-    let mut server = canned(&[]);
+    let server = canned(&[]);
     let started = Instant::now();
     assert_eq!(server.ask("textDocument/hover", "{}"), None);
     assert!(
@@ -90,7 +90,7 @@ fn a_child_that_is_not_there_is_no_server() {
 
 #[test]
 fn what_is_asked_is_written_with_an_id_of_its_own() {
-    let mut server = canned(&["{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}"]);
+    let server = canned(&["{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}"]);
     let _ = server.ask("textDocument/definition", "{\"x\":1}");
     let written = server.written();
     assert!(written.contains("\"id\":1"), "got {written}");
@@ -105,7 +105,7 @@ fn what_is_asked_is_written_with_an_id_of_its_own() {
 fn a_notification_carries_no_id() {
     // `didOpen` is a notification: an id on it would be a question
     // nobody answers, and the client would wait for the answer.
-    let mut server = canned(&[]);
+    let server = canned(&[]);
     server.tell("textDocument/didOpen", "{}");
     let written = server.written();
     assert!(!written.contains("\"id\""), "got {written}");
@@ -116,7 +116,7 @@ fn a_server_over_plain_streams_has_nothing_to_restart() {
     // Restarting is for a child, and a child is named by a command. A
     // server over two streams has no command, and says so rather than
     // pretending it started something.
-    let mut server = canned(&[]);
+    let server = canned(&[]);
     assert!(!server.restart());
 }
 
@@ -124,7 +124,7 @@ fn a_server_over_plain_streams_has_nothing_to_restart() {
 fn a_server_over_plain_streams_is_always_alive() {
     // There is no child to watch, so there is nothing for `alive` to
     // find dead. Whether it still answers is for `ask` to find out.
-    let mut server = canned(&[]);
+    let server = canned(&[]);
     assert!(server.alive());
 }
 
@@ -146,7 +146,7 @@ fn a_child_that_has_exited_is_found_by_alive() {
     std::fs::write(&script, answer.as_bytes()).expect("the answer is written");
 
     let path = script.display().to_string();
-    let mut server = printing(&path).expect("a child");
+    let server = printing(&path).expect("a child");
 
     let found_dead = (0..200).any(|_| {
         if server.alive() {
@@ -222,7 +222,7 @@ fn a_question_that_finds_the_server_gone_restarts_it_and_asks_again() {
     // Le meme enchainement, dans le langage de scripts de la
     // plateforme : `cmd` n'existe que sur Windows.
     let argument = directory.display().to_string();
-    let mut server = if cfg!(windows) {
+    let server = if cfg!(windows) {
         let script = directory.join("run.cmd");
         std::fs::write(
             &script,
@@ -322,7 +322,7 @@ fn the_projects_to_read_are_named_in_the_handshake() {
 fn the_editors_text_document_capabilities_are_passed_on_and_nothing_else() {
     // Sent `{}`, rust-analyzer assumed no markdown, no snippets and no
     // resolve, so a completion never brought its own `use`.
-    let editor = r#"{"workspace":{"configuration":true,"applyEdit":true},"window":{"workDoneProgress":true},"textDocument":{"hover":{"contentFormat":["markdown","plaintext"]},"completion":{"completionItem":{"snippetSupport":true,"resolveSupport":{"properties":["additionalTextEdits"]}}}},"experimental":{"snippetTextEdit":true}}"#;
+    let editor = r#"{"workspace":{"configuration":true,"applyEdit":true},"window":{"workDoneProgress":true},"textDocument":{"diagnostic":{"dynamicRegistration":true},"hover":{"contentFormat":["markdown","plaintext"]},"completion":{"completionItem":{"snippetSupport":true,"resolveSupport":{"properties":["additionalTextEdits"]}}}},"experimental":{"snippetTextEdit":true}}"#;
     let passed = rustx_lsp::downstream::capabilities_for(editor);
     assert!(
         passed.contains(r#""contentFormat":["markdown","plaintext"]"#),
@@ -337,6 +337,8 @@ fn the_editors_text_document_capabilities_are_passed_on_and_nothing_else() {
         assert!(!passed.contains(left_out), "{left_out} in {passed}");
     }
     assert!(rustx_lsp::wire::parse(&passed).is_some(), "{passed}");
+    // Pushed diagnostics, which this server routes; nobody would pull.
+    assert!(passed.contains(r#""diagnostic":null"#), "{passed}");
 
     let handshake = rustx_lsp::downstream::handshake_with(Some("file:///app"), &[], &passed);
     assert!(

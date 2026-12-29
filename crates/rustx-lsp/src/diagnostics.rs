@@ -113,7 +113,13 @@ fn word_at(source: &str, line: usize, column: usize) -> u32 {
 
 /// The notification an editor is waiting for.
 pub fn notification(uri: &str, found: &[Diagnostic]) -> String {
-    let items: Vec<String> = found
+    notification_with(uri, found, &[])
+}
+
+/// The same, with diagnostics of `rust-analyzer`'s already in the page's
+/// coordinates, each a whole JSON object.
+pub fn notification_with(uri: &str, found: &[Diagnostic], theirs: &[String]) -> String {
+    let mut items: Vec<String> = found
         .iter()
         .map(|item| {
             format!(
@@ -128,6 +134,7 @@ pub fn notification(uri: &str, found: &[Diagnostic]) -> String {
             )
         })
         .collect();
+    items.extend(theirs.iter().cloned());
 
     format!(
         "{{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\
@@ -135,4 +142,41 @@ pub fn notification(uri: &str, found: &[Diagnostic]) -> String {
         json::escape(uri),
         items.join(",")
     )
+}
+
+/// One of `rust-analyzer`'s diagnostics about a shadow, put where the
+/// developer wrote it in the page: `None` when either end has no place
+/// there, which is a diagnostic about generated code.
+///
+/// Lines are the page's own (a page keeps its line count); columns go
+/// through the position map, in characters, and back to UTF-16 on the
+/// page's line. Files named in related information are put back too.
+pub fn mapped(
+    diagnostic: &str,
+    page_uri: &str,
+    shadow: &crate::shadow::Shadow,
+    page: &str,
+) -> Option<String> {
+    let range = json::object_field(diagnostic, "range")?;
+    let start = json::object_field(range, "start")?;
+    let end = json::object_field(range, "end")?;
+    let lines = page.lines().count().max(1);
+    let place = |at: &str| -> Option<(usize, usize)> {
+        let line = json::number(at, "line")? as usize;
+        let character = json::number(at, "character")? as usize;
+        if line >= lines {
+            return None;
+        }
+        let characters = crate::documents::character_in(&shadow.rust, line, character);
+        let (rsx_line, rsx_column) = shadow.map.to_rsx_position(line + 1, characters + 1)?;
+        let utf16 = crate::documents::utf16_in(page, rsx_line - 1, rsx_column - 1);
+        Some((rsx_line - 1, utf16))
+    };
+    let (from, to) = (place(start)?, place(end)?);
+    let range = format!(
+        "{{\"start\":{{\"line\":{},\"character\":{}}},\"end\":{{\"line\":{},\"character\":{}}}}}",
+        from.0, from.1, to.0, to.1
+    );
+    let moved = json::replace_field(diagnostic, "range", '{', '}', &range);
+    Some(crate::shadow::retargeted(&moved, page_uri, shadow))
 }

@@ -7,16 +7,20 @@
 //! was never installed, a child that died while the editor was open.
 //!
 //! Three rules hold it together. Every question carries an id of this
-//! client's own, so an answer is matched rather than assumed. Reading
-//! happens on a thread, so a question has a deadline — a keystroke must
-//! never wait on a server that stopped answering. And nothing here is an
-//! error the editor hears about: no server in front means no completion,
-//! which is exactly what a fresh machine has.
+//! client's own, so an answer is matched rather than assumed: a thread
+//! reads everything the server says and hands each answer to the
+//! question waiting for it. A question has a deadline and can be given
+//! up on — a keystroke must never wait on a server that stopped
+//! answering. And nothing here is an error the editor hears about: no
+//! server in front means no completion, which is exactly what a fresh
+//! machine has.
 
+use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
 
 use crate::{json, rpc};
 
@@ -43,12 +47,21 @@ const HANDSHAKE: Duration = Duration::from_secs(20);
 const AGAIN: Duration = Duration::from_secs(12);
 
 /// A language server this one talks to.
+///
+/// Shared: the loop that reads the editor tells it every change, and the
+/// thread that answers the editor's questions asks it things, at the same
+/// time. Every method takes `&self`; a question holds no lock while it
+/// waits, so a slow answer never holds up a `didChange`.
 pub struct Server {
-    answers: mpsc::Receiver<String>,
-    output: Box<dyn Write + Send>,
+    state: std::sync::Mutex<State>,
+    shared: Arc<Shared>,
+}
+
+/// What a restart replaces.
+struct State {
+    link: Arc<Link>,
     child: Option<Child>,
     command: Option<(String, Vec<String>)>,
-    next_id: i64,
     /// The project it was started in, if it was told one.
     root: Option<String>,
     /// The manifests named in the handshake, so a restart can name them
@@ -59,6 +72,33 @@ pub struct Server {
     /// What the editor said it can do, filtered to what this server can
     /// carry back (see `capabilities_for`); named again on a restart.
     capabilities: String,
+}
+
+/// One pair of streams to the server, and the questions waiting on it.
+struct Link {
+    output: std::sync::Mutex<Box<dyn Write + Send>>,
+    pending: std::sync::Mutex<Pending>,
+    /// Ids are counted per pair of streams: a restarted server is a new
+    /// conversation, which starts at its handshake, number one.
+    next_id: AtomicI64,
+}
+
+/// The questions in flight, by id, and the answers nobody has asked for
+/// yet.
+#[derive(Default)]
+struct Pending {
+    waiting: HashMap<i64, mpsc::Sender<String>>,
+    /// An answer read before its question was registered — a test's
+    /// canned stream is read all at once — or after its asker gave up.
+    /// Bounded: the second kind is never claimed.
+    unclaimed: VecDeque<(i64, String)>,
+    /// The server closed its output: nothing more will come.
+    closed: bool,
+}
+
+/// What outlives a restart.
+#[derive(Default)]
+struct Shared {
     /// Everything written to it, which is what a test reads back and
     /// what makes a session legible when one goes wrong.
     ///
@@ -69,7 +109,16 @@ pub struct Server {
     /// megabytes of text nobody was ever going to read. The oldest is
     /// dropped, because what a failure is diagnosed from is the end of
     /// the conversation.
-    sent: String,
+    sent: std::sync::Mutex<String>,
+    /// Where `rust-analyzer`'s own diagnostics go, once somebody listens.
+    diagnostics: std::sync::Mutex<Option<mpsc::Sender<String>>>,
+    /// Diagnostics that came before anybody listened, the latest few.
+    early: std::sync::Mutex<VecDeque<String>>,
+    /// The version of the real text of each file, by URI. A question
+    /// about an expression swaps a file built for it in and back out,
+    /// and what `rust-analyzer` says about that file is about a text
+    /// nobody wrote.
+    real: std::sync::Mutex<HashMap<String, i64>>,
 }
 
 /// How much of the conversation with the downstream server is kept.
@@ -79,14 +128,54 @@ pub struct Server {
 /// that it is not a leak.
 const KEPT: usize = 256 * 1024;
 
-impl Server {
-    /// A server over two streams, whatever they are.
+/// How many answers nobody asked for are kept.
+const UNCLAIMED: usize = 64;
+
+/// How often a waiting question looks at whether it was cancelled.
+const GLANCE: Duration = Duration::from_millis(25);
+
+thread_local! {
+    /// Whether the question being answered on this thread has been given
+    /// up on. Set by the thread that answers the editor, for each
+    /// question, through `abandoning`.
+    static ABANDONED: std::cell::RefCell<Option<Box<dyn Fn() -> bool>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `what`, during which any question this thread asks downstream
+/// stops waiting as soon as `abandoned` says so — and is cancelled
+/// downstream too, rather than left for `rust-analyzer` to finish.
+pub fn abandoning<T>(abandoned: impl Fn() -> bool + 'static, what: impl FnOnce() -> T) -> T {
+    ABANDONED.with(|slot| *slot.borrow_mut() = Some(Box::new(abandoned)));
+    let out = what();
+    ABANDONED.with(|slot| *slot.borrow_mut() = None);
+    out
+}
+
+fn abandoned() -> bool {
+    ABANDONED.with(|slot| slot.borrow().as_ref().is_some_and(|check| check()))
+}
+
+impl Link {
+    /// Read everything the server says, on a thread of its own, and route
+    /// it: an answer to the question waiting for it, a request answered
+    /// at once, diagnostics to whoever listens, the rest dropped.
     ///
-    /// Reading is done on a thread of its own: the point of a deadline
-    /// is that the thread which waits is not the one the editor is
-    /// talking to.
-    pub fn over(input: Box<dyn BufRead + Send>, output: Box<dyn Write + Send>) -> Self {
-        let (sender, answers) = mpsc::channel();
+    /// Dropped rather than queued: a channel that kept every
+    /// notification between two questions grew by every
+    /// `publishDiagnostics` of every keystroke.
+    fn over(
+        input: Box<dyn BufRead + Send>,
+        output: Box<dyn Write + Send>,
+        shared: &Arc<Shared>,
+    ) -> Arc<Self> {
+        let link = Arc::new(Self {
+            output: std::sync::Mutex::new(output),
+            pending: std::sync::Mutex::new(Pending::default()),
+            next_id: AtomicI64::new(0),
+        });
+        let reading = Arc::downgrade(&link);
+        let shared = Arc::clone(shared);
         std::thread::spawn(move || {
             let mut input = input;
             // One reader over the whole stream, and not one per message:
@@ -96,21 +185,139 @@ impl Server {
             // often enough that this was a dropped answer every time.
             let mut frames = rpc::Frames::over(&mut *input);
             while let Some(message) = frames.message() {
-                if sender.send(message).is_err() {
+                let Some(link) = reading.upgrade() else {
                     return;
-                }
+                };
+                link.route(message, &shared);
+            }
+            if let Some(link) = reading.upgrade()
+                && let Ok(mut pending) = link.pending.lock()
+            {
+                pending.closed = true;
+                // Every waiting question hears that nothing will come.
+                pending.waiting.clear();
             }
         });
+        link
+    }
+
+    fn route(&self, message: String, shared: &Shared) {
+        if let Some(method) = json::field(&message, "method") {
+            // A request from the server, which waits for an answer it
+            // would otherwise never get. Nothing it asks is something this
+            // client offers, so the answer is `null` — said, rather than
+            // left to time out.
+            if let Some(id) = raw_id(&message) {
+                self.write(
+                    &format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":null}}"),
+                    shared,
+                );
+                return;
+            }
+            if method == "textDocument/publishDiagnostics" && shared.current(&message) {
+                let listening = shared.diagnostics.lock().ok().and_then(|held| held.clone());
+                match listening {
+                    Some(listening) => {
+                        let _ = listening.send(message);
+                    }
+                    None => {
+                        if let Ok(mut early) = shared.early.lock() {
+                            early.push_back(message);
+                            while early.len() > UNCLAIMED {
+                                early.pop_front();
+                            }
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        let Some(id) = json::number(&message, "id") else {
+            return;
+        };
+        traced(&format!("#{id} → {message}"));
+        let Ok(mut pending) = self.pending.lock() else {
+            return;
+        };
+        match pending.waiting.remove(&id) {
+            Some(asker) => {
+                let _ = asker.send(message);
+            }
+            None => {
+                pending.unclaimed.push_back((id, message));
+                while pending.unclaimed.len() > UNCLAIMED {
+                    pending.unclaimed.pop_front();
+                }
+            }
+        }
+    }
+
+    fn write(&self, body: &str, shared: &Shared) {
+        traced(&format!("→ {body}"));
+        if let Ok(mut sent) = shared.sent.lock() {
+            sent.push_str(&format!("Content-Length: {}\r\n\r\n{body}", body.len()));
+            if sent.len() > KEPT {
+                // At a character boundary, or the `String` would not be one.
+                let mut from = sent.len() - KEPT;
+                while from < sent.len() && !sent.is_char_boundary(from) {
+                    from += 1;
+                }
+                sent.drain(..from);
+            }
+        }
+        if let Ok(mut output) = self.output.lock() {
+            rpc::write(&mut *output, body);
+            let _ = output.flush();
+        }
+    }
+}
+
+impl Shared {
+    /// Whether a `publishDiagnostics` is about the text the server really
+    /// holds, and not a file built for one question.
+    fn current(&self, message: &str) -> bool {
+        let Some(version) = json::number(message, "version") else {
+            // A server that does not say which version: taken as it is.
+            return true;
+        };
+        let Some(uri) = json::field(message, "uri") else {
+            return false;
+        };
+        self.real
+            .lock()
+            .map(|real| real.get(&uri).is_none_or(|&known| known == version))
+            .unwrap_or(true)
+    }
+}
+
+/// The id of a message as it was written, number or string.
+fn raw_id(message: &str) -> Option<String> {
+    let value = crate::wire::parse(message)?;
+    match value.get("id") {
+        crate::wire::Value::Text(text) => Some(format!("\"{}\"", json::escape(text))),
+        other => other.as_i64().map(|id| id.to_string()),
+    }
+}
+
+impl Server {
+    /// A server over two streams, whatever they are.
+    ///
+    /// Reading is done on a thread of its own: the point of a deadline
+    /// is that the thread which waits is not the one the editor is
+    /// talking to.
+    pub fn over(input: Box<dyn BufRead + Send>, output: Box<dyn Write + Send>) -> Self {
+        let shared = Arc::new(Shared::default());
+        let link = Link::over(input, output, &shared);
         Self {
-            answers,
-            output,
-            child: None,
-            command: None,
-            next_id: 0,
-            root: None,
-            linked: Vec::new(),
-            capabilities: String::from("{}"),
-            sent: String::new(),
+            state: std::sync::Mutex::new(State {
+                link,
+                child: None,
+                command: None,
+                root: None,
+                linked: Vec::new(),
+                capabilities: String::from("{}"),
+            }),
+            shared,
         }
     }
 
@@ -135,7 +342,7 @@ impl Server {
         root: Option<&str>,
         linked: &[std::path::PathBuf],
     ) -> Option<Self> {
-        Self::started(command, &[], root, linked, "{}")
+        Self::start_for(command, root, linked, "{}")
     }
 
     /// The same, passing on what the editor can do: `capabilities` is
@@ -146,21 +353,32 @@ impl Server {
         linked: &[std::path::PathBuf],
         capabilities: &str,
     ) -> Option<Self> {
-        Self::started(command, &[], root, linked, capabilities)
+        let shared = Arc::new(Shared::default());
+        let state = Self::started(&shared, command, &[], root, linked, capabilities)?;
+        Some(Self {
+            state: std::sync::Mutex::new(state),
+            shared,
+        })
     }
 
     /// The same, for a server that is started with arguments.
     pub fn start_with(command: &str, arguments: &[&str]) -> Option<Self> {
-        Self::started(command, arguments, None, &[], "{}")
+        let shared = Arc::new(Shared::default());
+        let state = Self::started(&shared, command, arguments, None, &[], "{}")?;
+        Some(Self {
+            state: std::sync::Mutex::new(state),
+            shared,
+        })
     }
 
     fn started(
+        shared: &Arc<Shared>,
         command: &str,
         arguments: &[&str],
         root: Option<&str>,
         linked: &[std::path::PathBuf],
         capabilities: &str,
-    ) -> Option<Self> {
+    ) -> Option<State> {
         let mut child = Command::new(command)
             .args(arguments)
             .stdin(Stdio::piped())
@@ -170,50 +388,68 @@ impl Server {
             .ok()?;
         let input = BufReader::new(child.stdout.take()?);
         let output = child.stdin.take()?;
-        let mut server = Self::over(Box::new(input), Box::new(output));
-        server.command = Some((
-            command.to_string(),
-            arguments
-                .iter()
-                .map(|argument| argument.to_string())
-                .collect(),
-        ));
-
-        server.root = root.map(str::to_string);
-        server.linked = linked.to_vec();
-        server.capabilities = capabilities.to_string();
+        let link = Link::over(Box::new(input), Box::new(output), shared);
         // The handshake is the one question worth waiting for: a server
         // that has just been started has a process to create and a
         // manifest to read, and a keystroke is not waiting on this one.
-        let answer =
-            server.wait_longer_for("initialize", &handshake_with(root, linked, capabilities));
-        answer.as_ref()?;
-        server.tell("initialized", "{}");
-        server.child = Some(child);
-        Some(server)
+        let answer = Self::asked_on(
+            &link,
+            shared,
+            "initialize",
+            &handshake_with(root, linked, capabilities),
+            HANDSHAKE,
+        );
+        if answer.is_none() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        Self::told_on(&link, shared, "initialized", "{}");
+        Some(State {
+            link,
+            child: Some(child),
+            command: Some((
+                command.to_string(),
+                arguments
+                    .iter()
+                    .map(|argument| argument.to_string())
+                    .collect(),
+            )),
+            root: root.map(str::to_string),
+            linked: linked.to_vec(),
+            capabilities: capabilities.to_string(),
+        })
+    }
+
+    /// Have `rust-analyzer`'s own diagnostics sent to `to`, each one the
+    /// whole `publishDiagnostics` notification as it came. Only those
+    /// about the real text of a file: see `tell_real`.
+    pub fn diagnostics_to(&self, to: mpsc::Sender<String>) {
+        if let Ok(mut held) = self.shared.diagnostics.lock() {
+            if let Ok(mut early) = self.shared.early.lock() {
+                for message in early.drain(..) {
+                    let _ = to.send(message);
+                }
+            }
+            *held = Some(to);
+        }
     }
 
     /// Ask, and wait for the answer to that question.
     ///
-    /// An answer to another question is dropped: this client keeps one
-    /// question in flight at a time, so a stray id belongs to a question
-    /// whose asker has already given up.
-    pub fn ask(&mut self, method: &str, params: &str) -> Option<String> {
-        self.asked(method, params, PATIENCE)
+    /// Never longer than `PATIENCE`, and no longer than the question is
+    /// wanted: a question given up on is cancelled downstream too.
+    pub fn ask(&self, method: &str, params: &str) -> Option<String> {
+        self.asked_or_revived(method, params, PATIENCE, false)
     }
 
     /// Ask again, waiting longer, after an answer that said nothing.
-    pub fn ask_again(&mut self, method: &str, params: &str) -> Option<String> {
-        self.asked(method, params, AGAIN)
+    pub fn ask_again(&self, method: &str, params: &str) -> Option<String> {
+        self.asked_or_revived(method, params, AGAIN, false)
     }
 
-    /// The same, for the handshake, which nobody is typing through.
-    fn wait_longer_for(&mut self, method: &str, params: &str) -> Option<String> {
-        self.asked(method, params, HANDSHAKE)
-    }
-
-    fn asked(&mut self, method: &str, params: &str, patience: Duration) -> Option<String> {
-        self.asked_or_revived(method, params, patience, false)
+    fn link(&self) -> Option<Arc<Link>> {
+        self.state.lock().ok().map(|state| Arc::clone(&state.link))
     }
 
     /// Ask, and if the server has died mid-session, restart it and ask
@@ -223,57 +459,118 @@ impl Server {
     /// silently, and every question for the rest of the session came
     /// back empty — a developer reached for completion, got nothing,
     /// and the only fix anybody found was reloading the editor window.
-    /// The channel disconnecting, rather than merely timing out, is
-    /// what tells the two apart: a slow server still has a thread
-    /// reading its stdout, a dead one does not. `already_revived` stops
-    /// this from trying forever against a server that keeps dying.
+    /// The stream closing, rather than merely going quiet, is what tells
+    /// the two apart: a slow server still has a thread reading its
+    /// stdout, a dead one does not. `already_revived` stops this from
+    /// trying forever against a server that keeps dying.
     fn asked_or_revived(
-        &mut self,
+        &self,
         method: &str,
         params: &str,
         patience: Duration,
         already_revived: bool,
     ) -> Option<String> {
-        self.next_id += 1;
-        let id = self.next_id;
-        self.write(&format!(
-            "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"method\":\"{}\",\"params\":{params}}}",
-            json::escape(method)
-        ));
-
-        loop {
-            let message = match self.answers.recv_timeout(patience) {
-                Ok(message) => message,
-                Err(mpsc::RecvTimeoutError::Disconnected) if !already_revived => {
-                    traced(&format!("{method} #{id} found the server gone; restarting"));
-                    return if self.restart() {
-                        self.asked_or_revived(method, params, patience, true)
-                    } else {
-                        None
-                    };
+        let link = self.link()?;
+        match Self::asking(&link, &self.shared, method, params, patience) {
+            Asked::Answered(answer) => Some(answer),
+            Asked::Gone if !already_revived => {
+                traced(&format!("{method} found the server gone; restarting"));
+                if self.restart() {
+                    self.asked_or_revived(method, params, patience, true)
+                } else {
+                    None
                 }
-                Err(why) => {
-                    traced(&format!("{method} #{id} got nothing ({why})"));
-                    return None;
-                }
-            };
-            // A message carrying a method is the child asking us
-            // something, and its ids are numbered from one as well: read
-            // as an answer, the child's first request would be taken for
-            // the answer to our first question.
-            if json::field(&message, "method").is_some() {
-                continue;
             }
-            if json::number(&message, "id") == Some(id) {
-                traced(&format!("{method} #{id} → {message}"));
-                return Some(message);
+            Asked::Gone | Asked::Nothing => None,
+        }
+    }
+
+    fn asked_on(
+        link: &Link,
+        shared: &Shared,
+        method: &str,
+        params: &str,
+        patience: Duration,
+    ) -> Option<String> {
+        match Self::asking(link, shared, method, params, patience) {
+            Asked::Answered(answer) => Some(answer),
+            _ => None,
+        }
+    }
+
+    fn asking(
+        link: &Link,
+        shared: &Shared,
+        method: &str,
+        params: &str,
+        patience: Duration,
+    ) -> Asked {
+        // Not even asked, when nobody wants the answer any more.
+        if abandoned() {
+            return Asked::Nothing;
+        }
+        let id = link.next_id.fetch_add(1, Ordering::SeqCst) + 1;
+        let (to, answer) = mpsc::channel();
+        {
+            let Ok(mut pending) = link.pending.lock() else {
+                return Asked::Nothing;
+            };
+            if let Some(at) = pending.unclaimed.iter().position(|(held, _)| *held == id) {
+                // Written as a question still, so the record of the
+                // conversation is the conversation.
+                let (_, message) = pending.unclaimed.remove(at).unwrap_or_default();
+                drop(pending);
+                link.write(&request(id, method, params), shared);
+                return Asked::Answered(message);
+            }
+            if pending.closed {
+                return Asked::Gone;
+            }
+            pending.waiting.insert(id, to);
+        }
+        link.write(&request(id, method, params), shared);
+
+        let started = Instant::now();
+        loop {
+            match answer.recv_timeout(GLANCE) {
+                Ok(message) => {
+                    traced(&format!("{method} #{id} answered"));
+                    return Asked::Answered(message);
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Asked::Gone,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    let late = started.elapsed() >= patience;
+                    if late || abandoned() {
+                        traced(&format!(
+                            "{method} #{id} {}",
+                            if late {
+                                "got nothing in time"
+                            } else {
+                                "was cancelled"
+                            }
+                        ));
+                        if let Ok(mut pending) = link.pending.lock() {
+                            pending.waiting.remove(&id);
+                        }
+                        // Not left running: a question nobody waits for
+                        // is work `rust-analyzer` does before the next.
+                        link.write(
+                            &format!(
+                                "{{\"jsonrpc\":\"2.0\",\"method\":\"$/cancelRequest\",\
+                                 \"params\":{{\"id\":{id}}}}}"
+                            ),
+                            shared,
+                        );
+                        return Asked::Nothing;
+                    }
+                }
             }
         }
     }
 
     /// The project this server was started in, if it was told one.
-    pub fn root(&self) -> Option<&str> {
-        self.root.as_deref()
+    pub fn root(&self) -> Option<String> {
+        self.state.lock().ok().and_then(|state| state.root.clone())
     }
 
     /// Whether the child is still running.
@@ -284,19 +581,43 @@ impl Server {
     /// to find out. A server with a child reports what the operating
     /// system reports, which is how a death between two keystrokes is
     /// told apart from a question that is merely slow.
-    pub fn alive(&mut self) -> bool {
-        match self.child.as_mut() {
+    pub fn alive(&self) -> bool {
+        let Ok(mut state) = self.state.lock() else {
+            return false;
+        };
+        match state.child.as_mut() {
             Some(child) => matches!(child.try_wait(), Ok(None)),
             None => true,
         }
     }
 
     /// Say something that has no answer.
-    pub fn tell(&mut self, method: &str, params: &str) {
-        self.write(&format!(
-            "{{\"jsonrpc\":\"2.0\",\"method\":\"{}\",\"params\":{params}}}",
-            json::escape(method)
-        ));
+    pub fn tell(&self, method: &str, params: &str) {
+        if let Some(link) = self.link() {
+            Self::told_on(&link, &self.shared, method, params);
+        }
+    }
+
+    /// The same, for a `didOpen` or `didChange` carrying the real text of
+    /// a file: its version is the one whose diagnostics count.
+    pub fn tell_real(&self, method: &str, params: &str) {
+        if let (Some(uri), Some(version)) =
+            (json::field(params, "uri"), json::number(params, "version"))
+            && let Ok(mut real) = self.shared.real.lock()
+        {
+            real.insert(uri, version);
+        }
+        self.tell(method, params);
+    }
+
+    fn told_on(link: &Link, shared: &Shared, method: &str, params: &str) {
+        link.write(
+            &format!(
+                "{{\"jsonrpc\":\"2.0\",\"method\":\"{}\",\"params\":{params}}}",
+                json::escape(method)
+            ),
+            shared,
+        );
     }
 
     /// Start the child again, after it died.
@@ -307,19 +628,25 @@ impl Server {
     /// again, not dropped: a restart that forgot them would come back
     /// up analysing nothing, which answers every question with the same
     /// silence as the death it was meant to recover from.
-    pub fn restart(&mut self) -> bool {
-        let Some((command, arguments)) = self.command.clone() else {
+    pub fn restart(&self) -> bool {
+        let Ok(mut state) = self.state.lock() else {
             return false;
         };
-        if let Some(child) = self.child.as_mut() {
+        let Some((command, arguments)) = state.command.clone() else {
+            return false;
+        };
+        if let Some(child) = state.child.as_mut() {
             let _ = child.kill();
             let _ = child.wait();
         }
         let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
-        let root = self.root.clone();
-        let linked = self.linked.clone();
-        let capabilities = self.capabilities.clone();
+        let (root, linked, capabilities) = (
+            state.root.clone(),
+            state.linked.clone(),
+            state.capabilities.clone(),
+        );
         match Self::started(
+            &self.shared,
             &command,
             &arguments,
             root.as_deref(),
@@ -327,7 +654,7 @@ impl Server {
             &capabilities,
         ) {
             Some(fresh) => {
-                *self = fresh;
+                *state = fresh;
                 true
             }
             None => false,
@@ -335,32 +662,38 @@ impl Server {
     }
 
     /// Everything written to the server so far.
-    pub fn written(&self) -> &str {
-        &self.sent
+    pub fn written(&self) -> String {
+        self.shared
+            .sent
+            .lock()
+            .map(|sent| sent.clone())
+            .unwrap_or_default()
     }
+}
 
-    fn write(&mut self, body: &str) {
-        traced(&format!("→ {body}"));
-        self.sent
-            .push_str(&format!("Content-Length: {}\r\n\r\n{body}", body.len()));
-        if self.sent.len() > KEPT {
-            // At a character boundary, or the `String` would not be one.
-            let mut from = self.sent.len() - KEPT;
-            while from < self.sent.len() && !self.sent.is_char_boundary(from) {
-                from += 1;
-            }
-            self.sent.drain(..from);
-        }
-        rpc::write(&mut self.output, body);
-        let _ = self.output.flush();
-    }
+/// How a question ended.
+enum Asked {
+    Answered(String),
+    /// The server's output closed: it died.
+    Gone,
+    /// Nothing in time, or nobody wanted it any more.
+    Nothing,
+}
+
+fn request(id: i64, method: &str, params: &str) -> String {
+    format!(
+        "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"method\":\"{}\",\"params\":{params}}}",
+        json::escape(method)
+    )
 }
 
 impl Drop for Server {
     /// A server per window, and a child per server: one left behind is a
     /// `rust-analyzer` indexing a project nobody has open.
     fn drop(&mut self) {
-        if let Some(child) = self.child.as_mut() {
+        if let Ok(mut state) = self.state.lock()
+            && let Some(child) = state.child.as_mut()
+        {
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -391,6 +724,14 @@ pub fn handshake(root: Option<&str>, linked: &[std::path::PathBuf]) -> String {
 /// extensions). Positions are counted in UTF-16, as everywhere here.
 pub fn capabilities_for(editor: &str) -> String {
     let text_document = crate::json::object_field(editor, "textDocument").unwrap_or("{}");
+    // Diagnostics are pushed, because this server routes what is pushed
+    // to the page (see `diagnosing`); a server told it may wait to be
+    // asked would be asked by nobody.
+    let text_document = if crate::json::object_field(text_document, "diagnostic").is_some() {
+        crate::json::replace_field(text_document, "diagnostic", '{', '}', "null")
+    } else {
+        text_document.to_string()
+    };
     format!(
         "{{\"textDocument\":{text_document},\"general\":{{\"positionEncodings\":[\"utf-16\"]}}}}"
     )

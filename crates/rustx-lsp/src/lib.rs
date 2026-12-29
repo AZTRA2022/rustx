@@ -10,7 +10,10 @@
 //! behind this same server and translating its answers back through the
 //! position map. That is its own plan.
 
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 
 pub mod crate_for_pages;
 pub mod diagnostics;
@@ -96,7 +99,7 @@ pub fn serve_with(
         input,
         output,
         match downstream {
-            Some(server) => Downstream::Held(server),
+            Some(server) => Downstream::Held(Arc::new(server)),
             None => Downstream::None,
         },
     );
@@ -104,7 +107,7 @@ pub fn serve_with(
 
 /// The server downstream, or the way to get one.
 enum Downstream {
-    Held(downstream::Server),
+    Held(Arc<downstream::Server>),
     /// A command to start, once the editor has said which project it has
     /// open, and the capabilities to start it with.
     Start(String, String),
@@ -168,7 +171,7 @@ impl Downstream {
                             .map(|manifest| manifest.to_string_lossy().to_string())
                             .unwrap_or_else(|| "nothing".to_string())
                     );
-                    Self::Held(server)
+                    Self::Held(Arc::new(server))
                 }
                 // Said out loud, on the channel the editor shows: a
                 // developer whose completion is missing has no other way
@@ -198,16 +201,13 @@ impl Downstream {
     /// restarted instead, and every file already open is told again —
     /// the fresh process otherwise knows nothing until the next
     /// keystroke sends a `didChange` it has no file to apply it to.
-    fn held(
-        &mut self,
-        shadows: &std::collections::HashMap<String, shadow::Shadow>,
-    ) -> Option<&mut downstream::Server> {
+    fn held(&mut self, shadows: &Shadows) -> Option<Arc<downstream::Server>> {
         if let Self::Held(server) = self
             && !server.alive()
         {
             if server.restart() {
                 for shadow in shadows.values() {
-                    server.tell(
+                    server.tell_real(
                         "textDocument/didOpen",
                         &shadow::told(shadow, "textDocument/didOpen"),
                     );
@@ -217,7 +217,7 @@ impl Downstream {
             }
         }
         match self {
-            Self::Held(server) => Some(server),
+            Self::Held(server) => Some(Arc::clone(server)),
             _ => None,
         }
     }
@@ -236,7 +236,60 @@ struct Job {
 struct Done {
     uri: String,
     ticket: u64,
-    shadow: Option<shadow::Shadow>,
+    shadow: Option<Arc<shadow::Shadow>>,
+}
+
+/// The shadow of each open page, by the page's URI.
+type Shadows = HashMap<String, Arc<shadow::Shadow>>;
+
+/// What the editor has been told about each page, from both sources.
+#[derive(Default)]
+struct Published {
+    /// The compiler's underlines.
+    compiler: HashMap<String, Vec<diagnostics::Diagnostic>>,
+    /// `rust-analyzer`'s, already put back in the page.
+    analyzer: HashMap<String, Vec<String>>,
+    /// Each shadow's URI: the page it stands in for, the shadow, and the
+    /// page's text it was compiled from.
+    pages: HashMap<String, (String, Arc<shadow::Shadow>, Arc<str>)>,
+}
+
+impl Published {
+    /// Everything there is to say about `uri`, said.
+    ///
+    /// `rust-analyzer`'s diagnostics only while the page compiles: when
+    /// it does not, the shadow is the last text that did, and a type
+    /// error in it is about lines that may have moved since.
+    fn publish(&self, out: &mut impl Write, uri: &str) {
+        let found = self.compiler.get(uri).map(Vec::as_slice).unwrap_or(&[]);
+        let analyzer = match self.analyzer.get(uri) {
+            Some(theirs) if found.is_empty() => theirs.as_slice(),
+            _ => &[],
+        };
+        rpc::write(out, &diagnostics::notification_with(uri, found, analyzer));
+    }
+
+    fn forget(&mut self, uri: &str) {
+        self.compiler.remove(uri);
+        self.analyzer.remove(uri);
+        self.pages.retain(|_, (page, _, _)| page != uri);
+    }
+}
+
+/// What the threads of one session share.
+struct Common<'a, W> {
+    output: &'a Mutex<&'a mut W>,
+    latest: &'a Latest,
+    published: &'a Mutex<Published>,
+    /// Questions sent to the answering thread and not yet answered, and
+    /// those of them the editor has since cancelled.
+    queued: Arc<Mutex<HashSet<String>>>,
+    cancelled: Arc<Mutex<HashSet<String>>>,
+    /// The editor said `exit`: nothing is waited for any more.
+    closing: Arc<AtomicBool>,
+    /// The session is over: the threads that wait on something else
+    /// stop.
+    finished: AtomicBool,
 }
 
 /// The latest ticket handed out per open document. A compile whose
@@ -251,12 +304,8 @@ type Latest = std::sync::Mutex<std::collections::HashMap<String, u64>>;
 /// is compiled once, and that one result gives both the underlines and
 /// the shadow. Jobs already queued for the same document are folded
 /// into the last one.
-fn compiling<W: Write>(
-    jobs: &std::sync::mpsc::Receiver<Job>,
-    done: &std::sync::mpsc::Sender<Done>,
-    output: &std::sync::Mutex<&mut W>,
-    latest: &Latest,
-) {
+fn compiling<W: Write>(jobs: &mpsc::Receiver<Job>, done: &mpsc::Sender<Done>, common: &Common<W>) {
+    let latest = common.latest;
     while let Ok(first) = jobs.recv() {
         let mut batch = vec![first];
         while let Ok(more) = jobs.try_recv() {
@@ -287,14 +336,29 @@ fn compiling<W: Write>(
             // The underlines first: they are what a keystroke waits for.
             // Under the output's lock, so that a close cannot slip in
             // between the check and the write and be overwritten.
-            if let Ok(mut out) = output.lock()
+            if let Ok(mut out) = common.output.lock()
                 && current(latest)
+                && let Ok(mut published) = common.published.lock()
             {
-                rpc::write(&mut **out, &diagnostics::notification(&job.uri, &found));
+                published.compiler.insert(job.uri.clone(), found);
+                published.publish(&mut **out, &job.uri);
             }
             let shadow = compiled
                 .and_then(Result::ok)
-                .and_then(|out| safely(|| shadow::written(&job.uri, out)).flatten());
+                .and_then(|out| safely(|| shadow::written(&job.uri, out)).flatten())
+                .map(Arc::new);
+            if let Some(shadow) = &shadow
+                && let Ok(mut published) = common.published.lock()
+            {
+                published.pages.insert(
+                    shadow.uri.clone(),
+                    (
+                        job.uri.clone(),
+                        Arc::clone(shadow),
+                        Arc::from(job.text.as_str()),
+                    ),
+                );
+            }
             let _ = done.send(Done {
                 uri: job.uri,
                 ticket: job.ticket,
@@ -304,48 +368,236 @@ fn compiling<W: Write>(
     }
 }
 
+/// A question for `rust-analyzer`, with everything it needs taken from
+/// the reading loop at the moment it was asked.
+struct Question {
+    /// The id as the editor wrote it.
+    id: String,
+    method: String,
+    body: String,
+    uri: Option<String>,
+    /// The page's text and version.
+    text: Option<(String, i64)>,
+    shadows: Shadows,
+    server: Option<Arc<downstream::Server>>,
+}
+
+/// Answer the questions that go to `rust-analyzer`, one at a time, off
+/// the thread that reads the editor.
+///
+/// A question waited for up to fifteen seconds on the reading thread
+/// while `rust-analyzer` warmed up, and no keystroke was read meanwhile:
+/// the underlines froze. Here it waits on its own, the editor goes on
+/// being read, and a question the editor cancels stops waiting and is
+/// cancelled downstream too.
+fn questioning<W: Write>(questions: &mpsc::Receiver<Question>, common: &Common<W>) {
+    while let Ok(question) = questions.recv() {
+        let id = question.id.clone();
+        let cancelled = {
+            let cancelled = Arc::clone(&common.cancelled);
+            let id = id.clone();
+            move || {
+                cancelled
+                    .lock()
+                    .map(|held| held.contains(&id))
+                    .unwrap_or(false)
+            }
+        };
+        // Given up on by the editor, or the window is closing: either
+        // way nothing downstream is waited for any more.
+        let abandoned = {
+            let cancelled = cancelled.clone();
+            let closing = Arc::clone(&common.closing);
+            move || closing.load(Ordering::SeqCst) || cancelled()
+        };
+        let answer = if cancelled() {
+            None
+        } else {
+            downstream::abandoning(abandoned, || safely(|| answered(&question)))
+        };
+        let said = match answer {
+            // Cancelled, which the specification says is an error with
+            // its own code: an editor drops it quietly.
+            _ if cancelled() => format!(
+                "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"error\":{{\"code\":-32800,\
+                 \"message\":\"cancelled\"}}}}"
+            ),
+            Some(answer) => {
+                format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{answer}}}")
+            }
+            None => format!(
+                "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{}}}",
+                empty_for(&question.method)
+            ),
+        };
+        if let Ok(mut out) = common.output.lock() {
+            rpc::write(&mut **out, &said);
+        }
+        if let Ok(mut queued) = common.queued.lock() {
+            queued.remove(&id);
+        }
+        if let Ok(mut cancelled) = common.cancelled.lock() {
+            cancelled.remove(&id);
+        }
+    }
+}
+
+/// The answer to one question, as the `result` to send.
+fn answered(question: &Question) -> String {
+    let method = question.method.as_str();
+    let server = question.server.as_deref();
+    match method {
+        "textDocument/documentSymbol" | "textDocument/foldingRange" | "textDocument/inlayHint" => {
+            about_the_file(method, &question.body, &question.shadows, server)
+                .unwrap_or_else(|| "[]".to_string())
+        }
+        "completionItem/resolve" => {
+            let item = json::object_field(&question.body, "params").unwrap_or("{}");
+            let (untagged, tagged) = json::untag_item(item);
+            resolved(&untagged, tagged.as_deref(), &question.shadows, server)
+        }
+        _ => {
+            let mut documents = documents::Documents::new();
+            if let (Some(uri), Some((text, version))) = (&question.uri, &question.text) {
+                documents.opened(uri, text.clone(), *version);
+            }
+            let message = wire::parse(&question.body).unwrap_or(wire::Value::Null);
+            let answer = assist(
+                method,
+                message.get("params"),
+                &question.shadows,
+                &documents,
+                server,
+            );
+            // `completionItem/resolve` carries no document at all —
+            // only whatever `data` the item already has — so the page
+            // it came from has to travel on the item itself.
+            match (&question.uri, method) {
+                (Some(uri), "textDocument/completion") => {
+                    safely(|| json::tag_items(&answer, uri)).unwrap_or(answer)
+                }
+                _ => answer,
+            }
+        }
+    }
+}
+
+/// Put `rust-analyzer`'s diagnostics on the pages they are about.
+///
+/// It publishes them for the shadow, a file the developer never opens:
+/// dropped, as they were, a type error showed nowhere until the next
+/// `cargo build`. Each is moved back to the page through the position
+/// map — and left out when it is about generated code, which has no
+/// place in the page.
+fn diagnosing<W: Write>(notices: &mpsc::Receiver<String>, common: &Common<W>) {
+    loop {
+        let notice = match notices.recv_timeout(std::time::Duration::from_millis(50)) {
+            Ok(notice) => notice,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if common.finished.load(Ordering::SeqCst) {
+                    return;
+                }
+                continue;
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+        };
+        let Some(params) = json::object_field(&notice, "params") else {
+            continue;
+        };
+        let Some(shadow_uri) = json::field(params, "uri") else {
+            continue;
+        };
+        let Ok(mut out) = common.output.lock() else {
+            return;
+        };
+        let Ok(mut published) = common.published.lock() else {
+            return;
+        };
+        let Some((page, shadow, text)) = published.pages.get(&shadow_uri).cloned() else {
+            continue;
+        };
+        let open = common
+            .latest
+            .lock()
+            .map(|held| held.contains_key(&page))
+            .unwrap_or(false);
+        if !open {
+            continue;
+        }
+        let listed = json::array_field(params, "diagnostics").unwrap_or("[]");
+        let inside = &listed[1..listed.len().saturating_sub(1)];
+        let mapped: Vec<String> = json::objects_in(inside)
+            .into_iter()
+            .filter_map(|(start, end)| {
+                safely(|| diagnostics::mapped(&inside[start..end], &page, &shadow, &text)).flatten()
+            })
+            .collect();
+        published.analyzer.insert(page.clone(), mapped);
+        published.publish(&mut **out, &page);
+    }
+}
+
 fn answer(input: &mut impl BufRead, output: &mut (impl Write + Send), downstream: Downstream) {
-    let output = std::sync::Mutex::new(output);
-    let latest: Latest = std::sync::Mutex::new(std::collections::HashMap::new());
-    let (jobs_to, jobs) = std::sync::mpsc::channel::<Job>();
-    let (done_to, done) = std::sync::mpsc::channel::<Done>();
+    let output = Mutex::new(output);
+    let latest: Latest = Mutex::new(HashMap::new());
+    let published = Mutex::new(Published::default());
+    let common = Common {
+        output: &output,
+        latest: &latest,
+        published: &published,
+        queued: Arc::new(Mutex::new(HashSet::new())),
+        cancelled: Arc::new(Mutex::new(HashSet::new())),
+        closing: Arc::new(AtomicBool::new(false)),
+        finished: AtomicBool::new(false),
+    };
+    let (jobs_to, jobs) = mpsc::channel::<Job>();
+    let (done_to, done) = mpsc::channel::<Done>();
+    let (questions_to, questions) = mpsc::channel::<Question>();
+    let (notices_to, notices) = mpsc::channel::<String>();
     std::thread::scope(|scope| {
-        let (output, latest) = (&output, &latest);
-        scope.spawn(move || compiling(&jobs, &done_to, output, latest));
+        let common = &common;
+        scope.spawn(move || compiling(&jobs, &done_to, common));
+        scope.spawn(move || questioning(&questions, common));
+        scope.spawn(move || diagnosing(&notices, common));
         let mut session = Session {
-            output,
-            latest,
+            common,
             jobs: jobs_to,
             done,
-            applied: std::collections::HashMap::new(),
+            questions: questions_to,
+            notices: notices_to,
+            applied: HashMap::new(),
             ticket: 0,
             downstream,
-            shadows: std::collections::HashMap::new(),
+            shadows: HashMap::new(),
         };
         session.read(input);
-        // `session` drops here, and with it the queue of jobs: the
-        // worker finishes and the scope ends.
+        // The queues close with the session, and the threads that read
+        // them finish what they hold.
+        drop(session);
+        common.finished.store(true, Ordering::SeqCst);
     });
 }
 
 /// Everything the loop that reads the editor holds.
 struct Session<'a, W: Write> {
-    output: &'a std::sync::Mutex<&'a mut W>,
-    latest: &'a Latest,
-    jobs: std::sync::mpsc::Sender<Job>,
-    done: std::sync::mpsc::Receiver<Done>,
+    common: &'a Common<'a, W>,
+    jobs: mpsc::Sender<Job>,
+    done: mpsc::Receiver<Done>,
+    questions: mpsc::Sender<Question>,
+    /// Where `rust-analyzer` sends its diagnostics.
+    notices: mpsc::Sender<String>,
     /// The ticket last applied per document.
-    applied: std::collections::HashMap<String, u64>,
+    applied: HashMap<String, u64>,
     ticket: u64,
     downstream: Downstream,
     // The page each open document compiles to, by the document's URI.
-    shadows: std::collections::HashMap<String, shadow::Shadow>,
+    shadows: Shadows,
 }
 
 impl<W: Write> Session<'_, W> {
     /// Say something to the editor.
     fn say(&self, body: &str) {
-        if let Ok(mut out) = self.output.lock() {
+        if let Ok(mut out) = self.common.output.lock() {
             rpc::write(&mut **out, body);
         }
     }
@@ -356,7 +608,7 @@ impl<W: Write> Session<'_, W> {
             return;
         };
         self.ticket += 1;
-        if let Ok(mut latest) = self.latest.lock() {
+        if let Ok(mut latest) = self.common.latest.lock() {
             latest.insert(uri.to_string(), self.ticket);
         }
         let _ = self.jobs.send(Job {
@@ -369,6 +621,7 @@ impl<W: Write> Session<'_, W> {
     /// Whether `uri` has a compile out that has not come back.
     fn pending(&self, uri: &str) -> bool {
         let latest = self
+            .common
             .latest
             .lock()
             .ok()
@@ -394,6 +647,7 @@ impl<W: Write> Session<'_, W> {
                 Some(uri) => self.pending(uri),
                 None => {
                     let uris: Vec<String> = self
+                        .common
                         .latest
                         .lock()
                         .map(|held| held.keys().cloned().collect())
@@ -415,6 +669,7 @@ impl<W: Write> Session<'_, W> {
     /// still the latest of a document still open.
     fn apply(&mut self, done: Done) {
         let current = self
+            .common
             .latest
             .lock()
             .map(|held| held.get(&done.uri) == Some(&done.ticket))
@@ -438,22 +693,69 @@ impl<W: Write> Session<'_, W> {
             "textDocument/didOpen"
         };
         if let Some(server) = self.downstream.held(&self.shadows) {
-            server.tell(telling, &shadow::told(&fresh, telling));
+            server.diagnostics_to(self.notices.clone());
+            server.tell_real(telling, &shadow::told(&fresh, telling));
         }
         self.shadows.insert(uri, fresh);
     }
 
     /// A document closed: nothing of it is compiled or held any more.
     fn forget(&mut self, uri: &str, was_open: bool) {
-        if let Ok(mut out) = self.output.lock() {
-            if let Ok(mut latest) = self.latest.lock() {
+        if let Ok(mut out) = self.common.output.lock() {
+            if let Ok(mut latest) = self.common.latest.lock() {
                 latest.remove(uri);
+            }
+            if let Ok(mut published) = self.common.published.lock() {
+                published.forget(uri);
             }
             if was_open {
                 rpc::write(&mut **out, &diagnostics::notification(uri, &[]));
             }
         }
         self.applied.remove(uri);
+    }
+
+    /// Hand a question to the thread that asks `rust-analyzer`, once the
+    /// shadow of its page is the one for the text on screen.
+    fn ask_later(
+        &mut self,
+        id: String,
+        method: String,
+        body: String,
+        uri: Option<String>,
+        documents: &documents::Documents,
+    ) {
+        if let Some(uri) = &uri {
+            self.settle(Some(uri));
+        }
+        let server = self.downstream.held(&self.shadows);
+        let shadows: Shadows = match &uri {
+            Some(uri) => self
+                .shadows
+                .get(uri)
+                .map(|shadow| (uri.clone(), Arc::clone(shadow)))
+                .into_iter()
+                .collect(),
+            None => HashMap::new(),
+        };
+        let text = uri.as_deref().and_then(|uri| {
+            Some((
+                documents.text(uri)?.to_string(),
+                documents.version(uri).unwrap_or(0),
+            ))
+        });
+        if let Ok(mut queued) = self.common.queued.lock() {
+            queued.insert(id.clone());
+        }
+        let _ = self.questions.send(Question {
+            id,
+            method,
+            body,
+            uri,
+            text,
+            shadows,
+            server,
+        });
     }
 
     fn read(&mut self, input: &mut impl BufRead) {
@@ -605,18 +907,13 @@ impl<W: Write> Session<'_, W> {
                 "textDocument/documentSymbol"
                 | "textDocument/foldingRange"
                 | "textDocument/inlayHint" => {
-                    if let Some(uri) = &uri_of_document {
-                        self.settle(Some(uri));
-                    }
-                    let shadows = &self.shadows;
-                    let answer = safely(|| {
-                        about_the_file(&method, &body, shadows, self.downstream.held(shadows))
-                    })
-                    .flatten()
-                    .unwrap_or_else(|| "[]".to_string());
-                    self.say(&format!(
-                        "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{answer}}}"
-                    ));
+                    self.ask_later(
+                        id,
+                        method.clone(),
+                        body.clone(),
+                        uri_of_document,
+                        &documents,
+                    );
                 }
                 "textDocument/completion"
                 | "textDocument/hover"
@@ -630,40 +927,29 @@ impl<W: Write> Session<'_, W> {
                     // it answers while `rust-analyzer` is still loading, and
                     // it answers for positions that have no counterpart in
                     // the generated file at all.
-                    let answer = match safely(|| offer(&method, params, &documents)).flatten() {
-                        Some(items) => items,
-                        None => {
-                            if let Some(uri) = &uri_of_document {
-                                self.settle(Some(uri));
-                            }
-                            let shadows = &self.shadows;
-                            safely(|| {
-                                assist(
-                                    &method,
-                                    params,
-                                    shadows,
-                                    &documents,
-                                    self.downstream.held(shadows),
-                                )
-                            })
-                            .unwrap_or_else(|| empty_for(&method).to_string())
+                    match safely(|| offer(&method, params, &documents)).flatten() {
+                        Some(items) => {
+                            // `completionItem/resolve` carries no document
+                            // at all — only whatever `data` the item
+                            // already has — so the page it came from has to
+                            // travel on the item itself.
+                            let answer = match &uri_of_document {
+                                Some(uri) => safely(|| json::tag_items(&items, uri))
+                                    .unwrap_or_else(|| items.clone()),
+                                None => items,
+                            };
+                            self.say(&format!(
+                                "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{answer}}}"
+                            ));
                         }
-                    };
-                    // `completionItem/resolve` carries no document at all —
-                    // only whatever `data` the item already has — so the
-                    // page it came from has to travel on the item itself.
-                    let answer = if method == "textDocument/completion" {
-                        match &uri_of_document {
-                            Some(uri) => safely(|| json::tag_items(&answer, uri))
-                                .unwrap_or_else(|| answer.clone()),
-                            None => answer,
-                        }
-                    } else {
-                        answer
-                    };
-                    self.say(&format!(
-                        "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{answer}}}"
-                    ));
+                        None => self.ask_later(
+                            id,
+                            method.clone(),
+                            body.clone(),
+                            uri_of_document,
+                            &documents,
+                        ),
+                    }
                 }
                 // The whole text arrives on open, and on every change too
                 // unless a client has decided otherwise: `textDocumentSync:
@@ -744,23 +1030,26 @@ impl<W: Write> Session<'_, W> {
                     // belongs to `rust-analyzer`, and it has to go back
                     // exactly as it came.
                     let item = json::object_field(&body, "params").unwrap_or("{}");
-                    let (untagged, tagged) = json::untag_item(item);
-                    if let Some(uri) = &tagged {
-                        self.settle(Some(uri));
+                    let (_, tagged) = json::untag_item(item);
+                    self.ask_later(id, method.clone(), body.clone(), tagged, &documents);
+                }
+                // The editor no longer wants an answer. One still in the
+                // queue is answered at once as cancelled; one being asked
+                // stops waiting and is cancelled downstream.
+                "$/cancelRequest" => {
+                    let cancelled = match params.get("id") {
+                        wire::Value::Text(text) => format!("\"{}\"", json::escape(text)),
+                        other => other.as_i64().unwrap_or(0).to_string(),
+                    };
+                    let queued = self
+                        .common
+                        .queued
+                        .lock()
+                        .map(|held| held.contains(&cancelled))
+                        .unwrap_or(false);
+                    if queued && let Ok(mut held) = self.common.cancelled.lock() {
+                        held.insert(cancelled);
                     }
-                    let shadows = &self.shadows;
-                    let answer = safely(|| {
-                        resolved(
-                            &untagged,
-                            tagged.as_deref(),
-                            shadows,
-                            self.downstream.held(shadows),
-                        )
-                    })
-                    .unwrap_or_else(|| item.to_string());
-                    self.say(&format!(
-                        "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{answer}}}"
-                    ));
                 }
                 "shutdown" => {
                     // Whatever is still compiling goes out first.
@@ -772,6 +1061,7 @@ impl<W: Write> Session<'_, W> {
                 // The editor is closing this window. Anything after it is
                 // not ours to answer.
                 "exit" => {
+                    self.common.closing.store(true, Ordering::SeqCst);
                     self.settle(None);
                     return;
                 }
@@ -821,8 +1111,8 @@ fn empty_for(method: &str) -> &'static str {
 fn about_the_file(
     method: &str,
     body: &str,
-    shadows: &std::collections::HashMap<String, shadow::Shadow>,
-    downstream: Option<&mut downstream::Server>,
+    shadows: &Shadows,
+    downstream: Option<&downstream::Server>,
 ) -> Option<String> {
     let params = json::object_field(body, "params")?;
     let server = downstream?;
@@ -904,9 +1194,9 @@ fn offer(method: &str, params: &wire::Value, documents: &documents::Documents) -
 fn assist(
     method: &str,
     params: &wire::Value,
-    shadows: &std::collections::HashMap<String, shadow::Shadow>,
+    shadows: &Shadows,
     documents: &documents::Documents,
-    downstream: Option<&mut downstream::Server>,
+    downstream: Option<&downstream::Server>,
 ) -> String {
     let empty = empty_for(method);
     let (Some(server), Some(uri)) = (downstream, params.get("textDocument").get("uri").as_str())
@@ -1036,7 +1326,7 @@ fn assist(
 /// in place would mean the next underlining, the next hover and the next
 /// change were all computed against a file nobody wrote.
 fn ask_about(
-    server: &mut downstream::Server,
+    server: &downstream::Server,
     method: &str,
     shadow: &shadow::Shadow,
     made: &str,
@@ -1063,7 +1353,7 @@ fn ask_about(
         answer = server.ask_again(method, &asked);
     }
     // Back to the real file before anything else is asked.
-    server.tell(
+    server.tell_real(
         "textDocument/didChange",
         &shadow::changed(&shadow.uri, &shadow.rust),
     );
@@ -1078,8 +1368,8 @@ fn ask_about(
 fn resolved(
     item: &str,
     uri: Option<&str>,
-    shadows: &std::collections::HashMap<String, shadow::Shadow>,
-    downstream: Option<&mut downstream::Server>,
+    shadows: &Shadows,
+    downstream: Option<&downstream::Server>,
 ) -> String {
     let (Some(uri), Some(server)) = (uri, downstream) else {
         return item.to_string();

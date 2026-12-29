@@ -9,6 +9,7 @@
 - **Screen recording as raw frames**: `rustx::record::start(Request::screen().fps(30))` hands BGRA frames through `frame(timeout)` and `latest()`, like the camera; dropping the recording stops it. Linux X11 through the MIT-SHM capture, tested (9–11 frames in 1 s at 10 fps, 1366×768). Windows (DXGI Desktop Duplication) and macOS (`CGDisplayStream`) type-checked, never run. Wayland refused in a sentence. Encoding is the application's.
 - **A glass window from Rust alone**: `Config::tint(r, g, b, alpha)` lays a colour under the whole page, and `Config::corner_radius(px)` clips the whole frame to rounded corners. The engine paints both, so no stylesheet is needed. Native engine only.
 - **The view engine opens the window as `Config` says**: `min_size`, `max_size`, `resizable`, `centered`, `position`, `always_on_top`, `remember_window`, `transparent` (CPU painter), `blur` and `assets/icon.png` now apply in `rustx-view` too, by the native engine's rules. `zoom`, `background`, `tint` and `corner_radius` still do nothing there.
+- **rust-analyzer's Rust errors in the page**: the language server dropped the diagnostics rust-analyzer published for a page's shadow, so a type error showed nowhere until `cargo build`. They are now moved back to the `.rsx` through the position map and published with the compiler's, while the page compiles; those about generated code, and those about the file built for a single question, are left out.
 
 ### Changed
 
@@ -46,7 +47,7 @@
 - **A removed keyed row releases its state even when its key prefixes another row's** (`1` and `10`). Before, its kept values leaked, came back if the row did, and the render printed a false "value not reached" warning.
 - **Typing in a page no longer touches what the build compiles**: the language server wrote each unsaved buffer into `target/rustx-pages/`, the files `#[rustx::main]` includes, so cargo rebuilt after every edit and a build could pick up unsaved text. Its shadow crate now lives in `target/rustx-editor/`, with copies of the pages.
 - **A new `<rx-editor>` no longer inherits a removed one's undo history** in the view engine, and removed editors are freed.
-
+- **A slow rust-analyzer no longer freezes the underlines**: a question waited on the language server's reading thread for up to 15 s (3 s, then 12 s more after an empty answer), and nothing the editor sent was read meanwhile. Questions are now answered on their own thread, matched to their answers by id, and `$/cancelRequest` is honoured and forwarded. Test with a downstream server that stays silent for 10 s: a change behind the question was published after about 5 ms, and the cancelled question answered after about 56 ms.
 
 ## 0.7.2
 

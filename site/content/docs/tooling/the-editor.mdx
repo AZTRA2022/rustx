@@ -72,6 +72,7 @@ The extension asks for <Brand name="rust-analyzer">rust-lang.rust-analyzer</Bran
 
 - **highlighting** of `.rsx`: Rust as Rust, markup as markup, and the braces in the middle as Rust;
 - the **compiler errors** underlined at their **real coordinates** in the `.rsx`, and not in the generated Rust;
+- <Brand name="rust-analyzer" />'s own **Rust errors** (a type mismatch, an unknown name) on the same lines, while the page compiles; those about code the compiler generated are left out;
 - completion of **HTML and SVG tags**, of attributes, of events, of the keys of `style={{ … }}`, and of the components of the file;
 - completion of the **components of the installed libraries** — `CardHeader`, `TabsTrigger`, `LineChart` are read from `node_modules`
   and from `components/ui`, with the library's name beside them;
@@ -82,6 +83,8 @@ The extension asks for <Brand name="rust-analyzer">rust-lang.rust-analyzer</Bran
 - inside a `{ … }`, it is <Brand name="rust-analyzer" /> that answers, behind the server.
 
 The first list of a session may take a few seconds, while <Brand name="rust-analyzer" /> loads the project.
+The page is compiled and its questions to <Brand name="rust-analyzer" /> are asked off the thread that reads the editor:
+a slow answer never holds up the underlines, and a question the editor cancels is cancelled in <Brand name="rust-analyzer" /> too.
 
 ### What rust-analyzer answers through the server
 
