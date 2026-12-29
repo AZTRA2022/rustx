@@ -95,7 +95,7 @@ sequenceDiagram
   participant R as rust-analyzer
   E->>L: hover at page.rsx 42:17
   L->>L: source map: rsx 42:17 → generated 42:31
-  L->>R: hover at target/rustx-pages/page_0.rs 42:31
+  L->>R: hover at target/rustx-editor/page.rs 42:31
   R-->>L: signature, docs, range in generated coordinates
   L->>L: range mapped back to the page
   L-->>E: answer at page.rsx 42:17
@@ -107,11 +107,21 @@ compiler records each copied run (`run l c gl gc n` in the page's
 source map), so a column inside `{ time_label(&event) }` lands on the
 same character in the generated file and back.
 
-The pages are read inside a **shadow crate**, `target/rustx-pages`,
-whose `src` is your application's `src`. The items of `src/main.rs`
-are included in it too, so a function written there is known to the
-pages: hover shows its signature, F12 opens `main.rs`, and completion
-offers it.
+The pages are read inside a **shadow crate**, `target/rustx-editor`,
+whose `src` is your application's `src`. It holds copies of the pages
+the build generated, and the text you are typing goes there — never
+into `target/rustx-pages`, which the build compiles, so an unsaved edit
+neither triggers a rebuild nor ends up in the binary. The items of
+`src/main.rs` are included in it too, so a function written there is
+known to the pages: hover shows its signature, F12 opens `main.rs`, and
+completion offers it.
+
+rust-analyzer checks every application's shadow crate in **one shared
+target directory**, `~/.cache/rustx/analyzer-target` (`%LOCALAPPDATA%`
+on Windows, `~/Library/Caches` on macOS; `RUSTX_ANALYZER_TARGET`
+overrides it), so the dependencies are built once rather than once per
+application, which cost about 0.9 GB per application. A
+`target/rustx-pages/target` left by an older version can be deleted.
 
 ```rust
 // src/main.rs

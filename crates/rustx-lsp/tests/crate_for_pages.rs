@@ -51,8 +51,15 @@ fn the_crate_is_rooted_at_the_pages_themselves() {
     let manifest = crate_for_pages::written_for(&root).expect("a reading crate");
     assert_eq!(
         manifest.parent(),
-        Some(rustx_compiler::build::generated_directory(&root).as_path()),
+        Some(crate_for_pages::directory_for(&root).as_path()),
         "a crate anywhere else cannot read the pages"
+    );
+    // Its copy of the pages, beside it: never the build's own directory,
+    // which `#[rustx::main]` reads.
+    assert!(manifest.with_file_name("pages.rs").is_file());
+    assert!(
+        !manifest.starts_with(rustx_compiler::build::generated_directory(&root)),
+        "{manifest:?} is in the build's directory"
     );
     let written = fs::read_to_string(&manifest).expect("on disk");
     // Its own workspace, or cargo reads it as a member of the one it
@@ -178,9 +185,12 @@ fn the_entry_files_imports_and_modules_are_in_the_pages_scope() {
         written.contains("pub use rustx::{\n        App,\n        Config,\n    };"),
         "got {written}"
     );
-    // And a page nobody opened has its scope.
-    let page = fs::read_to_string(pages.join("page.rs")).expect("page");
+    // And a page nobody opened has its scope, in the reading crate's
+    // copy; the build's own file is left exactly as the build wrote it.
+    let page = fs::read_to_string(manifest.with_file_name("page.rs")).expect("page");
     assert!(page.ends_with(crate_for_pages::SCOPE), "got {page}");
+    let built = fs::read_to_string(pages.join("page.rs")).expect("page");
+    assert_eq!(built, "fn Page() {}\n");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -204,4 +214,25 @@ fn the_entry_files_functions_are_items_of_the_reading_crate_line_for_line() {
         "{items}"
     );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn every_application_shares_one_target_for_rust_analyzer() {
+    // Each reading crate is a workspace of its own; left alone,
+    // `rust-analyzer` built every dependency again under each one.
+    let one = a_directory_of_its_own("shared-one");
+    let two = a_directory_of_its_own("shared-two");
+    let first = rustx_lsp::downstream::handshake(None, &[one.join("Cargo.toml")]);
+    let second = rustx_lsp::downstream::handshake(None, &[two.join("Cargo.toml")]);
+    let target = |handshake: &str| {
+        let at = handshake
+            .find("\"targetDir\":\"")
+            .expect("a target directory");
+        let rest = &handshake[at + "\"targetDir\":\"".len()..];
+        rest[..rest.find('"').unwrap()].to_string()
+    };
+    assert_eq!(target(&first), target(&second));
+    let shared = crate_for_pages::shared_target().expect("a shared target");
+    assert_eq!(target(&first), shared.to_string_lossy().replace('\\', "/"));
+    assert!(!shared.starts_with(&one) && !shared.starts_with(&two));
 }

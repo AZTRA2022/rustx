@@ -52,15 +52,18 @@ const BETTER: &str = "fn Page() -> Element {\n    return <p>bonsoir</p>;\n}\n";
 const BAD: &str = "fn Page() -> Element {\n    return <p>bonjour</dvi>;\n}\n";
 
 #[test]
-fn a_page_becomes_a_rust_file_where_the_build_puts_one() {
+fn a_page_becomes_a_rust_file_in_the_reading_crate_and_not_the_builds() {
     let (root, uri) = an_application(GOOD);
     let shadow = shadow::of(&uri, GOOD).expect("a shadow");
     let written = read_back(&shadow.path).expect("the shadow is on disk");
     assert!(written.contains("\"p\""), "got {written}");
-    // Where the build puts it, so `rust-analyzer` is reading the file
-    // the application actually compiles.
-    let expected = rustx_compiler::build::generated_directory(&root).join("page.rs");
+    // In the reading crate, never where the build writes: an unsaved
+    // buffer there is a rebuild after every edit, or a binary built from
+    // text nobody saved.
+    let expected = rustx_lsp::crate_for_pages::directory_for(&root).join("page.rs");
     assert_eq!(shadow.path, expected);
+    let build = rustx_compiler::build::generated_directory(&root);
+    assert!(!build.exists(), "the shadow wrote into {build:?}");
     let _ = fs::remove_dir_all(&root);
 }
 

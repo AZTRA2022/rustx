@@ -19,6 +19,7 @@
 - **An idle window wakes once a second instead of ten times**: the engine's floor tick goes from 100 ms to 1 s, now that a task's writes, window orders and network images wake it themselves. `apps/counter`, debug build, a real X11 window, 20 s idle after 5 s, two runs each: about 200 voluntary context switches and 80–150 ms of CPU before; 20–34 switches and 10 ms after.
 - **Big keyed lists stay within a frame**: the end of each render and the release of a component no longer scan their lists for every entry. One machine, release build, one run each, the state bookkeeping alone (no layout or paint): re-rendering 8,000 keyed rows with one value each went from 709 ms to 7.6 ms (1,000 rows: 12 ms to 0.8 ms), and removing 8,000 row components from 219 ms to 12 ms.
 - **The language server compiles a page once per change, off the thread that reads the editor**: the underlines and the shadow file came from two compiles, and nothing else was read meanwhile. Now one compile, on a worker, with the latest text winning; a completion in the markup is answered during a compile. `apps/remote-files/app/page.rsx`, debug server, no rust-analyzer: an open and a change went from 5.9 s to 3.1 s (about 2.9 s to 1.5 s per change), and a completion sent between them from 2.9 s to 16 ms.
+- **rust-analyzer builds dependencies once for all applications**: behind the language server it checked each application in a target directory of its own, about 0.9 GB per application opened (908 MB and 906 MB measured for `agenda` and `remote-files`). It now uses one shared directory in the user cache (`RUSTX_ANALYZER_TARGET` overrides it). Not re-measured after the change.
 
 ### Fixed
 
@@ -30,6 +31,7 @@
 - **A task's result reaches the screen at once**: a write through a `Remote` (the result of `task(…)`, `awaited`, an HTTP answer) now wakes the engine. Before, it waited for the engine's next 100 ms tick, 50 ms on average. The 100 ms tick itself is unchanged for now.
 - **A damaged JavaScript bytecode cache no longer crashes start-up**: cache files in `~/.cache/rustx/js` now carry a header with their length and checksum, are written to a temporary file then renamed, and a file that fails the check is deleted and compiled again. Files from earlier versions are recompiled once.
 - **A removed keyed row releases its state even when its key prefixes another row's** (`1` and `10`). Before, its kept values leaked, came back if the row did, and the render printed a false "value not reached" warning.
+- **Typing in a page no longer touches what the build compiles**: the language server wrote each unsaved buffer into `target/rustx-pages/`, the files `#[rustx::main]` includes, so cargo rebuilt after every edit and a build could pick up unsaved text. Its shadow crate now lives in `target/rustx-editor/`, with copies of the pages.
 
 ## 0.7.2
 

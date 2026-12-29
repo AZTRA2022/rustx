@@ -6,11 +6,11 @@
 //! application's own modules, `rustx`, every dependency. A question
 //! about a `.rsx` becomes a question about that file.
 //!
-//! So the server writes it. Where the build writes it, deliberately: a
-//! second copy somewhere else would be a file nobody compiles, and
-//! `rust-analyzer` would answer about a crate that does not exist. The
-//! build overwrites it at the next expansion anyway, and what the server
-//! writes is only ever a page that compiled.
+//! So the server writes it — into the reading crate of `crate_for_pages`,
+//! under `target/rustx-editor/`, and never where the build writes its
+//! own: an unsaved buffer there made cargo rebuild after every edit, or
+//! built the binary from text nobody had saved. What the server writes
+//! is only ever a page that compiled.
 
 use std::path::{Path, PathBuf};
 
@@ -30,8 +30,8 @@ pub struct Shadow {
     pub directory: PathBuf,
 }
 
-/// Compile the text the editor is holding and write it where the build
-/// writes it.
+/// Compile the text the editor is holding and write it into the
+/// application's reading crate.
 ///
 /// `None` when there is nothing to write: a page that does not compile —
 /// half a tag, which is what a `.rsx` is most of the time — or a file
@@ -48,7 +48,7 @@ pub fn of(uri: &str, source: &str) -> Option<Shadow> {
 pub fn written(uri: &str, out: rustx_compiler::transpile::Transpiled) -> Option<Shadow> {
     let page = path_of(uri)?;
     let (manifest, relative) = application_of(&page)?;
-    let directory = rustx_compiler::build::generated_directory(&manifest);
+    let directory = crate::crate_for_pages::directory_for(&manifest);
     let generated = directory.join(relative).with_extension("rs");
 
     let mut out = out;
@@ -58,12 +58,6 @@ pub fn written(uri: &str, out: rustx_compiler::transpile::Transpiled) -> Option<
         std::fs::create_dir_all(parent).ok()?;
     }
     std::fs::write(&generated, &out.rust).ok()?;
-    // The map goes beside it, under the name the build gives it, so that
-    // a `rustc` error from a real build still lands on the right line.
-    let _ = std::fs::write(
-        generated.with_extension("rsx.map"),
-        out.map.to_text().as_bytes(),
-    );
 
     Some(Shadow {
         uri: uri_of(&generated),

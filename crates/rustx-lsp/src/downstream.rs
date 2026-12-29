@@ -361,10 +361,7 @@ pub fn handshake(root: Option<&str>, linked: &[std::path::PathBuf]) -> String {
             format!("\"{}\"", json::escape(&path))
         })
         .collect();
-    let options = format!(
-        ",\"initializationOptions\":{{\"linkedProjects\":[{}]}}",
-        projects.join(",")
-    );
+    let options = format!(",\"initializationOptions\":{}", options(&projects));
     match root {
         Some(root) => format!(
             "{{\"processId\":null,\"rootUri\":\"{}\",\"workspaceFolders\":\r
@@ -374,6 +371,21 @@ pub fn handshake(root: Option<&str>, linked: &[std::path::PathBuf]) -> String {
         ),
         None => format!("{{\"processId\":null,\"rootUri\":null,\"capabilities\":{{}}{options}}}"),
     }
+}
+
+/// The settings `rust-analyzer` is started with: the projects to load,
+/// and the one directory every application's checks are built in (see
+/// `crate_for_pages::shared_target`).
+fn options(projects: &[String]) -> String {
+    let target = crate::crate_for_pages::shared_target()
+        .map(|directory| {
+            format!(
+                ",\"cargo\":{{\"targetDir\":\"{}\"}}",
+                json::escape(&directory.to_string_lossy().replace('\\', "/"))
+            )
+        })
+        .unwrap_or_default();
+    format!("{{\"linkedProjects\":[{}]{target}}}", projects.join(","))
 }
 
 /// Say what passed, when asked to.

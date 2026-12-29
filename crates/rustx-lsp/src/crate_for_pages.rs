@@ -7,21 +7,33 @@
 //! by hand: the very same file, included from ordinary source, answers.
 //!
 //! So the server writes that ordinary source. A tiny crate in the
-//! application's own `target/`, whose `lib.rs` includes the pages the
-//! build already generated and whose dependencies are the
-//! application's — so a page has the vocabulary it has when it is
-//! compiled. `rust-analyzer` is told about it as a linked project, and
-//! from then on a page is source like any other.
+//! application's own `target/rustx-editor/`, holding copies of the pages
+//! the build generated and a `lib.rs` that includes them, with the
+//! application's dependencies — so a page has the vocabulary it has when
+//! it is compiled. `rust-analyzer` is told about it as a linked project,
+//! and from then on a page is source like any other.
+//!
+//! Copies, and not the build's own files in `target/rustx-pages/`: the
+//! editor writes every unsaved keystroke into its shadow of a page, and
+//! a shadow written where `#[rustx::main]` reads made cargo rebuild after
+//! every edit, or built the binary from text nobody had saved.
 //!
 //! Nothing here is ever compiled by the build: it is a crate that exists
 //! to be read.
 
 use std::path::{Path, PathBuf};
 
+/// Where the reading crate of the application at `manifest` lives.
+///
+/// Beside the build's pages and never among them: see the module's note.
+pub fn directory_for(manifest: &Path) -> PathBuf {
+    manifest.join("target").join("rustx-editor")
+}
+
 /// Make sure the application at `manifest` has its reading crate, and
 /// say where its manifest is.
 ///
-/// Rewritten every time: it costs two small files, and an application
+/// Rewritten every time: it costs a few small files, and an application
 /// that gained a dependency since the last time would otherwise have a
 /// page that cannot see it.
 pub fn written_for(manifest: &Path) -> Option<PathBuf> {
@@ -38,13 +50,39 @@ pub fn written_for(manifest: &Path) -> Option<PathBuf> {
     // an `include!` pointing outside it is never read. A crate beside
     // the pages answered nothing, however long one waited; this one
     // answers in seconds.
+    let editor = directory_for(manifest);
+    std::fs::create_dir_all(&editor).ok()?;
     let theirs = std::fs::read_to_string(manifest.join("Cargo.toml")).ok()?;
-    std::fs::write(pages.join("Cargo.toml"), manifest_for(&theirs, manifest)).ok()?;
-    let linked = sources_linked(manifest, &pages);
-    scoped(&pages);
-    std::fs::write(pages.join(LIBRARY), library_for(manifest, &pages, linked)).ok()?;
+    std::fs::write(editor.join("Cargo.toml"), manifest_for(&theirs, manifest)).ok()?;
+    let linked = sources_linked(manifest, &editor);
+    copied(&pages, &editor);
+    std::fs::write(editor.join(LIBRARY), library_for(manifest, &editor, linked)).ok()?;
 
-    Some(pages.join("Cargo.toml"))
+    Some(editor.join("Cargo.toml"))
+}
+
+/// Where `rust-analyzer` builds what it checks, shared by every
+/// application.
+///
+/// Each reading crate is a workspace of its own, so left to itself
+/// `rust-analyzer` built every dependency again under each one: about
+/// 0.9 GB per application opened, measured. One directory in the user's
+/// cache instead; cargo tells the applications' dependencies apart by
+/// their hashes, as it does in any shared target directory.
+pub fn shared_target() -> Option<PathBuf> {
+    if let Some(chosen) = std::env::var_os("RUSTX_ANALYZER_TARGET") {
+        return Some(PathBuf::from(chosen));
+    }
+    let base = if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Library/Caches"))
+    } else {
+        std::env::var_os("XDG_CACHE_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
+    }?;
+    Some(base.join("rustx").join("analyzer-target"))
 }
 
 /// The reading crate's source file, beside the pages it includes.
@@ -73,7 +111,7 @@ fn manifest_for(theirs: &str, manifest: &Path) -> String {
 
 /// The application's `[dependencies]`, with every path made absolute.
 ///
-/// Absolute because the reading crate sits under the application.s
+/// Absolute because the reading crate sits under the application's
 /// `target/`, so `../../crates/rustx` would point at nothing from
 /// there — and a dependency that does not resolve is a page with no
 /// vocabulary at all.
@@ -210,23 +248,43 @@ fn uses_of(manifest: &Path) -> String {
     out
 }
 
-/// Give every page of the application the scope it is compiled with, not
-/// only the ones the editor has opened: the reading crate reads all of
-/// them.
-fn scoped(pages: &Path) {
+/// Copy the build's pages into the reading crate, each with the scope
+/// it is compiled with, not only the ones the editor has opened: the
+/// reading crate reads all of them.
+///
+/// A copy the editor wrote after the build's is the editor's shadow of
+/// an open page, and is left alone.
+fn copied(pages: &Path, editor: &Path) {
     let listed =
         std::fs::read_to_string(pages.join(rustx_compiler::build::PAGES)).unwrap_or_default();
+    let _ = std::fs::write(editor.join(rustx_compiler::build::PAGES), &listed);
+    let modified = |path: &Path| {
+        std::fs::metadata(path)
+            .and_then(|about| about.modified())
+            .ok()
+    };
     for (at, found) in listed.match_indices("include!(\"") {
         let rest = &listed[at + found.len()..];
         let Some(end) = rest.find("\")") else {
             continue;
         };
-        let file = pages.join(&rest[..end]);
-        if let Ok(text) = std::fs::read_to_string(&file)
-            && !text.ends_with(SCOPE)
-        {
-            let _ = std::fs::write(&file, format!("{text}{SCOPE}"));
+        let from = pages.join(&rest[..end]);
+        let to = editor.join(&rest[..end]);
+        if modified(&to).is_some_and(|copy| modified(&from).is_some_and(|built| copy > built)) {
+            continue;
         }
+        let Ok(text) = std::fs::read_to_string(&from) else {
+            continue;
+        };
+        if let Some(parent) = to.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let text = if text.ends_with(SCOPE) {
+            text
+        } else {
+            format!("{text}{SCOPE}")
+        };
+        let _ = std::fs::write(&to, text);
     }
 }
 
