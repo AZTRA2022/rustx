@@ -69,6 +69,7 @@ pub struct NativeDoc {
     pub(crate) pictures: HashMap<NodeId, crate::pictures::Shown>,
 }
 
+#[cfg_attr(not(feature = "js"), allow(dead_code))]
 enum JsTask {
     Mount {
         id: u64,
@@ -194,6 +195,7 @@ impl NativeDoc {
     }
 
     /// The page's own `<tag>` (html, head, body), named for JavaScript.
+    #[cfg_attr(not(feature = "js"), allow(dead_code))]
     pub(crate) fn adopt_tag(&mut self, tag: &str) -> Option<u64> {
         let node = self.html.inner().query_selector(tag).ok().flatten()?;
         Some(self.adopt_node(node))
@@ -215,6 +217,7 @@ impl NativeDoc {
     /// Hands the handlers of the page's `.rsx` what a script dispatched:
     /// `kind` at `node`, and on its ancestors if it bubbles, wherever a
     /// handler listens. Delivered at the end of the JavaScript's turn.
+    #[cfg_attr(not(feature = "js"), allow(dead_code))]
     pub(crate) fn fire_from_script(
         &mut self,
         node: NodeId,

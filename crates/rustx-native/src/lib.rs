@@ -37,6 +37,8 @@ mod pictures;
 mod render;
 #[doc(hidden)]
 pub mod testing;
+// Canvas text and `measureText`: only scripts draw text this way.
+#[cfg(feature = "js")]
 mod text;
 mod ua;
 /// The user-agent stylesheets a native window starts with (Blitz's, then rustx's).

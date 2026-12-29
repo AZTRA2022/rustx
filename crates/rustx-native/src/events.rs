@@ -212,6 +212,7 @@ pub(crate) fn given_file(p: &std::path::Path) -> Json {
 
 /// The extensions an `accept` attribute lets through: `.png`, `image/png`
 /// and `image/*`. Empty: every file.
+#[cfg_attr(not(feature = "js"), allow(dead_code))]
 pub(crate) fn accepted_extensions(accept: &str) -> Vec<String> {
     const IMAGES: [&str; 9] = [
         "png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "bmp", "ico",
@@ -247,6 +248,7 @@ pub(crate) static DROPPED: std::sync::Mutex<std::collections::BTreeSet<std::path
 
 /// The bytes of a file the person dropped on the window, or None for any
 /// other path.
+#[cfg_attr(not(feature = "js"), allow(dead_code))]
 pub(crate) fn read_dropped(path: &str) -> Option<Vec<u8>> {
     let path = std::path::PathBuf::from(path);
     if !DROPPED
