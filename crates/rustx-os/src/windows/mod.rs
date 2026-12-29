@@ -24,6 +24,7 @@ pub mod menu;
 pub mod net;
 pub mod notify;
 pub mod print;
+pub mod record;
 pub mod screen;
 pub mod secret;
 pub mod shell;

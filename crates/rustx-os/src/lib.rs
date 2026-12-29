@@ -96,6 +96,7 @@ pub mod patience;
 #[cfg_attr(windows, allow(dead_code))]
 pub(crate) mod piped;
 pub mod print;
+pub mod record;
 pub mod screen;
 pub mod secret;
 pub mod shell;

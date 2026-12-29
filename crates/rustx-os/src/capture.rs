@@ -9,8 +9,8 @@
 //!
 //! # Ce que cela n'est pas
 //!
-//! Ni un enregistrement ni un flux : une image, une fois. La capture
-//! vidéo est le travail de `devices.rs` et de `media.rs`.
+//! Ni un enregistrement ni un flux : une image, une fois. Une suite
+//! d'images de l'écran, à une cadence, est [`crate::record`].
 //!
 //! # La permission
 //!

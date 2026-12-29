@@ -497,3 +497,13 @@ pub mod tasks {
         Ok(())
     }
 }
+
+pub mod record {
+    use crate::error::OsError;
+    use crate::record::Grab;
+    use crate::screen::Area;
+
+    pub(crate) fn open(_area: Option<Area>) -> Result<Box<dyn Grab>, OsError> {
+        Err(OsError::Unsupported("recording the screen"))
+    }
+}
