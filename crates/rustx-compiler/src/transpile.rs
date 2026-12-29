@@ -67,11 +67,24 @@ fn as_written(error: CompileError, written: &str, rewritten: &[usize]) -> Compil
 }
 
 /// Translate one `.rsx` source.
+///
+/// The first mistake, when there are several: [`transpile_all`] gives
+/// them all.
 pub fn transpile(source: &str) -> Result<Transpiled, CompileError> {
+    transpile_all(source).map_err(|mut errors| errors.swap_remove(0))
+}
+
+/// Translate one `.rsx` source, or say every mistake in it: one per
+/// markup region (a region that fails is skipped, the next ones are still
+/// read), so an editor underlines two independent mistakes at once. A
+/// mistake in the Rust around the markup, or one that stops the scan
+/// itself, is still the only one: what follows it cannot be read reliably.
+/// Never empty when it is an error.
+pub fn transpile_all(source: &str) -> Result<Transpiled, Vec<CompileError>> {
     // State promotion runs first: it rewrites Rust, never JSX, and it
     // never moves a line, so the scan below sees the same shape.
     let written = source;
-    let source = &crate::rewrite::promote_state(source)?;
+    let source = &crate::rewrite::promote_state(source).map_err(|error| vec![error])?;
     // Which lines the rewrite rebuilt, read off the two files rather
     // than reported by the rewrite: every edit it makes stays on the
     // line it started on, so the two have the same lines, and a line
@@ -93,7 +106,8 @@ pub fn transpile(source: &str) -> Result<Transpiled, CompileError> {
     // each one back in their coordinates.
     let placed = |error: CompileError| as_written(error.resolve(source), written, &rewritten);
 
-    let spans = find_jsx(source).map_err(placed)?;
+    let spans = find_jsx(source).map_err(|error| vec![placed(error)])?;
+    let mut errors = Vec::new();
     let _pieces = crate::emit::pieces::begin();
     // Where the braced Rust landed: (byte in `rust`, byte in `source`, length).
     let mut copied: Vec<(usize, usize, usize)> = Vec::new();
@@ -129,8 +143,16 @@ pub fn transpile(source: &str) -> Result<Transpiled, CompileError> {
         let line_start = source[..span.start].rfind('\n').map_or(0, |at| at + 1);
         let column = source[line_start..span.start].chars().count() + 1;
 
-        let node = parse_jsx(source, span).map_err(placed)?;
-        let code = emit(&node, &context).map_err(placed)?;
+        let code = match parse_jsx(source, span).and_then(|node| emit(&node, &context)) {
+            Ok(code) => code,
+            Err(error) => {
+                // This region is skipped; the output is not used once
+                // anything failed, so only the mistakes after it matter.
+                errors.push(placed(error));
+                cursor = span.end;
+                continue;
+            }
+        };
         let (code, origins) = crate::emit::pieces::expand(&code);
         copied.extend(
             origins
@@ -172,6 +194,9 @@ pub fn transpile(source: &str) -> Result<Transpiled, CompileError> {
             rsx: rsx_line,
         });
         cursor = span.end;
+    }
+    if !errors.is_empty() {
+        return Err(errors);
     }
     rust.push_str(&source[cursor..]);
 

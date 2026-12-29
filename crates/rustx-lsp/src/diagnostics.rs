@@ -36,32 +36,35 @@ pub fn of(source: &str) -> Vec<Diagnostic> {
 /// that one result.
 pub fn from(
     source: &str,
-    compiled: &Result<rustx_compiler::transpile::Transpiled, rustx_compiler::CompileError>,
+    compiled: &Result<rustx_compiler::transpile::Transpiled, Vec<rustx_compiler::CompileError>>,
 ) -> Vec<Diagnostic> {
     match compiled {
         Ok(_) => Vec::new(),
-        Err(error) => {
-            let line = error.line.saturating_sub(1);
-            let from = error.column.saturating_sub(1);
-            let characters = word_at(source, error.line, error.column) as usize;
-            // The compiler counts characters and an editor counts UTF-16
-            // code units. They agree until a line holds an emoji or any
-            // other character outside the basic plane, and then every
-            // column after it is one short — so the underline was drawn
-            // one letter to the left of the word it was about, on
-            // exactly the lines nobody tests.
-            // Without its carriage return, so that a file with Windows
-            // endings counts the same columns as one without.
-            let line_text = crate::documents::line_at(source, line).trim_end_matches('\r');
-            let column = crate::documents::chars_to_utf16(line_text, from);
-            let end = crate::documents::chars_to_utf16(line_text, from + characters);
-            vec![Diagnostic {
-                line: line as u32,
-                column: column as u32,
-                length: end.saturating_sub(column) as u32,
-                message: error.message.clone(),
-            }]
-        }
+        Err(errors) => errors.iter().map(|error| one(source, error)).collect(),
+    }
+}
+
+/// The underline for one mistake.
+fn one(source: &str, error: &rustx_compiler::CompileError) -> Diagnostic {
+    let line = error.line.saturating_sub(1);
+    let from = error.column.saturating_sub(1);
+    let characters = word_at(source, error.line, error.column) as usize;
+    // The compiler counts characters and an editor counts UTF-16
+    // code units. They agree until a line holds an emoji or any
+    // other character outside the basic plane, and then every
+    // column after it is one short — so the underline was drawn
+    // one letter to the left of the word it was about, on
+    // exactly the lines nobody tests.
+    // Without its carriage return, so that a file with Windows
+    // endings counts the same columns as one without.
+    let line_text = crate::documents::line_at(source, line).trim_end_matches('\r');
+    let column = crate::documents::chars_to_utf16(line_text, from);
+    let end = crate::documents::chars_to_utf16(line_text, from + characters);
+    Diagnostic {
+        line: line as u32,
+        column: column as u32,
+        length: end.saturating_sub(column) as u32,
+        message: error.message.clone(),
     }
 }
 
@@ -179,4 +182,16 @@ pub fn mapped(
     );
     let moved = json::replace_field(diagnostic, "range", '{', '}', &range);
     Some(crate::shadow::retargeted(&moved, page_uri, shadow))
+}
+
+#[cfg(test)]
+mod several {
+    /// C3: two independent mistakes, two underlines.
+    #[test]
+    fn two_mistakes_in_two_regions_are_two_diagnostics() {
+        let source = "fn A() -> Element {\n    return <div title=5>a</div>;\n}\n\nfn C() -> Element {\n    return <ul hidden=x>b</ul>;\n}\n";
+        let found = super::of(source);
+        let lines: Vec<u32> = found.iter().map(|d| d.line).collect();
+        assert_eq!(lines, vec![1, 5]);
+    }
 }

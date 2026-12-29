@@ -42,9 +42,11 @@ static COMPILES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize
 /// Compile a page, counted.
 pub(crate) fn transpile(
     source: &str,
-) -> Result<rustx_compiler::transpile::Transpiled, rustx_compiler::error::CompileError> {
+) -> Result<rustx_compiler::transpile::Transpiled, Vec<rustx_compiler::error::CompileError>> {
     COMPILES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    rustx_compiler::transpile::transpile(source)
+    // Every mistake, one per markup region: two independent ones are two
+    // underlines, not one fix–save–see loop each.
+    rustx_compiler::transpile::transpile_all(source)
 }
 
 /// Do something that reads a half-typed page, and survive it.

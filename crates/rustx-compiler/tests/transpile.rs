@@ -105,3 +105,20 @@ fn an_async_component_is_refused_in_words() {
         error.message
     );
 }
+
+/// C3: two independent mistakes in two markup regions are both reported,
+/// each on its own line; `transpile` still gives the first.
+#[test]
+fn two_mistakes_in_two_regions_are_both_reported() {
+    let source = "fn A() -> Element {\n    return <div title=5>a</div>;\n}\n\nfn B() -> Element {\n    return <p>ok</p>;\n}\n\nfn C() -> Element {\n    return <ul hidden=x>b</ul>;\n}\n";
+    let errors = rustx_compiler::transpile::transpile_all(source).unwrap_err();
+    let lines: Vec<usize> = errors.iter().map(|e| e.line).collect();
+    assert_eq!(lines, vec![2, 10], "{errors:?}");
+    assert_eq!(transpile(source).unwrap_err().line, 2);
+    // A page with no mistake is unchanged.
+    let fine = "fn B() -> Element {\n    return <p>ok</p>;\n}\n";
+    assert_eq!(
+        rustx_compiler::transpile::transpile_all(fine).unwrap().rust,
+        transpile(fine).unwrap().rust
+    );
+}
