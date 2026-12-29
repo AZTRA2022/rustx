@@ -130,22 +130,66 @@ fn forced(resolve: impl FnOnce()) {
     });
 }
 
-/// A frame `ms` from now, asked by a timer or an animation frame. One
-/// sleeper per new earliest deadline.
+/// A frame `ms` from now, asked by a timer or an animation frame.
+///
+/// One sleeping thread for the process, told the earliest deadline. It
+/// used to be one new thread per new earliest deadline: about sixty a
+/// second for a page that animates.
 fn wake_in(ms: f64) {
-    static NEXT: Mutex<Option<Instant>> = Mutex::new(None);
     let at = Instant::now() + Duration::from_secs_f64(ms.max(0.0) / 1000.0);
-    {
-        let mut next = NEXT.lock().unwrap_or_else(|p| p.into_inner());
-        if next.is_some_and(|n| n <= at && n > Instant::now()) {
-            return;
-        }
-        *next = Some(at);
+    let timer = timer();
+    let mut next = timer.next.lock().unwrap_or_else(|p| p.into_inner());
+    if next.is_some_and(|n| n <= at) {
+        return;
     }
-    std::thread::spawn(move || {
-        std::thread::sleep(at.saturating_duration_since(Instant::now()));
-        rustx_runtime::host::wake();
-    });
+    *next = Some(at);
+    timer.changed.notify_one();
+}
+
+struct Timer {
+    next: Mutex<Option<Instant>>,
+    changed: std::sync::Condvar,
+}
+
+fn timer() -> &'static Timer {
+    static TIMER: std::sync::OnceLock<&'static Timer> = std::sync::OnceLock::new();
+    TIMER.get_or_init(|| {
+        let timer: &'static Timer = Box::leak(Box::new(Timer {
+            next: Mutex::new(None),
+            changed: std::sync::Condvar::new(),
+        }));
+        let _ = std::thread::Builder::new()
+            .name("rustx-js-timer".into())
+            .spawn(move || sleep_until_due(timer, rustx_runtime::host::wake));
+        timer
+    })
+}
+
+/// The timer thread: wait for the earliest deadline, then `wake`.
+fn sleep_until_due(timer: &Timer, wake: fn()) {
+    let mut next = timer.next.lock().unwrap_or_else(|p| p.into_inner());
+    loop {
+        match *next {
+            None => {
+                next = timer.changed.wait(next).unwrap_or_else(|p| p.into_inner());
+            }
+            Some(at) => {
+                let now = Instant::now();
+                if at <= now {
+                    *next = None;
+                    drop(next);
+                    wake();
+                    next = timer.next.lock().unwrap_or_else(|p| p.into_inner());
+                } else {
+                    next = timer
+                        .changed
+                        .wait_timeout(next, at - now)
+                        .unwrap_or_else(|p| p.into_inner())
+                        .0;
+                }
+            }
+        }
+    }
 }
 
 /// Scripts for the page from any thread (`rustx_runtime::host::script`):
@@ -1467,6 +1511,40 @@ fn probe() {
             rustx_runtime::host::wake();
         }
     });
+}
+
+#[cfg(test)]
+mod timer_tests {
+    use super::{Timer, sleep_until_due};
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::time::{Duration, Instant};
+
+    static WOKEN: AtomicU32 = AtomicU32::new(0);
+    fn wake() {
+        WOKEN.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// One thread serves every deadline, the earliest first, and wakes
+    /// once per deadline that came due.
+    #[test]
+    fn one_thread_wakes_at_each_earliest_deadline() {
+        let timer: &'static Timer = Box::leak(Box::new(Timer {
+            next: std::sync::Mutex::new(None),
+            changed: std::sync::Condvar::new(),
+        }));
+        std::thread::spawn(move || sleep_until_due(timer, wake));
+        for _ in 0..3 {
+            let before = WOKEN.load(Ordering::SeqCst);
+            *timer.next.lock().unwrap() = Some(Instant::now() + Duration::from_millis(20));
+            timer.changed.notify_one();
+            let asked = Instant::now();
+            while WOKEN.load(Ordering::SeqCst) == before {
+                assert!(asked.elapsed() < Duration::from_secs(2), "never woke");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(asked.elapsed() >= Duration::from_millis(15), "woke early");
+        }
+    }
 }
 
 #[cfg(test)]
