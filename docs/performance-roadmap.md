@@ -1,0 +1,340 @@
+# RustX engineering roadmap (phase 2)
+
+Branch `upgrade/phase1-audit`, December 2026. Source: the findings in
+`docs/architecture-audit.md` (IDs refer to that file) and the feature
+requests of the project owner.
+
+## Rules of this roadmap
+
+- **Priorities** follow `UPGRADE.md` §16. P0: critical bugs and stability.
+  P1: major performance and architecture problems. P2: optimisations and
+  compatibility. P3: developer experience and extra features. Urgency, not
+  ease, sets the order.
+- **Expected gain** quotes a measured number when one exists. Otherwise it
+  says "not measured" and names what to measure. No target number here is a
+  result.
+- **Difficulty**: XS (hours), S (a day or two), M (about a week), L (more).
+- **Structural items wait for owner validation.** Items marked
+  **[needs owner validation]** change the architecture, a public API or a
+  protocol (sub-root re-render, typed op ABI, embedded rust-analyzer, shared
+  paint crate, screen recording API, taskbar menu API, `<Viewport3D>`). Do
+  not start them before the owner approves the design.
+- **Done** items are committed on `upgrade/phase1-audit`. "Done" means
+  committed with tests; it does not mean re-measured.
+
+## Status summary
+
+| Pri | ID | Task | State |
+|---|---|---|---|
+| P0 | C2 | Comment-aware brace skipping in `.rsx` attributes | **done** `aff1eb0` |
+| P0 | — | New last list item before the static sibling after the list | **done** `b55d314` |
+| P0 | R1 | Keyed-row prefix bug | **done** `136cc4d` |
+| P0 | R2 | Quadratic state bookkeeping | open |
+| P0 | C1 | Superlinear transpile time | **partly done** `d2a646f` |
+| P0 | L1 | One transpile per LSP change, off the read loop | open |
+| P1 | R4 | Wake on remote writes; remove the 10 Hz floor | **partly done** `8bb86f0` (wake added; floor stays) |
+| P1 | R5 | Atomic, validated QuickJS bytecode cache | **done** `e193535` |
+| P2 | — | `HashMap::get` and match-arm guards read as writes (mnemo, `BUG.md`) | **done** `2a29cda` |
+| P1 | R3 | Sub-root re-render and memoisation | open, needs owner validation |
+| P1 | L2–L7, D1 | LSP bridge and dev watcher | open |
+| P1 | V1, V11, O1 | View window plan; view `gpu` in CI; orphan jump list | open |
+| P1 | B1, B2, B5 | Reproducible benchmark suite | open (see `docs/benchmark-methodology.md`) |
+| P1 | CI | Linux workspace tests, `native-core` clippy | open |
+| P2 | many | See §P2 | open |
+| P3 | many | See §P3 | open |
+| P2 | — | Window tint and rounded corners from `Config` | **done** `60f937b` |
+| feature | F-REC | Screen recording | design, needs owner validation |
+| feature | F-MENU | Taskbar/dock icon menu | design, needs owner validation |
+| feature | F-DOC | API documentation with usage | plan |
+| feature | F-LSP | Single language server | recommendation |
+| feature | F-3D | Native wgpu `<Viewport3D>` | design, needs owner validation |
+
+---
+
+## Done on this branch
+
+### C2 — A brace inside a comment closed an attribute — done `aff1eb0`
+- **Problem:** `// }` inside `onClick={…}` ended the attribute; the tag was reported unclosed (glass-notes, `BUG.md`).
+- **Cause:** `skip_braces` in `crates/rustx-compiler/src/scan.rs` skipped strings but not comments; block comments did not nest.
+- **Change:** `skip_braces` skips line and block comments; block comments nest as in Rust.
+- **Tests added:** `tests/scan.rs`, `tests/emit.rs`: blocks, nested closures, `match`, several handlers, strings, raw strings, comments; the emitted Rust is parsed with `syn`.
+- **Still to do:** run `cargo test -p rustx-compiler` on the committed tree in CI.
+
+### List item order — done `b55d314`
+- **Problem:** a dynamic list followed by a static sibling in the same parent showed its new last item after that sibling (mnemo, `BUG.md`).
+- **Cause:** `place()` in `crates/rustx-runtime/src/render.rs` searched for the next node only inside the list's fragment; for a new last item it found none and appended to the parent.
+- **Change:** it now climbs out of fragments to find the following node (`following`).
+- **Tests added:** `a_new_last_item_of_a_list_goes_before_the_sibling_that_follows_the_list` in `crates/rustx-runtime/src/render.rs`.
+
+### Window tint and rounded corners — done `60f937b`
+- **Problem:** a glass window needed a stylesheet on `html`/`body`; a template's `body` background hid the desktop.
+- **Change:** `Config::tint(r, g, b, alpha)` and `Config::corner_radius(px)` are painted by the native engine (`crates/rustx-native/src/damage.rs`, `host.rs`). A transparent window forces `html` and `body` transparent in the user-agent sheet (`ua.rs`). Documented in `CHANGELOG.md` and `site/content/docs/the-window/glass-and-zoom.mdx`.
+- **Limits:** native engine only; rustx-view ignores it (V1). Not checked on Windows or macOS by this document.
+
+### R1 — Keyed-row prefix bug — done `136cc4d`
+- `end_render` compares the first path segment exactly. Test in `crates/rustx-dom/tests/keep.rs`.
+
+### C1 (part) — Bounded name search, shared values read once — done `d2a646f`
+- `occurrences` searches within the span; `analyse` reads the page's shared values once.
+- Commit message: remote-files 1.77 s → 0.21 s per transpile; generated Rust byte-identical on all 89 pages in `apps/`. Not re-measured here.
+- Still open: `component_signatures` once per transpile (`parse.rs:314`), a perf guard test, a `LineIndex`.
+
+### R4 (part) — A remote write wakes the engine — done `8bb86f0`
+- `Remote::post` calls a waker installed by the runtime (`host::wake`). Test `a_remote_write_wakes_the_engine_instead_of_waiting_for_its_floor_tick`.
+- Still open: the 100 ms floor thread, until every unannounced writer is audited.
+
+### R5 — Sealed, atomic QuickJS bytecode cache — done `e193535`
+- Mark, length and FNV-1a checksum; temp file then rename; refused files are deleted and recompiled. Tests in `js.rs`.
+- FNV-1a catches truncation and accidental damage, not tampering. The cache is per user, so this matches the threat model stated in the audit (same privilege).
+
+### mnemo compiler items — done `2a29cda`
+- Read methods of the std collections count as `&self`, so `HashMap::get` in a render is no longer refused. The `=>` of a match arm is no longer read as an assignment of the guard's value. Tests in `crates/rustx-compiler/tests/rewrite.rs`.
+- Not re-checked: an app type's own `get(&mut self)` named like a read.
+
+---
+
+## P0 — critical bugs and stability
+
+### R1 — Keyed-row prefix bug (done, kept for the record)
+- **Problem:** removing row `1` while row `10` exists leaks row `1`'s state, resurrects it if re-added, and prints a false warning.
+- **Cause:** `starts_with` on key text in `end_render` (`crates/rustx-dom/src/state.rs:735-750`).
+- **Files:** `crates/rustx-dom/src/state.rs`, `crates/rustx-dom/tests/keep.rs` or `children.rs`.
+- **Solution:** compare the first key segment exactly (done in `136cc4d`).
+- **Difficulty:** S. **Risk:** low.
+- **Expected gain:** correctness: `Drop` runs for removed rows.
+- **Measurement:** the probe that reproduced it (`Err(...)` from `end_render`, value not dropped).
+- **Tests:** rows `1`, `10`; remove `1`; assert `Drop` ran and `end_render()` is `Ok`.
+
+### R2 — Quadratic state bookkeeping
+- **Problem:** measured (release probe, loaded machine) 43.6 ms at 1 000 keyed rows, 393 ms at 4 000, 1.31 s at 8 000; removing 8 000 child rows 439 ms.
+- **Cause:** `Vec` membership tests over `(Slot, String)` inside loops; two full `CHILD_IDS.retain` per dropped instance.
+- **Files:** `crates/rustx-dom/src/state.rs` (`end_render`, `component_at`, `drop_instance`).
+- **Solution:** sets beside the ordered vectors; an `IndexSet` for children; reverse maps.
+- **Difficulty:** M. **Risk:** medium-low (keep order).
+- **Expected gain:** linear scaling; the size of the gain is not measured yet.
+- **Measurement:** the same probe at 1k/4k/8k rows, release, median of 10 runs.
+- **Tests:** existing rustx-dom suites; an ignored timing test at 10 000 rows.
+
+### C1 — Superlinear transpile time (partly done, see above)
+- **Problem:** measured (release, best of 20, loaded machine) 13 ms for 287 lines, 2.9–3.6 s for 1 741 lines.
+- **Cause:** unbounded `find_word` in `occurrences`; `shared_of` and `component_signatures` recomputed per component and per region.
+- **Files:** `crates/rustx-compiler/src/promote.rs`, `parse.rs`, `transpile.rs`.
+- **Solution:** bounded `find_word_in`; hoist `shared_of`; signatures once.
+- **Difficulty:** S. **Risk:** low.
+- **Expected gain:** hoisting alone measured about 0.4 s of 1.7 s on remote-files; the bounded search is untested.
+- **Measurement:** transpile time per page, release, median of 20.
+- **Tests:** byte-identical output on every `apps/**/*.rsx`; a 2 000-line synthetic page under 100 ms in release (`--ignored` or criterion).
+
+### L1 — Two transpiles per LSP change, on the read loop
+- **Problem:** measured 17.4 s for one debug `didOpen` of remote-files (one transpile); inside an app a change pays two.
+- **Cause:** `diagnostics::of` and `shadow::of` each transpile, on the stdin thread.
+- **Files:** `crates/rustx-lsp/src/lib.rs:540-543`, `diagnostics.rs`, `shadow.rs`.
+- **Solution:** one transpile feeding both; compile on a worker, latest version wins.
+- **Difficulty:** S–M. **Risk:** low, then medium for threading.
+- **Expected gain:** half the compile work per change; a responsive reader. Not measured.
+- **Measurement:** protocol test timing `didOpen` and hover latency during a compile.
+- **Tests:** one compile per change (counted through a hook); ordering of version and shadow.
+
+---
+
+## P1 — major performance and architecture
+
+### R4 — Async results wait for a 100 ms floor; idle wakeups (wake done; floor open)
+- **Problem:** async results reach the UI up to 100 ms late; the native engine wakes 10 times a second while idle.
+- **Cause:** `Remote::post` does not wake the loop (`state.rs:1145-1160`); a thread wakes every `FLOOR` = 100 ms (`rustx-native/src/host.rs:588-593`, `rustx-runtime/src/host.rs:31`).
+- **Files:** `crates/rustx-dom/src/state.rs`, `crates/rustx-runtime/src/frame.rs`, `host.rs`, `crates/rustx-native/src/host.rs`.
+- **Solution:** a mailbox waker called on empty → non-empty; remove the floor or keep about 1 s during transition.
+- **Difficulty:** S–M. **Risk:** low-medium (writers that relied on the floor).
+- **Expected gain:** not measured. Remove 0–100 ms per async result and the idle wakeups.
+- **Measurement:** `perf stat -e sched:sched_wakeup` and CPU over 60 s idle, before/after; latency from `Remote::set` to frame.
+- **Tests:** a remote write from another thread wakes the engine within 1 ms.
+
+### R5 — QuickJS bytecode cache (done, kept for the record)
+- **Problem:** a corrupt cache file can crash every start (read, not reproduced).
+- **Cause:** plain `fs::write`; `JS_ReadObject` on unchecked bytes (`crates/rustx-native/src/js.rs:431-523`).
+- **Solution:** temp + rename; header with magic, versions, length, strong hash; delete and recompile on mismatch.
+- **Difficulty:** S. **Risk:** low.
+- **Expected gain:** robustness; a hash over 1–3 MB adds an unmeasured, likely sub-millisecond cost.
+- **Measurement:** start time with a warm cache, before/after.
+- **Tests:** truncated and flipped cache files are rejected and rebuilt.
+
+### R3 — Sub-root re-render and memoisation [needs owner validation]
+- **Problem:** every state change re-renders and diffs the whole root.
+- **Cause:** `render_dirty` maps each dirty instance to its root (`crates/rustx-runtime/src/render.rs:262-266`).
+- **Files:** `crates/rustx-runtime/src/render.rs`, `crates/rustx-dom/src/state.rs`, `diff.rs`, `crates/rustx-compiler/src/emit.rs` (memo).
+- **Solution:** re-render the dirty component's subtree using recorded path ranges; compiler-generated memo for `PartialEq` props; skip `ReplaceHandlers` for the same closure.
+- **Difficulty:** L. **Risk:** high (identity, effect order, keyed state). Behind a feature flag.
+- **Expected gain:** not measured. CPU per interaction should follow change size, not page size.
+- **Measurement:** `renders()` and patch counts for a leaf click on the 9 000-node fixture; frame time with `RUSTX_FRAME_LOG=1`.
+- **Tests:** full rustx-dom/runtime suites with the flag on and off; app scenarios.
+
+### LSP bridge — L2, L3, L4, L5, L6, L7
+Order: L6, L4, L5, L7, L3, L2 (small and safe first; L2 is a rewrite).
+
+| ID | Problem | Files | Solution | Diff. | Risk | Gain (measured or not) | Test |
+|---|---|---|---|---|---|---|---|
+| L6 | second dependency build per app | `crate_for_pages.rs:54-72`, `downstream.rs:364-367` | shared `cargo.targetDir` | S | low | about 0.9 GB per app measured (908/906 MB) | two apps, one new target dir |
+| L4 | empty client capabilities | `downstream.rs:369-376` | forward filtered capabilities | S | medium | auto-import and markdown hovers on; not measured | capabilities forwarded (protocol test) |
+| L5 | LSP writes the build's include files | `shadow.rs:41-70`, `build.rs:285-287` | separate `target/rustx-editor/` root | S–M | low-medium | no rebuild after editing; not measured | `cargo build -v` says `Fresh` |
+| L7 | editor manifest loses deps | `crate_for_pages.rs:80-125` | `cargo metadata` or `toml_edit` | S–M | low | types resolve in pages | manifests with target, table, workspace deps |
+| L3 | rust-analyzer diagnostics dropped | `downstream.rs:246`, `lib.rs:540-541` | route and map shadow diagnostics | M | medium | Rust errors in the editor | canned `publishDiagnostics` mapped to `.rsx` |
+| L2 | 15 s blocking, no cancel | `downstream.rs`, `lib.rs:508,768-836` | async dispatcher, forward cancel | M | medium | no head-of-line blocking; not measured | 10 s fake downstream; `didChange` publishes within 100 ms |
+
+### D1 — `rustx dev` watches less than the build reads
+- **Files:** `crates/rustx-cli/src/dev.rs:58-66`, `crates/rustx-macros/src/lib.rs:723-728`.
+- **Solution:** one shared list of roots (`components/`, `lib/`, `Cargo.toml`) and extensions (`.mjs`).
+- **Difficulty:** S. **Risk:** low. **Gain:** no stale UI in dev.
+- **Tests:** dev roots ⊇ macro inputs.
+
+### V1 — rustx-view honours the window plan
+- **Files:** `crates/rustx-view/src/lib.rs:1759-1765`; source to share: `crates/rustx-native/src/host.rs:106-243`, `window.rs:94-115`.
+- **Solution:** a winit-only helper shared by both engines (placement, remembered position, icon; later tint and corner radius).
+- **Difficulty:** M. **Risk:** low. **Gain:** same behaviour across engines.
+- **Tests:** headless attribute test; `apps/counter --features view` with `min_size`.
+
+### V11 and CI coverage
+- **Problem:** rustx-view `gpu` never built; no Linux/macOS `cargo test --workspace`; `native-core` not clippy-clean (9 dead-code warnings); GPU paths never render.
+- **Files:** `.github/workflows/ci.yml`, `crates/rustx-native/src/apply.rs`, `events.rs`, `text.rs` (`#[cfg(feature = "js")]`).
+- **Solution:** add `cargo check -p rustx-view --features gpu`; `cargo clippy -p rustx-native --no-default-features -- -D warnings`; a Linux `cargo test --workspace --exclude video-editor` (or with GStreamer installed); app scenario tests on Linux.
+- **Difficulty:** S. **Risk:** none. **Gain:** coverage.
+- **Tests:** the jobs themselves.
+
+### O1 — Orphan jump-list module
+See F-MENU below. If F-MENU is not approved, delete `crates/rustx-os/src/tasks.rs` and `windows/tasks.rs`.
+
+### B1, B2, B5 — Reproducible benchmark suite
+See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that can be defended.
+
+---
+
+## P2 — optimisation and compatibility
+
+| ID | Problem | Files | Solution | Diff. | Risk | Gain | Measurement / tests |
+|---|---|---|---|---|---|---|---|
+| R6 | a thread per JS timer deadline | `crates/rustx-native/src/js.rs:135-150` | one timer thread or `ControlFlow::WaitUntil` | S | low | not measured | `perf trace -e clone` on an rAF page; `tests/js.rs` |
+| R7 | no stop/prevent/capture for `.rsx` | `events.rs:49-76`, `element.rs:345-385`, `mount.rs:254-279` | run handlers in chain order with stop/prevent flags; capture names | M | medium | enables common UI patterns | nested listeners, stop, prevent Enter in textarea |
+| R8 | re-entrancy panics | `crates/rustx-dom/src/state.rs:376-391,577-583,293-310` | release borrow before building | S | low | correctness | the two probe cases as tests |
+| R9 | JSON as in-process ABI **[needs owner validation]** | `rustx-runtime/src/dom.rs`, `rustx-native/src/apply.rs`, `events.rs`, `js.rs` | typed `Op` enum; JSON only for headless/view | M–L | medium | not measured | 10 000-row mount bench with `mem-trace`; JSON round-trip test |
+| R10 | `localStorage` writes per `setItem` | `js/dom.js:492-495`, `js.rs:1342-1346` | debounced flush, flush on close | S | low | not measured | one write per window; reopen test |
+| R11 | panics in frame/paint end the app | `crates/rustx-native/src/host.rs:279-297,342-450` | `catch_unwind`, `shut_down` after N failures | S | low | clean exit | headless panicking host function |
+| R12 | JS colour scheme stale; blocking `gsettings` | `js.rs:57-88,1357-1359` | read Blitz viewport scheme; notify `matchMedia` | S | low | consistent theme | headless scheme toggle |
+| C3 | one error per compile | `transpile.rs:96-129` | parse recovery, `Vec<CompileError>` | M | medium | fewer edit loops | two mistakes, two diagnostics |
+| C4 | every page recompiled per build | `crates/rustx-macros/src/lib.rs:88-110,396-466` | per-page hash cache | M | low-medium | not measured | time `cargo build` after touching one page |
+| C5 | compiler unoptimised in monorepo | root `Cargo.toml:37-38` | opt-level override | XS | none | `pages` test now 110–136 s; after: not measured | time the `pages` test |
+| A1 | view CSS warnings for every engine | `rustx-macros/src/lib.rs:538`, `rustx-compiler/src/css.rs:538` | report only with `view` | S | low | clean CI diagnostics count | `native-core` build prints none |
+| V2 | rich-editor state in reused slots | `rustx-view/src/lib.rs:318-342` | free the entry | XS | very low | correctness | remount editor, `undo()` no-op |
+| V3 | image cache unbounded | `rustx-view/src/view.rs:485-498` | LRU, invalidation, async decode | M | low | bounded RSS | 200 images under the cap |
+| V4 | full restyle/new `TaffyTree` per change | `view.rs:504-604` | chain restyle; keep tree, `mark_dirty` | M–L | medium | 10 000-row layout 4 149.6 ms measured (one run, loaded) | 10 000-node hover bench |
+| V5 | undo holds 500 document copies | `rustx-ui/src/editor.rs:409-418` | inverse ops, byte cap | M | medium | not measured | memory under k × doc for 1 000 edits |
+| V8 | view idle wake every 16 ms | `rustx-view/src/lib.rs:1946-1951` | deadline-driven loop (with R4) | M | medium | not measured | `perf stat -e context-switches` idle |
+| O2 | Linux clipboard can freeze the UI | `rustx-os/src/linux/clipboard.rs:106-134` | timeout, kill and wait | S | low | no freeze | fake `xclip` sleeping 10 s |
+| O3 | tray lost on panel restart | `rustx-os/src/linux/tray.rs:360-368` | re-register on `NameOwnerChanged` | S | low | robustness | fake watcher restart |
+| O4 | platform docs misstate support | `rustx-os/src/lib.rs:25-46` and headers | rewrite; generate from `AVAILABLE` | S | none | correct docs | review |
+| A2 | README false dependency claims | `README.md:194-201` | correct | XS | none | accuracy | review |
+| A3 | three.js test passes without WebGL | `apps/nemo-design/tests/app.rs:29` | fail when WebGL should exist; pixel check | S | none | real evidence | the test |
+| A4 | headless scripts assert nothing | `apps/*/headless.txt` | `expect`/`count` steps; scripts for 5 apps | S per app | none | real evidence | CI |
+
+---
+
+## P3 — developer experience and smaller items
+
+- **C6** memoised `pieces::expanded` (`emit.rs:499-566`). **C7** one `LineIndex`; CRLF-correct `as_written` (`transpile.rs:48-57`).
+- **L8** lazy trace formatting and no copy buffer (`downstream.rs:317-331`). **L9** `serde_json` + `lsp-types` with L2/L3.
+- **R13** `mark_dirty` set; remove the leftover frame callback (`crates/rustx/src/lib.rs:1378-1389`); cap tokio workers; bound the `Remote` mailbox; LIS in `compare_keyed`.
+- **R14** audio test deadline 30 s or skip in CI (`crates/rustx-native/tests/audio.rs:24-40`).
+- Native small items: cache `RUSTX_JS_PROFILE`; no per-node `String` in `Collect::handle_event`; save placement on programmatic close; re-entrancy flag on `DOC`; measure `M_ARENA_MAX=1`.
+- **V6** GPU resize by dimensions. **V7** one panic-hook wrapper (both engines). **V9** `HostError` instead of `expect`. **V10** shared paint crate for `damage.rs`/`window.rs` **[needs owner validation]**. IME cursor area (`rustx-view/src/lib.rs:715-727`).
+- **O5** Center/SkipTaskbar/Print. **O6** `SetWindowSubclass`. **O7** one `.desktop` writer (needed by F-MENU). **O8** MF guard.
+- `clippy::undocumented_unsafe_blocks` in `rustx-os` (313 unsafe blocks, 224 `SAFETY` comments).
+- Docs: `compatibility.mdx` re-measured on the native engine; Convex comment in `crates/rustx-cli/src/new.rs:271`; move `docs/superpowers/`; stale `hybrid` copy ("V8").
+
+---
+
+## Feature items requested by the owner
+
+### F-REC — Multi-platform screen recording [needs owner validation]
+- **Problem:** no recording exists. `crates/rustx-os/src/capture.rs:10-13` says so; no Desktop Duplication, ScreenCaptureKit, ScreenCast or PipeWire code in `crates/`.
+- **Scope rule:** rustx delivers raw frames; encoding is the app's choice (`openh264`, `rav1e`, an `ffmpeg` pipe).
+- **API (mirrors `camera::Camera`, `camera/mod.rs:244-430`):**
+  ```rust
+  pub struct Request { pub area: Option<Area>, pub window: Option<Pane>, pub fps: u32, pub cursor: bool }
+  pub fn start(r: Request) -> Result<Recording, OsError>;
+  impl Recording {
+      pub fn frame(&self, t: Duration) -> Result<Frame, OsError>;
+      pub fn latest(&self) -> Option<Frame>;
+      pub fn stop(self);
+  }
+  // Frame reuses camera::Frame (BGRA/RGBA + timestamp).
+  ```
+- **Files:** `crates/rustx-os/src/record.rs` (API), `windows/record.rs`, `linux/record.rs`, `macos/record.rs`, `other/mod.rs` (refusing).
+- **Per platform:**
+  - Windows: `IDXGIOutputDuplication` → staging `ID3D11Texture2D` → `Map`. Needs `windows` features `Win32_Graphics_Dxgi`, `Win32_Graphics_Dxgi_Common`, `Win32_Graphics_Direct3D`, `Win32_Graphics_Direct3D11`. Window capture (`Windows.Graphics.Capture`) later. Fallback: the GDI `BitBlt` path in a timer loop (`windows/capture.rs:162-193`).
+  - Linux X11: reuse the MIT-SHM connection and segment of `linux/capture.rs` in a thread; optional XFixes cursor. No new crate.
+  - Linux Wayland: `org.freedesktop.portal.ScreenCast` via the optional `zbus`; frames through an optional `pipewire` crate behind `screen-record-wayland`. Refuse in a sentence when the feature is off.
+  - macOS: `SCShareableContent` + `SCStream` with an output delegate built like `macos/tray.rs:135`; macOS 12.3+; Screen Recording permission prompt. Unverified until run on a Mac.
+  - System audio: out of v1.
+- **Difficulty:** M–L. **Risk:** medium (new unsafe in D3D11 and Objective-C paths).
+- **Expected gain:** a new capability.
+- **Measurement:** delivered fps and frame latency at 1080p per platform.
+- **Tests:** Linux X11: 1 s at 10 fps gives ≥ 5 frames of screen size (skip without `$DISPLAY`); Windows CI: one Desktop Duplication frame; macOS manual.
+
+### F-MENU — Taskbar/dock icon context menu [needs owner validation]
+- **Problem:** the Windows jump list exists (`crates/rustx-os/src/tasks.rs`, `windows/tasks.rs`, 4 tests) but is never compiled (O1). No macOS dock menu, no Linux `.desktop` actions.
+- **Model kept:** each action relaunches the program with arguments; the running copy receives them through `instance` (`tasks.rs:11-21`).
+- **Steps:**
+  1. Wire: `pub mod tasks;` in `lib.rs`, `windows/mod.rs`, `linux/mod.rs`, `macos/mod.rs`; a refusing module in `other/mod.rs`; add `Win32_Storage_EnhancedStorage`; expose `rustx::tasks::offer(&[Task])`.
+  2. Windows: existing code, plus `SetCurrentProcessExplicitAppUserModelID` with the installer's AUMID; tolerate `RPC_E_CHANGED_MODE` from `CoInitializeEx`.
+  3. macOS: add `applicationDockMenu:` to the winit-owned app delegate at run time (`class_addMethod`), on the main thread (`macos/appkit.rs:103`); items target a small Objective-C class (pattern `macos/menu.rs:73`) that forwards to the single-instance socket. Unverified until run on a Mac.
+  4. Linux static: `[Desktop Action …]` groups written by one shared `desktop_entry(about, tasks)` in `rustx-os` (replaces the three writers, O7); `linux/tasks.rs::offer` rewrites a per-user `.desktop` and refuses otherwise.
+  5. Linux dynamic (optional, `tray` feature): `com.canonical.Unity.LauncherEntry` with a dbusmenu quicklist; also gives badge and progress (`linux/attention.rs:24-35`).
+- **Difficulty:** S (Windows), M (Linux), M (macOS). **Risk:** low on Windows; medium on macOS (method injection into a winit class).
+- **Tests:** `cargo check -p rustx-os --target x86_64-pc-windows-msvc`; `cargo test -p rustx-os tasks`; Windows CI calls `offer`; Linux unit test on generated `.desktop` text (`desktop-file-validate` when present); macOS manual.
+
+### F-DOC — rustx API documentation with usage
+- **Problem:** usage examples in rustdoc are almost absent: about 9 in about 1 700 public items. Documented share per crate (heuristic count of `///` on `pub` items):
+
+  | crate | pub items | with `///` | with an example |
+  |---|---|---|---|
+  | rustx (facade) | 88 | 84 (95%) | 4 |
+  | rustx-cli | 68 | 66 (97%) | 0 |
+  | rustx-compiler | 114 | 107 (93%) | 1 |
+  | rustx-dom | 146 | 126 (86%) | 1 |
+  | rustx-lsp | 112 | 103 (91%) | 0 |
+  | rustx-macros | 2 | 2 | 1 |
+  | rustx-native | 49 | 38 (77%) | 0 |
+  | rustx-os | 761 | 367 (48%) | 2 |
+  | rustx-runtime | 219 | 181 (82%) | 0 |
+  | rustx-ui | 42 | 29 (69%) | 0 |
+  | rustx-view | 114 | 75 (65%) | 0 |
+
+- **Cause:** usage lives in site guides; no `#![warn(missing_docs)]`; `cargo doc` in CI does not deny missing docs; site `.mdx` examples are not compile-checked.
+- **Files:** `crates/rustx/src/lib.rs` first, then the items re-exported from `rustx-os` (`rustx::os::*`), `rustx-dom` (`State`, `Element`, `Event`), `rustx-runtime` (window, task); `site/content/docs/reference/index.mdx`.
+- **Solution:** an example per public facade item (doctests compile-checked); `#![warn(missing_docs)]` per crate as each reaches 100%; `RUSTDOCFLAGS=-D warnings` in the `docs` gate once clean; link `reference/index.mdx` to the generated rustdoc; add a `documentation` key to `rustx-app`.
+- **Difficulty:** M (facade), L (`rustx-os`). **Risk:** none.
+- **Measurement:** re-run the coverage count. The audit's script lived in a temporary scratch directory; add an equivalent to `scripts/` so the numbers can be reproduced.
+- **Tests:** doctests; `cargo doc` with warnings denied.
+
+### F-LSP — Single language server, rust-analyzer reuse
+- **Today:** `rustx-lsp` is a proxy with its own rust-analyzer. In VS Code that is two rust-analyzer processes and a second dependency build per app (L6).
+- **Options evaluated:** (A) fork rust-analyzer — rejected: months of work, then permanent rebasing. (B) embed `ra_ap_ide` and related crates — credible: in-memory shadows (fixes L5), real cancellation, direct diagnostics (fixes L3), one process; costs: unstable weekly API, larger binary, about 1.5–3k lines of LSP glue, proc-macro server from the sysroot. (C) VS Code request forwarding to the user's rust-analyzer — one analysis, VS Code only. (D) keep and fix the proxy.
+- **Recommendation:**
+  1. Now: D. Fix C1, L1, L2, L3, L4, L5, L6, L7 in that order. Measure completion and hover p95 after each.
+  2. In parallel, a 2-week time-boxed spike of B behind a cargo feature `embedded-ra` (hover, completion, diagnostics only). **[needs owner validation]** Go if completion p95 < 150 ms on remote-files, RSS ≤ 1.2× a standalone rust-analyzer, and a pinned `ra_ap` bump costs under one day per month. Otherwise stay on D.
+  3. Do not fork rust-analyzer.
+  4. Optional: C as a VS Code-only mode that disables the proxy's own rust-analyzer when the RA extension is present.
+- **Measurement:** completion/hover p50/p95 on remote-files; RSS of all language-server processes; disk under `target/`.
+
+### F-3D — Native wgpu 3D surface `<Viewport3D>` [needs owner validation]
+- **Goal:** an app draws 3D with its own wgpu code into a texture that the engine composites into the page with no copy (GPU renderer), and with a CPU readback on the CPU renderer.
+- **Contract:** wgpu 30 (the workspace lock has `wgpu 30.0.2`); textures `Rgba8Unorm` with `COPY_SRC` usage; colours unpremultiplied.
+- **Own branch.** Estimate: about 1.5–2 weeks in `rustx-native`, plus about 1 week in `rustx-view`. An estimate, not a measurement.
+- **Steps:**
+  0. **Spike.** Confirm that an anyrender recorded `Scene` (anyrender 0.16) keeps resource-id image brushes through `replay`. If it does not, the zero-copy design needs another path; stop and report.
+  1. **Engine plumbing.** Enable Blitz `custom-widget` (the feature exists in `vendor/blitz-dom`, `blitz-paint`, `blitz-shell`). Delegate the `LeanRenderer` `RenderContext` to `Gpu`. Fix the same-scene skip in `Gpu::draw` (`crates/rustx-native/src/render.rs:434`): it returns early when the recorded scene is unchanged, which would freeze a 3D view whose texture changes. Tie `Widget::requires_redraw` to the frame loop.
+  2. **Public API.** Expose the `device` and `queue`. Declare required wgpu features and limits before the window opens. `register`/`unregister` a texture. A per-frame callback with size and scale. Continuous redraw while a viewport is visible.
+  3. **Input.** Forward events through `Widget::handle_event`, in element-local coordinates.
+  4. **`.rsx` and fallback.** A `<Viewport3D>` element. A first-class CPU readback fallback modelled on the WebGL present path in `crates/rustx-native/src/webgl.rs`, so CPU-rendered windows show the frame too.
+- **Risk:** medium-high: touches the paint loop, vendored Blitz features, and the GPU frame pacing. Step 1 changes `Gpu::draw` for every GPU app.
+- **Expected gain:** a native alternative to three.js through WebGL. Not measured.
+- **Measurement:** frame time p50/p95/p99 of a spinning-cube scene on the GPU path and on the CPU fallback; idle CPU with a hidden viewport (must not redraw).
+- **Tests:** a headless test that registers a texture and reads back a known colour; a test that an unchanged page with a viewport still redraws; a test that unregistering releases the texture; CI build of the feature (render needs a GPU runner, which CI does not have today).
