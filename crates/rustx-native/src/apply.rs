@@ -14,6 +14,15 @@ pub(crate) struct Fired {
     pub record: Json,
     /// The field's input number (`input` events only), as the interpreter counts them.
     pub seq: u64,
+    /// Which dispatch this is part of: the handlers of one event, target
+    /// first. Once one stops it, the rest of the same dispatch are skipped.
+    pub dispatch: u64,
+}
+
+/// A number for each event dispatched to `.rsx` handlers.
+pub(crate) fn next_dispatch() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 pub struct NativeDoc {
@@ -232,6 +241,7 @@ impl NativeDoc {
         );
         let x = record["x"].as_f64().unwrap_or(0.0);
         let y = record["y"].as_f64().unwrap_or(0.0);
+        let dispatch = next_dispatch();
         let mut at = Some(node);
         while let Some(n) = at {
             if let Some(rid) = self.rids.get(&n)
@@ -257,6 +267,7 @@ impl NativeDoc {
                     name: kind.to_string(),
                     record: each,
                     seq,
+                    dispatch,
                 });
             }
             if !bubbles {

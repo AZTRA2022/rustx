@@ -384,7 +384,29 @@ pub struct Event {
     pub numbers: Vec<f64>,
 }
 
+thread_local! {
+    /// A handler asked that the event go no further up the tree.
+    static STOPPED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the handler that just ran stopped the event, and forget it.
+/// For the runtime, which runs the handlers of one event in order.
+#[doc(hidden)]
+pub fn take_stopped() -> bool {
+    STOPPED.with(|s| s.replace(false))
+}
+
 impl Event {
+    /// `event.stopPropagation()`: the handlers on the elements around this
+    /// one do not hear this event. A delete button inside a clickable row
+    /// calls it, so the row does not open as the item goes.
+    ///
+    /// The default action (a newline typed, a link followed) still
+    /// happens: handlers run after the window has handled the event.
+    pub fn stop_propagation(&self) {
+        STOPPED.with(|s| s.set(true));
+    }
+
     /// An event of this kind and nothing else — what a test writes, and
     /// what a handler called by hand is given.
     pub fn of(kind: impl Into<String>) -> Self {

@@ -96,6 +96,27 @@ converts it: the `.rsx` is identical, and an ancestor does not change the
 behavior.
 </Callout>
 
+## Stopping an event on its way up
+
+An event goes from the element that was hit up to the root, and every
+handler on the way hears it. A button inside a clickable row stops it, so
+the row does not open as the item is deleted:
+
+```rust
+<div onClick={move |_| open(id)}>
+    <button onClick={move |e: rustx::Event| {
+        e.stop_propagation();
+        delete(id);
+    }}>Delete</button>
+</div>
+```
+
+`stop_propagation()` is honoured by the native and view engines. There is
+no `prevent_default()` yet: handlers run once the window has handled the
+event, so the default action (a newline in a textarea, a link followed)
+has already happened. Capture-phase handlers (`onClickCapture`) are not
+supported either.
+
 ## `value` and `checked` are properties
 
 Once someone has typed into a field, the `value` attribute says what the

@@ -64,6 +64,7 @@ impl EventHandler for Collect<'_> {
             0
         };
         let doc = doc.inner();
+        let dispatch = crate::apply::next_dispatch();
         for (node, id) in wanted {
             let record = record(&doc, event, node);
             self.out.push(Fired {
@@ -71,6 +72,7 @@ impl EventHandler for Collect<'_> {
                 name: name.to_string(),
                 record,
                 seq,
+                dispatch,
             });
         }
     }
@@ -371,12 +373,20 @@ pub(crate) fn take_bursts(doc: &mut NativeDoc) -> Vec<Fired> {
 }
 
 /// Hand events to the runtime: their handlers run now, on this thread.
+/// A handler that stopped its event: the same event's handlers further up
+/// (later in the list, which is target first) do not run.
 pub(crate) fn send(fired: Vec<Fired>) {
+    let mut stopped = None;
     for f in fired {
+        if stopped == Some(f.dispatch) {
+            continue;
+        }
         let Ok(value) = rustx_runtime::protocol::json_to_value(&f.record, 0) else {
             continue;
         };
-        rustx_runtime::engine::event(f.node, &f.name, &value, f.seq);
+        if rustx_runtime::engine::deliver(f.node, &f.name, &value, f.seq) {
+            stopped = Some(f.dispatch);
+        }
     }
 }
 

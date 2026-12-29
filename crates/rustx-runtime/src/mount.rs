@@ -273,6 +273,7 @@ pub(crate) fn dispatch(node: u64, kind: &str, event: &Value, seq: u64) -> bool {
         kind: kind.to_string(),
         ..Event::from_value(event)
     };
+    let _ = rustx_dom::take_stopped();
     crate::panics::contain("an event handler", move || handler.call(event));
     true
 }

@@ -57,8 +57,16 @@ pub fn frame_begun() {
 
 /// Something happened on node `node` (an id of the commands).
 pub fn event(node: u64, name: &str, event: &crate::Value, seq: u64) {
-    crate::mount::dispatch(node, name, event, seq);
+    deliver(node, name, event, seq);
+}
+
+/// [`event`], and whether its handler stopped it
+/// ([`Event::stop_propagation`](rustx_dom::Event::stop_propagation)):
+/// an engine then gives this event to no element further up.
+pub fn deliver(node: u64, name: &str, event: &crate::Value, seq: u64) -> bool {
+    let delivered = crate::mount::dispatch(node, name, event, seq);
     crate::host::wake();
+    delivered && rustx_dom::take_stopped()
 }
 
 /// The window is closing for good: take off what is mounted (so `Drop`s

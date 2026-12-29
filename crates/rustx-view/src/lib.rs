@@ -449,10 +449,13 @@ impl Engine {
                 if matches!(name, "input" | "change") {
                     self.typed.insert(runtime, self.seq);
                 }
-                if let Ok(value) = rustx_runtime::protocol::json_to_value(&record, 0) {
-                    rustx_runtime::engine::event(runtime, name, &value, self.seq);
-                }
                 any = true;
+                if let Ok(value) = rustx_runtime::protocol::json_to_value(&record, 0)
+                    && rustx_runtime::engine::deliver(runtime, name, &value, self.seq)
+                {
+                    // `stop_propagation()`: no element further up hears it.
+                    break;
+                }
             }
             at = self.tree.parent_of(n);
         }
