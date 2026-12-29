@@ -10,6 +10,10 @@
 
 - **A transparent window ignores the page's background on `html` and `body`**: an important rule in the native engine's user-agent sheet makes both see-through, so a template's `body` background no longer hides the desktop. Use `Config::tint` for a colour behind the whole page.
 
+### Performance
+
+- **Large pages translate up to 8× faster**: a page value's uses are searched for within each code span instead of through the rest of the file, and the page's shared values are read once per file instead of once per component. Measured on one machine, release build, mean of 20 runs: `remote-files` (1,741 lines) went from 1.77 s to 0.21 s, `agenda` (1,329 lines) from 439 ms to 114 ms, and `ops-monitor/layout` (287 lines) from 13.6 ms to 6.6 ms. The generated Rust is byte-identical on all 89 pages in `apps/`.
+
 ### Fixed
 
 - **A brace inside a comment no longer closes an attribute**: `// }` inside an `onClick={…}` handler used to end the attribute, and the tag was then reported unclosed. Block comments now nest, as in Rust.

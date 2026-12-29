@@ -149,6 +149,9 @@ pub enum MutationKind {
 /// Every component in a `.rsx`, with its promotion decided.
 pub fn analyse(source: &str) -> Result<Vec<Component>, CompileError> {
     let mut components = Vec::new();
+    // The page's own values, read once: each component and helper used
+    // to read the whole file again for them.
+    let shared = shared_of(source);
     for (name, body) in components_of(source) {
         if let Some(at) = async_before(source, body.start) {
             return Err(CompileError::flagged(
@@ -327,7 +330,7 @@ pub fn analyse(source: &str) -> Result<Vec<Component>, CompileError> {
         // component that declares its own `points` is talking about its
         // own: the local wins, and nothing it writes reaches the shared
         // one.
-        for declaration in shared_of(source) {
+        for declaration in shared.iter().cloned() {
             if locals.iter().any(|local| local.name == declaration.name)
                 || parameters.contains(&declaration.name)
             {
@@ -530,7 +533,7 @@ pub fn analyse(source: &str) -> Result<Vec<Component>, CompileError> {
         let locals = locals_of(source, body);
         let parameters = parameter_names(source, body.start);
         let mut promoted = Vec::new();
-        for declaration in shared_of(source) {
+        for declaration in shared.iter().cloned() {
             if locals.iter().any(|local| local.name == declaration.name)
                 || parameters.contains(&declaration.name)
             {
@@ -1344,10 +1347,10 @@ fn occurrences(source: &str, name: &str, spans: &[Span]) -> Vec<Span> {
     let mut found = Vec::new();
     for span in spans {
         let mut index = span.start;
-        while let Some(at) = find_word(source, name, index) {
-            if at >= span.end {
-                break;
-            }
+        // Searched within the span only: past its end the search used to
+        // run on to the next match anywhere in the file, once per span,
+        // per name, per component (3 s for a 1 700-line page).
+        while let Some(at) = find_word_before(source, name, index, span.end) {
             found.push(Span {
                 start: at,
                 end: at + name.len(),
@@ -2565,9 +2568,16 @@ fn statement_end(source: &str, from: usize, limit: usize) -> Option<usize> {
 }
 
 fn find_word(source: &str, word: &str, from: usize) -> Option<usize> {
+    find_word_before(source, word, from, source.len())
+}
+
+/// [`find_word`], for a word that starts and ends before `limit`. Whether
+/// it is a whole word is still judged on the whole source.
+fn find_word_before(source: &str, word: &str, from: usize, limit: usize) -> Option<usize> {
     let bytes = source.as_bytes();
+    let limit = limit.min(source.len());
     let mut index = from;
-    while let Some(offset) = source.get(index..)?.find(word) {
+    while let Some(offset) = source.get(index..limit)?.find(word) {
         let at = index + offset;
         let before_ok = at == 0 || !is_word_byte(bytes[at - 1]);
         let after_ok = bytes
