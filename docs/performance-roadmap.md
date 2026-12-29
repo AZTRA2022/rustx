@@ -37,7 +37,8 @@ requests of the project owner.
 | P2 | — | `HashMap::get` and match-arm guards read as writes (mnemo, `BUG.md`) | **done** `2a29cda` |
 | P1 | R3 | Sub-root re-render and memoisation | open, needs owner validation |
 | P1 | L2–L7, D1 | LSP bridge and dev watcher | open |
-| P1 | V1, V11, O1 | View window plan; view `gpu` in CI; orphan jump list | open |
+| P1 | V1, V11 | View window plan; view `gpu` in CI | open |
+| P1 | O1 | Orphan jump list wired as `rustx::os::tasks` (Windows) | **done** `962eb79` |
 | P1 | B1, B2, B5 | Reproducible benchmark suite | open (see `docs/benchmark-methodology.md`) |
 | P1 | CI | Linux workspace tests, `native-core` clippy | open |
 | P2 | many | See §P2 | open |
@@ -199,8 +200,8 @@ Order: L6, L4, L5, L7, L3, L2 (small and safe first; L2 is a rewrite).
 - **Difficulty:** S. **Risk:** none. **Gain:** coverage.
 - **Tests:** the jobs themselves.
 
-### O1 — Orphan jump-list module
-See F-MENU below. If F-MENU is not approved, delete `crates/rustx-os/src/tasks.rs` and `windows/tasks.rs`.
+### O1 — Orphan jump-list module — done `962eb79`
+Wired as `rustx::os::tasks` (F-MENU step 1, Windows part of step 1): `pub mod tasks;`, the four `windows` features, an `Unsupported` stand-in on macOS, Linux and other systems. `cargo check -p rustx-os --target x86_64-pc-windows-gnu` passes; `cargo test -p rustx-os` 262 passed. Not run on Windows.
 
 ### B1, B2, B5 — Reproducible benchmark suite
 See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that can be defended.
@@ -278,7 +279,7 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 - **Measurement:** delivered fps and frame latency at 1080p per platform.
 - **Tests:** Linux X11: 1 s at 10 fps gives ≥ 5 frames of screen size (skip without `$DISPLAY`); Windows CI: one Desktop Duplication frame; macOS manual.
 
-### F-MENU — Taskbar/dock icon context menu [needs owner validation]
+### F-MENU — Taskbar/dock icon context menu [step 1 done `962eb79`; steps 2–5 need owner validation]
 - **Problem:** the Windows jump list exists (`crates/rustx-os/src/tasks.rs`, `windows/tasks.rs`, 4 tests) but is never compiled (O1). No macOS dock menu, no Linux `.desktop` actions.
 - **Model kept:** each action relaunches the program with arguments; the running copy receives them through `instance` (`tasks.rs:11-21`).
 - **Steps:**
