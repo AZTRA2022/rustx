@@ -127,7 +127,7 @@ pub(crate) trait Grab {
 /// Start recording.
 ///
 /// ```no_run
-/// // rustx::record::start(…) in an application (the module; `rustx::record(…)` is the Value builder)
+/// // rustx::os::record::start(…) in an application (`rustx::record(…)` is the Value builder)
 /// let recording = rustx_os::record::start(rustx_os::record::Request::screen().fps(30))?;
 /// while let Ok(frame) = recording.frame(std::time::Duration::from_millis(500)) {
 ///     // frame.bgra: four bytes a pixel

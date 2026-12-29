@@ -226,7 +226,7 @@ Errors are `OsError`, except `dialog`, which has `DialogError` with
 | `devices` | `devices()`, `devices_of(kind)`, `device(id)`, `explain()`. See [devices](/docs/the-system/devices) |
 | `terminal` | `shell() -> Shell`, `run(script, at) -> Output`, `open(dir)`. See [the terminal](/docs/the-system/the-terminal) |
 | `dropped` | `on_files(hook)`, `files()`, `WHAT`. From the engine, not `rustx-os`. See [dropped files](/docs/the-system/dropped-files) |
-| `record` | `start(Request::screen().fps(30))` → `Recording`, `.frame(timeout)`, `.latest()`, `.stop()`. The module; `rustx::record([…])` is the `Value` builder |
+| `os::record` | `start(Request::screen().fps(30))` → `Recording`, `.frame(timeout)`, `.latest()`, `.stop()`. Under `rustx::os` only: `rustx::record([…])` is the `Value` builder |
 
 ### Through `rustx::os`
 

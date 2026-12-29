@@ -258,7 +258,7 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 ## Feature items requested by the owner
 
 ### F-REC — Multi-platform screen recording — done `6e7e137`
-- **State:** `rustx::record` (`record.rs`, `{linux,windows,macos}/record.rs`, refusal in `other/mod.rs`). Own `record::Frame` (BGRA `Arc<Vec<u8>>`) rather than `camera::Frame`, which is RGBA/JPEG. No `window`/`cursor` fields yet. Linux X11 tested: 9–11 frames in 1 s at 10 fps (1366×768, MIT-SHM). Windows (Desktop Duplication, primary monitor only) and macOS (`CGDisplayStream`, not ScreenCaptureKit) type-checked only. Wayland refused (no `pipewire` crate).
+- **State:** `rustx::os::record` (`record.rs`, `{linux,windows,macos}/record.rs`, refusal in `other/mod.rs`). Own `record::Frame` (BGRA `Arc<Vec<u8>>`) rather than `camera::Frame`, which is RGBA/JPEG. No `window`/`cursor` fields yet. Linux X11 tested: 9–11 frames in 1 s at 10 fps (1366×768, MIT-SHM). Windows (Desktop Duplication, primary monitor only) and macOS (`CGDisplayStream`, not ScreenCaptureKit) type-checked only. Wayland refused (no `pipewire` crate).
 - **Problem:** no recording exists. `crates/rustx-os/src/capture.rs:10-13` says so; no Desktop Duplication, ScreenCaptureKit, ScreenCast or PipeWire code in `crates/`.
 - **Scope rule:** rustx delivers raw frames; encoding is the app's choice (`openh264`, `rav1e`, an `ffmpeg` pipe).
 - **API (mirrors `camera::Camera`, `camera/mod.rs:244-430`):**
