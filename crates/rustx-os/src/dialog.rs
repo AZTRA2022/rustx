@@ -42,6 +42,12 @@ use std::path::PathBuf;
 ///
 /// Écrit à la main dans une page, donc lisible : un titre, des filtres,
 /// un dossier de départ.
+///
+/// ```no_run
+/// use rustx_os::dialog::{Ask, open};
+/// let pictures = open(Ask::new("Choose pictures").filter("Images", ["png", "jpg"]).many())?;
+/// # Ok::<(), rustx_os::dialog::DialogError>(())
+/// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Ask {
     /// Le titre du dialogue. Vide : celui du système.
@@ -59,6 +65,10 @@ pub struct Ask {
 
 impl Ask {
     /// Un dialogue avec ce titre et rien d'autre.
+    ///
+    /// ```
+    /// let ask = rustx_os::dialog::Ask::new("Open a note");
+    /// ```
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
@@ -67,6 +77,11 @@ impl Ask {
     }
 
     /// Un filtre de plus, dans l'ordre où il apparaîtra.
+    ///
+    /// ```
+    /// let ask = rustx_os::dialog::Ask::new("Open").filter("Markdown", ["md", "markdown"]).filter("Text", ["txt"]);
+    /// assert_eq!(ask.filters.len(), 2);
+    /// ```
     pub fn filter<E: Into<String>>(
         mut self,
         name: impl Into<String>,
@@ -80,18 +95,31 @@ impl Ask {
     }
 
     /// Ouvrir le dialogue dans ce dossier.
+    ///
+    /// ```
+    /// let ask = rustx_os::dialog::Ask::new("Open").starting_in("/home/me/Documents");
+    /// ```
     pub fn starting_in(mut self, directory: impl Into<PathBuf>) -> Self {
         self.start_in = Some(directory.into());
         self
     }
 
     /// Le nom proposé à l'enregistrement.
+    ///
+    /// ```
+    /// let ask = rustx_os::dialog::Ask::new("Save as").named("untitled.md");
+    /// ```
     pub fn named(mut self, name: impl Into<String>) -> Self {
         self.named = Some(name.into());
         self
     }
 
     /// Autoriser plusieurs fichiers.
+    ///
+    /// ```
+    /// let ask = rustx_os::dialog::Ask::new("Import").many();
+    /// assert!(ask.many);
+    /// ```
     pub fn many(mut self) -> Self {
         self.many = true;
         self
@@ -99,6 +127,13 @@ impl Ask {
 }
 
 /// Ce qu'un dialogue peut rendre d'autre qu'un chemin.
+///
+/// ```no_run
+/// match rustx_os::dialog::folder(rustx_os::dialog::Ask::new("Export to")) {
+///     Ok(folder) => println!("exporting to {}", folder.display()),
+///     Err(why) => eprintln!("{why:?}"),
+/// }
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DialogError {
@@ -155,6 +190,10 @@ pub fn patterns_for(filters: &[(String, Vec<String>)]) -> Vec<(String, String)> 
 }
 
 /// Si cette plateforme ouvre un dialogue depuis ici.
+///
+/// ```no_run
+/// let offer_open_button = rustx_os::dialog::supported();
+/// ```
 pub fn supported() -> bool {
     crate::platform::dialog::AVAILABLE
 }
@@ -165,6 +204,14 @@ pub fn supported() -> bool {
 /// ferme le dialogue — une application écrit
 /// `let Ok(paths) = dialog::open(…) else { return; }` et se comporte
 /// juste.
+///
+/// ```no_run
+/// // rustx::dialog::open(…) in an application
+/// for path in rustx_os::dialog::open(rustx_os::dialog::Ask::new("Open").filter("Images", ["png"]))? {
+///     println!("{}", path.display());
+/// }
+/// # Ok::<(), rustx_os::dialog::DialogError>(())
+/// ```
 pub fn open(ask: Ask) -> Result<Vec<PathBuf>, DialogError> {
     // A run with no window: nobody is there to answer, so it is closed.
     if std::env::var_os("RUSTX_HEADLESS").is_some() {
@@ -176,6 +223,11 @@ pub fn open(ask: Ask) -> Result<Vec<PathBuf>, DialogError> {
 }
 
 /// Demander où écrire un fichier.
+///
+/// ```no_run
+/// let target = rustx_os::dialog::save(rustx_os::dialog::Ask::new("Save as").named("report.pdf"))?;
+/// # Ok::<(), rustx_os::dialog::DialogError>(())
+/// ```
 pub fn save(ask: Ask) -> Result<PathBuf, DialogError> {
     // A run with no window: nobody is there to answer, so it is closed.
     if std::env::var_os("RUSTX_HEADLESS").is_some() {
@@ -187,6 +239,11 @@ pub fn save(ask: Ask) -> Result<PathBuf, DialogError> {
 }
 
 /// Demander un dossier.
+///
+/// ```no_run
+/// let folder = rustx_os::dialog::folder(rustx_os::dialog::Ask::new("Choose a library"))?;
+/// # Ok::<(), rustx_os::dialog::DialogError>(())
+/// ```
 pub fn folder(ask: Ask) -> Result<PathBuf, DialogError> {
     // A run with no window: nobody is there to answer, so it is closed.
     if std::env::var_os("RUSTX_HEADLESS").is_some() {

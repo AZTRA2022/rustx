@@ -37,6 +37,11 @@ use std::sync::{Arc, Mutex};
 use crate::error::OsError;
 
 /// Une ligne du menu.
+///
+/// ```
+/// use rustx_os::tray::Item;
+/// let menu = [Item::new("show", "Show"), Item::new("mute", "Mute").checked(false), Item::separator(), Item::new("quit", "Quit")];
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
     /// Ce que [`Icon::clicked`] rendra si on la choisit.
@@ -50,6 +55,10 @@ pub struct Item {
 
 impl Item {
     /// Une ligne ordinaire.
+    ///
+    /// ```
+    /// let quit = rustx_os::tray::Item::new("quit", "Quit");
+    /// ```
     pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
         Self {
             id: id.into(),
@@ -59,12 +68,22 @@ impl Item {
     }
 
     /// La même, cochée ou décochée.
+    ///
+    /// ```
+    /// let dark = rustx_os::tray::Item::new("dark", "Dark mode").checked(true);
+    /// assert_eq!(dark.checked, Some(true));
+    /// ```
     pub fn checked(mut self, yes: bool) -> Self {
         self.checked = Some(yes);
         self
     }
 
     /// Une ligne de séparation.
+    ///
+    /// ```
+    /// let line = rustx_os::tray::Item::separator();
+    /// assert!(line.label.is_empty());
+    /// ```
     pub fn separator() -> Self {
         Self {
             id: String::new(),
@@ -147,6 +166,10 @@ pub fn readable(path: &Path) -> Result<(), OsError> {
 }
 
 /// Si cette plateforme a une barre système que ce code atteint.
+///
+/// ```no_run
+/// let offer_tray_option = rustx_os::tray::supported();
+/// ```
 pub fn supported() -> bool {
     crate::platform::tray::AVAILABLE
 }
@@ -161,12 +184,30 @@ pub fn shown() -> usize {
 }
 
 /// Une icône dans la barre système. Lâchée, elle en sort.
+///
+/// ```no_run
+/// use rustx_os::tray::{CLICK, Icon, Item};
+/// let icon = Icon::new(std::path::Path::new("assets/icon.ico"), "Notes")?;
+/// icon.menu(&[Item::new("show", "Show"), Item::new("quit", "Quit")])?;
+/// // In the page's loop (an effect, a frame callback): nothing here blocks.
+/// match icon.clicked().as_deref() {
+///     Some("quit") => std::process::exit(0),
+///     Some("show") | Some(CLICK) => { /* show the window */ }
+///     _ => {}
+/// }
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub struct Icon {
     inner: crate::platform::tray::Icon,
 }
 
 impl Icon {
     /// Poser l'icône, avec l'infobulle que le système montre dessus.
+    ///
+    /// ```no_run
+    /// let icon = rustx_os::tray::Icon::new(std::path::Path::new("assets/icon.ico"), "Notes")?;
+    /// # Ok::<(), rustx_os::OsError>(())
+    /// ```
     pub fn new(icon: &Path, tooltip: &str) -> Result<Self, OsError> {
         readable(icon)?;
         Ok(Self {
@@ -175,6 +216,12 @@ impl Icon {
     }
 
     /// Le menu qui s'ouvrira au clic droit, remplaçant le précédent.
+    ///
+    /// ```no_run
+    /// let icon = rustx_os::tray::Icon::new(std::path::Path::new("assets/icon.ico"), "Notes")?;
+    /// icon.menu(&[rustx_os::tray::Item::new("quit", "Quit")])?;
+    /// # Ok::<(), rustx_os::OsError>(())
+    /// ```
     pub fn menu(&self, items: &[Item]) -> Result<(), OsError> {
         self.inner.menu(items)
     }
@@ -183,11 +230,25 @@ impl Icon {
     ///
     /// À lire dans la boucle de la page — un effet, un battement — et
     /// non à attendre : rien ici ne bloque.
+    ///
+    /// ```no_run
+    /// let icon = rustx_os::tray::Icon::new(std::path::Path::new("assets/icon.ico"), "Notes")?;
+    /// if let Some(id) = icon.clicked() {
+    ///     println!("chosen: {id}");
+    /// }
+    /// # Ok::<(), rustx_os::OsError>(())
+    /// ```
     pub fn clicked(&self) -> Option<String> {
         self.inner.clicked()
     }
 
     /// Une notification, montrée depuis cette icône.
+    ///
+    /// ```no_run
+    /// let icon = rustx_os::tray::Icon::new(std::path::Path::new("assets/icon.ico"), "Notes")?;
+    /// icon.notify(&rustx_os::notify::What::new("Still running", "Notes is in the tray"))?;
+    /// # Ok::<(), rustx_os::OsError>(())
+    /// ```
     pub fn notify(&self, what: &crate::notify::What) -> Result<(), OsError> {
         self.inner.notify(what)
     }

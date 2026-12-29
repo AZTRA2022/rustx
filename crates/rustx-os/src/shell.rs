@@ -11,12 +11,22 @@ use crate::error::OsError;
 
 /// Ouvrir le gestionnaire de fichiers sur le dossier de ce fichier, le
 /// fichier sélectionné.
+///
+/// ```no_run
+/// rustx_os::shell::reveal(std::path::Path::new("/home/me/report.pdf"))?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn reveal(path: &Path) -> Result<(), OsError> {
     existing(path)?;
     crate::platform::shell::reveal(path)
 }
 
 /// Ajouter ce fichier aux documents récents du système.
+///
+/// ```no_run
+/// rustx_os::shell::remember_recent(std::path::Path::new("/home/me/notes.md"))?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn remember_recent(path: &Path) -> Result<(), OsError> {
     existing(path)?;
     crate::platform::shell::remember_recent(path)
@@ -24,6 +34,17 @@ pub fn remember_recent(path: &Path) -> Result<(), OsError> {
 
 /// Une association : quelle extension, sous quel nom, ouverte par quel
 /// programme.
+///
+/// ```no_run
+/// use rustx_os::shell::{Association, associate};
+/// associate(&Association {
+///     extension: "rxdoc".into(),
+///     id: "MyEditor.Document".into(),
+///     description: "MyEditor document".into(),
+///     program: rustx_os::tasks::own_program()?,
+/// })?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Association {
     /// Sans le point : `"rxdoc"`.
@@ -41,6 +62,16 @@ pub struct Association {
 impl Association {
     /// Refuser ce qui ne ferait pas une association : une extension avec
     /// un point ou un séparateur, un identifiant vide.
+    ///
+    /// ```
+    /// let wrong = rustx_os::shell::Association {
+    ///     extension: ".rxdoc".into(), // the dot is refused
+    ///     id: "MyEditor.Document".into(),
+    ///     description: String::new(),
+    ///     program: "editor".into(),
+    /// };
+    /// assert!(wrong.checked().is_err());
+    /// ```
     pub fn checked(&self) -> Result<(), OsError> {
         let bad = |c: char| c == '.' || c == '/' || c == '\\' || c.is_whitespace();
         if self.extension.is_empty() || self.extension.chars().any(bad) {
@@ -139,6 +170,12 @@ fn first_word(url: &str) -> String {
 /// [`crate::instance::Only`] held, a second start hands it to the copy
 /// that is already running instead -- which is what makes a link open
 /// the window that is already there rather than a second one.
+///
+/// ```no_run
+/// use rustx_os::shell::{Scheme, register_scheme};
+/// register_scheme(&Scheme { scheme: "myapp".into(), name: "My App".into(), program: rustx_os::tasks::own_program()? })?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scheme {
     /// Without the colon or the slashes: `"monapp"`.
@@ -153,6 +190,11 @@ pub struct Scheme {
 impl Scheme {
     /// Refuse what would not be a scheme. The rules are RFC 3986's: a
     /// letter, then letters, digits, `+`, `-` and `.`.
+    ///
+    /// ```
+    /// let scheme = rustx_os::shell::Scheme { scheme: "my app".into(), name: "My App".into(), program: "app".into() };
+    /// assert!(scheme.checked().is_err());
+    /// ```
     pub fn checked(&self) -> Result<(), OsError> {
         let mut letters = self.scheme.chars();
         let first = letters.next();
@@ -205,12 +247,24 @@ impl Scheme {
 /// Per user and never for the machine: writing a system-wide handler
 /// needs administrator rights, and a desktop application that asks for
 /// them to register a link is an application people stop installing.
+///
+/// ```no_run
+/// let scheme = rustx_os::shell::Scheme { scheme: "myapp".into(), name: "My App".into(), program: rustx_os::tasks::own_program()? };
+/// rustx_os::shell::register_scheme(&scheme)?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn register_scheme(scheme: &Scheme) -> Result<(), OsError> {
     scheme.checked()?;
     crate::platform::shell::register_scheme(scheme)
 }
 
 /// Undo it. A scheme that was never registered is not an error.
+///
+/// ```no_run
+/// let scheme = rustx_os::shell::Scheme { scheme: "myapp".into(), name: "My App".into(), program: rustx_os::tasks::own_program()? };
+/// rustx_os::shell::unregister_scheme(&scheme)?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn unregister_scheme(scheme: &Scheme) -> Result<(), OsError> {
     scheme.checked()?;
     crate::platform::shell::unregister_scheme(scheme)
@@ -218,12 +272,30 @@ pub fn unregister_scheme(scheme: &Scheme) -> Result<(), OsError> {
 
 /// Faire de ce programme celui qui ouvre ces fichiers, pour cet
 /// utilisateur.
+///
+/// ```no_run
+/// let association = rustx_os::shell::Association {
+///     extension: "rxdoc".into(), id: "MyEditor.Document".into(),
+///     description: "MyEditor document".into(), program: rustx_os::tasks::own_program()?,
+/// };
+/// rustx_os::shell::associate(&association)?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn associate(association: &Association) -> Result<(), OsError> {
     association.checked()?;
     crate::platform::shell::associate(association)
 }
 
 /// Défaire ce qu'[`associate`] a fait.
+///
+/// ```no_run
+/// let association = rustx_os::shell::Association {
+///     extension: "rxdoc".into(), id: "MyEditor.Document".into(),
+///     description: "MyEditor document".into(), program: rustx_os::tasks::own_program()?,
+/// };
+/// rustx_os::shell::dissociate(&association)?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn dissociate(association: &Association) -> Result<(), OsError> {
     association.checked()?;
     crate::platform::shell::dissociate(association)

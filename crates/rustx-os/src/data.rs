@@ -41,6 +41,12 @@ use crate::error::OsError;
 /// | Windows | `%APPDATA%\<app>` |
 /// | macOS | `~/Library/Application Support/<app>` |
 /// | Linux | `$XDG_DATA_HOME/<app>`, or `~/.local/share/<app>` |
+///
+/// ```no_run
+/// // An application writes rustx::data::directory(), with its name filled in.
+/// let folder = rustx_os::data::directory("Notes")?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn directory(app: &str) -> Result<PathBuf, OsError> {
     made(root(Kind::Data)?.join(folder(app)?))
 }
@@ -52,6 +58,11 @@ pub fn directory(app: &str) -> Result<PathBuf, OsError> {
 /// | Windows | `%LOCALAPPDATA%\<app>\cache` |
 /// | macOS | `~/Library/Caches/<app>` |
 /// | Linux | `$XDG_CACHE_HOME/<app>`, or `~/.cache/<app>` |
+///
+/// ```no_run
+/// let cache = rustx_os::data::cache("Notes")?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn cache(app: &str) -> Result<PathBuf, OsError> {
     made(root(Kind::Cache)?.join(folder(app)?))
 }
@@ -61,6 +72,11 @@ pub fn cache(app: &str) -> Result<PathBuf, OsError> {
 /// A folder of its own rather than a file in the data directory: logs
 /// are the one thing a user is asked to send, and "the whole of this
 /// folder" is an instruction that works over a telephone.
+///
+/// ```no_run
+/// let logs = rustx_os::data::logs("Notes")?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn logs(app: &str) -> Result<PathBuf, OsError> {
     let inside = root(Kind::Logs)?.join(folder(app)?);
     // macOS has a folder called `Logs` already; Windows and Linux put
@@ -81,6 +97,11 @@ pub fn logs(app: &str) -> Result<PathBuf, OsError> {
 /// application's own directory is refused rather than cleaned up: a
 /// name that escapes is either a bug or an attack, and both deserve an
 /// answer instead of a surprise.
+///
+/// ```no_run
+/// let settings = rustx_os::data::path("Notes", "settings.json")?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn path(app: &str, name: &str) -> Result<PathBuf, OsError> {
     let directory = directory(app)?;
     let inside = directory.join(checked(name)?);
@@ -96,6 +117,11 @@ pub fn path(app: &str, name: &str) -> Result<PathBuf, OsError> {
 /// A missing file is not an error, because the first start of every
 /// application is a missing file. Anything else -- no permission, a
 /// directory where a file was expected -- is.
+///
+/// ```no_run
+/// let bytes = rustx_os::data::read("Notes", "cover.png")?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn read(app: &str, name: &str) -> Result<Option<Vec<u8>>, OsError> {
     let path = path(app, name)?;
     match std::fs::read(&path) {
@@ -109,6 +135,11 @@ pub fn read(app: &str, name: &str) -> Result<Option<Vec<u8>>, OsError> {
 }
 
 /// The same, as text, when the file holds text.
+///
+/// ```no_run
+/// let text = rustx_os::data::read_text("Notes", "draft.md")?.unwrap_or_default();
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn read_text(app: &str, name: &str) -> Result<Option<String>, OsError> {
     let Some(bytes) = read(app, name)? else {
         return Ok(None);
@@ -126,6 +157,11 @@ pub fn read_text(app: &str, name: &str) -> Result<Option<String>, OsError> {
 /// one, never a truncated one -- which is what makes it safe to keep
 /// settings this way, and why this function exists instead of a line of
 /// `std::fs`.
+///
+/// ```no_run
+/// rustx_os::data::write("Notes", "cover.png", &[0x89, b'P', b'N', b'G'])?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn write(app: &str, name: &str, bytes: &[u8]) -> Result<(), OsError> {
     let path = path(app, name)?;
     let temporary = path.with_extension(format!(
@@ -159,11 +195,21 @@ pub fn write(app: &str, name: &str, bytes: &[u8]) -> Result<(), OsError> {
 }
 
 /// The same, from text.
+///
+/// ```no_run
+/// rustx_os::data::write_text("Notes", "draft.md", "# Monday")?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn write_text(app: &str, name: &str, text: &str) -> Result<(), OsError> {
     write(app, name, text.as_bytes())
 }
 
 /// Forget a file. A file that was not there is not an error.
+///
+/// ```no_run
+/// rustx_os::data::remove("Notes", "draft.md")?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn remove(app: &str, name: &str) -> Result<(), OsError> {
     let path = path(app, name)?;
     match std::fs::remove_file(&path) {
@@ -180,6 +226,11 @@ pub fn remove(app: &str, name: &str) -> Result<(), OsError> {
 ///
 /// Directories are left out: what this answers is "what has this
 /// application saved", and a folder is not a save.
+///
+/// ```no_run
+/// let saved = rustx_os::data::list("Notes")?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn list(app: &str) -> Result<Vec<String>, OsError> {
     let directory = directory(app)?;
     let entries = std::fs::read_dir(&directory).map_err(|error| {

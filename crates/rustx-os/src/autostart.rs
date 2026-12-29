@@ -18,6 +18,10 @@
 use crate::error::OsError;
 
 /// Si cette plateforme sait démarrer une application avec la session.
+///
+/// ```no_run
+/// let offer_start_at_login = rustx_os::autostart::supported();
+/// ```
 pub fn supported() -> bool {
     crate::platform::autostart::AVAILABLE
 }
@@ -30,11 +34,20 @@ pub fn supported() -> bool {
 ///
 /// Appelé deux fois de suite avec la même valeur, rien ne change et
 /// rien n'échoue : une préférence qu'on coche deux fois est cochée.
+///
+/// ```no_run
+/// rustx_os::autostart::set(true, "Notes")?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn set(on: bool, name: &str) -> Result<(), OsError> {
     crate::platform::autostart::set(on, name)
 }
 
 /// Si cette application démarre avec la session.
+///
+/// ```no_run
+/// let checked = rustx_os::autostart::is_on("Notes");
+/// ```
 pub fn is_on(name: &str) -> bool {
     crate::platform::autostart::is_on(name)
 }

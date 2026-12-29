@@ -42,6 +42,11 @@ use crate::error::OsError;
 use crate::screen::Area;
 
 /// What to record.
+///
+/// ```
+/// use rustx_os::{record, screen::Area};
+/// let request = record::Request::screen().area(Area::between(0, 0, 1280, 720)).fps(60);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Request {
     /// A rectangle of the desktop, in screen coordinates; `None` is the
@@ -53,6 +58,11 @@ pub struct Request {
 
 impl Request {
     /// The whole screen at 30 frames a second.
+    ///
+    /// ```
+    /// let request = rustx_os::record::Request::screen();
+    /// assert_eq!(request.fps, 30);
+    /// ```
     pub fn screen() -> Self {
         Self {
             area: None,
@@ -61,12 +71,20 @@ impl Request {
     }
 
     /// Only this rectangle.
+    ///
+    /// ```
+    /// let request = rustx_os::record::Request::screen().area(rustx_os::screen::Area::between(100, 100, 740, 580));
+    /// ```
     pub fn area(mut self, area: Area) -> Self {
         self.area = Some(area);
         self
     }
 
     /// At this rate instead.
+    ///
+    /// ```
+    /// let request = rustx_os::record::Request::screen().fps(15);
+    /// ```
     pub fn fps(mut self, fps: u32) -> Self {
         self.fps = fps.clamp(1, 240);
         self
@@ -80,6 +98,13 @@ impl Default for Request {
 }
 
 /// One picture of the screen.
+///
+/// ```no_run
+/// let recording = rustx_os::record::start(rustx_os::record::Request::screen())?;
+/// let frame = recording.frame(std::time::Duration::from_secs(1))?;
+/// println!("frame {} is {}×{}", frame.index, frame.width, frame.height);
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 #[derive(Debug, Clone)]
 pub struct Frame {
     pub width: u32,
@@ -100,6 +125,17 @@ pub(crate) trait Grab {
 }
 
 /// Start recording.
+///
+/// ```no_run
+/// // rustx::record::start(…) in an application (the module; `rustx::record(…)` is the Value builder)
+/// let recording = rustx_os::record::start(rustx_os::record::Request::screen().fps(30))?;
+/// while let Ok(frame) = recording.frame(std::time::Duration::from_millis(500)) {
+///     // frame.bgra: four bytes a pixel
+///     # break;
+/// }
+/// recording.stop();
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn start(request: Request) -> Result<Recording, OsError> {
     if let Some(area) = request.area
         && (area.width <= 0 || area.height <= 0)
@@ -129,6 +165,13 @@ struct Shared {
 }
 
 /// A recording in progress. Dropping it stops the recording.
+///
+/// ```no_run
+/// let recording = rustx_os::record::start(rustx_os::record::Request::screen())?;
+/// println!("{:.1} fps of {}", recording.fps(), recording.fps_requested());
+/// recording.stop();
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub struct Recording {
     fps: u32,
     shared: Arc<Shared>,
@@ -197,11 +240,23 @@ impl Recording {
     }
 
     /// The rate asked for, after clamping.
+    ///
+    /// ```no_run
+    /// let recording = rustx_os::record::start(rustx_os::record::Request::screen().fps(24))?;
+    /// assert_eq!(recording.fps_requested(), 24);
+    /// # Ok::<(), rustx_os::OsError>(())
+    /// ```
     pub fn fps_requested(&self) -> u32 {
         self.fps
     }
 
     /// Frames per second delivered since the start.
+    ///
+    /// ```no_run
+    /// let recording = rustx_os::record::start(rustx_os::record::Request::screen())?;
+    /// let measured = recording.fps();
+    /// # Ok::<(), rustx_os::OsError>(())
+    /// ```
     pub fn fps(&self) -> f32 {
         let count = self.shared.count.load(Ordering::Relaxed) as f32;
         count / self.started.elapsed().as_secs_f32().max(1e-3)
@@ -209,6 +264,12 @@ impl Recording {
 
     /// The next frame this `Recording` has not handed out yet, waiting
     /// up to `timeout` for it.
+    ///
+    /// ```no_run
+    /// let recording = rustx_os::record::start(rustx_os::record::Request::screen())?;
+    /// let next = recording.frame(std::time::Duration::from_millis(100))?;
+    /// # Ok::<(), rustx_os::OsError>(())
+    /// ```
     pub fn frame(&self, timeout: Duration) -> Result<Frame, OsError> {
         let deadline = Instant::now() + timeout;
         let seen = self.seen.load(Ordering::Acquire);
@@ -238,6 +299,12 @@ impl Recording {
     }
 
     /// The newest frame, read or not, without waiting.
+    ///
+    /// ```no_run
+    /// let recording = rustx_os::record::start(rustx_os::record::Request::screen())?;
+    /// if let Some(frame) = recording.latest() { /* draw it */ }
+    /// # Ok::<(), rustx_os::OsError>(())
+    /// ```
     pub fn latest(&self) -> Option<Frame> {
         self.shared
             .latest
@@ -248,6 +315,12 @@ impl Recording {
     }
 
     /// Stop now. Dropping the `Recording` does the same.
+    ///
+    /// ```no_run
+    /// let recording = rustx_os::record::start(rustx_os::record::Request::screen())?;
+    /// recording.stop();
+    /// # Ok::<(), rustx_os::OsError>(())
+    /// ```
     pub fn stop(mut self) {
         self.halt();
     }

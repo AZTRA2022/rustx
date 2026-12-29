@@ -26,6 +26,12 @@ use std::path::PathBuf;
 use crate::error::OsError;
 
 /// Ce qu'une notification dit.
+///
+/// ```no_run
+/// use rustx_os::notify::{What, show};
+/// show(What::new("Export done", "report.pdf is ready"))?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct What {
     /// La ligne en gras.
@@ -37,6 +43,11 @@ pub struct What {
 }
 
 impl What {
+    /// A notification with this title and this text.
+    ///
+    /// ```
+    /// let what = rustx_os::notify::What::new("Backup", "3 files saved");
+    /// ```
     pub fn new(title: impl Into<String>, body: impl Into<String>) -> Self {
         Self {
             title: title.into(),
@@ -46,6 +57,10 @@ impl What {
     }
 
     /// L'icône à montrer — un `.ico`.
+    ///
+    /// ```
+    /// let what = rustx_os::notify::What::new("Backup", "done").icon("assets/icon.ico");
+    /// ```
     pub fn icon(mut self, path: impl Into<PathBuf>) -> Self {
         self.icon = Some(path.into());
         self
@@ -53,6 +68,13 @@ impl What {
 }
 
 /// Si cette plateforme montre une notification depuis ce code.
+///
+/// ```no_run
+/// if rustx_os::notify::supported() {
+///     rustx_os::notify::show(rustx_os::notify::What::new("Hi", ""))?;
+/// }
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn supported() -> bool {
     crate::platform::notify::AVAILABLE
 }
@@ -66,6 +88,12 @@ pub fn supported() -> bool {
 /// déjà une [`crate::tray::Icon`] peut passer par elle
 /// ([`crate::tray::Icon::notify`]) pour que la notification porte la
 /// sienne.
+///
+/// ```no_run
+/// // rustx::notify::show(…) in an application
+/// rustx_os::notify::show(rustx_os::notify::What::new("Timer", "Tea is ready"))?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn show(what: What) -> Result<(), OsError> {
     // A run with no window shows nothing on the desktop it runs on.
     if std::env::var_os("RUSTX_HEADLESS").is_some() {
@@ -76,6 +104,10 @@ pub fn show(what: What) -> Result<(), OsError> {
 }
 
 /// Un bouton dans la notification.
+///
+/// ```
+/// let snooze = rustx_os::notify::Action::new("snooze", "Snooze 5 min");
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Action {
     /// Ce que [`ask`] rendra si l'utilisateur le choisit.
@@ -85,6 +117,12 @@ pub struct Action {
 }
 
 impl Action {
+    /// A button: `id` is what [`ask`] gives back, `label` what the user reads.
+    ///
+    /// ```
+    /// let open = rustx_os::notify::Action::new("open", "Open");
+    /// assert_eq!(open.id, "open");
+    /// ```
     pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
         Self {
             id: id.into(),
@@ -98,6 +136,10 @@ impl Action {
 /// Demandé *avant* d'en offrir : une notification dont les boutons
 /// n'apparaissent pas est une notification que l'utilisateur ne peut
 /// pas refermer comme on le lui a dit.
+///
+/// ```no_run
+/// let with_buttons = rustx_os::notify::can_ask();
+/// ```
 pub fn can_ask() -> bool {
     crate::platform::notify::CAN_ASK
 }
@@ -115,6 +157,14 @@ pub fn can_ask() -> bool {
 /// plusieurs dizaines de secondes, et jamais si son bureau garde les
 /// notifications jusqu'au clic. À appeler d'un fil qui peut attendre,
 /// pas de celui qui dessine.
+///
+/// ```no_run
+/// use rustx_os::notify::{Action, What, ask};
+/// // Blocks until the user answers: call it in a task.
+/// let chosen = ask(What::new("Meeting", "Starts in 5 minutes"), &[Action::new("join", "Join"), Action::new("later", "Later")])?;
+/// if chosen.as_deref() == Some("join") { /* … */ }
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn ask(what: What, actions: &[Action]) -> Result<Option<String>, OsError> {
     if actions.is_empty() {
         return Err(OsError::Platform(

@@ -31,6 +31,20 @@ pub fn supported() -> bool {
 }
 
 /// Le nom, tenu. Lâché, il est rendu.
+///
+/// ```no_run
+/// use rustx_os::{OsError, instance};
+/// let args: Vec<String> = std::env::args().skip(1).collect();
+/// let _only = match instance::Only::one("Notes") {
+///     Ok(held) => held,
+///     Err(OsError::Busy(_)) => {
+///         instance::hand_over("Notes", &args)?;
+///         std::process::exit(0);
+///     }
+///     Err(other) => return Err(other),
+/// };
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub struct Only {
     /// Le nom tenu auprès du système. Jamais lu : ce qui compte est
     /// qu'il vive aussi longtemps que ce jeton, et que son `Drop`
@@ -45,6 +59,11 @@ impl Only {
     /// `OsError::Busy(nom)` quand une autre instance le tient déjà —
     /// ce qui est le cas normal et attendu, pas une panne : c'est le
     /// moment d'appeler [`hand_over`] et de partir.
+    ///
+    /// ```no_run
+    /// let only = rustx_os::instance::Only::one("Notes")?;
+    /// # Ok::<(), rustx_os::OsError>(())
+    /// ```
     pub fn one(name: &str) -> Result<Self, OsError> {
         Ok(Self {
             _held: crate::platform::instance::Only::one(name)?,
@@ -69,6 +88,11 @@ impl std::fmt::Debug for Only {
 /// Appelé par celle qui s'en va. Refusé en nommant l'application quand
 /// personne ne tient ce nom — ce qui veut dire que la première instance
 /// est partie entre-temps, et que celle-ci devrait rester.
+///
+/// ```no_run
+/// rustx_os::instance::hand_over("Notes", &["--open".into(), "todo.md".into()])?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn hand_over(name: &str, arguments: &[String]) -> Result<(), OsError> {
     crate::blocking::waiting("the first instance of this application");
     crate::platform::instance::hand_over(name, arguments)
@@ -78,6 +102,12 @@ pub fn hand_over(name: &str, arguments: &[String]) -> Result<(), OsError> {
 ///
 /// Pris : lu une fois. Deux lectures ouvriraient deux fois le même
 /// fichier.
+///
+/// ```no_run
+/// for argument in rustx_os::instance::handed_over() {
+///     println!("a second launch said {argument}");
+/// }
+/// ```
 pub fn handed_over() -> Vec<String> {
     crate::platform::instance::handed_over()
 }

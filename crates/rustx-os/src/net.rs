@@ -67,6 +67,11 @@ pub struct Network {
 }
 
 /// Le lire.
+///
+/// ```no_run
+/// let metered = rustx_os::net::network()?.link.metered();
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn network() -> Result<Network, OsError> {
     crate::blocking::waiting("the state of the network");
     crate::platform::net::network()
@@ -74,6 +79,13 @@ pub fn network() -> Result<Network, OsError> {
 
 /// Si l'Internet est joignable — le raccourci que la plupart des
 /// appelants veulent.
+///
+/// ```no_run
+/// if !rustx_os::net::online()? {
+///     println!("offline: changes are kept for later");
+/// }
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn online() -> Result<bool, OsError> {
     Ok(network()?.reach == Reach::Online)
 }

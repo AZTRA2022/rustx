@@ -26,6 +26,15 @@ use std::path::PathBuf;
 use crate::error::OsError;
 
 /// Une ligne de la liste.
+///
+/// ```no_run
+/// use rustx_os::tasks::{Task, offer};
+/// offer(&[
+///     Task::new("New note", &["--new"])?,
+///     Task::new("Open last", &["--last"])?.tooltip("The note you closed last"),
+/// ])?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Task {
     /// Ce que l'utilisateur lit.
@@ -42,6 +51,11 @@ pub struct Task {
 
 impl Task {
     /// Une action qui relance ce programme avec ces arguments.
+    ///
+    /// ```no_run
+    /// let record = rustx_os::tasks::Task::new("Start recording", &["--record"])?;
+    /// # Ok::<(), rustx_os::OsError>(())
+    /// ```
     pub fn new(label: impl Into<String>, arguments: &[&str]) -> Result<Self, OsError> {
         Ok(Self {
             label: label.into(),
@@ -52,6 +66,11 @@ impl Task {
     }
 
     /// La même, avec son info-bulle.
+    ///
+    /// ```no_run
+    /// let task = rustx_os::tasks::Task::new("New note", &["--new"])?.tooltip("An empty note");
+    /// # Ok::<(), rustx_os::OsError>(())
+    /// ```
     pub fn tooltip(mut self, text: impl Into<String>) -> Self {
         self.tooltip = text.into();
         self
@@ -59,17 +78,35 @@ impl Task {
 }
 
 /// Le programme de ce processus.
+///
+/// ```no_run
+/// let me = rustx_os::tasks::own_program()?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn own_program() -> Result<PathBuf, OsError> {
     std::env::current_exe()
         .map_err(|error| OsError::Platform(format!("this program's own path is unknown: {error}")))
 }
 
 /// Si cette plateforme a une telle liste et que ce code l'atteint.
+///
+/// ```no_run
+/// if rustx_os::tasks::supported() {
+///     rustx_os::tasks::offer(&[rustx_os::tasks::Task::new("New", &["--new"])?])?;
+/// }
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn supported() -> bool {
     crate::platform::tasks::AVAILABLE
 }
 
 /// Poser la liste, en remplaçant celle d'avant.
+///
+/// ```no_run
+/// // rustx::os::tasks in an application
+/// rustx_os::tasks::offer(&[rustx_os::tasks::Task::new("New window", &["--new-window"])?])?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn offer(tasks: &[Task]) -> Result<(), OsError> {
     if tasks.is_empty() {
         return clear();
@@ -91,6 +128,11 @@ pub fn offer(tasks: &[Task]) -> Result<(), OsError> {
 /// the pinned shortcut does not have puts the running window on a second
 /// taskbar button. Shaped like `Publisher.Product`, at most 128
 /// characters, no spaces. Does nothing on other platforms.
+///
+/// ```no_run
+/// rustx_os::tasks::app_id("Example.Notes")?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn app_id(id: &str) -> Result<(), OsError> {
     if id.is_empty() || id.chars().count() > 128 || id.contains(char::is_whitespace) {
         return Err(OsError::Platform(format!(
@@ -102,6 +144,11 @@ pub fn app_id(id: &str) -> Result<(), OsError> {
 }
 
 /// L'enlever.
+///
+/// ```no_run
+/// rustx_os::tasks::clear()?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn clear() -> Result<(), OsError> {
     crate::platform::tasks::clear()
 }

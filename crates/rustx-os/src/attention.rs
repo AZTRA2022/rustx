@@ -28,6 +28,12 @@ pub fn progress(pane: Pane, done: Option<f64>) -> Result<(), OsError> {
 
 /// La pastille sur l'icône de l'application : un nombre, ou `None` pour
 /// l'enlever.
+///
+/// ```no_run
+/// rustx_os::attention::badge(Some(3))?; // three unread
+/// rustx_os::attention::badge(None)?;    // cleared
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn badge(count: Option<u32>) -> Result<(), OsError> {
     crate::platform::attention::badge(count)
 }

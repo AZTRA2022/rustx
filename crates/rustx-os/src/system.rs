@@ -20,6 +20,11 @@ use std::time::Duration;
 use crate::error::OsError;
 
 /// Le thème que l'utilisateur a choisi pour ses applications.
+///
+/// ```no_run
+/// let dark = rustx_os::system::theme()? == rustx_os::system::Theme::Dark;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Theme {
     Light,
@@ -30,6 +35,14 @@ pub enum Theme {
 ///
 /// Des `Option` partout où une machine peut ne pas savoir : un poste
 /// fixe n'a pas de niveau de batterie, et « 100 % » n'en serait pas un.
+///
+/// ```no_run
+/// let power = rustx_os::system::power()?;
+/// if power.level.is_some_and(|level| level < 20) && power.charging != Some(true) {
+///     println!("battery low");
+/// }
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Power {
     /// Branchée sur le secteur. `None` si le système ne le dit pas.
@@ -44,26 +57,51 @@ pub struct Power {
 }
 
 /// Le thème des applications, maintenant.
+///
+/// ```no_run
+/// let theme = rustx_os::system::theme()?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn theme() -> Result<Theme, OsError> {
     crate::platform::system::theme()
 }
 
 /// L'alimentation, maintenant.
+///
+/// ```no_run
+/// let on_battery = rustx_os::system::power()?.plugged == Some(false);
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn power() -> Result<Power, OsError> {
     crate::platform::system::power()
 }
 
 /// Depuis combien de temps personne n'a touché ni clavier ni souris.
+///
+/// ```no_run
+/// let away = rustx_os::system::idle()? > std::time::Duration::from_secs(300);
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn idle() -> Result<Duration, OsError> {
     crate::platform::system::idle()
 }
 
 /// Si la session est verrouillée.
+///
+/// ```no_run
+/// let pause = rustx_os::system::locked()?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn locked() -> Result<bool, OsError> {
     crate::platform::system::locked()
 }
 
 /// La langue de l'utilisateur, en étiquette BCP 47 : `fr-FR`, `en-US`.
+///
+/// ```no_run
+/// let locale = rustx_os::system::locale()?; // "fr-FR"
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn locale() -> Result<String, OsError> {
     crate::platform::system::locale()
 }
@@ -74,6 +112,11 @@ pub fn locale() -> Result<String, OsError> {
 /// nom que Windows lui donne (`Romance Standard Time`), parce que c'est
 /// le seul que le système tienne et qu'une table de correspondance
 /// maintenue ici vieillirait plus vite que lui.
+///
+/// ```no_run
+/// let zone = rustx_os::system::timezone()?; // "Europe/Paris"
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn timezone() -> Result<String, OsError> {
     crate::platform::system::timezone()
 }
@@ -81,6 +124,10 @@ pub fn timezone() -> Result<String, OsError> {
 /// Le décalage de l'heure locale sur UTC, en secondes vers l'est, à
 /// l'instant `at` (secondes Unix) : `3600` à Paris en hiver, `7200` en
 /// été. `0` quand le système ne le dit pas.
+///
+/// ```no_run
+/// let offset_seconds = rustx_os::system::utc_offset_at(1_700_000_000);
+/// ```
 pub fn utc_offset_at(at: i64) -> i64 {
     #[cfg(unix)]
     {
@@ -131,6 +178,11 @@ fn unix_offset(at: i64) -> i64 {
 
 /// Le facteur d'échelle de l'écran principal : `1.0` à 96 dpi, `2.0`
 /// sur un écran Retina ou à 200 %.
+///
+/// ```no_run
+/// let scale = rustx_os::system::scale()?; // 1.0, 1.25, 2.0…
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn scale() -> Result<f64, OsError> {
     crate::platform::system::scale()
 }
@@ -141,6 +193,15 @@ pub fn scale() -> Result<f64, OsError> {
 /// une notification distribuée, un signal D-Bus). Ceci relit à
 /// intervalle : une seconde de retard sur un changement de thème est
 /// invisible, et c'est le même code partout.
+///
+/// ```no_run
+/// let watch = rustx_os::system::ThemeWatch::start()?;
+/// // Each frame, or on a timer:
+/// if let Some(theme) = watch.changed() {
+///     println!("now {theme:?}");
+/// }
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub struct ThemeWatch {
     changed: Arc<Mutex<Option<Theme>>>,
     stop: Arc<AtomicBool>,
@@ -150,11 +211,21 @@ pub struct ThemeWatch {
 impl ThemeWatch {
     /// Commencer à surveiller. Refusé si la plateforme ne sait pas lire
     /// le thème du tout.
+    ///
+    /// ```no_run
+    /// let watch = rustx_os::system::ThemeWatch::start()?;
+    /// # Ok::<(), rustx_os::OsError>(())
+    /// ```
     pub fn start() -> Result<Self, OsError> {
         Self::every(Duration::from_secs(1))
     }
 
     /// Idem, à l'intervalle donné.
+    ///
+    /// ```no_run
+    /// let watch = rustx_os::system::ThemeWatch::every(std::time::Duration::from_secs(5))?;
+    /// # Ok::<(), rustx_os::OsError>(())
+    /// ```
     pub fn every(interval: Duration) -> Result<Self, OsError> {
         let first = theme()?;
         let changed = Arc::new(Mutex::new(None));
@@ -185,6 +256,12 @@ impl ThemeWatch {
     }
 
     /// Le nouveau thème, s'il a changé depuis la dernière lecture.
+    ///
+    /// ```no_run
+    /// let watch = rustx_os::system::ThemeWatch::start()?;
+    /// let new_theme = watch.changed();
+    /// # Ok::<(), rustx_os::OsError>(())
+    /// ```
     pub fn changed(&self) -> Option<Theme> {
         self.changed
             .lock()

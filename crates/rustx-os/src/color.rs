@@ -13,6 +13,11 @@
 use crate::error::OsError;
 
 /// Une couleur, huit bits par canal.
+///
+/// ```
+/// let teal = rustx_os::color::Rgb { r: 0, g: 128, b: 128 };
+/// assert_eq!(teal.hex(), "#008080");
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rgb {
     pub r: u8,
@@ -22,11 +27,20 @@ pub struct Rgb {
 
 impl Rgb {
     /// `#rrggbb`.
+    ///
+    /// ```
+    /// assert_eq!(rustx_os::color::Rgb { r: 255, g: 0, b: 16 }.hex(), "#ff0010");
+    /// ```
     pub fn hex(self) -> String {
         format!("#{:02x}{:02x}{:02x}", self.r, self.g, self.b)
     }
 
     /// Depuis `#rrggbb` ou `rrggbb`.
+    ///
+    /// ```
+    /// let red = rustx_os::color::Rgb::from_hex("#ff0000");
+    /// assert_eq!(red, Some(rustx_os::color::Rgb { r: 255, g: 0, b: 0 }));
+    /// ```
     pub fn from_hex(text: &str) -> Option<Self> {
         let digits = text.trim().trim_start_matches('#');
         if digits.len() != 6 || !digits.is_ascii() {
@@ -44,6 +58,13 @@ impl Rgb {
 /// Ouvrir le sélecteur, sur `initial` s'il y en a une.
 ///
 /// `Ok(None)` quand l'utilisateur annule : ce n'est pas une erreur.
+///
+/// ```no_run
+/// if let Some(chosen) = rustx_os::color::pick(rustx_os::color::Rgb::from_hex("#336699"))? {
+///     println!("{}", chosen.hex());
+/// }
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn pick(initial: Option<Rgb>) -> Result<Option<Rgb>, OsError> {
     crate::blocking::waiting("the colour picker");
     crate::platform::color::pick(initial)

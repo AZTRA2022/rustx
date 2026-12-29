@@ -20,6 +20,11 @@
 use crate::error::OsError;
 
 /// Un rectangle, en coordonnées de bureau.
+///
+/// ```
+/// let area = rustx_os::screen::Area::between(0, 0, 1920, 1080);
+/// assert_eq!(area.width, 1920);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Area {
     pub x: i32,
@@ -30,6 +35,11 @@ pub struct Area {
 
 impl Area {
     /// Depuis deux coins — ce que les trois systèmes rendent.
+    ///
+    /// ```
+    /// let area = rustx_os::screen::Area::between(10, 20, 110, 70);
+    /// assert_eq!((area.width, area.height), (100, 50));
+    /// ```
     pub fn between(left: i32, top: i32, right: i32, bottom: i32) -> Self {
         Self {
             x: left,
@@ -40,12 +50,25 @@ impl Area {
     }
 
     /// Si ce point est dedans, bord gauche et haut compris.
+    ///
+    /// ```
+    /// let area = rustx_os::screen::Area::between(0, 0, 100, 100);
+    /// assert!(area.holds(50, 50));
+    /// assert!(!area.holds(150, 50));
+    /// ```
     pub fn holds(&self, x: i32, y: i32) -> bool {
         x >= self.x && y >= self.y && x < self.x + self.width && y < self.y + self.height
     }
 }
 
 /// Un écran.
+///
+/// ```no_run
+/// for screen in rustx_os::screen::screens()? {
+///     println!("{} at {}×", screen.name, screen.scale);
+/// }
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct Screen {
     /// Le nom que le système lui donne : `\\.\DISPLAY1`, `DP-2`, ou le
@@ -66,6 +89,11 @@ pub struct Screen {
 ///
 /// L'ordre est voulu : une application qui ne veut qu'un écran veut
 /// celui-là, et `screens()[0]` doit être lui sans avoir à chercher.
+///
+/// ```no_run
+/// let count = rustx_os::screen::screens()?.len();
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn screens() -> Result<Vec<Screen>, OsError> {
     let mut all = crate::platform::screen::screens()?;
     if all.is_empty() {
@@ -78,6 +106,12 @@ pub fn screens() -> Result<Vec<Screen>, OsError> {
 }
 
 /// Celui où le bureau commence.
+///
+/// ```no_run
+/// let main = rustx_os::screen::primary()?;
+/// let usable = main.work;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn primary() -> Result<Screen, OsError> {
     screens()?
         .into_iter()
@@ -91,6 +125,11 @@ pub fn primary() -> Result<Screen, OsError> {
 
 /// Celui qui contient ce point, ou le principal si aucun ne le contient
 /// — ce qui arrive entre deux moniteurs de hauteurs différentes.
+///
+/// ```no_run
+/// let under_pointer = rustx_os::screen::holding(800, 400)?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn holding(x: i32, y: i32) -> Result<Screen, OsError> {
     let all = screens()?;
     Ok(all

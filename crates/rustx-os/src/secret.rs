@@ -13,6 +13,11 @@
 use crate::error::OsError;
 
 /// Ranger un secret, en remplaçant celui qui portait ces deux noms.
+///
+/// ```no_run
+/// rustx_os::secret::store("Notes sync", "me@example.com", "token-123")?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn store(service: &str, account: &str, secret: &str) -> Result<(), OsError> {
     named(service, account)?;
     crate::blocking::waiting("the system's secret store");
@@ -20,6 +25,13 @@ pub fn store(service: &str, account: &str, secret: &str) -> Result<(), OsError> 
 }
 
 /// Le secret rangé sous ces deux noms, ou `None` s'il n'y en a pas.
+///
+/// ```no_run
+/// if let Some(token) = rustx_os::secret::fetch("Notes sync", "me@example.com")? {
+///     // use it
+/// }
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn fetch(service: &str, account: &str) -> Result<Option<String>, OsError> {
     named(service, account)?;
     crate::blocking::waiting("the system's secret store");
@@ -27,6 +39,11 @@ pub fn fetch(service: &str, account: &str) -> Result<Option<String>, OsError> {
 }
 
 /// Retirer le secret. Retirer ce qui n'existe pas n'est pas une erreur.
+///
+/// ```no_run
+/// rustx_os::secret::forget("Notes sync", "me@example.com")?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn forget(service: &str, account: &str) -> Result<(), OsError> {
     named(service, account)?;
     crate::blocking::waiting("the system's secret store");

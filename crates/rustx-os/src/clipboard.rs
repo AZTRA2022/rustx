@@ -20,6 +20,12 @@ use crate::error::OsError;
 
 /// An image, as the clipboard and the screen both keep one: four bytes
 /// a pixel, blue first, rows top to bottom.
+///
+/// ```no_run
+/// let picture = rustx_os::clipboard::image()?;
+/// println!("{}×{}", picture.width, picture.height);
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Image {
     pub width: u32,
@@ -34,6 +40,10 @@ pub struct Image {
 /// error a user has to read. It is the platform's own answer — every
 /// `<os>/clipboard.rs` states it — and not a list of platform names
 /// kept up to date here.
+///
+/// ```no_run
+/// let show_copy_button = rustx_os::clipboard::supported();
+/// ```
 pub fn supported() -> bool {
     crate::platform::clipboard::AVAILABLE
 }
@@ -54,6 +64,12 @@ static HEADLESS_TEXT: std::sync::Mutex<String> = std::sync::Mutex::new(String::n
 
 /// What the clipboard holds as text, or an empty string when it holds
 /// none.
+///
+/// ```no_run
+/// // rustx::clipboard::text() in an application
+/// let pasted = rustx_os::clipboard::text()?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn text() -> Result<String, OsError> {
     if headless() {
         return Ok(HEADLESS_TEXT.lock().map(|t| t.clone()).unwrap_or_default());
@@ -63,6 +79,11 @@ pub fn text() -> Result<String, OsError> {
 }
 
 /// Put text on the clipboard, replacing whatever was there.
+///
+/// ```no_run
+/// rustx_os::clipboard::set_text("copied from rustx")?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn set_text(text: &str) -> Result<(), OsError> {
     if headless() {
         if let Ok(mut held) = HEADLESS_TEXT.lock() {
@@ -75,12 +96,25 @@ pub fn set_text(text: &str) -> Result<(), OsError> {
 }
 
 /// The image on the clipboard, if what is there is an image.
+///
+/// ```no_run
+/// let picture = rustx_os::clipboard::image()?;
+/// let pixels = picture.bgra.len() / 4;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn image() -> Result<Image, OsError> {
     crate::blocking::waiting(WAITS);
     crate::platform::clipboard::image()
 }
 
 /// Put an image on the clipboard, replacing whatever was there.
+///
+/// ```no_run
+/// use rustx_os::clipboard::Image;
+/// let one_blue_pixel = Image { width: 1, height: 1, bgra: vec![255, 0, 0, 255] };
+/// rustx_os::clipboard::set_image(&one_blue_pixel)?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn set_image(image: &Image) -> Result<(), OsError> {
     if headless() {
         return Ok(());
@@ -90,6 +124,11 @@ pub fn set_image(image: &Image) -> Result<(), OsError> {
 }
 
 /// Bytes under a name a project invents, for its own objects.
+///
+/// ```no_run
+/// rustx_os::clipboard::set_custom("application/x-notes-card", br#"{"id":7}"#)?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn set_custom(format: &str, bytes: &[u8]) -> Result<(), OsError> {
     if headless() {
         return Ok(());
@@ -99,6 +138,11 @@ pub fn set_custom(format: &str, bytes: &[u8]) -> Result<(), OsError> {
 }
 
 /// Read back what `set_custom` wrote under that name.
+///
+/// ```no_run
+/// let card = rustx_os::clipboard::custom("application/x-notes-card")?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn custom(format: &str) -> Result<Vec<u8>, OsError> {
     crate::blocking::waiting(WAITS);
     crate::platform::clipboard::custom(format)
