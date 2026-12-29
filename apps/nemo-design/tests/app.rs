@@ -24,6 +24,33 @@ fn the_graph_the_tabs_the_history_the_timeline_and_the_export_work() {
     // Play moves the playhead.
     assert_eq!(get("playing"), "true", "{}", report.raw());
     assert_eq!(get("playhead"), "true", "{}", report.raw());
+    // The viewport is three.js on WebGL. Where the machine gives a WebGL
+    // context (or RUSTX_EXPECT_WEBGL=1 says it must), the viewport has to
+    // exist and to have drawn: more than one colour read back from it.
+    // Without this, a machine with no WebGL and a viewport that broke
+    // looked the same: the test passed on both.
+    let expected = std::env::var("RUSTX_EXPECT_WEBGL").is_ok_and(|v| v == "1");
+    if expected {
+        assert_eq!(
+            get("webgl_available"),
+            "true",
+            "RUSTX_EXPECT_WEBGL=1 but no WebGL context:\n{}",
+            report.raw()
+        );
+    }
+    if get("webgl_available") == "true" {
+        assert_ne!(
+            get("webgl_viewports"),
+            "0",
+            "WebGL works here but the viewport has no WebGL canvas:\n{}",
+            report.raw()
+        );
+        assert!(
+            get("webgl_colours").parse::<u32>().unwrap_or(0) > 1,
+            "WebGL works here but the viewport drew nothing (one colour):\n{}",
+            report.raw()
+        );
+    }
     // The export is recorded for real where the engine can record and the
     // machine gives WebGL, and written through the native.
     if !report.raw().contains("no MediaRecorder") && !report.raw().contains("no WebGL") {

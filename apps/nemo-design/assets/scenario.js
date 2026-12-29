@@ -41,6 +41,27 @@
     try {
       await wait(label("Export"));
       await sleep(1500);
+
+      // WebGL: does this machine give a context at all, and did the viewport
+      // draw something in it? A context on a canvas of our own answers the
+      // first; the pixels of three.js's canvas, read back, the second.
+      const probe = document.createElement("canvas");
+      report("webgl_available", !!(probe.getContext("webgl2") || probe.getContext("webgl")));
+      const views = [...document.querySelectorAll("canvas")]
+        .map((canvas) => canvas.getContext("webgl2") || canvas.getContext("webgl"))
+        .filter((ctx) => ctx && ctx.drawingBufferWidth > 0 && ctx.drawingBufferHeight > 0);
+      report("webgl_viewports", views.length);
+      if (views.length) {
+        const ctx = views[0];
+        const w = ctx.drawingBufferWidth, h = ctx.drawingBufferHeight;
+        const px = new Uint8Array(w * h * 4);
+        ctx.readPixels(0, 0, w, h, ctx.RGBA, ctx.UNSIGNED_BYTE, px);
+        // Distinct colours over a sample of the pixels: a cleared, never
+        // drawn buffer has one.
+        const colours = new Set();
+        for (let i = 0; i < px.length; i += 4 * 61) colours.add(((px[i] << 24) | (px[i + 1] << 16) | (px[i + 2] << 8) | px[i + 3]) >>> 0);
+        report("webgl_colours", colours.size);
+      }
       report("tabs", document.querySelectorAll('[role="tab"]').length);
       report("cards", document.querySelectorAll("[data-node]").length);
       report("wires", [...document.querySelectorAll("svg path")].filter((p) => p.getAttribute("stroke") === "transparent").length);
