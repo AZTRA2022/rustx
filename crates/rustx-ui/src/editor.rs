@@ -292,6 +292,37 @@ enum Step {
 /// How long a pause in typing ends an undo step.
 const TYPING_STEP: Duration = Duration::from_millis(800);
 
+/// The most undo steps kept, and the most bytes of text they may hold.
+const UNDO_STEPS: usize = 500;
+const UNDO_BYTES: usize = 64 << 20;
+
+/// One undo (or redo) step: the blocks a change reached, as they were, and
+/// how many blocks after them it left alone. Undoing puts `blocks` back
+/// from `start` to `tail` blocks before the end.
+#[derive(Clone, Debug)]
+struct Change {
+    start: usize,
+    blocks: Vec<Block>,
+    tail: usize,
+    selection: Selection,
+}
+
+impl Change {
+    fn bytes(&self) -> usize {
+        self.blocks
+            .iter()
+            .map(|b| {
+                std::mem::size_of::<Block>()
+                    + b.spans
+                        .iter()
+                        .map(|s| std::mem::size_of::<Span>() + s.text.len())
+                        .sum::<usize>()
+            })
+            .sum::<usize>()
+            + std::mem::size_of::<Change>()
+    }
+}
+
 /// A document being edited: the blocks, the selection, the history.
 #[derive(Clone, Debug)]
 pub struct Editor {
@@ -303,8 +334,10 @@ pub struct Editor {
     /// Text an input method is composing, shown at the caret and not yet in
     /// the document.
     pub preedit: Option<String>,
-    undo: Vec<(Vec<Block>, Selection)>,
-    redo: Vec<(Vec<Block>, Selection)>,
+    undo: std::collections::VecDeque<Change>,
+    redo: Vec<Change>,
+    /// What `undo` holds, in bytes (`Change::bytes`).
+    undo_bytes: usize,
     last: Option<(Step, Instant)>,
     /// Bumped by every change of the document (not of the selection).
     pub version: u64,
@@ -341,8 +374,9 @@ impl Editor {
             selection: Selection::default(),
             stored: None,
             preedit: None,
-            undo: Vec::new(),
+            undo: Default::default(),
             redo: Vec::new(),
+            undo_bytes: 0,
             last: None,
             version: 0,
             touched: Some((0, 0)),
@@ -405,25 +439,68 @@ impl Editor {
         self.select(Pos::new(0, 0), Pos::new(last, self.blocks[last].len()));
     }
 
-    /// Remember the document before a change, for undo.
+    /// Remember the blocks a change is about to reach, for undo.
     fn record(&mut self, step: Step) {
         let now = Instant::now();
-        let joins = step == Step::Typing
-            && matches!(self.last, Some((Step::Typing, at)) if now - at < TYPING_STEP);
-        if !joins {
-            self.undo.push((self.blocks.clone(), self.selection));
-            if self.undo.len() > 500 {
-                self.undo.remove(0);
-            }
-        }
-        self.redo.clear();
-        self.last = Some((step, now));
-        self.version += 1;
         // Every change reaches only the selected blocks, and the one before
         // or after them when a block is joined to its neighbour.
         let (a, b) = self.selection.ordered();
         let len = self.blocks.len();
-        self.touch(a.block.saturating_sub(1), len.saturating_sub(b.block + 2));
+        let (start, end) = (a.block.saturating_sub(1), (b.block + 2).min(len));
+        // Typing goes on in the last step while it stays in the blocks that
+        // step kept.
+        let joins = step == Step::Typing
+            && matches!(self.last, Some((Step::Typing, at)) if now - at < TYPING_STEP)
+            && self
+                .undo
+                .back()
+                .is_some_and(|c| c.start <= start && end + c.tail <= len);
+        if !joins {
+            self.push_undo(Change {
+                start,
+                blocks: self.blocks[start..end].to_vec(),
+                tail: len - end,
+                selection: self.selection,
+            });
+        }
+        self.redo.clear();
+        self.last = Some((step, now));
+        self.version += 1;
+        self.touch(start, len - end);
+    }
+
+    /// Keep `c`, dropping the oldest steps past `UNDO_STEPS` or `UNDO_BYTES`.
+    fn push_undo(&mut self, c: Change) {
+        self.undo_bytes += c.bytes();
+        self.undo.push_back(c);
+        while self.undo.len() > 1
+            && (self.undo.len() > UNDO_STEPS || self.undo_bytes > UNDO_BYTES)
+            && let Some(old) = self.undo.pop_front()
+        {
+            self.undo_bytes -= old.bytes();
+        }
+    }
+
+    /// Put `c`'s blocks back; returns the step that takes it back again.
+    fn apply_change(&mut self, c: Change) -> Change {
+        let end = self.blocks.len() - c.tail;
+        let now: Vec<Block> = self.blocks.splice(c.start..end, c.blocks).collect();
+        let back = Change {
+            start: c.start,
+            blocks: now,
+            tail: c.tail,
+            selection: self.selection,
+        };
+        self.selection = c.selection;
+        self.last = None;
+        self.version += 1;
+        self.touch(0, 0);
+        back
+    }
+
+    /// What the undo history holds, in bytes of text and its bookkeeping.
+    pub fn undo_bytes(&self) -> usize {
+        self.undo_bytes + self.redo.iter().map(Change::bytes).sum::<usize>()
     }
 
     pub fn can_undo(&self) -> bool {
@@ -431,28 +508,22 @@ impl Editor {
     }
 
     pub fn undo(&mut self) -> bool {
-        let Some((blocks, sel)) = self.undo.pop() else {
+        let Some(c) = self.undo.pop_back() else {
             return false;
         };
-        self.redo
-            .push((std::mem::replace(&mut self.blocks, blocks), self.selection));
-        self.selection = sel;
-        self.last = None;
-        self.version += 1;
-        self.touch(0, 0);
+        self.undo_bytes -= c.bytes();
+        let back = self.apply_change(c);
+        self.redo.push(back);
         true
     }
 
     pub fn redo(&mut self) -> bool {
-        let Some((blocks, sel)) = self.redo.pop() else {
+        let Some(c) = self.redo.pop() else {
             return false;
         };
-        self.undo
-            .push((std::mem::replace(&mut self.blocks, blocks), self.selection));
-        self.selection = sel;
-        self.last = None;
-        self.version += 1;
-        self.touch(0, 0);
+        let back = self.apply_change(c);
+        self.undo_bytes += back.bytes();
+        self.undo.push_back(back);
         true
     }
 
@@ -1102,6 +1173,52 @@ mod tests {
         assert_eq!(e.blocks[5000].len(), 44 + 100);
         // One undo step for the run: no copy of the document per key.
         assert!(per_key < Duration::from_millis(2), "{per_key:?} a key");
+    }
+
+    #[test]
+    fn a_thousand_edits_of_a_large_document_keep_a_small_history() {
+        let line = "a paragraph of some length, with words in it".repeat(10);
+        let mut e = Editor::from_text(&vec![line.as_str(); 2_000].join("\n"));
+        let doc = e.text().len();
+        for i in 0..1_000 {
+            let at = Pos::new(i * 2 % 2_000, 3);
+            e.select(at, at);
+            e.insert_text("x");
+        }
+        assert!(e.can_undo());
+        let held = e.undo_bytes();
+        assert!(held < doc, "{held} bytes of undo for a {doc}-byte document");
+    }
+
+    #[test]
+    fn every_kind_of_change_is_undone_and_redone_exactly() {
+        let mut e = Editor::from_text("one\ntwo\nthree\nfour\nfive");
+        let first = e.blocks.clone();
+        let steps: [fn(&mut Editor); 6] = [
+            |e| e.insert_text("x"),
+            |e| e.insert_text("a\nb\nc"),
+            |e| e.enter(),
+            |e| e.delete_backward(),
+            |e| e.delete_forward(),
+            |e| e.set_block(BlockKind::Bullet),
+        ];
+        for i in 0..60 {
+            let n = e.blocks.len();
+            let (b, c) = (i * 7 % n, (i * 3 + 1) % n);
+            let (lo, hi) = (b.min(c), b.max(c));
+            let to = e.blocks[hi].len().min(1);
+            if i % 5 == 0 {
+                e.select(Pos::new(lo, 0), Pos::new(hi, to));
+            } else {
+                e.select(Pos::new(lo, 0), Pos::new(lo, 0));
+            }
+            steps[i % steps.len()](&mut e);
+        }
+        let last = e.blocks.clone();
+        while e.undo() {}
+        assert_eq!(e.blocks, first);
+        while e.redo() {}
+        assert_eq!(e.blocks, last);
     }
 
     /// A view lays out only the blocks between those `take_touched` says
