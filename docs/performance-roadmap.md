@@ -212,7 +212,7 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 
 | ID | Problem | Files | Solution | Diff. | Risk | Gain | Measurement / tests |
 |---|---|---|---|---|---|---|---|
-| R6 | a thread per JS timer deadline | `crates/rustx-native/src/js.rs:135-150` | one timer thread or `ControlFlow::WaitUntil` | S | low | **done** (next commit): 720 → 7 thread creations in ~11 s | `perf trace -e clone` on an rAF page; `tests/js.rs` |
+| R6 | a thread per JS timer deadline | `crates/rustx-native/src/js.rs:135-150` | one timer thread or `ControlFlow::WaitUntil` | S | low | **done** `5e79590`: 720 → 7 thread creations in ~11 s | `perf trace -e clone` on an rAF page; `tests/js.rs` |
 | R7 | no stop/prevent/capture for `.rsx` | `events.rs:49-76`, `element.rs:345-385`, `mount.rs:254-279` | run handlers in chain order with stop/prevent flags; capture names | M | medium | enables common UI patterns | nested listeners, stop, prevent Enter in textarea |
 | R8 | re-entrancy panics | `crates/rustx-dom/src/state.rs:376-391,577-583,293-310` | release borrow before building | S | low | correctness | the two probe cases as tests |
 | R9 | JSON as in-process ABI **[needs owner validation]** | `rustx-runtime/src/dom.rs`, `rustx-native/src/apply.rs`, `events.rs`, `js.rs` | typed `Op` enum; JSON only for headless/view | M–L | medium | not measured | 10 000-row mount bench with `mem-trace`; JSON round-trip test |
