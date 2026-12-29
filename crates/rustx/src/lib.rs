@@ -668,6 +668,32 @@ impl Config {
         self
     }
 
+    /// A colour laid over what shows through the window, under the whole
+    /// page: the tint that keeps a frosted window readable. `alpha` goes
+    /// from 0.0 (none) to 1.0 (opaque). Implies [`Config::transparent`].
+    /// Painted by the engine, so neither `index.html` nor the page has to
+    /// paint a background for it.
+    ///
+    /// ```no_run
+    /// rustx::Config::new("Notes").frameless().blur_behind().tint(38, 40, 44, 0.62).corner_radius(28.0)
+    /// # ;
+    /// ```
+    pub fn tint(mut self, red: u8, green: u8, blue: u8, alpha: f32) -> Self {
+        self.plan.transparent = true;
+        let alpha = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+        self.plan.tint = Some((red, green, blue, alpha));
+        self
+    }
+
+    /// Round the window's corners by this many logical pixels: the engine
+    /// clips everything the page paints to that shape, whatever its CSS.
+    /// Implies [`Config::transparent`]; usually with [`Config::frameless`].
+    pub fn corner_radius(mut self, radius: f32) -> Self {
+        self.plan.transparent = true;
+        self.plan.corner_radius = radius.max(0.0);
+        self
+    }
+
     /// The window will not shrink below this (logical pixels).
     pub fn min_size(mut self, width: u32, height: u32) -> Self {
         self.plan.min_size = Some((width, height));

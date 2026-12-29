@@ -1067,11 +1067,80 @@ impl Painter {
 pub(crate) static SEE_THROUGH: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// What the engine paints of a see-through window itself
+/// (`Config::tint`, `Config::corner_radius`): a colour under the page, and
+/// rounded corners that clip all of it. Not CSS: the root's background is
+/// propagated to the whole canvas, so a `border-radius` on it rounds
+/// nothing, and an application should not have to write a stylesheet to
+/// get the window it asked `Config` for.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct Surface {
+    pub tint: Option<(u8, u8, u8, u8)>,
+    /// Logical pixels.
+    pub radius: f64,
+}
+
+static SURFACE: std::sync::Mutex<Surface> = std::sync::Mutex::new(Surface {
+    tint: None,
+    radius: 0.0,
+});
+/// The window's scale factor, as `f64` bits (1.0 until the host says).
+static SCALE: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0x3FF0_0000_0000_0000);
+
+/// Say what the window is (`Config::transparent` and its surface).
+pub(crate) fn see_through(transparent: bool, surface: Surface) {
+    SEE_THROUGH.store(transparent, std::sync::atomic::Ordering::Relaxed);
+    *SURFACE.lock().unwrap_or_else(|p| p.into_inner()) = surface;
+}
+
+/// The window's scale factor, for the corners' radius in pixels.
+pub(crate) fn set_scale(scale: f64) {
+    SCALE.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
 /// A recording to paint into: the window's white, then the page.
 pub(crate) fn record(width: u32, height: u32, draw: impl FnOnce(&mut Scene)) -> Scene {
+    let see_through = SEE_THROUGH
+        .load(std::sync::atomic::Ordering::Relaxed)
+        .then(|| *SURFACE.lock().unwrap_or_else(|p| p.into_inner()));
+    let scale = f64::from_bits(SCALE.load(std::sync::atomic::Ordering::Relaxed));
+    record_with(width, height, see_through, scale, draw)
+}
+
+/// [`record`], told what the window is instead of reading it.
+fn record_with(
+    width: u32,
+    height: u32,
+    see_through: Option<Surface>,
+    scale: f64,
+    draw: impl FnOnce(&mut Scene),
+) -> Scene {
     let mut scene = Scene::new();
-    if SEE_THROUGH.load(std::sync::atomic::Ordering::Relaxed) {
+    if let Some(surface) = see_through {
+        let whole = Rect::new(0.0, 0.0, width as f64, height as f64);
+        let radius = surface.radius * scale;
+        if radius > 0.0 {
+            scene.push_clip_layer(
+                peniko::Fill::NonZero,
+                Affine::IDENTITY,
+                &whole.to_rounded_rect(radius),
+            );
+        }
+        if let Some((r, g, b, a)) = surface.tint {
+            scene.fill(
+                peniko::Fill::NonZero,
+                Affine::IDENTITY,
+                peniko::Color::from_rgba8(r, g, b, a),
+                None,
+                &whole,
+                anyrender::AntiAliasing::Enabled,
+            );
+        }
         draw(&mut scene);
+        if radius > 0.0 {
+            scene.pop_layer();
+        }
         return scene;
     }
     scene.fill(
@@ -1174,6 +1243,47 @@ mod tests {
             whole == expected,
             "the window after the part equals a whole repaint"
         );
+    }
+
+    /// `Config::tint` and `Config::corner_radius`, painted by the engine:
+    /// the corner is see-through, the middle is the tint, and a page that
+    /// paints to the edge is clipped by the rounded corner too.
+    #[test]
+    fn a_tinted_rounded_window_is_clear_at_its_corners_and_tinted_inside() {
+        let surface = Surface {
+            tint: Some((40, 40, 40, 160)),
+            radius: 10.0,
+        };
+        let scene = record_with(40, 40, Some(surface), 2.0, |s| {
+            s.fill(
+                peniko::Fill::NonZero,
+                Affine::IDENTITY,
+                peniko::Color::from_rgba8(255, 0, 0, 255),
+                None,
+                &Rect::new(0.0, 0.0, 40.0, 4.0),
+                anyrender::AntiAliasing::Enabled,
+            );
+        });
+        let mut pixels = vec![0u8; 40 * 40 * 4];
+        Painter::new().paint(scene, 40, 40, 0, &mut pixels);
+        let at = |x: usize, y: usize| &pixels[(y * 40 + x) * 4..(y * 40 + x) * 4 + 4];
+        assert_eq!(
+            at(0, 0)[3],
+            0,
+            "the corner, 20 px of radius at scale 2, is clear"
+        );
+        assert_eq!(at(0, 39)[3], 0, "every corner");
+        assert_eq!(at(20, 1)[3], 255, "the page's red, inside the shape");
+        assert_eq!(at(20, 20)[3], 160, "the tint under the page");
+        assert!(at(20, 20)[0] > 0, "{:?}", at(20, 20));
+    }
+
+    #[test]
+    fn an_opaque_window_still_has_its_white_and_no_clip() {
+        let scene = record_with(4, 4, None, 1.0, |_| {});
+        let mut pixels = vec![0u8; 4 * 4 * 4];
+        Painter::new().paint(scene, 4, 4, 0, &mut pixels);
+        assert_eq!(&pixels[0..4], &[255, 255, 255, 255]);
     }
 
     #[test]

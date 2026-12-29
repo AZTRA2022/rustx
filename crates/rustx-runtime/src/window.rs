@@ -295,6 +295,12 @@ pub struct Plan {
     pub transparent: bool,
     /// Ask the compositor to blur what is behind: see `Config::blur_behind`.
     pub blur: bool,
+    /// A colour the engine lays under the page, red, green, blue and
+    /// alpha (0–255): see `Config::tint`.
+    pub tint: Option<(u8, u8, u8, u8)>,
+    /// The window's corners, rounded by the engine (logical pixels): see
+    /// `Config::corner_radius`.
+    pub corner_radius: f32,
 }
 
 impl Default for Plan {
@@ -311,6 +317,8 @@ impl Default for Plan {
             zoom: 1.0,
             transparent: false,
             blur: false,
+            tint: None,
+            corner_radius: 0.0,
         }
     }
 }

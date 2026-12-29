@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **A glass window from Rust alone**: `Config::tint(r, g, b, alpha)` lays a colour under the whole page, and `Config::corner_radius(px)` clips the whole frame to rounded corners. The engine paints both, so no stylesheet is needed. Native engine only.
+
+### Changed
+
+- **A transparent window ignores the page's background on `html` and `body`**: an important rule in the native engine's user-agent sheet makes both see-through, so a template's `body` background no longer hides the desktop. Use `Config::tint` for a colour behind the whole page.
+
+### Fixed
+
+- **A brace inside a comment no longer closes an attribute**: `// }` inside an `onClick={…}` handler used to end the attribute, and the tag was then reported unclosed. Block comments now nest, as in Rust.
+- **A list's new last item goes before the static sibling written after the list**, not after that sibling.
+
 ## 0.7.2
 
 ### Added

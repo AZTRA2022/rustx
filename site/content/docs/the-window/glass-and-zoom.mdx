@@ -20,9 +20,28 @@ let app = App::new(
   <figcaption className="text-muted-foreground text-sm">`apps/glass-notes`, transparent and frameless, under a compositor: the grey desktop shows through the tint and outside the rounded corners.</figcaption>
 </figure>
 
+## Everything from Rust: `tint()` and `corner_radius()`
+
+A glass window needs no stylesheet. The engine paints the tint and rounds the corners itself:
+
+```rust
+Config::new("Notes")
+    .frameless()
+    .blur_behind()                 // see-through, blurred where the compositor can
+    .tint(38, 40, 44, 0.62)        // red, green, blue, alpha 0.0–1.0, under the whole page
+    .corner_radius(28.0)           // logical pixels; everything the page paints is clipped to it
+```
+
+- `tint(r, g, b, alpha)` lays the colour under the whole page, before anything the page paints.
+- `corner_radius(px)` clips the whole frame to a rounded rectangle, the tint and the page alike, whatever the page's CSS. The radius follows the window's scale factor.
+- Both imply `transparent()`.
+- With `transparent()`, the engine forces `html` and `body` to have no background, through an important rule in its user-agent sheet. So a template's `body { background: … }` no longer hides the desktop. Use `tint()` for a colour behind the whole page.
+
+These settings are drawn by the native engine (`native-core`, `native`). The `view` engine does not draw transparent windows yet.
+
 ## `transparent()`
 
-The window is created with an alpha channel and nothing is laid under the page. Where the page paints nothing — an `html` and `body` with no background — the desktop shows. The panel, its rounded corners and its shadow are then the page's own:
+The window is created with an alpha channel and nothing is laid under the page. Where the page paints nothing, the desktop shows. `html` and `body` are see-through whatever the stylesheets say, as described above. A panel of the page's own, with its own rounded corners and shadow, still works as before:
 
 ```rust
 fn Page() -> Element {

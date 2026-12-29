@@ -101,6 +101,9 @@ impl Session {
             window_size: size,
             ..Default::default()
         });
+        // Painted as the window would be: see-through, tinted, rounded.
+        let plan = rustx_runtime::window::planned();
+        crate::damage::see_through(plan.transparent, crate::host::surface_of(&plan));
         crate::window::install();
         #[cfg(feature = "js")]
         crate::js::install();

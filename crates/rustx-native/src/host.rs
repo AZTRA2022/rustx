@@ -180,6 +180,7 @@ fn blur(window: &dyn Window) {
 /// person would do. Then show it.
 fn place(window: &dyn Window, p: &Placement) {
     let k = window.scale_factor();
+    crate::damage::set_scale(k);
     let screen = window
         .current_monitor()
         .or_else(|| window.primary_monitor())
@@ -382,6 +383,9 @@ impl ApplicationHandler for Shell {
             )
         {
             self.unsaved = Some(Instant::now());
+        }
+        if let WindowEvent::ScaleFactorChanged { scale_factor, .. } = &event {
+            crate::damage::set_scale(*scale_factor);
         }
         let close = matches!(event, WindowEvent::CloseRequested);
         if close
@@ -619,7 +623,7 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
     }
     let remember = plan.remember;
     let zoom = plan.zoom;
-    crate::damage::SEE_THROUGH.store(plan.transparent, std::sync::atomic::Ordering::Relaxed);
+    crate::damage::see_through(plan.transparent, surface_of(&plan));
     // The alpha byte reaches the compositor on macOS and Wayland too
     // (vendor/softbuffer: X11 and Windows already carry it).
     softbuffer::present_alpha(plan.transparent);
@@ -735,5 +739,13 @@ mod tests {
         // Out of range: 240 at most, 30 at least.
         assert_eq!(frame_for(500_000).as_micros(), 4_150);
         assert_eq!(frame_for(1_000).as_micros(), 33_200);
+    }
+}
+
+/// What the engine paints of the window itself, from the plan.
+pub(crate) fn surface_of(plan: &rustx_runtime::window::Plan) -> crate::damage::Surface {
+    crate::damage::Surface {
+        tint: plan.tint,
+        radius: f64::from(plan.corner_radius),
     }
 }

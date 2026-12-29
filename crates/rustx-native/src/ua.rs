@@ -49,8 +49,20 @@ pub fn enable_features() {
 /// Blitz's sheet, then this one (and the Stylo features, `enable_features`).
 pub fn sheets() -> Vec<UserAgentStylesheet> {
     enable_features();
-    vec![
+    let mut sheets = vec![
         UserAgentStylesheet::default_sheet(),
         UserAgentStylesheet::parse(RULES),
-    ]
+    ];
+    if rustx_runtime::window::planned().transparent {
+        sheets.push(UserAgentStylesheet::parse(SEE_THROUGH));
+    }
+    sheets
 }
+
+/// A see-through window (`Config::transparent`) shows the desktop where
+/// the page paints nothing, whatever `index.html` or a template's
+/// stylesheet gives `html` and `body`: the window was asked for in Rust,
+/// and a stylesheet should not have to agree. The tint, if any, is the
+/// engine's (`Config::tint`), not the body's. Important in a user-agent
+/// sheet wins over an author's rule, important or not.
+const SEE_THROUGH: &str = "html, body { background: transparent !important; }";
