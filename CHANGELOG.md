@@ -14,6 +14,8 @@
 
 - **A brace inside a comment no longer closes an attribute**: `// }` inside an `onClick={…}` handler used to end the attribute, and the tag was then reported unclosed. Block comments now nest, as in Rust.
 - **A list's new last item goes before the static sibling written after the list**, not after that sibling.
+- **`map.get(&k)` in a render is a read again** when the application also defines a `get(&mut self)`: the standard collections' read methods (`get`, `contains_key`, `len`, `iter`…) are never taken as writes by name alone.
+- **A page value at the end of a match guard is read, not written**: in `Ok(p) if a || flag => …`, the `=>` was read as `flag = …`.
 - **A removed keyed row releases its state even when its key prefixes another row's** (`1` and `10`). Before, its kept values leaked, came back if the row did, and the render printed a false "value not reached" warning.
 
 ## 0.7.2

@@ -80,7 +80,15 @@ pub fn mutating_methods(pages: &Path) -> Vec<String> {
         }
     }
     let mut mutating = std::collections::BTreeSet::new();
-    let mut shared = std::collections::BTreeSet::new();
+    // The reads of the standard collections count as written with
+    // `&self` too: a page reads `map.get(&k)` on a `HashMap` far more
+    // often than it calls its own `Cache::get(&mut self)`, and the text
+    // cannot tell the two apart. Taking `get` as a write made every
+    // `HashMap::get` during a render a write during the render (mnemo).
+    // A call to the application's own `get(&mut self)` on a page value is
+    // then refused by rustc (E0596) rather than silently mistaken.
+    let mut shared: std::collections::BTreeSet<String> =
+        STANDARD_READS.iter().map(|name| name.to_string()).collect();
     for piece in text.split("fn ").skip(1) {
         let name: String = piece
             .chars()
@@ -105,6 +113,32 @@ pub fn mutating_methods(pages: &Path) -> Vec<String> {
     }
     mutating.difference(&shared).cloned().collect()
 }
+
+/// Methods the standard library's collections and strings define with
+/// `&self`: never taken as a write by their name alone.
+const STANDARD_READS: &[&str] = &[
+    "get",
+    "get_key_value",
+    "contains",
+    "contains_key",
+    "len",
+    "is_empty",
+    "iter",
+    "keys",
+    "values",
+    "first",
+    "last",
+    "find",
+    "position",
+    "starts_with",
+    "ends_with",
+    "as_str",
+    "as_slice",
+    "to_vec",
+    "to_string",
+    "to_owned",
+    "clone",
+];
 
 /// The same, plus the route table — for an application whose screens
 /// are its files.

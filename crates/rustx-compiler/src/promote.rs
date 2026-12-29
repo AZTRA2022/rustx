@@ -1891,8 +1891,11 @@ fn mutations_in(
         }
         let after = skip_spaces(bytes, span.end);
         let kind = match bytes.get(after) {
-            // `n = 5`, but not `n == 5`.
-            Some(b'=') if bytes.get(after + 1) != Some(&b'=') => Some(MutationKind::Assign),
+            // `n = 5`, but not `n == 5`, nor the arm of
+            // `Ok(p) if a || n => …` (mnemo: read as a write of `n`).
+            Some(b'=') if !matches!(bytes.get(after + 1), Some(b'=' | b'>')) => {
+                Some(MutationKind::Assign)
+            }
             // `n += 1` and the rest of the compound family.
             Some(&byte)
                 if matches!(byte, b'+' | b'-' | b'*' | b'/' | b'%' | b'&' | b'|' | b'^')
@@ -2687,8 +2690,9 @@ fn assigns_through_path(bytes: &[u8], from: usize) -> bool {
             }
             byte if is_word_byte(byte) => index += 1,
             b' ' | b'\t' => index += 1,
-            // A plain `=`, and not `==`.
-            b'=' => return bytes.get(index + 1) != Some(&b'='),
+            // A plain `=`: not `==`, and not the `=>` of a match arm
+            // (`Ok(p) if a || flag => …` wrote nothing to `flag`).
+            b'=' => return !matches!(bytes.get(index + 1), Some(b'=' | b'>')),
             _ => return false,
         }
     }

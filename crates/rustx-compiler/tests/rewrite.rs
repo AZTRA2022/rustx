@@ -1390,3 +1390,39 @@ fn count(rust: &str, piece: &str) -> usize {
     };
     squash(rust).matches(&squash(piece)).count()
 }
+
+// BUG.md (mnemo): a `get(&mut self)` of the application's own made every
+// `HashMap::get` read in a render a write during the render.
+#[test]
+fn a_get_that_takes_mut_self_does_not_make_every_get_a_write() {
+    let dir = std::env::temp_dir().join(format!("rustx-get-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join("app")).unwrap();
+    std::fs::write(
+        dir.join("src").join("cache.rs"),
+        "impl Cache {\n    pub fn get(&mut self, key: &str) -> Option<String> { self.hits += 1; None }\n    pub fn refresh(&mut self) {}\n}\n",
+    )
+    .unwrap();
+    let found = rustx_compiler::build::mutating_methods(&dir.join("app"));
+    assert!(!found.contains(&"get".to_string()), "{found:?}");
+    assert!(found.contains(&"refresh".to_string()), "{found:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// BUG.md (mnemo): the `=>` of a match arm guarded by `a || flag` was read
+// as `flag = …`, a write during the render.
+#[test]
+fn a_page_value_at_the_end_of_a_match_guard_is_read_not_written() {
+    let rust = rewrite_one(
+        "let mut dash_present = false;\nlet mut cond = false;\n\nfn Page() -> Element {\n    let r: Result<i32, ()> = Ok(1);\n    let t = match r {\n        Ok(p) if cond || dash_present => p,\n        _ => 0,\n    };\n    return <div>{t}</div>;\n}\n",
+    );
+    assert!(
+        has(&rust, "dash_present.get()") || has(&rust, "dash_present . get ()"),
+        "{rust}"
+    );
+    let rust = rewrite_one(
+        "let mut dash_present = false;\n\nfn Page() -> Element {\n    let t = match if dash_present { 1 } else { 2 } {\n        1 => 3,\n        _ => 0,\n    };\n    return <div>{t}</div>;\n}\n",
+    );
+    assert!(has(&rust, "dash_present.get()"), "{rust}");
+}
