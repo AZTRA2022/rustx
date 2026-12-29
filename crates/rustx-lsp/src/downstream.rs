@@ -56,6 +56,9 @@ pub struct Server {
     /// answers every question with silence — indistinguishable from the
     /// death that `restart` was supposed to recover from.
     linked: Vec<std::path::PathBuf>,
+    /// What the editor said it can do, filtered to what this server can
+    /// carry back (see `capabilities_for`); named again on a restart.
+    capabilities: String,
     /// Everything written to it, which is what a test reads back and
     /// what makes a session legible when one goes wrong.
     ///
@@ -106,6 +109,7 @@ impl Server {
             next_id: 0,
             root: None,
             linked: Vec::new(),
+            capabilities: String::from("{}"),
             sent: String::new(),
         }
     }
@@ -131,12 +135,23 @@ impl Server {
         root: Option<&str>,
         linked: &[std::path::PathBuf],
     ) -> Option<Self> {
-        Self::started(command, &[], root, linked)
+        Self::started(command, &[], root, linked, "{}")
+    }
+
+    /// The same, passing on what the editor can do: `capabilities` is
+    /// what `capabilities_for` made of the editor's own.
+    pub fn start_for(
+        command: &str,
+        root: Option<&str>,
+        linked: &[std::path::PathBuf],
+        capabilities: &str,
+    ) -> Option<Self> {
+        Self::started(command, &[], root, linked, capabilities)
     }
 
     /// The same, for a server that is started with arguments.
     pub fn start_with(command: &str, arguments: &[&str]) -> Option<Self> {
-        Self::started(command, arguments, None, &[])
+        Self::started(command, arguments, None, &[], "{}")
     }
 
     fn started(
@@ -144,6 +159,7 @@ impl Server {
         arguments: &[&str],
         root: Option<&str>,
         linked: &[std::path::PathBuf],
+        capabilities: &str,
     ) -> Option<Self> {
         let mut child = Command::new(command)
             .args(arguments)
@@ -165,10 +181,12 @@ impl Server {
 
         server.root = root.map(str::to_string);
         server.linked = linked.to_vec();
+        server.capabilities = capabilities.to_string();
         // The handshake is the one question worth waiting for: a server
         // that has just been started has a process to create and a
         // manifest to read, and a keystroke is not waiting on this one.
-        let answer = server.wait_longer_for("initialize", &handshake(root, linked));
+        let answer =
+            server.wait_longer_for("initialize", &handshake_with(root, linked, capabilities));
         answer.as_ref()?;
         server.tell("initialized", "{}");
         server.child = Some(child);
@@ -300,7 +318,14 @@ impl Server {
         let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
         let root = self.root.clone();
         let linked = self.linked.clone();
-        match Self::started(&command, &arguments, root.as_deref(), &linked) {
+        let capabilities = self.capabilities.clone();
+        match Self::started(
+            &command,
+            &arguments,
+            root.as_deref(),
+            &linked,
+            &capabilities,
+        ) {
             Some(fresh) => {
                 *self = fresh;
                 true
@@ -350,6 +375,33 @@ impl Drop for Server {
 /// nothing — which is indistinguishable, from the editor, from a server
 /// that was never installed.
 pub fn handshake(root: Option<&str>, linked: &[std::path::PathBuf]) -> String {
+    handshake_with(root, linked, "{}")
+}
+
+/// What of the editor's `capabilities` is passed on to `rust-analyzer`.
+///
+/// Sent `{}`, `rust-analyzer` assumed a client with no markdown, no
+/// snippets and no `completionItem/resolve` — so it never offered a
+/// completion that brings its own `use`, and the resolve path of this
+/// server never ran. The editor's `textDocument` capabilities are what
+/// a question is asked with, and are passed on as they are. Everything
+/// else is left out, because this server would have to answer for it:
+/// `workspace` (configuration requests, file watching, applying edits),
+/// `window` (progress requests) and `experimental` (rust-analyzer's own
+/// extensions). Positions are counted in UTF-16, as everywhere here.
+pub fn capabilities_for(editor: &str) -> String {
+    let text_document = crate::json::object_field(editor, "textDocument").unwrap_or("{}");
+    format!(
+        "{{\"textDocument\":{text_document},\"general\":{{\"positionEncodings\":[\"utf-16\"]}}}}"
+    )
+}
+
+/// The handshake, with the capabilities to claim.
+pub fn handshake_with(
+    root: Option<&str>,
+    linked: &[std::path::PathBuf],
+    capabilities: &str,
+) -> String {
     // The projects to load, named outright. `rust-analyzer` would
     // otherwise look for them itself and find the application, whose
     // pages are included from inside a macro expansion and therefore
@@ -365,11 +417,13 @@ pub fn handshake(root: Option<&str>, linked: &[std::path::PathBuf]) -> String {
     match root {
         Some(root) => format!(
             "{{\"processId\":null,\"rootUri\":\"{}\",\"workspaceFolders\":\r
-             [{{\"uri\":\"{}\",\"name\":\"rustx\"}}],\"capabilities\":{{}}{options}}}",
+             [{{\"uri\":\"{}\",\"name\":\"rustx\"}}],\"capabilities\":{capabilities}{options}}}",
             json::escape(root),
             json::escape(root)
         ),
-        None => format!("{{\"processId\":null,\"rootUri\":null,\"capabilities\":{{}}{options}}}"),
+        None => format!(
+            "{{\"processId\":null,\"rootUri\":null,\"capabilities\":{capabilities}{options}}}"
+        ),
     }
 }
 

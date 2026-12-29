@@ -317,3 +317,32 @@ fn the_projects_to_read_are_named_in_the_handshake() {
         "a path a server cannot read: {asked}"
     );
 }
+
+#[test]
+fn the_editors_text_document_capabilities_are_passed_on_and_nothing_else() {
+    // Sent `{}`, rust-analyzer assumed no markdown, no snippets and no
+    // resolve, so a completion never brought its own `use`.
+    let editor = r#"{"workspace":{"configuration":true,"applyEdit":true},"window":{"workDoneProgress":true},"textDocument":{"hover":{"contentFormat":["markdown","plaintext"]},"completion":{"completionItem":{"snippetSupport":true,"resolveSupport":{"properties":["additionalTextEdits"]}}}},"experimental":{"snippetTextEdit":true}}"#;
+    let passed = rustx_lsp::downstream::capabilities_for(editor);
+    assert!(
+        passed.contains(r#""contentFormat":["markdown","plaintext"]"#),
+        "{passed}"
+    );
+    assert!(passed.contains(r#""resolveSupport""#), "{passed}");
+    assert!(
+        passed.contains(r#""positionEncodings":["utf-16"]"#),
+        "{passed}"
+    );
+    for left_out in ["workspace", "window", "experimental", "configuration"] {
+        assert!(!passed.contains(left_out), "{left_out} in {passed}");
+    }
+    assert!(rustx_lsp::wire::parse(&passed).is_some(), "{passed}");
+
+    let handshake = rustx_lsp::downstream::handshake_with(Some("file:///app"), &[], &passed);
+    assert!(
+        handshake.contains(&format!("\"capabilities\":{passed}")),
+        "{handshake}"
+    );
+    // An editor that says nothing still gets UTF-16 positions.
+    assert!(rustx_lsp::downstream::capabilities_for("{}").contains("utf-16"));
+}

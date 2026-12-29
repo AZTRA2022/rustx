@@ -78,7 +78,7 @@ pub fn serve(input: &mut impl BufRead, output: &mut (impl Write + Send)) {
     // exactly like a server that was never installed.
     let named =
         std::env::var("RUSTX_RUST_ANALYZER").unwrap_or_else(|_| "rust-analyzer".to_string());
-    answer(input, output, Downstream::Start(named));
+    answer(input, output, Downstream::Start(named, "{}".to_string()));
 }
 
 /// The same, with the downstream server handed in.
@@ -106,8 +106,8 @@ pub fn serve_with(
 enum Downstream {
     Held(downstream::Server),
     /// A command to start, once the editor has said which project it has
-    /// open.
-    Start(String),
+    /// open, and the capabilities to start it with.
+    Start(String, String),
     None,
 }
 
@@ -121,7 +121,7 @@ impl Downstream {
         match self {
             Self::Held(_) => true,
             Self::None => false,
-            Self::Start(command) => std::process::Command::new(command)
+            Self::Start(command, _) => std::process::Command::new(command)
                 .arg("--version")
                 .stdin(std::process::Stdio::null())
                 .stdout(std::process::Stdio::null())
@@ -141,7 +141,7 @@ impl Downstream {
     /// opened rather than at the handshake, because that is the first
     /// moment anything says which application is being worked on.
     fn ready_for(&mut self, page: &std::path::Path) {
-        if let Self::Start(command) = self {
+        if let Self::Start(command, capabilities) = self {
             let application = crate_for_pages::application_of(page);
             let linked: Vec<std::path::PathBuf> = application
                 .as_deref()
@@ -158,7 +158,7 @@ impl Downstream {
                 .map(shadow::uri_of)
                 .unwrap_or_else(|| "file:///".to_string());
             let root = Some(root.as_str());
-            *self = match downstream::Server::start_in(command, root, &linked) {
+            *self = match downstream::Server::start_for(command, root, &linked, capabilities) {
                 Some(server) => {
                     eprintln!(
                         "rustx: completion, hovers and definitions come from `{command}`, \r
@@ -523,6 +523,14 @@ impl<W: Write> Session<'_, W> {
 
             match method.as_str() {
                 "initialize" => {
+                    // What the editor can do goes to `rust-analyzer` when it
+                    // starts, filtered to what this server carries back.
+                    if let Downstream::Start(_, capabilities) = &mut self.downstream {
+                        let editor = json::object_field(&body, "params")
+                            .and_then(|params| json::object_field(params, "capabilities"))
+                            .unwrap_or("{}");
+                        *capabilities = downstream::capabilities_for(editor);
+                    }
                     // What is promised is what there is: an editor told a
                     // server provides completion asks it, and waits. The
                     // server itself starts at the first page opened, which
