@@ -174,9 +174,100 @@ pub struct View {
     pub caret_on: bool,
     /// Where `<img src="/x.png">` is read from.
     pub root_dir: std::path::PathBuf,
-    images: HashMap<String, Option<peniko::ImageData>>,
+    images: Images,
     /// An open `<select>`'s list.
     pub menu: Option<Menu>,
+}
+
+/// How many bytes of decoded pixels the image cache keeps of images the
+/// last layout did not use: 256 MiB.
+pub const IMAGE_BYTES: usize = 256 << 20;
+
+/// Decoded images by `src`, each with the file's size and modification
+/// time when read: a file written again (or one that was missing) is read
+/// again. Images the last layout did not use go, least recently used
+/// first, once the pixels pass `cap` bytes.
+struct Images {
+    map: HashMap<String, Cached>,
+    bytes: usize,
+    /// The layout running now; an entry's `used` is the last one that drew it.
+    generation: u64,
+    cap: usize,
+}
+
+struct Cached {
+    data: Option<peniko::ImageData>,
+    stamp: Option<(u64, std::time::SystemTime)>,
+    used: u64,
+}
+
+fn image_bytes(data: &Option<peniko::ImageData>) -> usize {
+    data.as_ref().map_or(0, |d| d.data.len())
+}
+
+impl Images {
+    fn new() -> Images {
+        Images {
+            map: HashMap::new(),
+            bytes: 0,
+            generation: 0,
+            cap: IMAGE_BYTES,
+        }
+    }
+
+    fn get(&self, src: &str) -> Option<&peniko::ImageData> {
+        self.map.get(src)?.data.as_ref()
+    }
+
+    fn load(&mut self, src: &str, file: &std::path::Path) -> Option<&peniko::ImageData> {
+        let stamp = std::fs::metadata(file)
+            .ok()
+            .and_then(|m| Some((m.len(), m.modified().ok()?)));
+        let fresh = self
+            .map
+            .get(src)
+            .is_some_and(|c| c.stamp == stamp && (stamp.is_some() || c.data.is_none()));
+        if !fresh {
+            let data = std::fs::read(file).ok().and_then(|b| decode_image(&b));
+            self.bytes += image_bytes(&data);
+            if let Some(old) = self.map.insert(
+                src.to_string(),
+                Cached {
+                    data,
+                    stamp,
+                    used: 0,
+                },
+            ) {
+                self.bytes -= image_bytes(&old.data);
+            }
+        }
+        let c = self.map.get_mut(src)?;
+        c.used = self.generation;
+        c.data.as_ref()
+    }
+
+    /// Past the cap, drop the images this layout did not use, the longest
+    /// unused first.
+    fn trim(&mut self) {
+        if self.bytes <= self.cap {
+            return;
+        }
+        let mut old: Vec<(u64, String)> = self
+            .map
+            .iter()
+            .filter(|(_, c)| c.used < self.generation)
+            .map(|(k, c)| (c.used, k.clone()))
+            .collect();
+        old.sort();
+        for (_, src) in old {
+            if self.bytes <= self.cap {
+                break;
+            }
+            if let Some(c) = self.map.remove(&src) {
+                self.bytes -= image_bytes(&c.data);
+            }
+        }
+    }
 }
 
 /// A `<select>`'s options, drawn over the page while it is open.
@@ -480,7 +571,7 @@ impl View {
             transparent: false,
             caret_on: true,
             root_dir: std::path::PathBuf::from("."),
-            images: HashMap::new(),
+            images: Images::new(),
             menu: None,
         }
     }
@@ -493,21 +584,18 @@ impl View {
         self.rich.remove(&id);
     }
 
-    /// The image `src` names, read and decoded once.
+    /// The image `src` names, decoded once while its file stays the same.
     fn image(&mut self, src: &str) -> Option<&peniko::ImageData> {
-        if !self.images.contains_key(src) {
-            let path = src.strip_prefix("file://").unwrap_or(src);
-            let path = std::path::Path::new(path);
-            // shortcut: no `data:` URLs and no network images; add both when an app needs them.
-            let file = if path.is_absolute() && path.exists() {
-                path.to_path_buf()
-            } else {
-                self.root_dir.join(src.trim_start_matches('/'))
-            };
-            let decoded = std::fs::read(file).ok().and_then(|b| decode_image(&b));
-            self.images.insert(src.to_string(), decoded);
-        }
-        self.images.get(src).and_then(Option::as_ref)
+        let path = src.strip_prefix("file://").unwrap_or(src);
+        let path = std::path::Path::new(path);
+        // shortcut: no `data:` URLs and no network images; add both when an app needs them.
+        // shortcut: decoded on the UI thread; a worker when large images stall a frame.
+        let file = if path.is_absolute() && path.exists() {
+            path.to_path_buf()
+        } else {
+            self.root_dir.join(src.trim_start_matches('/'))
+        };
+        self.images.load(src, &file)
     }
 
     /// Restyle after the pointer or the focus moved. When no box changes
@@ -616,6 +704,7 @@ impl View {
     pub fn layout(&mut self, tree: &Tree, size: (f32, f32)) {
         self.viewport = size;
         let t0 = std::time::Instant::now();
+        self.images.generation += 1;
         self.restyle(tree);
         let t_style = t0.elapsed();
         self.taffy = TaffyTree::new();
@@ -831,6 +920,7 @@ impl View {
             },
         );
         let t_flow = t0.elapsed();
+        self.images.trim();
         self.place(tree);
         if std::env::var_os("RUSTX_FRAME_LOG").is_some() {
             let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
@@ -2044,7 +2134,6 @@ impl View {
                         .get(p.node)
                         .attr("src")
                         .and_then(|src| self.images.get(src))
-                        .and_then(Option::as_ref)
                     {
                         draw_image(scene, base, img, p.rect, s, alpha);
                     }
@@ -2967,6 +3056,53 @@ mod tests {
         assert_eq!(view.background, Color::TRANSPARENT);
         let body = tree.body();
         assert!(view.style(body).unwrap().background.is_none());
+    }
+
+    fn png_of(path: &std::path::Path, side: u32) {
+        let file = std::fs::File::create(path).unwrap();
+        let mut e = png::Encoder::new(std::io::BufWriter::new(file), side, side);
+        e.set_color(png::ColorType::Rgba);
+        e.set_depth(png::BitDepth::Eight);
+        let mut w = e.write_header().unwrap();
+        w.write_image_data(&vec![200; (side * side * 4) as usize])
+            .unwrap();
+    }
+
+    #[test]
+    fn two_hundred_images_stay_under_the_cap_and_a_rewritten_one_is_read_again() {
+        let dir = std::env::temp_dir().join(format!("rustx-view-images-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut tree = page(&[
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "img"]),
+            json!(["ap", 1, 2]),
+        ]);
+        let mut view = View::new();
+        let one = 32 * 32 * 4;
+        view.images.cap = 10 * one;
+        for i in 0..200 {
+            let file = dir.join(format!("{i}.png"));
+            png_of(&file, 32);
+            tree.apply(&[json!(["sa", 2, "src", file.to_str().unwrap()])]);
+            view.layout(&tree, (400.0, 300.0));
+            assert!(view.images.bytes <= view.images.cap);
+            let src = file.to_str().unwrap();
+            assert!(view.images.get(src).is_some(), "the image drawn now stays");
+        }
+        assert!(view.images.map.len() <= 10);
+        // Missing, then written: it appears; written again larger: it is read again.
+        let late = dir.join("late.png");
+        let src = late.to_str().unwrap().to_string();
+        tree.apply(&[json!(["sa", 2, "src", src.clone()])]);
+        view.layout(&tree, (400.0, 300.0));
+        assert!(view.images.get(&src).is_none());
+        png_of(&late, 8);
+        view.layout(&tree, (400.0, 300.0));
+        assert_eq!(view.images.get(&src).map(|d| d.width), Some(8));
+        png_of(&late, 16);
+        view.layout(&tree, (400.0, 300.0));
+        assert_eq!(view.images.get(&src).map(|d| d.width), Some(16));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
