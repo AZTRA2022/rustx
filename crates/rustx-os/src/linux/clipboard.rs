@@ -24,8 +24,9 @@
 //! Ce fichier a été écrit sur une machine Windows et n'a jamais tourné
 //! sous Linux.
 
-use std::io::Write;
-use std::process::{Command, Stdio};
+use std::io::{Read, Write};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
 
 use crate::clipboard::Image;
 use crate::error::OsError;
@@ -103,43 +104,118 @@ fn missing(program: &str, error: &std::io::Error) -> OsError {
     ))
 }
 
+/// How long a clipboard helper may take before it is stopped.
+///
+/// These calls run on the UI thread. A selection owner that never
+/// answers (a frozen application holding the clipboard) leaves `xclip`
+/// waiting for ever; past this, the helper is killed and waited for, and
+/// the call answers with an error instead of freezing the window.
+const PATIENCE: Duration = Duration::from_secs(1);
+
+/// Wait for `child` at most [`PATIENCE`]: its stdout read and its stdin
+/// written on their own threads, so that a full pipe cannot hold either
+/// side. Killed and reaped when it takes longer — never left a zombie.
+fn finish(
+    mut child: Child,
+    program: &str,
+    input: Option<Vec<u8>>,
+) -> Result<(ExitStatus, Vec<u8>), OsError> {
+    let writer = match (input, child.stdin.take()) {
+        (Some(bytes), Some(mut stdin)) => Some(std::thread::spawn(move || {
+            // `stdin` is dropped at the end: the helper sees the end.
+            stdin.write_all(&bytes)
+        })),
+        _ => None,
+    };
+    let reader = child.stdout.take().map(|mut stdout| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            stdout.read_to_end(&mut bytes).map(|_| bytes)
+        })
+    });
+    let deadline = Instant::now() + PATIENCE;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(OsError::Platform(format!(
+                    "`{program}` did not answer in {} ms: the application holding the \
+                     clipboard may be frozen",
+                    PATIENCE.as_millis()
+                )));
+            }
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(OsError::Platform(format!(
+                    "`{program}` did not finish: {error}"
+                )));
+            }
+        }
+    };
+    if let Some(writer) = writer {
+        match writer.join() {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                return Err(OsError::Platform(format!(
+                    "`{program}` refused the bytes: {error}"
+                )));
+            }
+            Err(_) => {
+                return Err(OsError::Platform(format!("`{program}` refused the bytes")));
+            }
+        }
+    }
+    let out = match reader.map(|reader| reader.join()) {
+        Some(Ok(Ok(bytes))) => bytes,
+        Some(_) => {
+            return Err(OsError::Platform(format!(
+                "`{program}`'s answer could not be read"
+            )));
+        }
+        None => Vec::new(),
+    };
+    Ok((status, out))
+}
+
 fn read(format: &str) -> Result<Vec<u8>, OsError> {
     let (program, arguments) = reading(display(), format);
-    let out = Command::new(program)
+    let child = Command::new(program)
         .args(&arguments)
         .stdin(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .output()
+        .spawn()
         .map_err(|error| missing(program, &error))?;
+    let (status, out) = finish(child, program, None)?;
     // Un presse-papiers qui ne tient pas ce format n'est pas une
     // erreur : c'est un presse-papiers vide pour cette question.
-    if !out.status.success() {
+    if !status.success() {
         return Ok(Vec::new());
     }
-    Ok(out.stdout)
+    Ok(out)
 }
 
 fn write(format: &str, bytes: &[u8]) -> Result<(), OsError> {
     let (program, arguments) = writing(display(), format);
-    let mut child = Command::new(program)
+    let child = Command::new(program)
         .args(&arguments)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|error| missing(program, &error))?;
-    if let Some(stdin) = child.stdin.as_mut() {
-        stdin.write_all(bytes).map_err(|error| {
-            OsError::Platform(format!("`{program}` refused the bytes: {error}"))
-        })?;
-    }
     // On attend : `xclip` doit avoir pris la sélection avant qu'on
     // rende la main, sinon une lecture faite tout de suite après
-    // rendrait ce qu'il y avait avant.
-    drop(child.stdin.take());
-    child
-        .wait()
-        .map_err(|error| OsError::Platform(format!("`{program}` did not finish: {error}")))?;
+    // rendrait ce qu'il y avait avant. `xclip` et `wl-copy` laissent
+    // ensuite un processus à eux tenir la sélection ; celui qu'on attend
+    // rend la main dès qu'elle est prise.
+    finish(child, program, Some(bytes.to_vec()))?;
     Ok(())
 }
 
