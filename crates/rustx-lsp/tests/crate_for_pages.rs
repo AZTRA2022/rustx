@@ -91,10 +91,12 @@ fn the_dependencies_are_the_applications_own_made_absolute() {
     pages_written(&root);
     let manifest = crate_for_pages::written_for(&root).expect("a reading crate");
     let written = fs::read_to_string(&manifest).expect("on disk");
-    assert!(written.contains("serde = \"1\""), "got {written}");
-    assert!(written.contains("rustx = { path = \""), "got {written}");
+    let table: toml::Table = written.parse().expect("a manifest cargo reads");
+    let dependencies = &table["dependencies"];
+    assert_eq!(dependencies["serde"].as_str(), Some("1"), "got {written}");
+    let rustx = dependencies["rustx"]["path"].as_str().expect("a path");
     assert!(
-        !written.contains("\"../../crates/rustx\""),
+        std::path::Path::new(rustx).is_absolute(),
         "a path that points at nothing: {written}"
     );
     let _ = fs::remove_dir_all(&root);
@@ -235,4 +237,71 @@ fn every_application_shares_one_target_for_rust_analyzer() {
     let shared = crate_for_pages::shared_target().expect("a shared target");
     assert_eq!(target(&first), shared.to_string_lossy().replace('\\', "/"));
     assert!(!shared.starts_with(&one) && !shared.starts_with(&two));
+}
+
+#[test]
+fn every_kind_of_dependency_reaches_the_reading_crate() {
+    // `[dependencies]` lines only were copied: a table, a target section
+    // and an inherited dependency were lost, and the pages' types with
+    // them. `libc` in `remote-files` was one.
+    let workspace = a_directory_of_its_own("deps");
+    let root = workspace.join("apps").join("one");
+    fs::create_dir_all(root.join("app")).expect("an app directory");
+    fs::create_dir_all(workspace.join("shared")).expect("a shared crate");
+    fs::write(
+        workspace.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"apps/one\"]\n\n[workspace.dependencies]\n\
+         tokio = { version = \"1\", features = [\"rt\"] }\nshared = { path = \"shared\" }\nitoa = \"1\"\n",
+    )
+    .expect("a workspace");
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"one\"\n\n[dependencies]\nrustx = { path = \"../../crates/rustx\" }\n\
+         tokio = { workspace = true, features = [\"macros\"] }\nshared.workspace = true\nitoa = { workspace = true }\n\
+         maybe = { version = \"2\", optional = true }\n\n\
+         [dependencies.serde]\nversion = \"1\"\nfeatures = [\"derive\"]\n\n\
+         [target.'cfg(unix)'.dependencies]\nlibc = \"0.2\"\n\n\
+         [target.'cfg(windows)'.dependencies.windows]\nversion = \"0.58\"\n\n\
+         [dev-dependencies]\nproptest = \"1\"\n",
+    )
+    .expect("a manifest");
+    pages_written(&root);
+    let manifest = crate_for_pages::written_for(&root).expect("a reading crate");
+    let written = fs::read_to_string(&manifest).expect("on disk");
+    let table: toml::Table = written.parse().unwrap_or_else(|e| panic!("{e}: {written}"));
+    let dependencies = table["dependencies"].as_table().expect("dependencies");
+    assert_eq!(
+        dependencies["serde"]["features"][0].as_str(),
+        Some("derive")
+    );
+    assert_eq!(dependencies["itoa"]["version"].as_str(), Some("1"));
+    let tokio: Vec<&str> = dependencies["tokio"]["features"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect();
+    assert_eq!(tokio, ["rt", "macros"], "{written}");
+    assert!(
+        dependencies["tokio"].get("workspace").is_none(),
+        "{written}"
+    );
+    let shared = dependencies["shared"]["path"].as_str().unwrap();
+    assert!(shared.ends_with("/shared"), "{written}");
+    assert!(std::path::Path::new(shared).is_absolute(), "{written}");
+    // The reading crate has no features to turn an optional one on.
+    assert!(dependencies["maybe"].get("optional").is_none(), "{written}");
+    let targets = table["target"].as_table().expect("targets");
+    assert_eq!(
+        targets["cfg(unix)"]["dependencies"]["libc"].as_str(),
+        Some("0.2")
+    );
+    assert_eq!(
+        targets["cfg(windows)"]["dependencies"]["windows"]["version"].as_str(),
+        Some("0.58")
+    );
+    assert!(!written.contains("proptest"), "{written}");
+    // Its own workspace still, or cargo reads it as a member of this one.
+    assert!(table.contains_key("workspace"), "{written}");
+    let _ = fs::remove_dir_all(&workspace);
 }

@@ -13,7 +13,11 @@ categories = ["development-tools", "text-editors"]
 
 [dependencies]
 rustx-compiler.workspace = true
+# To copy an application's dependencies into the reading crate whole:
+# tables, target-specific sections and `workspace = true` included.
+toml = "1"
 
 [dev-dependencies]
 # To prove that what is handed to rust-analyzer is a file a parser accepts.
 syn = { version = "2", features = ["full", "parsing"] }
+toml = "1"

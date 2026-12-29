@@ -4065,6 +4065,7 @@ version = "0.7.2"
 dependencies = [
  "rustx-compiler",
  "syn 2.0.119",
+ "toml",
 ]
 
 [[package]]

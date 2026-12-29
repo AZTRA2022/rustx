@@ -109,53 +109,163 @@ fn manifest_for(theirs: &str, manifest: &Path) -> String {
     text
 }
 
-/// The application's `[dependencies]`, with every path made absolute.
+/// The application's dependencies, with every path made absolute.
 ///
 /// Absolute because the reading crate sits under the application's
 /// `target/`, so `../../crates/rustx` would point at nothing from
 /// there — and a dependency that does not resolve is a page with no
 /// vocabulary at all.
+///
+/// All of them, as cargo reads them: `[dependencies]`, the table form
+/// `[dependencies.foo]`, the `[target.'cfg(…)'.dependencies]` sections
+/// (`libc` in `remote-files` was lost, and every type of it was
+/// `{unknown}`), and `foo.workspace = true`, resolved against the
+/// workspace that declares it — the reading crate is a workspace of its
+/// own, and an inherited dependency there is a manifest cargo refuses.
+/// `optional` is dropped: the reading crate has no features to turn one
+/// on, and a page reads the crate either way.
 fn dependencies_of(theirs: &str, manifest: &Path) -> String {
-    let mut out = String::from("[dependencies]\n");
-    let mut inside = false;
-    for line in theirs.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') {
-            inside = trimmed == "[dependencies]";
-            continue;
+    let Ok(table) = theirs.parse::<toml::Table>() else {
+        // Not a manifest cargo would read either; the page keeps
+        // `rustx` at least.
+        return format!("[dependencies]\n{RUSTX}\n");
+    };
+    let inherited = workspace_dependencies(manifest);
+    let resolve = |dependencies: Option<&toml::Value>| -> toml::Table {
+        let mut out = toml::Table::new();
+        for (name, value) in dependencies
+            .and_then(toml::Value::as_table)
+            .into_iter()
+            .flatten()
+        {
+            if let Some(resolved) = resolved(name, value, manifest, inherited.as_ref()) {
+                out.insert(name.clone(), resolved);
+            }
         }
-        if !inside || trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        out.push_str(&absolute_paths_in(line, manifest));
-        out.push('\n');
-    }
+        out
+    };
+
+    let mut out = toml::Table::new();
+    let mut main = resolve(table.get("dependencies"));
     // A page always has `rustx` in its vocabulary, even in an
     // application whose manifest does not say so in so many words.
-    if !out.contains("rustx ") && !out.contains("rustx=") {
-        out.push_str("rustx = { path = \"../../../../crates/rustx\" }\n");
+    if !main.contains_key("rustx")
+        && let Ok(fallback) = RUSTX.parse::<toml::Table>()
+    {
+        main.extend(fallback);
     }
-    out
+    out.insert("dependencies".into(), toml::Value::Table(main));
+
+    let mut targets = toml::Table::new();
+    for (platform, section) in table
+        .get("target")
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flatten()
+    {
+        let dependencies = resolve(section.get("dependencies"));
+        if !dependencies.is_empty() {
+            let mut inner = toml::Table::new();
+            inner.insert("dependencies".into(), toml::Value::Table(dependencies));
+            targets.insert(platform.clone(), toml::Value::Table(inner));
+        }
+    }
+    if !targets.is_empty() {
+        out.insert("target".into(), toml::Value::Table(targets));
+    }
+    out.to_string()
 }
 
-fn absolute_paths_in(line: &str, manifest: &Path) -> String {
-    let Some(at) = line.find("path = \"") else {
-        return line.to_string();
+/// The fallback `rustx`, relative to `target/rustx-editor/` of an
+/// application in this repository's `apps/`.
+const RUSTX: &str = "rustx = { path = \"../../../../crates/rustx\" }";
+
+/// One dependency as the reading crate must say it, or `None` when it
+/// cannot be said (inherited from a workspace that does not declare it).
+fn resolved(
+    name: &str,
+    value: &toml::Value,
+    manifest: &Path,
+    inherited: Option<&(PathBuf, toml::Table)>,
+) -> Option<toml::Value> {
+    let Some(table) = value.as_table() else {
+        // `serde = "1"`.
+        return Some(value.clone());
     };
-    let from = at + "path = \"".len();
-    let Some(length) = line[from..].find('"') else {
-        return line.to_string();
+    let mut out = toml::Table::new();
+    if table.get("workspace").and_then(toml::Value::as_bool) == Some(true) {
+        let (root, declared) = inherited?;
+        match declared.get(name)? {
+            toml::Value::String(version) => {
+                out.insert("version".into(), toml::Value::String(version.clone()));
+            }
+            toml::Value::Table(base) => {
+                out.extend(base.clone());
+                absolute(&mut out, root);
+            }
+            _ => return None,
+        }
+        // What the member adds: features are added to the workspace's,
+        // as cargo adds them.
+        for (key, value) in table {
+            match key.as_str() {
+                "workspace" | "optional" => {}
+                "features" => {
+                    let mut features = out
+                        .get("features")
+                        .and_then(toml::Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    features.extend(value.as_array().cloned().unwrap_or_default());
+                    out.insert("features".into(), toml::Value::Array(features));
+                }
+                _ => {
+                    out.insert(key.clone(), value.clone());
+                }
+            }
+        }
+    } else {
+        out.extend(table.clone());
+        out.remove("optional");
+        absolute(&mut out, manifest);
+    }
+    Some(toml::Value::Table(out))
+}
+
+/// A dependency's `path`, made absolute from `base`.
+fn absolute(dependency: &mut toml::Table, base: &Path) {
+    let Some(written) = dependency.get("path").and_then(toml::Value::as_str) else {
+        return;
     };
-    let written = &line[from..from + length];
-    // `workspace = true` and a version are left as they are; a relative
-    // path is the only thing that moves.
-    let absolute = manifest.join(written);
+    let absolute = base.join(written);
     let absolute = std::fs::canonicalize(&absolute).unwrap_or(absolute);
     let absolute = absolute
         .to_string_lossy()
         .trim_start_matches(r"\\?\")
         .replace('\\', "/");
-    format!("{}{}{}", &line[..from], absolute, &line[from + length..])
+    dependency.insert("path".into(), toml::Value::String(absolute));
+}
+
+/// The `[workspace.dependencies]` of the workspace the application at
+/// `manifest` belongs to, with the workspace's directory: the nearest
+/// manifest at or above it that has a `[workspace]`.
+fn workspace_dependencies(manifest: &Path) -> Option<(PathBuf, toml::Table)> {
+    let mut directory = Some(manifest);
+    while let Some(here) = directory {
+        if let Ok(text) = std::fs::read_to_string(here.join("Cargo.toml"))
+            && let Ok(table) = text.parse::<toml::Table>()
+            && let Some(workspace) = table.get("workspace").and_then(toml::Value::as_table)
+        {
+            let declared = workspace
+                .get("dependencies")
+                .and_then(toml::Value::as_table)
+                .cloned()
+                .unwrap_or_default();
+            return Some((here.to_path_buf(), declared));
+        }
+        directory = here.parent();
+    }
+    None
 }
 
 /// What `#[rustx::main]` puts in scope for a page, as the reading crate
