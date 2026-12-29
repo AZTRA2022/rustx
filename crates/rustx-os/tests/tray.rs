@@ -61,7 +61,7 @@ fn a_bar_shows_the_icon_and_reads_its_menu() {
     unsafe { std::env::set_var("DBUS_SESSION_BUS_ADDRESS", address.trim()) };
 
     let items = Arc::new(Mutex::new(Vec::new()));
-    let _watcher = connection::Builder::session()
+    let watcher = connection::Builder::session()
         .unwrap()
         .name("org.kde.StatusNotifierWatcher")
         .unwrap()
@@ -132,6 +132,26 @@ fn a_bar_shows_the_icon_and_reads_its_menu() {
     )
     .unwrap();
     assert_eq!(wait_for(|| icon.clicked()), "quit");
+
+    // The panel restarts: its watcher leaves the bus and a new one, with
+    // an empty list, takes the name. The icon registers again by itself.
+    drop(watcher);
+    std::thread::sleep(Duration::from_millis(200));
+    let again = Arc::new(Mutex::new(Vec::new()));
+    let _restarted = connection::Builder::session()
+        .unwrap()
+        .name("org.kde.StatusNotifierWatcher")
+        .unwrap()
+        .serve_at(
+            "/StatusNotifierWatcher",
+            Watcher {
+                items: Arc::clone(&again),
+            },
+        )
+        .unwrap()
+        .build()
+        .unwrap();
+    assert_eq!(wait_for(|| again.lock().unwrap().first().cloned()), service);
 
     drop(icon);
     assert_eq!(rustx_os::tray::shown(), 0);

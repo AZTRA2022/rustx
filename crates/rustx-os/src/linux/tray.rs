@@ -19,7 +19,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use zbus::blocking::connection;
@@ -309,6 +309,8 @@ pub struct Icon {
     link: zbus::blocking::Connection,
     chosen: Chosen,
     revision: Arc<Mutex<u32>>,
+    /// Set when dropped: the re-registering thread stops.
+    gone: Arc<AtomicBool>,
 }
 
 fn bus(what: impl std::fmt::Display) -> OsError {
@@ -358,19 +360,16 @@ impl Icon {
             .map_err(bus)?;
         // L'hôte (la barre) apprend l'icône du veilleur. Sans veilleur,
         // aucune barre ne la montrerait : refusé en le disant.
-        link.call_method(
-            Some("org.kde.StatusNotifierWatcher"),
-            "/StatusNotifierWatcher",
-            Some("org.kde.StatusNotifierWatcher"),
-            "RegisterStatusNotifierItem",
-            &(name.as_str(),),
-        )
+        register(&link, &name)
         .map_err(|e| OsError::Platform(format!("aucune barre système ne l'a acceptée (pas de StatusNotifierWatcher sur le bus de session) : {e}")))?;
+        let gone = Arc::new(AtomicBool::new(false));
+        watch_the_watcher(name, Arc::clone(&gone));
         SHOWN.fetch_add(1, Ordering::AcqRel);
         Ok(Self {
             link,
             chosen,
             revision: Arc::new(Mutex::new(1)),
+            gone,
         })
     }
 
@@ -409,8 +408,61 @@ impl Icon {
     }
 }
 
+/// Hand the item `name` to the watcher (the panel's side of the bus).
+fn register(link: &zbus::blocking::Connection, name: &str) -> zbus::Result<()> {
+    link.call_method(
+        Some("org.kde.StatusNotifierWatcher"),
+        "/StatusNotifierWatcher",
+        Some("org.kde.StatusNotifierWatcher"),
+        "RegisterStatusNotifierItem",
+        &(name,),
+    )
+    .map(|_| ())
+}
+
+/// Register again each time a new watcher appears on the bus.
+///
+/// A panel that restarts (Plasma after a crash, the GNOME extension when
+/// it is turned off and on) comes back with an empty list of items: the
+/// icon would stay gone until the program restarts. Its new
+/// `StatusNotifierWatcher` is announced by `NameOwnerChanged`, and the
+/// item, still on the bus under its own name, registers again.
+///
+/// On its own connection, so that this thread never keeps the item's
+/// connection — and its name — alive after the [`Icon`] is dropped. It
+/// ends at the first announcement after the drop.
+fn watch_the_watcher(name: String, gone: Arc<AtomicBool>) {
+    let _ = std::thread::Builder::new()
+        .name("rustx-tray-watcher".to_string())
+        .spawn(move || {
+            let Ok(link) = connection::Builder::session().and_then(|b| b.build()) else {
+                return;
+            };
+            let Ok(bus) = zbus::blocking::fdo::DBusProxy::new(&link) else {
+                return;
+            };
+            let Ok(changes) =
+                bus.receive_name_owner_changed_with_args(&[(0, "org.kde.StatusNotifierWatcher")])
+            else {
+                return;
+            };
+            for change in changes {
+                if gone.load(Ordering::Acquire) {
+                    return;
+                }
+                let arrived = change
+                    .args()
+                    .is_ok_and(|args| args.new_owner().as_ref().is_some());
+                if arrived {
+                    let _ = register(&link, &name);
+                }
+            }
+        });
+}
+
 impl Drop for Icon {
     fn drop(&mut self) {
+        self.gone.store(true, Ordering::Release);
         SHOWN.fetch_sub(1, Ordering::AcqRel);
     }
 }
