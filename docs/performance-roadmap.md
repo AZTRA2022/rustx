@@ -106,7 +106,7 @@ requests of the project owner.
 - **Measurement:** the probe that reproduced it (`Err(...)` from `end_render`, value not dropped).
 - **Tests:** rows `1`, `10`; remove `1`; assert `Drop` ran and `end_render()` is `Ok`.
 
-### R2 — Quadratic state bookkeeping
+### R2 — Quadratic state bookkeeping — done (see commit after `8a67a78`)
 - **Problem:** measured (release probe, loaded machine) 43.6 ms at 1 000 keyed rows, 393 ms at 4 000, 1.31 s at 8 000; removing 8 000 child rows 439 ms.
 - **Cause:** `Vec` membership tests over `(Slot, String)` inside loops; two full `CHILD_IDS.retain` per dropped instance.
 - **Files:** `crates/rustx-dom/src/state.rs` (`end_render`, `component_at`, `drop_instance`).

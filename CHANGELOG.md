@@ -15,6 +15,8 @@
 
 - **Large pages translate up to 8× faster**: a page value's uses are searched for within each code span instead of through the rest of the file, and the page's shared values are read once per file instead of once per component. Measured on one machine, release build, mean of 20 runs: `remote-files` (1,741 lines) went from 1.77 s to 0.21 s, `agenda` (1,329 lines) from 439 ms to 114 ms, and `ops-monitor/layout` (287 lines) from 13.6 ms to 6.6 ms. The generated Rust is byte-identical on all 89 pages in `apps/`.
 
+- **Big keyed lists stay within a frame**: the end of each render and the release of a component no longer scan their lists for every entry. One machine, release build, one run each, the state bookkeeping alone (no layout or paint): re-rendering 8,000 keyed rows with one value each went from 709 ms to 7.6 ms (1,000 rows: 12 ms to 0.8 ms), and removing 8,000 row components from 219 ms to 12 ms.
+
 ### Fixed
 
 - **A brace inside a comment no longer closes an attribute**: `// }` inside an `onClick={…}` handler used to end the attribute, and the tag was then reported unclosed. Block comments now nest, as in Rust.

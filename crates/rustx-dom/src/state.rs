@@ -101,6 +101,8 @@ struct Frame {
     touched: Vec<(Slot, String)>,
     /// The components declared, in the order they were written.
     children: Vec<InstanceId>,
+    /// The same, to ask "already declared?" without a scan.
+    declared: std::collections::HashSet<InstanceId>,
     /// How many keys were already in force when this render began.
     ///
     /// A component's cells are keyed by the keys *it* opened, not by the
@@ -123,6 +125,13 @@ thread_local! {
     /// A child's identity: the same call site under the same parent is
     /// the same component, render after render.
     static CHILD_IDS: RefCell<HashMap<(InstanceId, Slot, String), InstanceId>> =
+        RefCell::new(HashMap::new());
+    /// `CHILD_IDS` read the other way, child to its row, and each parent's
+    /// children: so a release removes its rows without scanning the map
+    /// (two whole scans per release made clearing 8 000 rows quadratic).
+    static CHILD_KEYS: RefCell<HashMap<InstanceId, (InstanceId, Slot, String)>> =
+        RefCell::new(HashMap::new());
+    static CHILDREN_OF: RefCell<HashMap<InstanceId, std::collections::HashSet<InstanceId>>> =
         RefCell::new(HashMap::new());
     /// The children each instance declared on its last render.
     static CHILDREN: RefCell<HashMap<InstanceId, Vec<InstanceId>>> =
@@ -178,6 +187,8 @@ pub fn component_at<R>(slot: Slot, body: impl FnOnce() -> R) -> R {
             // own, and reaching it through this map would nest two
             // borrows for no reason.
             let child = next_instance();
+            CHILD_KEYS.with(|keys| keys.borrow_mut().insert(child, key.clone()));
+            CHILDREN_OF.with(|of| of.borrow_mut().entry(parent).or_default().insert(child));
             CHILD_IDS.with(|ids| ids.borrow_mut().insert(key, child));
             child
         }
@@ -188,7 +199,7 @@ pub fn component_at<R>(slot: Slot, body: impl FnOnce() -> R) -> R {
     // Declared, so the parent's `end_render` knows it is still wanted.
     FRAMES.with(|frames| {
         if let Some(frame) = frames.borrow_mut().last_mut()
-            && !frame.children.contains(&child)
+            && frame.declared.insert(child)
         {
             frame.children.push(child);
         }
@@ -415,6 +426,25 @@ pub fn take_dirty() -> Vec<InstanceId> {
 /// This is where a component's cleanup happens, and it is Rust's own:
 /// dropping the cells drops the values, which runs their `Drop`. No
 /// second cleanup mechanism is invented on top.
+/// Remove the `CHILD_IDS` row that names `child`, if there is one.
+fn forget_child_row(child: InstanceId) {
+    let Some(key) = CHILD_KEYS.with(|keys| keys.borrow_mut().remove(&child)) else {
+        return;
+    };
+    let parent = key.0;
+    CHILD_IDS.with(|ids| {
+        let mut ids = ids.borrow_mut();
+        if ids.get(&key) == Some(&child) {
+            ids.remove(&key);
+        }
+    });
+    CHILDREN_OF.with(|of| {
+        if let Some(kids) = of.borrow_mut().get_mut(&parent) {
+            kids.remove(&child);
+        }
+    });
+}
+
 pub fn drop_instance(id: InstanceId) {
     // Depth first: a child's `Drop` runs before its parent's, the way a
     // tree of values is dropped in Rust.
@@ -424,12 +454,15 @@ pub fn drop_instance(id: InstanceId) {
     }
     // The identities of the children it declared go too, or the map
     // would keep a row for every component the application ever showed.
-    CHILD_IDS.with(|ids| ids.borrow_mut().retain(|(parent, _, _), _| *parent != id));
+    let rows = CHILDREN_OF.with(|of| of.borrow_mut().remove(&id).unwrap_or_default());
+    for child in rows {
+        forget_child_row(child);
+    }
     // And the row that names this instance as somebody's child. Pruning
     // by parent alone left one row for every key the application had
     // ever shown — a page visited and left stayed on record for as long
     // as the window was open.
-    CHILD_IDS.with(|ids| ids.borrow_mut().retain(|_, child| *child != id));
+    forget_child_row(id);
     PARENTS.with(|parents| parents.borrow_mut().remove(&id));
 
     REACHED_BEFORE.with(|before| before.borrow_mut().remove(&id));
@@ -701,10 +734,13 @@ pub fn end_render() -> Result<(), String> {
     let (reached, declared) = FRAMES.with(|frames| {
         let mut frames = frames.borrow_mut();
         match frames.last_mut() {
-            Some(frame) => (
-                std::mem::take(&mut frame.touched),
-                std::mem::take(&mut frame.children),
-            ),
+            Some(frame) => {
+                frame.declared.clear();
+                (
+                    std::mem::take(&mut frame.touched),
+                    std::mem::take(&mut frame.children),
+                )
+            }
             None => (Vec::new(), Vec::new()),
         }
     });
@@ -713,6 +749,9 @@ pub fn end_render() -> Result<(), String> {
     // the tree — a page the router no longer shows. Releasing it here is
     // what makes a navigation drop a page's tasks without anybody
     // unmounting anything by hand.
+    // Sets, not `Vec::contains` inside a loop over the same list: that
+    // was quadratic, 0.7 s for 8 000 keyed rows on every render.
+    let declared_set: std::collections::HashSet<InstanceId> = declared.iter().copied().collect();
     let left: Vec<InstanceId> = CHILDREN.with(|children| {
         children
             .borrow()
@@ -720,7 +759,7 @@ pub fn end_render() -> Result<(), String> {
             .map(|before| {
                 before
                     .iter()
-                    .filter(|child| !declared.contains(child))
+                    .filter(|child| !declared_set.contains(child))
                     .copied()
                     .collect()
             })
@@ -746,9 +785,10 @@ pub fn end_render() -> Result<(), String> {
             .iter()
             .filter_map(|(_, path)| path.split(KEY_SEPARATOR).next())
             .collect();
+        let reached_set: std::collections::HashSet<&(Slot, String)> = reached.iter().collect();
         let mut gone: Vec<String> = previous
             .iter()
-            .filter(|key| !reached.contains(key))
+            .filter(|key| !reached_set.contains(key))
             .filter_map(|(_, path)| path.split(KEY_SEPARATOR).next())
             .filter(|row| !row.is_empty())
             .filter(|row| !rows_reached.contains(row))
@@ -765,12 +805,10 @@ pub fn end_render() -> Result<(), String> {
     // Two calls landing on one cell means two components are sharing a
     // piece of state that looks private. Saying so is the difference
     // between a puzzle and a sentence.
-    let shared = reached.iter().enumerate().find_map(|(at, key)| {
-        reached[..at]
-            .iter()
-            .any(|earlier| earlier == key)
-            .then_some(key)
-    });
+    let mut seen: std::collections::HashSet<&(Slot, String)> =
+        std::collections::HashSet::with_capacity(reached.len());
+    let shared = reached.iter().find(|key| !seen.insert(*key)).cloned();
+    drop(seen);
     if let Some((slot, _)) = shared {
         let complaint = format!(
             "rustx: the state at {}:{}:{} was asked for twice in one render.
@@ -784,9 +822,10 @@ Two components are sharing it — wrap each call in `with_key` so they get one e
     let complaint = REACHED_BEFORE.with(|before| {
         let before = before.borrow();
         let previous = before.get(&instance)?;
+        let reached_set: std::collections::HashSet<&(Slot, String)> = reached.iter().collect();
         previous
             .iter()
-            .find(|key| !reached.contains(key))
+            .find(|key| !reached_set.contains(key))
             .map(|(slot, _)| {
                 format!(
                     "rustx: the value kept at {}:{}:{} was not reached by this render.
