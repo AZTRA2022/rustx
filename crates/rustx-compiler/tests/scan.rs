@@ -95,3 +95,13 @@ fn a_tag_after_a_statement_is_the_tail_of_its_block() {
             .is_empty()
     );
 }
+
+#[test]
+fn a_brace_in_a_comment_inside_an_attribute_does_not_close_it() {
+    // Before: `// }` closed the handler's braces and the tag never ended
+    // ("unclosed tag <button>").
+    let source = "fn App() -> Element { return <button onClick={move |_| {\n// }\n/* { /* } */ */\nx();\n}}>go</button>; }";
+    let spans = find_jsx(source).expect("valid");
+    assert_eq!(spans.len(), 1);
+    assert!(source[spans[0].start..spans[0].end].ends_with("</button>"));
+}

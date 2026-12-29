@@ -373,6 +373,9 @@ pub(crate) fn skip_braces(source: &str, open: usize) -> Result<usize, CompileErr
             }
             b'"' => index = skip_string(source, index)?,
             b'\'' => index = skip_char_or_lifetime(bytes, index),
+            // A comment may hold a brace too: `// close }` in a handler
+            // closed the attribute there, and the tag never ended.
+            b'/' => index = skip_comment(bytes, index).unwrap_or(index + 1),
             // A raw string may hold braces and quotes that mean nothing.
             b'r' | b'b' => match skip_raw_string(source, index)? {
                 Some(after) => index = after,
@@ -427,12 +430,27 @@ pub(crate) fn skip_comment(bytes: &[u8], index: usize) -> Option<usize> {
             }
             Some(index)
         }
+        // Rust's block comments nest: `/* a /* b */ c */` is one comment.
         Some(b'*') => {
             let mut index = index + 2;
-            while index + 1 < bytes.len() && !(bytes[index] == b'*' && bytes[index + 1] == b'/') {
-                index += 1;
+            let mut depth = 1_usize;
+            while index + 1 < bytes.len() {
+                match (bytes[index], bytes[index + 1]) {
+                    (b'/', b'*') => {
+                        depth += 1;
+                        index += 2;
+                    }
+                    (b'*', b'/') => {
+                        depth -= 1;
+                        index += 2;
+                        if depth == 0 {
+                            return Some(index);
+                        }
+                    }
+                    _ => index += 1,
+                }
             }
-            Some((index + 2).min(bytes.len()))
+            Some(bytes.len())
         }
         _ => None,
     }

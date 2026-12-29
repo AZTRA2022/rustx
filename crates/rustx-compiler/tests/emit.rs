@@ -154,3 +154,36 @@ fn a_bare_boolean_attribute_is_still_a_flag() {
     let rust = emit_one("<input required />");
     assert!(rust.contains("Flag"), "got {rust}");
 }
+
+/// Every handler shape the glass-notes report named: the region must end
+/// at the tag's real end, and what it becomes must be one Rust expression.
+#[test]
+fn handlers_with_blocks_closures_matches_strings_and_comments_stay_one_expression() {
+    let shapes = [
+        "<button onClick={move |_| count += 1} />",
+        "<input onInput={move |event| note = event.value} />",
+        "<button onClick={move |_| {\n    if condition {\n        action();\n    }\n}} />",
+        "<button onClick={move |_| {\n    items.iter().for_each(|item| {\n        process(item);\n    });\n}} />",
+        "<button onClick={move |_| {\n    match state {\n        0 => first(),\n        1 => second(),\n        _ => fallback(),\n    }\n}} />",
+        "<input\n    onInput={move |event| value = event.value}\n    onChange={move |_| validate()}\n    onKeyDown={move |event| handle_key(event)}\n/>",
+        // Braces in a string, a raw string, a line comment and a nested
+        // block comment: none of them closes the attribute.
+        "<button onClick={move |_| {\n    // a } in a comment\n    let s = \"a } {\";\n    let r = r#\"raw } {\"#;\n    /* outer /* inner } */ still { */\n    note = format!(\"{s}{r}\");\n}}>go</button>",
+        // The glass-notes shape: closing braces at the left margin.
+        "<button aria-label={label} onClick={move |_| {\n        match which.as_str() {\n            \"bold\" => bold = !bold,\n        other => align = other.to_string(),\n}\n}}>{Glyph(path)}</button>",
+        "<div className={if on { \"a\" } else { \"b\" }} style={{ color: \"red\" }}><svg viewBox=\"0 0 1 1\"><path d={d} onClick={move |_| go()} /></svg></div>",
+    ];
+    for source in shapes {
+        let spans = find_jsx(source).expect("scannable");
+        assert_eq!(spans.len(), 1, "one region in {source}");
+        assert_eq!(
+            spans[0].end,
+            source.len(),
+            "the region ends at the tag's end: {source}"
+        );
+        let rust = emit_one(source);
+        assert!(rust.contains("handler"), "got {rust}");
+        syn::parse_str::<syn::Expr>(&rust)
+            .unwrap_or_else(|error| panic!("{error} in the Rust of {source}:\n{rust}"));
+    }
+}
