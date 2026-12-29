@@ -35,6 +35,11 @@ pub enum Mode {
 
 impl Mode {
     /// The page of `system/` this mode shows.
+    ///
+    /// ```
+    /// assert_eq!(rustx::setup::Mode::Normal.page(), None);
+    /// assert!(rustx::setup::Mode::Install.page().is_some());
+    /// ```
     pub fn page(self) -> Option<&'static str> {
         match self {
             Mode::Normal => None,
@@ -46,6 +51,11 @@ impl Mode {
 }
 
 /// What a page may know.
+///
+/// ```no_run
+/// let info = rustx::setup::info();
+/// println!("{} {} goes to {}", info.name, info.version, info.destination);
+/// ```
 #[derive(Debug, Clone)]
 pub struct Info {
     pub mode: Mode,
@@ -73,6 +83,13 @@ fn arguments() -> Vec<String> {
 
 /// Decide the mode once, at the start. `portable` is the application's own
 /// opt-out.
+///
+/// ```no_run
+/// // What `App::new` does with `Config::portable()`.
+/// if rustx::setup::detect(false) == rustx::setup::Mode::Install {
+///     println!("showing the installer");
+/// }
+/// ```
 pub fn detect(portable: bool) -> Mode {
     DETECTED
         .get_or_init(|| {
@@ -124,11 +141,20 @@ fn app() -> Result<App, String> {
 }
 
 /// The mode of this start.
+///
+/// ```no_run
+/// let installing = rustx::setup::mode() != rustx::setup::Mode::Normal;
+/// ```
 pub fn mode() -> Mode {
     DETECTED.get().map(|d| d.mode).unwrap_or(Mode::Normal)
 }
 
 /// What a page may know.
+///
+/// ```no_run
+/// let info = rustx::setup::info();
+/// let title = format!("Install {}", info.name);
+/// ```
 pub fn info() -> Info {
     let (mode, stamp) = DETECTED
         .get()
@@ -177,6 +203,10 @@ fn license_text() -> String {
 
 /// "Version 1.0 · Publisher" under the install page's title, without a
 /// dangling "·" when the project names no publisher.
+///
+/// ```no_run
+/// let line = rustx::setup::version_line(&rustx::setup::info());
+/// ```
 pub fn version_line(info: &Info) -> String {
     if info.publisher.trim().is_empty() {
         format!("Version {}", info.version)
@@ -188,6 +218,10 @@ pub fn version_line(info: &Info) -> String {
 /// What the update page says before it starts: which version replaces which.
 /// With no version recorded (an install older than the record, a record
 /// removed by hand) it does not say "replaces version ." with nothing after.
+///
+/// ```no_run
+/// let line = rustx::setup::replacing(&rustx::setup::info());
+/// ```
 pub fn replacing(info: &Info) -> String {
     match info.installed_version.as_deref().map(str::trim) {
         Some(was) if !was.is_empty() => format!(
@@ -203,6 +237,12 @@ pub fn replacing(info: &Info) -> String {
 
 /// Copy this application into place and register it. Blocks: call it in a
 /// `task`. `progress` gets 0 to 100.
+///
+/// ```no_run
+/// rustx::setup::install(|percent| println!("{percent}%"))?;
+/// rustx::setup::launch()?;
+/// # Ok::<(), String>(())
+/// ```
 pub fn install(mut progress: impl FnMut(u8)) -> Result<(), String> {
     let app = app()?;
     install::install(&app, &mut progress)
@@ -211,6 +251,11 @@ pub fn install(mut progress: impl FnMut(u8)) -> Result<(), String> {
 }
 
 /// Start the installed copy, then [`quit`].
+///
+/// ```no_run
+/// rustx::setup::launch()?;
+/// # Ok::<(), String>(())
+/// ```
 pub fn launch() -> Result<(), String> {
     if std::env::var_os("RUSTX_HEADLESS").is_some() {
         return Err("not in a headless run: launch the installed copy".into());
@@ -231,18 +276,34 @@ pub fn launch() -> Result<(), String> {
 }
 
 /// Unregister and remove the installed copy.
+///
+/// ```no_run
+/// rustx::setup::uninstall()?;
+/// rustx::setup::quit();
+/// # Ok::<(), String>(())
+/// ```
 pub fn uninstall() -> Result<(), String> {
     let app = app()?;
     install::uninstall(&app.name).map_err(|e| e.to_string())
 }
 
 /// Close the window.
+///
+/// ```no_run
+/// rustx::setup::quit();
+/// ```
 pub fn quit() {
     crate::window::shut();
 }
 
 /// `--install --silent` and `--uninstall --silent`: no window, for scripts and
 /// CI. Returns the exit code when it handled the start.
+///
+/// ```no_run
+/// if let Some(code) = rustx::setup::silent() {
+///     std::process::exit(code);
+/// }
+/// ```
 pub fn silent() -> Option<i32> {
     let asked = arguments();
     if !asked
@@ -269,6 +330,12 @@ pub fn silent() -> Option<i32> {
 
 /// The permissions the application declared (`Config::permissions`), as the
 /// permissions page lists them.
+///
+/// ```no_run
+/// for name in rustx::setup::permissions() {
+///     println!("{name}: {}", rustx::setup::permission_state(&name));
+/// }
+/// ```
 pub fn permissions() -> Vec<String> {
     PERMISSIONS.with(|held| held.borrow().clone())
 }
@@ -292,6 +359,10 @@ pub(crate) fn declare_updates(repository: Option<String>) {
 }
 
 /// Whether the application said where its releases are (`Config::updates`).
+///
+/// ```no_run
+/// let offer_update_button = rustx::setup::updates_known();
+/// ```
 pub fn updates_known() -> bool {
     UPDATES.read().is_ok_and(|held| held.is_some())
 }
@@ -306,6 +377,14 @@ fn repository() -> Result<String, String> {
 
 /// Ask the release page: `Ok(Some(version))` when a newer one exists. Blocks:
 /// call it in a `task`.
+///
+/// ```no_run
+/// if let Some(version) = rustx::setup::check_for_update()? {
+///     rustx::setup::install_update(|percent| println!("{percent}%"))?;
+///     rustx::setup::restart()?;
+/// }
+/// # Ok::<(), String>(())
+/// ```
 pub fn check_for_update() -> Result<Option<String>, String> {
     crate::update::newest(&repository()?)
         .map(|found| found.map(|release| release.version))
@@ -314,6 +393,11 @@ pub fn check_for_update() -> Result<Option<String>, String> {
 
 /// Download the newer release, check it against the published digest, and put
 /// it in place. Blocks: call it in a `task`. `progress` gets 0 to 100.
+///
+/// ```no_run
+/// rustx::setup::install_update(|percent| println!("{percent}%"))?;
+/// # Ok::<(), String>(())
+/// ```
 pub fn install_update(mut progress: impl FnMut(u8)) -> Result<(), String> {
     crate::update::from_github_watching(&repository()?, &mut |seen, of| {
         if let Some(percent) = (seen * 100).checked_div(of) {
@@ -325,17 +409,30 @@ pub fn install_update(mut progress: impl FnMut(u8)) -> Result<(), String> {
 }
 
 /// Start the updated program and leave.
+///
+/// ```no_run
+/// rustx::setup::restart()?;
+/// # Ok::<(), String>(())
+/// ```
 pub fn restart() -> Result<(), String> {
     crate::update::restart().map_err(|e| e.to_string())
 }
 
 /// Show one of the OS-facing screens of `system/`: `license`, `permissions`,
 /// `about` or `settings`. [`close`] goes back to where the application was.
+///
+/// ```no_run
+/// rustx::setup::open("about");
+/// ```
 pub fn open(screen: &str) {
     crate::router::navigate(format!("/__system/{screen}"));
 }
 
 /// Leave an OS-facing screen.
+///
+/// ```no_run
+/// rustx::setup::close();
+/// ```
 pub fn close() {
     if !crate::router::back() {
         crate::router::navigate("/");
@@ -345,6 +442,10 @@ pub fn close() {
 /// What the system says about a permission: `Allowed`, `Blocked`, or
 /// `Asked on first use` where the system exposes nothing (macOS and Linux
 /// answer at the moment of use; Windows keeps a consent store).
+///
+/// ```no_run
+/// let camera = rustx::setup::permission_state("camera");
+/// ```
 pub fn permission_state(name: &str) -> String {
     let asked = "Asked on first use".to_string();
     if !cfg!(windows) {
@@ -385,6 +486,11 @@ fn state_from_registry(text: &str) -> Option<String> {
 
 /// Open the operating system's own page for a permission (`camera`,
 /// `microphone`, `location`, `notifications`, `files`).
+///
+/// ```no_run
+/// rustx::setup::open_permission_settings("microphone")?;
+/// # Ok::<(), String>(())
+/// ```
 pub fn open_permission_settings(name: &str) -> Result<(), String> {
     let target = if cfg!(windows) {
         match name {

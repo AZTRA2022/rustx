@@ -132,51 +132,106 @@ pub mod data {
     }
 
     /// What the user would mind losing.
+    ///
+    /// ```no_run
+    /// let folder = rustx::data::directory()?;
+    /// println!("settings live in {}", folder.display());
+    /// # Ok::<(), rustx::OsError>(())
+    /// ```
     pub fn directory() -> Result<PathBuf, OsError> {
         rustx_os::data::directory(&app())
     }
 
     /// What can be deleted at any moment.
+    ///
+    /// ```no_run
+    /// let thumbnails = rustx::data::cache()?.join("thumbnails");
+    /// std::fs::create_dir_all(&thumbnails).ok();
+    /// # Ok::<(), rustx::OsError>(())
+    /// ```
     pub fn cache() -> Result<PathBuf, OsError> {
         rustx_os::data::cache(&app())
     }
 
     /// Where to write what somebody will be asked to send.
+    ///
+    /// ```no_run
+    /// let log = rustx::data::logs()?.join("today.log");
+    /// # Ok::<(), rustx::OsError>(())
+    /// ```
     pub fn logs() -> Result<PathBuf, OsError> {
         rustx_os::data::logs(&app())
     }
 
     /// The path of one file in [`directory`], without touching it.
+    ///
+    /// ```no_run
+    /// let settings = rustx::data::path("settings.json")?;
+    /// let exists = settings.exists();
+    /// # Ok::<(), rustx::OsError>(())
+    /// ```
     pub fn path(name: &str) -> Result<PathBuf, OsError> {
         rustx_os::data::path(&app(), name)
     }
 
     /// The bytes of a file, or `None` when it has never been written.
+    ///
+    /// ```no_run
+    /// let bytes = rustx::data::read("avatar.png")?.unwrap_or_default();
+    /// # Ok::<(), rustx::OsError>(())
+    /// ```
     pub fn read(name: &str) -> Result<Option<Vec<u8>>, OsError> {
         rustx_os::data::read(&app(), name)
     }
 
     /// The same, as text.
+    ///
+    /// ```no_run
+    /// let seen = rustx::data::read_text("seen.json")?.unwrap_or_else(|| "[]".to_string());
+    /// # Ok::<(), rustx::OsError>(())
+    /// ```
     pub fn read_text(name: &str) -> Result<Option<String>, OsError> {
         rustx_os::data::read_text(&app(), name)
     }
 
     /// Write a file, whole or not at all.
+    ///
+    /// ```no_run
+    /// rustx::data::write("avatar.png", &[0x89, b'P', b'N', b'G'])?;
+    /// # Ok::<(), rustx::OsError>(())
+    /// ```
     pub fn write(name: &str, bytes: &[u8]) -> Result<(), OsError> {
         rustx_os::data::write(&app(), name, bytes)
     }
 
     /// The same, from text.
+    ///
+    /// ```no_run
+    /// rustx::data::write_text("settings.json", r#"{"theme":"dark"}"#)?;
+    /// # Ok::<(), rustx::OsError>(())
+    /// ```
     pub fn write_text(name: &str, text: &str) -> Result<(), OsError> {
         rustx_os::data::write_text(&app(), name, text)
     }
 
     /// Forget a file. One that was never written is not an error.
+    ///
+    /// ```no_run
+    /// rustx::data::remove("draft.txt")?;
+    /// # Ok::<(), rustx::OsError>(())
+    /// ```
     pub fn remove(name: &str) -> Result<(), OsError> {
         rustx_os::data::remove(&app(), name)
     }
 
     /// What this application has saved, by name.
+    ///
+    /// ```no_run
+    /// for name in rustx::data::list()? {
+    ///     println!("{name}");
+    /// }
+    /// # Ok::<(), rustx::OsError>(())
+    /// ```
     pub fn list() -> Result<Vec<String>, OsError> {
         rustx_os::data::list(&app())
     }
@@ -227,6 +282,14 @@ pub mod update {
     /// `repository` is `owner/name`, as the address bar writes it. The
     /// answer is `None` both when the newest release is this one and
     /// when it has no archive for this machine.
+    ///
+    /// ```no_run
+    /// // In a task: it reaches the network.
+    /// if let Some(release) = rustx::update::newest("owner/app")? {
+    ///     println!("{} is out", release.version);
+    /// }
+    /// # Ok::<(), rustx::OsError>(())
+    /// ```
     pub fn newest(repository: &str) -> Result<Option<Release>, OsError> {
         let Some(release) = rustx_os::update::latest(repository, &app())? else {
             return Ok(None);
@@ -240,6 +303,15 @@ pub mod update {
     /// It blocks: it talks to a release page and may move three hundred
     /// megabytes. In a page that means inside a `task(…)` or an
     /// `async` block, like every other piece of work that waits.
+    ///
+    /// ```no_run
+    /// // In a task: it blocks while it downloads.
+    /// match rustx::update::from_github("owner/app")? {
+    ///     rustx::update::Outcome::UpToDate => println!("up to date"),
+    ///     rustx::update::Outcome::Installed(release) => println!("{} installed", release.version),
+    /// }
+    /// # Ok::<(), rustx::OsError>(())
+    /// ```
     pub fn from_github(repository: &str) -> Result<Outcome, OsError> {
         rustx_os::update::from_github(repository, &app(), &running(), &mut |_, _| {})
     }
@@ -249,6 +321,13 @@ pub mod update {
     /// bar from. It is called on the thread that called this, so the
     /// number crosses to the screen the way everything else does: by
     /// being posted.
+    ///
+    /// ```no_run
+    /// let outcome = rustx::update::from_github_watching("owner/app", &mut |got, total| {
+    ///     println!("{got} of {total} bytes");
+    /// })?;
+    /// # Ok::<(), rustx::OsError>(())
+    /// ```
     pub fn from_github_watching(
         repository: &str,
         progress: &mut dyn FnMut(u64, u64),
@@ -260,6 +339,16 @@ pub mod update {
 /// The default screens, as elements, for an application that wants one inside
 /// its own layout: Next.js's `notFound()`, `forbidden()`, `unauthorized()` and
 /// its error page.
+///
+/// ```no_run
+/// // A page that refuses a visitor shows the application's own screen.
+/// fn admin(allowed: bool) -> rustx::Element {
+///     if !allowed {
+///         return rustx::screens::forbidden();
+///     }
+///     rustx::Element::Text("Welcome".into())
+/// }
+/// ```
 pub mod screens {
     pub use crate::rustx_engine::router::{
         error_screen, forbidden_screen as forbidden, not_found_screen as not_found,
@@ -268,13 +357,37 @@ pub mod screens {
 }
 
 /// What can go wrong while an application starts.
+///
+/// ```no_run
+/// fn main() -> Result<(), rustx::Error> {
+///     rustx::App::new(rustx::Config::new("Console"))?.run()
+/// }
+/// ```
 pub type Error = crate::rustx_engine::EngineError;
 
 /// A component of the application, by the name it was written with.
+///
+/// Written by `#[rustx::main]`, one per component the pages declare:
+///
+/// ```
+/// fn greeting() -> rustx::Element {
+///     rustx::Element::Text("Hello".into())
+/// }
+/// let named: rustx::NamedComponent = ("Greeting", greeting);
+/// assert_eq!(named.0, "Greeting");
+/// ```
 pub type NamedComponent = (&'static str, fn() -> Element);
 
 /// A value the pages share, by the name it was written with, read as
 /// text — which is all a scenario asks for.
+///
+/// ```
+/// fn count() -> String {
+///     "3".to_string()
+/// }
+/// let named: rustx::NamedValue = ("count", count);
+/// assert_eq!((named.1)(), "3");
+/// ```
 pub type NamedValue = (&'static str, fn() -> String);
 
 thread_local! {
@@ -303,6 +416,11 @@ thread_local! {
 ///
 /// The path is relative to `assets/` and always written with forward
 /// slashes, because it is both a file name and a piece of a URL.
+///
+/// ```
+/// let logo: rustx::Asset = ("images/logo.svg", b"<svg/>");
+/// assert!(logo.0.starts_with("images/"));
+/// ```
 pub type Asset = (&'static str, &'static [u8]);
 
 /// Wait for a future to the end, from `main`.
@@ -371,6 +489,11 @@ pub fn install_assets(assets: &'static [Asset]) {
 /// 3. **The directory it was compiled in**, which is what `rustx dev`
 ///    is: the files are right there, and reading them means an edit
 ///    shows up without a rebuild.
+///
+/// ```no_run
+/// let logo = rustx::assets_dir().join("logo.png");
+/// let bytes = std::fs::read(logo);
+/// ```
 pub fn assets_dir() -> PathBuf {
     if let Some(known) = ASSETS_DIR.with(|held| held.borrow().clone()) {
         return known;
@@ -532,6 +655,15 @@ pub fn install_stylesheet(css: &'static str) {
 /// The defaults are what an application almost always wants:
 /// `assets/index.html` for the document, `app` for the element the
 /// screens are mounted in, `/` for the screen it opens on.
+///
+/// ```
+/// let config = rustx::Config::new("Console")
+///     .size(1200, 800)
+///     .min_size(640, 480)
+///     .centered()
+///     .background(24, 24, 27)
+///     .remember_window();
+/// ```
 #[derive(Clone)]
 pub struct Config {
     title: String,
@@ -558,6 +690,10 @@ pub struct Config {
 
 impl Config {
     /// A window with this title, 1024 by 768.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes");
+    /// ```
     pub fn new(title: impl Into<String>) -> Self {
         let title = title.into();
         Self {
@@ -587,6 +723,11 @@ impl Config {
         }
     }
 
+    /// The window's first size, in logical pixels.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").size(800, 600);
+    /// ```
     pub fn size(mut self, width: u32, height: u32) -> Self {
         self.width = width;
         self.height = height;
@@ -596,6 +737,10 @@ impl Config {
     /// The application never installs itself: it runs from wherever it is.
     /// By default a binary that `rustx package` made installable shows the
     /// pages of `system/` when it is run outside its install location.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").portable();
+    /// ```
     pub fn portable(mut self) -> Self {
         self.portable = true;
         self
@@ -603,12 +748,20 @@ impl Config {
 
     /// The only functions the page may call (a Tauri capability file): any other
     /// native, however it was registered, is refused with a message.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").capabilities(&["save_note", "list_notes"]);
+    /// ```
     pub fn capabilities(mut self, natives: &[&str]) -> Self {
         self.capabilities = Some(natives.iter().map(|n| n.to_string()).collect());
         self
     }
 
     /// `from` always shows the screen at `to` (the `redirects` of a Next.js config).
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").redirect("/", "/inbox");
+    /// ```
     pub fn redirect(mut self, from: &str, to: &str) -> Self {
         self.redirects.push((from.to_string(), to.to_string()));
         self
@@ -616,6 +769,10 @@ impl Config {
 
     /// Where releases are published, `owner/name` on GitHub: the settings screen
     /// of `system/` then offers to check for an update and install it.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").updates("owner/notes");
+    /// ```
     pub fn updates(mut self, repository: &str) -> Self {
         self.updates = Some(repository.to_string());
         self
@@ -624,6 +781,10 @@ impl Config {
     /// The permissions this application uses (`"camera"`, `"microphone"`,
     /// `"location"`, `"notifications"`, `"files"`): what the permissions
     /// screen of `system/` lists, in words, before the system asks.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").permissions(&["camera", "notifications"]);
+    /// ```
     pub fn permissions(mut self, names: &[&str]) -> Self {
         self.permissions = names.iter().map(|n| n.to_string()).collect();
         self
@@ -652,6 +813,10 @@ impl Config {
     /// compositing on); without one the see-through parts are black.
     /// Verified on X11; Wayland (`Argb8888`), macOS (premultiplied
     /// `CGImage`) and Windows (DWM) are built but untested on a machine.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").frameless().transparent();
+    /// ```
     pub fn transparent(mut self) -> Self {
         self.plan.transparent = true;
         self
@@ -663,6 +828,10 @@ impl Config {
     /// transparent, and the page can lay a darker tint to stay readable.
     /// Behind the page's own boxes, `backdrop-filter: blur()` blurs the
     /// page itself on every platform.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").frameless().blur_behind();
+    /// ```
     pub fn blur_behind(mut self) -> Self {
         self.plan.transparent = true;
         self.plan.blur = true;
@@ -689,6 +858,10 @@ impl Config {
     /// Round the window's corners by this many logical pixels: the engine
     /// clips everything the page paints to that shape, whatever its CSS.
     /// Implies [`Config::transparent`]; usually with [`Config::frameless`].
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").frameless().corner_radius(16.0);
+    /// ```
     pub fn corner_radius(mut self, radius: f32) -> Self {
         self.plan.transparent = true;
         self.plan.corner_radius = radius.max(0.0);
@@ -696,36 +869,60 @@ impl Config {
     }
 
     /// The window will not shrink below this (logical pixels).
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").min_size(480, 320);
+    /// ```
     pub fn min_size(mut self, width: u32, height: u32) -> Self {
         self.plan.min_size = Some((width, height));
         self
     }
 
     /// The window will not grow beyond this (logical pixels).
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").max_size(1920, 1080);
+    /// ```
     pub fn max_size(mut self, width: u32, height: u32) -> Self {
         self.plan.max_size = Some((width, height));
         self
     }
 
     /// Whether the user can resize the window by its edges. On by default.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").size(400, 300).resizable(false);
+    /// ```
     pub fn resizable(mut self, resizable: bool) -> Self {
         self.plan.resizable = resizable;
         self
     }
 
     /// Open in the middle of the primary screen.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").centered();
+    /// ```
     pub fn centered(mut self) -> Self {
         self.plan.centered = true;
         self
     }
 
     /// Open at this place (logical pixels from the top left of the desktop).
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").position(100, 80);
+    /// ```
     pub fn position(mut self, x: i32, y: i32) -> Self {
         self.plan.position = Some((x, y));
         self
     }
 
     /// Keep the window in front of the others.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").always_on_top();
+    /// ```
     pub fn always_on_top(mut self) -> Self {
         self.plan.always_on_top = true;
         self
@@ -734,6 +931,10 @@ impl Config {
     /// Open where the user left the window: size, position, maximised.
     /// Written under the application's data folder; ignored if that place
     /// is no longer on a screen.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").remember_window();
+    /// ```
     pub fn remember_window(mut self) -> Self {
         self.plan.remember = true;
         self
@@ -741,6 +942,10 @@ impl Config {
 
     /// The colour behind the page while it loads, so a dark application
     /// does not open with a white flash.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").background(24, 24, 27);
+    /// ```
     pub fn background(mut self, red: u8, green: u8, blue: u8) -> Self {
         self.plan.background = Some((red, green, blue));
         self
@@ -754,6 +959,11 @@ impl Config {
     /// `window::minimize()`, `window::maximize()` and `window::shut()`
     /// on its three buttons. Without `drag`, the window no longer
     /// moves.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").frameless();
+    /// // and in the page's own title bar: onMouseDown={|_| rustx::window::drag()}
+    /// ```
     pub fn frameless(mut self) -> Self {
         self.dressing = rustx_os::window::Dressing::None;
         self
@@ -793,6 +1003,10 @@ impl Config {
     }
 
     /// A document other than `assets/index.html`.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").index("assets/main.html");
+    /// ```
     pub fn index(mut self, path: impl Into<PathBuf>) -> Self {
         self.index = Some(path.into());
         self
@@ -805,6 +1019,10 @@ impl Config {
     /// icon — what a file manager shows before the application has even
     /// run — is a resource linked into the executable, which is the
     /// command line's work and not a library's.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").icon("assets/icon.ico");
+    /// ```
     pub fn icon(mut self, path: impl Into<PathBuf>) -> Self {
         self.icon = Some(path.into());
         self
@@ -815,28 +1033,51 @@ impl Config {
     /// A page reads it with `rustx_about()` rather than holding a copy
     /// of its own version: a number written twice is a number that is
     /// wrong in one of the two places.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").version(env!("CARGO_PKG_VERSION"));
+    /// ```
     pub fn version(mut self, version: impl Into<String>) -> Self {
         self.about.version = version.into();
         self
     }
 
+    /// One line about the application, for a window that shows it (the About
+    /// screen of `system/`).
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").description("Notes that stay on this machine");
+    /// ```
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.about.description = description.into();
         self
     }
 
+    /// Who publishes the application, for the About and install screens.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").publisher("Example Ltd");
+    /// ```
     pub fn publisher(mut self, publisher: impl Into<String>) -> Self {
         self.about.publisher = publisher.into();
         self
     }
 
     /// The element the screens are mounted in. `app` by default.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").host("root");
+    /// ```
     pub fn host(mut self, id: impl Into<String>) -> Self {
         self.host = id.into();
         self
     }
 
     /// The screen the window opens on. `/` by default.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").start("/welcome");
+    /// ```
     pub fn start(mut self, path: impl Into<String>) -> Self {
         self.start = path.into();
         self
@@ -847,6 +1088,13 @@ impl Config {
     /// There is one without this call — the engine's own, which says so
     /// and says where routes come from. This is for an application that
     /// wants the screen to look like the rest of it.
+    ///
+    /// ```
+    /// fn lost() -> rustx::Element {
+    ///     rustx::Element::Text("Nothing here".into())
+    /// }
+    /// let config = rustx::Config::new("Notes").not_found(lost);
+    /// ```
     pub fn not_found(mut self, component: fn() -> Element) -> Self {
         self.not_found = Some(component);
         self
@@ -859,6 +1107,13 @@ impl Config {
     /// application's, and the engine's own is what an application that
     /// wrote neither is given. None of the three is a blank window,
     /// which is what a page that panicked used to leave behind.
+    ///
+    /// ```
+    /// fn failed(reason: String) -> rustx::Element {
+    ///     rustx::Element::Text(format!("Something went wrong: {reason}"))
+    /// }
+    /// let config = rustx::Config::new("Notes").on_error(failed);
+    /// ```
     pub fn on_error(mut self, component: fn(String) -> Element) -> Self {
         self.failed = Some(component);
         self
@@ -872,6 +1127,13 @@ impl Config {
     /// which the element is there: a JavaScript context exists before
     /// the document's body does, and that is the framework's problem,
     /// not an application's.
+    ///
+    /// ```
+    /// fn sidebar() -> rustx::Element {
+    ///     rustx::Element::Text("Inbox".into())
+    /// }
+    /// let config = rustx::Config::new("Mail").mount("sidebar", sidebar);
+    /// ```
     pub fn mount(mut self, id: impl Into<String>, component: fn() -> Element) -> Self {
         self.mounts.push((id.into(), component));
         self
@@ -883,6 +1145,15 @@ impl Config {
     /// It runs in the render process, which is why it is given here and
     /// not called from `main`: by the time `main` has a window, that
     /// process has already come and gone.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").on_context_created(|| {
+    ///     rustx::register_native("greet", |arguments| {
+    ///         let name = arguments.first().and_then(|v| v.as_str()).unwrap_or("you");
+    ///         Ok(rustx::Value::String(format!("Hello, {name}")))
+    ///     });
+    /// });
+    /// ```
     pub fn on_context_created(mut self, hook: impl Fn() + 'static) -> Self {
         self.hooks.push(std::rc::Rc::new(hook));
         self
@@ -890,6 +1161,12 @@ impl Config {
 }
 
 /// An application whose configuration has been checked.
+///
+/// ```no_run
+/// let app = rustx::App::new(rustx::Config::new("Console").size(800, 600))?;
+/// app.run()?;
+/// # Ok::<(), rustx::Error>(())
+/// ```
 pub struct App {
     inner: crate::rustx_engine::App,
 }
@@ -899,6 +1176,11 @@ impl App {
     /// components declared, the permissions and updates, the system pages
     /// of an installable binary (`--install --silent` and `--uninstall
     /// --silent` exit here, with no window).
+    ///
+    /// ```no_run
+    /// let app = rustx::App::new(rustx::Config::new("Console"))?;
+    /// # Ok::<(), rustx::Error>(())
+    /// ```
     pub fn new(config: Config) -> Result<Self, Error> {
         let routes = ROUTES.with(Cell::get);
         let components = COMPONENTS.with(|held| held.borrow().clone());
@@ -1073,6 +1355,11 @@ impl App {
     }
 
     /// Open the window and run until it closes.
+    ///
+    /// ```no_run
+    /// rustx::App::new(rustx::Config::new("Console"))?.run()?;
+    /// # Ok::<(), rustx::Error>(())
+    /// ```
     pub fn run(self) -> Result<(), Error> {
         // rustx's own engine, without Blitz or Stylo.
         #[allow(unused_mut)]
