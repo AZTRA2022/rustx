@@ -28,3 +28,40 @@ Haswell i5, X11):
 The worst case of 0.6.1 is a click held a whole frame by the animation
 pacing. The display then adds its own refresh (up to 16.7 ms at 60 Hz),
 for every program alike.
+
+## The scripted suite (`run.sh`, `scenarios/`)
+
+`scenarios/` is one program with a route per scenario of
+`docs/benchmark-methodology.md` §3: `/` empty window, `/counter`,
+`/list1k` and `/list10k` (keyed rows), `/theme` (1 000 cards, a class
+flipped), `/text` (2 000 paragraphs). It is outside the workspace, so its
+features are its own: `native-core`, no JavaScript.
+
+```sh
+bench/run.sh --profile lean --runs 10 --idle 10 --frames 300 counter
+bench/run.sh                      # every scenario, dev profile
+bench/run.sh --no-build list1k    # the binary already built
+```
+
+It builds into the workspace's `target/` and writes
+`results/<date>-<profile>-<cpu>/`:
+
+- `env.txt`: CPU, governor, RAM, GPU and OpenGL driver, kernel, X11 or
+  Wayland, window manager, refresh rate, commit, uncommitted files,
+  `Cargo.lock` hash, rustc, features, profile, load average and the
+  busiest processes before the run, binary size (and stripped).
+- `runs.csv`: one line per windowed run (run 0 is discarded as warm-up):
+  spawn to first painted frame (the first `RUSTX_FRAME_LOG` line), CPU at
+  that moment (per-thread `schedstat`, ns, and `stat` ticks), CPU,
+  context switches and frames over the idle interval, threads, `VmRSS`,
+  PSS, USS (`Private_Clean + Private_Dirty` of `smaps_rollup`),
+  `RssAnon`/`RssFile`/`RssShmem`, `VmHWM`, the window's real size.
+- `frames.csv`: headless frame times, one `bench 1 <selector>` per
+  sample after 30 warm-up frames.
+- `summary.csv`: median, quartiles, min and max of the kept runs; p50,
+  p95 and p99 of the frames.
+
+What it does not do yet: cold start (needs root to drop caches),
+scripted resize (no `xdotool` here), GPU or view-engine configurations,
+X server and compositor CPU, GPUI. Results are raw: no number from it
+is published without its `env.txt`.

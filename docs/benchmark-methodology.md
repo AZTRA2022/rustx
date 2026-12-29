@@ -5,8 +5,8 @@ rustx is measured today and proposes a protocol whose results can be
 reproduced and defended. It answers `UPGRADE.md` §5 ("préserver la
 validité scientifique") and §11 (the new benchmark suite).
 
-No number in this document is a new result. Every number is quoted from a
-named source, with its conditions.
+Apart from §6, no number in this document is a new result. Every number
+is quoted from a named source, with its conditions.
 
 ## 1. What exists
 
@@ -239,3 +239,58 @@ Every run writes a JSON or TOML file next to its raw data:
 - It does not claim any configuration is faster or lighter than another.
 - It does not re-measure any published number.
 - Every "missing" scenario stays "not measured" until the protocol above produces data.
+
+## 6. The harness (`bench/run.sh`)
+
+`bench/run.sh` and `bench/scenarios/` implement part of §4 (usage in
+`bench/README.md`). Coverage of the 13 scenarios:
+
+| # | Scenario | Harness | Route |
+|---|---|---|---|
+| 1 | Empty window | **covered** | `/` |
+| 2 | Counter | **covered** | `/counter` |
+| 3 | 1 000 elements | **covered** (mount, one update; no scroll) | `/list1k` |
+| 4 | 10 000 elements | **covered** (mount, one update; no scroll) | `/list10k` |
+| 5 | 100 000 virtualised rows | not covered: no virtualisation primitive | |
+| 6 | Interactive table | not covered | |
+| 7 | Dashboard | not covered | |
+| 8 | Simultaneous animations | not covered | |
+| 9 | Large text | **covered** (2 000 paragraphs, one update) | `/text` |
+| 10 | Resize | not covered: needs a scripted resize (`xdotool` or a headless step) | |
+| 11 | Theme switch | **covered**, windowed start-up and headless switch | `/theme` |
+| 12 | Three.js | not covered; nemo-design now checks that a frame rendered (A3) | |
+| 13 | 30-minute session | not covered | |
+
+Per run it records binary size, RSS, PSS, USS, `RssAnon`/`RssFile`/
+`RssShmem`, `VmHWM`, threads, wall and CPU time to the first painted
+frame, CPU, context switches and frames over an idle interval; per
+scenario the headless frame-time p50/p95/p99. The configuration is
+`native-core` (CPU paint) only. Not done from §4: cold start, GPU and
+view configurations, X server and compositor CPU, input latency, energy,
+compile time, GPUI.
+
+### First run
+
+`bench/results/2026-12-29-lean-Intel-R-Core-TM-i3-4000M-CPU-2-40GHz/`: counter only, `lean` profile (opt-level `s`, fat
+LTO, stripped), 10 kept runs of 10 s idle, 300 headless frames. The
+machine was loaded by other builds (load average 2.9/4.9/5.8 on 4 cores
+before the run), and the binary was built from a working tree with an
+uncommitted change in `rustx-native` (see its `env.txt`). These are raw
+results of one loaded run, not published figures.
+
+| Metric | median | q1–q3 | min–max |
+|---|---:|---:|---:|
+| First painted frame, wall | 129.3 ms | 123.0–161.6 | 120.2–231.8 |
+| CPU to first frame (`schedstat`) | 106.6 ms | 102.7–123.3 | 101.0–144.4 |
+| Idle CPU over 10 s | 2.77 ms | 2.46–3.68 | 2.07–4.47 |
+| Voluntary context switches over 10 s | 40 | 40–40 | 40–49 |
+| Threads | 5 | | |
+| RSS | 29 208 kB | 29 092–29 260 | |
+| PSS | 22 924 kB | 22 797–22 970 | |
+| USS | 21 092 kB | 20 972–21 148 | |
+| `RssAnon` | 8 228 kB | | |
+| Frame (headless click), p50 / p95 / p99 / max | 1.00 / 1.46 / 1.96 / 7.40 ms | | |
+
+Binary: 15 515 664 bytes. Window requested 800×600, mapped 867×650 by
+the window manager; 1366×768 at 60.01 Hz; Mesa 25.2.8 on Intel HD 4600
+(not used: CPU paint).

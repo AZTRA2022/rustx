@@ -1,0 +1,26 @@
+[package]
+name = "rustx-bench-scenarios"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# One program, one route per scenario of docs/benchmark-methodology.md §3:
+# `RUSTX_BENCH_ROUTE=/list1k` (or `go /list1k` in a headless script).
+# Outside the workspace (root Cargo.toml excludes bench/), so the features
+# are this package's only: native-core, no JavaScript, no WebGL, no audio.
+[dependencies]
+rustx = { package = "rustx-app", path = "../../crates/rustx", default-features = false, features = ["native-core"] }
+
+# Same as the workspace's dev profile, so a debug build shares the
+# workspace's compiled dependencies when CARGO_TARGET_DIR points there.
+[profile.dev]
+debug = "line-tables-only"
+
+# The release profile of bench/README.md: the published numbers were made
+# with it. `bench/run.sh --profile lean` builds with this one.
+[profile.lean]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true
