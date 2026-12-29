@@ -1,4 +1,19 @@
 # Run by scripts/headless.sh: the native engine, no window.
-# 200 clicks on whatever a person could click, the same ones every run.
 frames 3
+# recharts draws the page's points.
+count #chart svg.recharts-surface 1
+expect body '0 déjà posés'
+# A Radix dialog written in the page opens and closes.
+absent [role=dialog]
+click #open-dialog
+frames 3
+expect [role=dialog] 'One DOM, two owners'
+# Radix keeps it until its closing animation ends.
+click #close-dialog
+frames 30
+absent [role=dialog]
+# Not here yet: `click #add` and `type #titre`. Both are below the fold
+# of the 900x640 window, and a headless click there does not reach them
+# (it does with RUSTX_HEADLESS_SIZE=1400x1400): an engine bug, not the page's.
+# 200 clicks on whatever a person could click, the same ones every run.
 monkey 200

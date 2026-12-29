@@ -1,4 +1,10 @@
 # Run by scripts/headless.sh: the native engine, no window.
-# 200 clicks on whatever a person could click, the same ones every run.
 frames 3
+expect h1 'Catalogue'
+count ul.devices li 3
+expect ul.devices 'Webcam'
+expect #shout '3'
+expect #drop-zone 'Lâchez un fichier ici.'
+click #shout
+# 200 clicks on whatever a person could click, the same ones every run.
 monkey 200

@@ -1,4 +1,19 @@
 # Run by scripts/headless.sh: the native engine, no window.
-# 200 clicks on whatever a person could click, the same ones every run.
 frames 3
+expect #title 'Zoo'
+# Three lucide-react icons, react-markdown, Radix tabs.
+count #icons svg 3
+expect #markdown 'Un titre'
+expect #panel-one 'le premier panneau'
+# The tab chosen inside React reaches the page's Rust.
+click #tab-two
+frames 3
+expect #chosen 'two'
+expect #panel-two 'le second panneau'
+# A Rust button and its count.
+expect #clicks '0'
+click #click
+click #click
+expect #clicks '2'
+# 200 clicks on whatever a person could click, the same ones every run.
 monkey 200

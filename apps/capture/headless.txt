@@ -1,4 +1,21 @@
 # Run by scripts/headless.sh: the native engine, no window.
-# 200 clicks on whatever a person could click, the same ones every run.
 frames 3
+count #devices li.device 3
+count #bar 1
+# A device opens its page; the list's choice is the preview's.
+click #devices li.device:nth-child(2)
+frames 2
+expect #preview 'Micro'
+expect #selected-in-preview 'Micro'
+expect #closed '0'
+# Another device: the first stream is closed when its page goes.
+click #other
+frames 2
+expect #preview 'Webcam'
+expect #closed '1'
+click #back
+frames 2
+expect #preview 'Micro'
+# 200 clicks on whatever a person could click, the same ones every run.
+go /
 monkey 200

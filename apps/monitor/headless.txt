@@ -1,4 +1,16 @@
 # Run by scripts/headless.sh: the native engine, no window.
-# 200 clicks on whatever a person could click, the same ones every run.
 frames 3
+# The page and the panel its thread feeds.
+count #panel 1
+count #header 1
+absent #paused
+# Leaving the page stops the panel's thread and shows the pause screen.
+click #leave
+frames 2
+expect #paused 'le moniteur est arrêté'
+absent #panel
+click #back
+frames 2
+count #panel 1
+# 200 clicks on whatever a person could click, the same ones every run.
 monkey 200

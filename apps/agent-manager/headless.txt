@@ -1,4 +1,23 @@
 # Run by scripts/headless.sh: the native engine, no window.
-# 200 clicks on whatever a person could click, the same ones every run.
 frames 3
+# The rail lists the five agents of the fleet.
+count #fleet button 5
+expect #fleet 'Support Triage'
+# Overview: the fleet table, one row an agent; a row opens its agent.
+go /
+expect h1 'Overview'
+count #fleet-table tbody tr 5
+# The row itself is 0 x 0 to the headless click (table rows have no box
+# of their own), so the click goes to its first cell and bubbles.
+click #fleet-table tbody tr:nth-child(2) td
+frames 2
+expect h1 'Refund Copilot'
+# Runs: the search box narrows the table to one run.
+go /runs
+type #filter 'run_4f1a20'
+frames 2
+count #runs tbody tr 1
+expect #runs tbody 'Support Triage'
+# 200 clicks on whatever a person could click, the same ones every run.
+go /
 monkey 200
