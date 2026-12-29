@@ -1,4 +1,34 @@
 # Run by scripts/headless.sh: the native engine, no window.
-# 200 clicks on whatever a person could click, the same ones every run.
 frames 3
+expect #screen-home 'COLD STORAGE'
+# 200 clicks on whatever a person could click, the same ones every run.
+# They come before a passphrase is typed: REMEMBER IT would then be
+# enabled, and rustx::secret::store is not refused by a headless run
+# (it would write to the machine's credential store).
 monkey 200
+# The vault: a secret sealed with a passphrase, revealed, removed.
+click header nav button:nth-child(5)
+frames 3
+expect #screen-vault 'The vault'
+count #items li 0
+type #label 'alpha'
+type #secret 'hello vault'
+type #passphrase 'pw'
+frames 2
+click #seal
+frames 3
+count #items li 1
+expect #items 'alpha'
+expect body '1 sealed'
+click #items li:nth-child(1) button:nth-child(1)
+frames 2
+expect #revealed 'hello vault'
+click #items li:nth-child(1) button:nth-child(3)
+frames 2
+count #items li 0
+# The contact form writes its brief as it is filled.
+click header > button:last-child
+frames 3
+type #who 'Ada'
+frames 2
+expect #brief 'Ada'

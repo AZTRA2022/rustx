@@ -1,0 +1,26 @@
+# Run by scripts/headless.sh: the native engine, no window.
+frames 3
+# A first run opens on this month, with nothing planned, and asks who
+# the user is.
+expect body 'Nothing planned from this day on.'
+expect [role=dialog] 'Who are you?'
+type [role=dialog] input 'Ada Lovelace'
+click [role=dialog] button.w-full
+frames 10
+absent [role=dialog]
+# Create opens the form; a title and Save make an event.
+click button.mt-5.h-11
+frames 10
+expect [role=dialog] 'Saved on this computer as soon as you press Save.'
+type [role=dialog] input 'Standup'
+click [role=dialog] button[type=submit]
+frames 30
+absent [role=dialog]
+expect body 'Event created.'
+expect body 'Standup'
+# The search finds nothing for a word nobody wrote.
+type input[placeholder=Search] 'zzzz'
+frames 2
+expect body 'Nothing matches this search.'
+# 200 clicks on whatever a person could click, the same ones every run.
+monkey 200

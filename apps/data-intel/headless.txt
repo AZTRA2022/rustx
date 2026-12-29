@@ -1,4 +1,33 @@
 # Run by scripts/headless.sh: the native engine, no window.
-# 200 clicks on whatever a person could click, the same ones every run.
 frames 3
+expect #screen-home 'SIGNAL FIELD'
+expect #screen-home '21 ROWS UNDER MANAGEMENT'
+# The header's Console opens the console and its three tables.
+click header nav button:nth-child(7)
+frames 3
+expect #screen-console '3 table(s), 21 row(s)'
+count #tables > div 3
+count #screen-console svg.recharts-surface 1
+# NEW TABLE adds a fourth, DROP takes it away.
+click #screen-console .ml-auto button:nth-child(2)
+frames 3
+count #tables > div 4
+expect body '4 table(s)'
+click #tables > div:nth-child(4) button:nth-child(2)
+frames 3
+count #tables > div 3
+# OPEN on the first card goes to its own address.
+click #tables > div:nth-child(1) button:nth-child(1)
+frames 3
+absent #screen-console
+expect #screen-table 'users'
+count #screen-table tbody tr 8
+# ADD ROW adds a row, remove takes one away.
+click #screen-table .ml-auto button:nth-child(4)
+frames 3
+count #screen-table tbody tr 9
+click #screen-table tbody tr:nth-child(1) td:last-child button
+frames 3
+count #screen-table tbody tr 8
+# 200 clicks on whatever a person could click, the same ones every run.
 monkey 200

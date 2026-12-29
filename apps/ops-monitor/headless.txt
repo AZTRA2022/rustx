@@ -1,4 +1,32 @@
 # Run by scripts/headless.sh: the native engine, no window.
-# 200 clicks on whatever a person could click, the same ones every run.
 frames 3
+# It opens on the service that runs on this machine, read live.
+expect #service-title 'runner-gateway'
+expect body 'RESOURCE MANAGEMENT'
+# Home: the greeting and every service as a card.
+click header nav button:nth-child(1)
+frames 3
+expect #screen-home 'Good shift, Mira.'
+expect #screen-home 'services under FORGE ORG'
+# All services, and the filter.
+click header nav button:nth-child(2)
+frames 3
+expect #service-list 'runner-gateway'
+type #service-filter 'zzzz'
+frames 2
+expect #service-list 'Nothing matches that filter.'
+# The other pages of the top bar.
+click header nav button:nth-child(3)
+frames 3
+count #screen-tasks 1
+click header nav button:nth-child(4)
+frames 3
+count #doc-index 1
+click header nav button:nth-child(5)
+frames 3
+count #status-services 1
+click header nav button:nth-child(6)
+frames 3
+count #releases 1
+# 200 clicks on whatever a person could click, the same ones every run.
 monkey 200

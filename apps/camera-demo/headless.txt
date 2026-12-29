@@ -1,0 +1,16 @@
+# Run by scripts/headless.sh: the native engine, no window.
+# With no camera the task shows a test pattern, so the run is the same
+# on a machine with or without one.
+frames 5
+count #preview 1
+count #meter 1
+wait 2500
+absent #saved:not(:empty)
+expect #rates 'fps'
+# The photo lands in the run's own folder, never the user's.
+click #photo
+frames 5
+expect #saved 'rustx-headless-'
+expect #saved '.png'
+# 200 clicks on whatever a person could click, the same ones every run.
+monkey 200

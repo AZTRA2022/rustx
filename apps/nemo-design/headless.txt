@@ -1,0 +1,23 @@
+# Run by scripts/headless.sh: the native engine, no window.
+frames 5
+# The editor opens on three projects and the four cards of the graph.
+count [role=tab] 3
+count [data-node] 4
+expect [data-node=ideas] 'cartoon robot'
+expect body 'robot-character'
+# A new project is a new tab.
+click [aria-label='New project']
+frames 3
+count [role=tab] 4
+# Play turns into Pause.
+absent [aria-label=Pause]
+click [aria-label=Play]
+frames 5
+count [aria-label=Pause] 1
+click [aria-label=Pause]
+frames 2
+absent [aria-label=Pause]
+# No `monkey` yet: its first click opens the fox project, and the native
+# engine cannot load the texture GLTFLoader hands it as a `blob:` URL
+# ("THREE.GLTFLoader: Couldn't load texture blob:rustx://app/..." is a
+# console.error, which fails the run). A framework gap, not the page's.

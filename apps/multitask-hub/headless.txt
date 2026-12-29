@@ -1,4 +1,29 @@
 # Run by scripts/headless.sh: the native engine, no window.
-# 200 clicks on whatever a person could click, the same ones every run.
 frames 3
+expect body 'across 3 projects'
+count #tabs button 3
+count #tasks li 3
+expect #tasks 'wire up billing'
+# A task typed and added, Enter and the button alike.
+type #draft 'ship the docs'
+key Enter
+frames 2
+count #tasks li 4
+expect #tasks 'ship the docs'
+# Ticking a task is left out: a headless `click` on the checkbox does not
+# reach its `onChange` (the "done" count stays at 2), a framework gap.
+# Blocking a task.
+click #tasks li:nth-child(1) button
+frames 2
+expect #tasks li:nth-child(1) 'unblock'
+# Another tab is another project's board.
+click #tabs button:nth-child(3)
+frames 2
+count #tasks li 1
+expect #tasks 'triage the backlog'
+# Its own page.
+click #open-project
+frames 3
+absent #tabs
+# 200 clicks on whatever a person could click, the same ones every run.
 monkey 200

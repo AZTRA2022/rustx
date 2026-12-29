@@ -1,4 +1,26 @@
 # Run by scripts/headless.sh: the native engine, no window.
-# 200 clicks on whatever a person could click, the same ones every run.
 frames 3
+# Six departments; it opens on the Camera crew.
+count #departments button 6
+count #crew tbody tr 12
+expect #crew 'Nadia Okafor'
+expect #today 'added a B-cam operator'
+# The filter keeps Sound only, and Sound has its own six.
+type #dept-filter 'so'
+frames 2
+count #departments button 1
+click #departments button
+frames 3
+count #crew tbody tr 6
+# The search finds a person by name.
+type #search 'Nadia'
+key Enter
+frames 3
+expect body 'Nadia Okafor'
+absent #crew
+# The footer's Feedback page.
+click div:has(> #note) > button:nth-child(2)
+frames 3
+count #feedback-text 1
+# 200 clicks on whatever a person could click, the same ones every run.
 monkey 200
