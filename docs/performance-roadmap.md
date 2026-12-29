@@ -29,7 +29,7 @@ requests of the project owner.
 | P0 | C2 | Comment-aware brace skipping in `.rsx` attributes | **done** `aff1eb0` |
 | P0 | — | New last list item before the static sibling after the list | **done** `b55d314` |
 | P0 | R1 | Keyed-row prefix bug | **done** `136cc4d` |
-| P0 | R2 | Quadratic state bookkeeping | open |
+| P0 | R2 | Quadratic state bookkeeping | **done** `9f27d62` (rows with state: 709 → 7.6 ms at 8k; removing 8k components: 219 → 12 ms) |
 | P0 | C1 | Superlinear transpile time | **partly done** `d2a646f` |
 | P0 | L1 | One transpile per LSP change, off the read loop | open |
 | P1 | R4 | Wake on remote writes; remove the 10 Hz floor | **partly done** `8bb86f0` (wake added; floor stays) |
@@ -106,7 +106,7 @@ requests of the project owner.
 - **Measurement:** the probe that reproduced it (`Err(...)` from `end_render`, value not dropped).
 - **Tests:** rows `1`, `10`; remove `1`; assert `Drop` ran and `end_render()` is `Ok`.
 
-### R2 — Quadratic state bookkeeping — done (see commit after `8a67a78`)
+### R2 — Quadratic state bookkeeping — done `9f27d62`
 - **Problem:** measured (release probe, loaded machine) 43.6 ms at 1 000 keyed rows, 393 ms at 4 000, 1.31 s at 8 000; removing 8 000 child rows 439 ms.
 - **Cause:** `Vec` membership tests over `(Slot, String)` inside loops; two full `CHILD_IDS.retain` per dropped instance.
 - **Files:** `crates/rustx-dom/src/state.rs` (`end_render`, `component_at`, `drop_instance`).
