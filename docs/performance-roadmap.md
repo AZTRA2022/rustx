@@ -35,7 +35,7 @@ requests of the project owner.
 | P1 | R4 | Wake on remote writes; remove the 10 Hz floor | **partly done** `8bb86f0` (wake added; floor stays) |
 | P1 | R5 | Atomic, validated QuickJS bytecode cache | **done** `e193535` |
 | P2 | — | `HashMap::get` and match-arm guards read as writes (mnemo, `BUG.md`) | **done** `2a29cda` |
-| P1 | R3 | Sub-root re-render and memoisation | open, needs owner validation |
+| P1 | R3 | Sub-root re-render and memoisation | **deferred, measured**: 1.7 ms of an 18.4 ms frame on agent-manager (see §R3) |
 | P1 | L2–L7, D1 | LSP bridge and dev watcher | **done** L2+L3 `7fb2739`, L4 `2cff9b8`, L5+L6 `01f6550`, L7 `bc3f45c`, D1 `11897f5` (D1 list not shared through `rustx-compiler`: a test reads the macro's list instead; L4–L6 not tried against a live rust-analyzer) |
 | P1 | V1, V11 | View window plan; view `gpu` in CI | **done** V1 `3efe003` (zoom, background, tint, corner radius still not applied; GPU path opaque), V11 `d4eb2b3` (local `cargo clippy -p rustx-view --features gpu --all-targets -- -D warnings` clean) |
 | P2 | V2, V3, V5, V8 | View engine: editor state, image cache, undo memory, idle wake | **done** `ff52105`, `5eda341`, `70c5c0f`, `79a8c31` |
@@ -167,7 +167,7 @@ requests of the project owner.
 - **Files:** `crates/rustx-runtime/src/render.rs`, `crates/rustx-dom/src/state.rs`, `diff.rs`, `crates/rustx-compiler/src/emit.rs` (memo).
 - **Solution:** re-render the dirty component's subtree using recorded path ranges; compiler-generated memo for `PartialEq` props; skip `ReplaceHandlers` for the same closure.
 - **Difficulty:** L. **Risk:** high (identity, effect order, keyed state). Behind a feature flag.
-- **Expected gain:** not measured. CPU per interaction should follow change size, not page size.
+- **Expected gain:** measured 2026-12-29, then **deferred**: on `apps/agent-manager`'s agent page (debug build, headless, `RUSTX_FRAME_LOG=1`, `bench 30` on the 7d toggle), the whole-root render and diff costs 1.7 ms (p90 1.74 ms, max 5.1 ms) of an 18.4 ms median frame whose paint is 10.7 ms. Sub-root rendering would save at most that 1.7 ms, at high risk (props would have to become `Clone + 'static`, emitted code changes). Worth it only for pages in the thousands of components (R2 probe: 21 ms for 8 000); paint (V-series, damage) is the bigger lever.
 - **Measurement:** `renders()` and patch counts for a leaf click on the 9 000-node fixture; frame time with `RUSTX_FRAME_LOG=1`.
 - **Tests:** full rustx-dom/runtime suites with the flag on and off; app scenarios.
 
