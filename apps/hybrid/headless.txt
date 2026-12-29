@@ -12,8 +12,13 @@ expect [role=dialog] 'One DOM, two owners'
 click #close-dialog
 frames 30
 absent [role=dialog]
-# Not here yet: `click #add` and `type #titre`. Both are below the fold
-# of the 900x640 window, and a headless click there does not reach them
-# (it does with RUSTX_HEADLESS_SIZE=1400x1400): an engine bug, not the page's.
+# Below the fold of the 900x640 window: brought into view, then clicked.
+click #add
+frames 2
+expect body '1 déjà posés'
+# A DOM tag inside a React subtree, with its `.rsx` handler.
+type #titre 'abc'
+frames 2
+expect #titre-lu 'abc'
 # 200 clicks on whatever a person could click, the same ones every run.
 monkey 200

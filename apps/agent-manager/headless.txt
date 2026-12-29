@@ -7,9 +7,8 @@ expect #fleet 'Support Triage'
 go /
 expect h1 'Overview'
 count #fleet-table tbody tr 5
-# The row itself is 0 x 0 to the headless click (table rows have no box
-# of their own), so the click goes to its first cell and bubbles.
-click #fleet-table tbody tr:nth-child(2) td
+# The row is clicked as a person would; the click lands on a cell and bubbles.
+click #fleet-table tbody tr:nth-child(2)
 frames 2
 expect h1 'Refund Copilot'
 # Runs: the search box narrows the table to one run.

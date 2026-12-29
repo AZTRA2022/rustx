@@ -219,12 +219,16 @@ impl Session {
     }
 
     fn pointer(&mut self, x: f32, y: f32, down: Option<bool>) {
+        // `x`, `y` are in the window; the page is where they land once the
+        // viewport's scroll is added, as the window's shell computes it. A
+        // click below the fold missed its element while they were equal.
+        let scroll = self.doc.inner().viewport_scroll();
         let event = BlitzPointerEvent {
             id: BlitzPointerId::MOUSE,
             is_primary: true,
             coords: PointerCoords {
-                page_x: x,
-                page_y: y,
+                page_x: x + scroll.x as f32,
+                page_y: y + scroll.y as f32,
                 screen_x: x,
                 screen_y: y,
                 client_x: x,
@@ -261,11 +265,8 @@ impl Session {
             blitz_dom::ScrollLogicalPosition::Nearest,
         );
         self.frame();
-        let rect = self
-            .doc
-            .inner()
-            .get_client_bounding_rect(node)
-            .ok_or_else(|| format!("`{selector}` has no box"))?;
+        let rect =
+            boxed(&self.doc.inner(), node).ok_or_else(|| format!("`{selector}` has no box"))?;
         if rect.width <= 0.0 || rect.height <= 0.0 {
             return Err(format!(
                 "`{selector}` is not visible ({} x {})",
@@ -898,4 +899,38 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
             std::process::exit(1)
         }
     }
+}
+
+/// The element's box, or, when it has none of its own (a `<tr>`: Blitz lays
+/// out its cells, not the row), the box around its children's.
+fn boxed(
+    doc: &blitz_dom::BaseDocument,
+    node: blitz_dom::NodeId,
+) -> Option<blitz_dom::BoundingRect> {
+    let own = doc.get_client_bounding_rect(node)?;
+    if own.width > 0.0 && own.height > 0.0 {
+        return Some(own);
+    }
+    let children = doc.get_node(node)?.children.clone();
+    let mut around: Option<blitz_dom::BoundingRect> = None;
+    for child in children.into_iter().filter_map(|c| boxed(doc, c)) {
+        if child.width <= 0.0 || child.height <= 0.0 {
+            continue;
+        }
+        around = Some(match around {
+            None => child,
+            Some(a) => {
+                let (x, y) = (a.x.min(child.x), a.y.min(child.y));
+                let right = (a.x + a.width).max(child.x + child.width);
+                let bottom = (a.y + a.height).max(child.y + child.height);
+                blitz_dom::BoundingRect {
+                    x,
+                    y,
+                    width: right - x,
+                    height: bottom - y,
+                }
+            }
+        });
+    }
+    around.or(Some(own))
 }

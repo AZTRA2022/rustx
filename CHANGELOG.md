@@ -53,6 +53,7 @@
 - **A slow rust-analyzer no longer freezes the underlines**: a question waited on the language server's reading thread for up to 15 s (3 s, then 12 s more after an empty answer), and nothing the editor sent was read meanwhile. Questions are now answered on their own thread, matched to their answers by id, and `$/cancelRequest` is honoured and forwarded. Test with a downstream server that stays silent for 10 s: a change behind the question was published after about 5 ms, and the cancelled question answered after about 56 ms.
 - **`rustx dev` rebuilds when a component, a library file or the manifest changes**: it watched `app/`, `src/` and `system/` only, so saving `components/ui/*.tsx`, a file under `lib/` (`.mjs` included) or `Cargo.toml` left the old window on screen with no message. The watched inputs now cover what `#[rustx::main]` bundles, checked by a test that reads the macro's list.
 - **The rustx-view CSS report is printed only for rustx-view builds**: every build named the style rules rustx-view does not draw, whatever the engine. `apps/agenda` (native): 40 lines before, 0 after; `RUSTX_CSS_REPORT=1` brings them back for any engine.
+- **Headless `click` and `type` reach elements below the fold, and `click` works on a table row**: the pointer's page coordinates left out the viewport's scroll, so the click landed 411 px higher in `apps/hybrid`; a `<tr>` (no box of its own in Blitz) is clicked in the box around its cells. `hybrid` and `agent-manager` scripts now click `#add`, type in `#titre` and click the row itself.
 
 ## 0.7.2
 
