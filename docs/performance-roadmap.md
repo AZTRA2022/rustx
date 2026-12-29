@@ -218,7 +218,7 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 | R9 | JSON as in-process ABI **[needs owner validation]** | `rustx-runtime/src/dom.rs`, `rustx-native/src/apply.rs`, `events.rs`, `js.rs` | typed `Op` enum; JSON only for headless/view | M–L | medium | not measured | 10 000-row mount bench with `mem-trace`; JSON round-trip test |
 | R10 | `localStorage` writes per `setItem` | `js/dom.js:492-495`, `js.rs:1342-1346` | debounced flush, flush on close | S | low | not measured | one write per window; reopen test |
 | R11 | panics in frame/paint end the app | `crates/rustx-native/src/host.rs:279-297,342-450` | `catch_unwind`, `shut_down` after N failures | S | low | **done** `54f0c7b` | clean exit | headless panicking host function |
-| R12 | JS colour scheme stale; blocking `gsettings` | `js.rs:57-88,1357-1359` | read Blitz viewport scheme; notify `matchMedia` | S | low | consistent theme | headless scheme toggle |
+| R12 | JS colour scheme stale; blocking `gsettings` | `js.rs:57-88,1357-1359` | read Blitz viewport scheme; notify `matchMedia` | S | low | **done** `495ce8f` | consistent theme | headless scheme toggle |
 | C3 | one error per compile | `transpile.rs:96-129` | parse recovery, `Vec<CompileError>` | M | medium | fewer edit loops | two mistakes, two diagnostics |
 | C4 | every page recompiled per build | `crates/rustx-macros/src/lib.rs:88-110,396-466` | per-page hash cache | M | low-medium | not measured | time `cargo build` after touching one page |
 | C5 | compiler unoptimised in monorepo | root `Cargo.toml:37-38` | opt-level override | XS | none | `pages` test now 110–136 s; after: not measured | time the `pages` test |
