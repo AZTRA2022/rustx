@@ -38,7 +38,9 @@ use kurbo::Vec2;
 use rustx_runtime::host::{Config, Hooks, HostError};
 use serde_json::{Value as Json, json};
 use winit::application::ApplicationHandler;
-use winit::event::{ButtonSource, ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::{
+    ButtonSource, ElementState, Ime, MouseButton, MouseScrollDelta, StartCause, WindowEvent,
+};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{Window, WindowId};
@@ -1768,7 +1770,47 @@ impl Engine {
     }
 }
 
+/// The caret's half period: on for this long, then off.
+const BLINK: Duration = Duration::from_millis(530);
+
+/// A frame for the first ones after the window opens: it may not be on
+/// screen yet.
+const EARLY: Duration = Duration::from_millis(16);
+
+/// When the loop must wake by itself, with nothing else to wake it: the
+/// next early frame, or the caret's next blink while a field is edited in a
+/// focused window. `None`: only an event, a runtime write or the floor
+/// (`FLOOR`) wakes it.
+fn next_wake(now: Instant, early: u32, blinking: bool, blink_from: Instant) -> Option<Instant> {
+    if early > 0 {
+        return Some(now + EARLY);
+    }
+    if blinking {
+        let ms = BLINK.as_millis();
+        let gone = now.saturating_duration_since(blink_from).as_millis();
+        let next = (gone / ms + 1) * ms;
+        return Some(blink_from + Duration::from_millis(next as u64));
+    }
+    None
+}
+
 impl ApplicationHandler for Engine {
+    fn new_events(&mut self, event_loop: &dyn ActiveEventLoop, cause: StartCause) {
+        if matches!(cause, StartCause::ResumeTimeReached { .. }) {
+            self.proxy_wake_up(event_loop);
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
+        let blinking = self.view.edit.is_some() && self.window_focused;
+        event_loop.set_control_flow(
+            match next_wake(Instant::now(), self.early, blinking, self.blink_from) {
+                Some(at) => ControlFlow::WaitUntil(at),
+                None => ControlFlow::Wait,
+            },
+        );
+    }
+
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
         if self.window.is_some() {
             return;
@@ -1936,7 +1978,7 @@ impl ApplicationHandler for Engine {
         self.early = self.early.saturating_sub(1);
         // The caret blinks, at the usual 530 ms.
         if self.view.edit.is_some() && self.window_focused {
-            let on = (self.blink_from.elapsed().as_millis() / 530).is_multiple_of(2);
+            let on = (self.blink_from.elapsed().as_millis() / BLINK.as_millis()).is_multiple_of(2);
             if on != self.view.caret_on {
                 self.view.caret_on = on;
                 self.dirty.paint = true;
@@ -1966,10 +2008,12 @@ fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
     event_loop.set_control_flow(ControlFlow::Wait);
     let proxy = event_loop.create_proxy();
     rustx_runtime::engine::set_waker(move || proxy.wake_up());
-    // The floor under work nothing announces (timers, tasks), as the other engines have.
+    // The floor under work nothing announces, as the other engine has.
+    // The caret and the first frames wake the loop at their own deadlines
+    // (`next_wake`); runtime writes wake it themselves.
     std::thread::spawn(|| {
         loop {
-            std::thread::sleep(Duration::from_millis(16));
+            std::thread::sleep(rustx_runtime::host::FLOOR);
             rustx_runtime::host::wake();
         }
     });
@@ -1983,6 +2027,19 @@ fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_loop_wakes_only_for_early_frames_and_the_caret() {
+        let t = Instant::now();
+        assert_eq!(next_wake(t, 0, false, t), None);
+        assert_eq!(next_wake(t, 3, false, t), Some(t + EARLY));
+        let from = t - Duration::from_millis(600);
+        assert_eq!(
+            next_wake(t, 0, true, from),
+            Some(from + Duration::from_millis(1060))
+        );
+        assert_eq!(next_wake(t, 0, true, t), Some(t + BLINK));
+    }
 
     #[test]
     fn the_page_names_where_pages_mount() {
