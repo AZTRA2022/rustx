@@ -281,7 +281,7 @@
     }
   }
 
-  let lastSize = [-1, -1];
+  let lastSize = [-1, -1], lastDark = null;
   class DOMException extends Error {
     constructor(message, name) { super(message || ""); this.name = name || "Error"; }
     get code() { return { IndexSizeError: 1, NotFoundError: 8, NotSupportedError: 9, InvalidStateError: 11, SyntaxError: 12, NotAllowedError: 0, AbortError: 20, DataCloneError: 25 }[this.name] || 0; }
@@ -4229,6 +4229,10 @@
       mediaTick(now);
       // The window was resized: `resize` on the window, and the media
       // queries that changed hear `change`.
+      // The system's theme changed: `prefers-color-scheme` queries hear it.
+      const dark = host.prefersDark();
+      if (lastDark !== null && dark !== lastDark) recheckMedia();
+      lastDark = dark;
       const size = host.viewport();
       if (size[0] !== lastSize[0] || size[1] !== lastSize[1]) {
         const first = lastSize[0] === -1;

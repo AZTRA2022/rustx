@@ -304,6 +304,22 @@ impl Shell {
 impl ApplicationHandler for Shell {
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
         self.app.can_create_surfaces(event_loop);
+        // Blitz takes the window system's theme, and light when it gives
+        // none (X11 often does): the desktop's own setting then, so the CSS
+        // and the page's `matchMedia` agree from the first frame.
+        for view in self.app.windows.values_mut() {
+            if view.window.theme().is_none() || std::env::var_os("RUSTX_THEME").is_some() {
+                let dark = desktop_prefers_dark();
+                let doc = view.downcast_doc_mut::<NativeDoc>();
+                blitz_dom::Document::inner_mut(doc)
+                    .viewport_mut()
+                    .color_scheme = if dark {
+                    blitz_traits::shell::ColorScheme::Dark
+                } else {
+                    blitz_traits::shell::ColorScheme::Light
+                };
+            }
+        }
         if let Some(p) = self.placement.take() {
             for view in self.app.windows.values() {
                 place(view.window.as_ref(), &p);
@@ -803,4 +819,39 @@ mod guard_tests {
         assert!(!give_up_after(true, &n));
         assert!(give_up_after(true, &n), "the third in a row");
     }
+}
+
+/// Whether the desktop asks for dark: `RUSTX_THEME=dark|light` first, then
+/// the portal's `color-scheme` (gsettings), then a GTK theme named `...dark`.
+pub(crate) fn desktop_prefers_dark() -> bool {
+    static DARK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *DARK.get_or_init(|| {
+        if let Ok(theme) = std::env::var("RUSTX_THEME") {
+            return theme.eq_ignore_ascii_case("dark");
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let read = |key: &str| {
+                std::process::Command::new("gsettings")
+                    .args(["get", "org.gnome.desktop.interface", key])
+                    .output()
+                    .ok()
+                    .map(|o| String::from_utf8_lossy(&o.stdout).to_lowercase())
+                    .unwrap_or_default()
+            };
+            let scheme = read("color-scheme");
+            if scheme.contains("dark") {
+                return true;
+            }
+            if scheme.contains("light") {
+                return false;
+            }
+            if let Ok(theme) = std::env::var("GTK_THEME") {
+                return theme.to_lowercase().contains("dark");
+            }
+            return read("gtk-theme").contains("dark");
+        }
+        #[allow(unreachable_code)]
+        false
+    })
 }

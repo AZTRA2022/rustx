@@ -52,39 +52,15 @@ fn app() -> String {
     APP.get().cloned().unwrap_or_else(|| "rustx".into())
 }
 
-/// Whether the desktop asks for dark: `RUSTX_THEME=dark|light` first, then
-/// the portal's `color-scheme` (gsettings), then a GTK theme named `...dark`.
+/// Whether the page is dark, as its CSS sees it: the window's colour scheme
+/// (which follows the system's theme changes), or the desktop's when no
+/// document is at hand. It was read once, from `gsettings`, and stayed:
+/// after a theme switch `matchMedia` and the CSS disagreed.
 fn prefers_dark() -> bool {
-    static DARK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *DARK.get_or_init(|| {
-        if let Ok(theme) = std::env::var("RUSTX_THEME") {
-            return theme.eq_ignore_ascii_case("dark");
-        }
-        #[cfg(target_os = "linux")]
-        {
-            let read = |key: &str| {
-                std::process::Command::new("gsettings")
-                    .args(["get", "org.gnome.desktop.interface", key])
-                    .output()
-                    .ok()
-                    .map(|o| String::from_utf8_lossy(&o.stdout).to_lowercase())
-                    .unwrap_or_default()
-            };
-            let scheme = read("color-scheme");
-            if scheme.contains("dark") {
-                return true;
-            }
-            if scheme.contains("light") {
-                return false;
-            }
-            if let Ok(theme) = std::env::var("GTK_THEME") {
-                return theme.to_lowercase().contains("dark");
-            }
-            return read("gtk-theme").contains("dark");
-        }
-        #[allow(unreachable_code)]
-        false
+    with_doc(|doc| {
+        doc.html.inner().viewport().color_scheme == blitz_traits::shell::ColorScheme::Dark
     })
+    .unwrap_or_else(crate::host::desktop_prefers_dark)
 }
 
 fn with_doc<R>(f: impl FnOnce(&mut NativeDoc) -> R) -> Option<R> {

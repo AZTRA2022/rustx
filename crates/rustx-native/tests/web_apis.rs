@@ -168,3 +168,44 @@ fn interfaces_libraries_test_against_exist() {
     );
     assert_eq!(out, "function false true true false");
 }
+
+/// R12: `prefers-color-scheme` reads the window's colour scheme, the one
+/// the CSS uses, and a change of it reaches `change` listeners.
+#[test]
+fn color_scheme_queries_follow_the_window_scheme() {
+    use blitz_traits::shell::ColorScheme;
+    let html = blitz_html::HtmlDocument::from_html(
+        "<html><body><div id=app></div></body></html>",
+        blitz_dom::DocumentConfig {
+            ua_stylesheets: rustx_native::user_agent_sheets(),
+            ..Default::default()
+        },
+    );
+    let mut doc = rustx_native::NativeDoc::new(html);
+    doc.inner_mut().set_viewport(blitz_traits::shell::Viewport {
+        window_size: (800, 600),
+        color_scheme: ColorScheme::Dark,
+        ..Default::default()
+    });
+    doc.set_scripts(vec![
+        "window.__rustx_react = { mount(name, container) { \
+           const q = matchMedia('(prefers-color-scheme: dark)'); \
+           const out = [q.matches]; \
+           q.addEventListener('change', (e) => { out.push(e.matches); container.setAttribute('data-r', out.join(' ')); }); \
+           container.setAttribute('data-r', out.join(' ')); }, unmount() {} };"
+            .into(),
+    ]);
+    doc.apply(&[json!(["by", 1, "app"]), json!(["fm", 1, "P", {}, []])]);
+    doc.run_js();
+    doc.inner_mut().viewport_mut().color_scheme = ColorScheme::Light;
+    doc.run_js();
+    let inner = doc.inner();
+    let app = inner.get_element_by_id("app").unwrap();
+    let got = inner
+        .get_node(app)
+        .unwrap()
+        .attr(blitz_dom::LocalName::from("data-r"))
+        .unwrap_or_default()
+        .to_string();
+    assert_eq!(got, "true false");
+}

@@ -97,8 +97,16 @@ impl Session {
         doc.page_has_scripts = !page_scripts.is_empty();
         doc.scripts = config.scripts.iter().cloned().chain(page_scripts).collect();
         doc.root = config.root.clone();
+        // Light, unless `RUSTX_THEME=dark` asks otherwise: a run does not
+        // depend on the desktop it happens on.
+        let dark = std::env::var("RUSTX_THEME").is_ok_and(|t| t.eq_ignore_ascii_case("dark"));
         doc.inner_mut().set_viewport(Viewport {
             window_size: size,
+            color_scheme: if dark {
+                blitz_traits::shell::ColorScheme::Dark
+            } else {
+                blitz_traits::shell::ColorScheme::Light
+            },
             ..Default::default()
         });
         // Painted as the window would be: see-through, tinted, rounded.
