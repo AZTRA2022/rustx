@@ -446,6 +446,34 @@ fn cache_file(code: &str) -> Option<std::path::PathBuf> {
     )
 }
 
+/// The cache file's header: a mark, the bytecode's length, and its FNV-1a.
+const SEAL: &[u8; 8] = b"RXQJSBC1";
+
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf29ce484222325, |hash, b| {
+        (hash ^ u64::from(*b)).wrapping_mul(0x100000001b3)
+    })
+}
+
+/// Bytecode as it is written to the cache: header, then the bytecode.
+fn seal(bytecode: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(24 + bytecode.len());
+    out.extend_from_slice(SEAL);
+    out.extend_from_slice(&(bytecode.len() as u64).to_le_bytes());
+    out.extend_from_slice(&fnv(bytecode).to_le_bytes());
+    out.extend_from_slice(bytecode);
+    out
+}
+
+/// The bytecode of a cache file, if the file is whole and undamaged.
+fn unseal(file: &[u8]) -> Option<&[u8]> {
+    let rest = file.strip_prefix(SEAL.as_slice())?;
+    let (length, rest) = rest.split_first_chunk::<8>()?;
+    let (hash, body) = rest.split_first_chunk::<8>()?;
+    (u64::from_le_bytes(*length) == body.len() as u64 && u64::from_le_bytes(*hash) == fnv(body))
+        .then_some(body)
+}
+
 /// Run a classic script, keeping only its stripped bytecode: compiled (or
 /// read from the cache of a previous run), written without source text or
 /// debug information, read back and run. QuickJS would otherwise hold the
@@ -470,7 +498,17 @@ fn eval_stripped(ctx: &Ctx<'_>, code: &str) -> rquickjs::Result<()> {
     }
     let raw = ctx.as_raw().as_ptr();
     let cached = cache_file(code);
-    let bytes: Vec<u8> = match cached.as_ref().and_then(|f| std::fs::read(f).ok()) {
+    let from_cache = cached.as_ref().and_then(|file| {
+        let sealed = std::fs::read(file).ok()?;
+        let body = unseal(&sealed).map(<[u8]>::to_vec);
+        if body.is_none() {
+            // Truncated, damaged or from another format: never handed to
+            // `JS_ReadObject`, which trusts what it reads. Compiled again.
+            let _ = std::fs::remove_file(file);
+        }
+        body
+    });
+    let bytes: Vec<u8> = match from_cache {
         Some(bytes) => bytes,
         None => {
             let source = std::ffi::CString::new(code)
@@ -508,7 +546,13 @@ fn eval_stripped(ctx: &Ctx<'_>, code: &str) -> rquickjs::Result<()> {
             };
             if let Some(file) = &cached {
                 let _ = std::fs::create_dir_all(file.parent().unwrap_or(std::path::Path::new(".")));
-                let _ = std::fs::write(file, &bytes);
+                // Whole or not at all: a crash or a second instance writing
+                // the same file leaves either nothing or the old file.
+                let partial = file.with_extension(format!("part-{}", std::process::id()));
+                if std::fs::write(&partial, seal(&bytes)).is_ok() {
+                    let _ = std::fs::rename(&partial, file);
+                }
+                let _ = std::fs::remove_file(&partial);
             }
             bytes
         }
@@ -1423,4 +1467,28 @@ fn probe() {
             rustx_runtime::host::wake();
         }
     });
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::{seal, unseal};
+
+    #[test]
+    fn a_whole_cache_file_gives_its_bytecode_back() {
+        let bytecode = b"\x05some bytecode".to_vec();
+        assert_eq!(unseal(&seal(&bytecode)), Some(bytecode.as_slice()));
+    }
+
+    /// A crash during the write, a flipped byte, a file of the old format:
+    /// none of them reaches `JS_ReadObject`.
+    #[test]
+    fn a_truncated_damaged_or_old_cache_file_is_refused() {
+        let sealed = seal(b"\x05some bytecode");
+        assert_eq!(unseal(&sealed[..sealed.len() - 1]), None, "truncated");
+        let mut flipped = sealed.clone();
+        *flipped.last_mut().unwrap() ^= 1;
+        assert_eq!(unseal(&flipped), None, "damaged");
+        assert_eq!(unseal(b"\x05some bytecode"), None, "no header");
+        assert_eq!(unseal(&[]), None, "empty");
+    }
 }
