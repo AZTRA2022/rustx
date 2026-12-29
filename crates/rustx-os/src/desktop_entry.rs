@@ -173,14 +173,20 @@ pub(crate) fn with_actions(text: &str, tasks: &[Task]) -> String {
 }
 
 /// Whether the file `text` starts `program` — its `Exec=` in the main group
-/// names it first, as [`exec`] writes it.
+/// names it first, quoted as [`exec`] writes it, or bare as `rustx
+/// package`'s `install.sh` writes it (`Exec=/opt/app/app %U`).
 pub(crate) fn runs(text: &str, program: &Path) -> bool {
-    let want = format!("Exec={}", exec(program, &[], None));
+    let quoted = format!("Exec={}", exec(program, &[], None));
+    let bare = format!("Exec={}", argument(&program.display().to_string(), false));
     let mut main = false;
     for line in text.lines() {
         if line.starts_with('[') {
             main = line.trim() == "[Desktop Entry]";
-        } else if main && (line == want || line.starts_with(&format!("{want} "))) {
+        } else if main
+            && [&quoted, &bare]
+                .iter()
+                .any(|want| line == want.as_str() || line.starts_with(&format!("{want} ")))
+        {
             return true;
         }
     }
@@ -270,6 +276,8 @@ mod tests {
         let text = "[Desktop Entry]\nExec=\"/opt/My App/app\" %U\n";
         assert!(runs(text, Path::new("/opt/My App/app")));
         assert!(!runs(text, Path::new("/opt/My App/other")));
+        let packaged = "[Desktop Entry]\nExec=/opt/my-app/my-app %U\n";
+        assert!(runs(packaged, Path::new("/opt/my-app/my-app")));
         let only_in_an_action = "[Desktop Entry]\nExec=\"/x\"\n[Desktop Action a]\nExec=\"/y\"\n";
         assert!(!runs(only_in_an_action, Path::new("/y")));
     }

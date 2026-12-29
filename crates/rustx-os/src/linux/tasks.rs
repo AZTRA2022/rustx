@@ -5,7 +5,8 @@
 //! them and show them on a right click of the launcher. They are static:
 //! the desktop reads the file, not the running program.
 //!
-//! The file rewritten is the per-user one `install.rs` writes, found under
+//! The file rewritten is the per-user one `install.rs` (or `rustx
+//! package`'s `install.sh`) writes, found under
 //! `$XDG_DATA_HOME/applications` (or `~/.local/share/applications`) by the
 //! program its `Exec=` names: this running binary. A program run from a
 //! build folder, or installed by a system package under `/usr`, has no
