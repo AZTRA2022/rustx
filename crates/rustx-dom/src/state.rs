@@ -289,33 +289,56 @@ impl<T: std::fmt::Debug> std::fmt::Debug for State<T> {
 impl<T: Clone> State<T> {
     /// The value, as a copy. Reading never marks anything dirty.
     pub fn get(&self) -> T {
-        self.value.borrow().clone()
+        self.read().clone()
     }
 }
 
 impl<T> State<T> {
     /// Replace the value and mark this component for the next frame.
     pub fn set(&self, value: T) {
-        *self.value.borrow_mut() = value;
+        *self.write() = value;
         self.soil();
     }
 
     /// Change the value in place — the shape `n += 1` is rewritten into.
     pub fn update(&self, change: impl FnOnce(&mut T)) {
-        change(&mut self.value.borrow_mut());
+        change(&mut self.write());
         self.soil();
     }
 
     /// Read without copying, for a value that is not `Clone`.
     pub fn with<R>(&self, read: impl FnOnce(&T) -> R) -> R {
-        read(&self.value.borrow())
+        read(&self.read())
+    }
+
+    /// The value, for reading, or a sentence instead of `RefCell`'s
+    /// "already mutably borrowed".
+    fn read(&self) -> std::cell::Ref<'_, T> {
+        self.value.try_borrow().unwrap_or_else(|_| self.conflict())
+    }
+
+    /// The value, for changing, or the same sentence.
+    fn write(&self) -> std::cell::RefMut<'_, T> {
+        self.value
+            .try_borrow_mut()
+            .unwrap_or_else(|_| self.conflict())
+    }
+
+    fn conflict(&self) -> ! {
+        let (slot, _) = &self.key;
+        panic!(
+            "rustx: the state at {}:{}:{} was read or written while it was being changed: \
+             `n.update(|v| *v += n.get())` changes `n` and reads it at once. Read it into a \
+             `let` first, then change it.",
+            slot.file, slot.line, slot.column
+        )
     }
 
     /// Change the value in place and give back what the change computed: `store.exec(line)`
     /// where `exec` takes `&mut self` and returns something. Not for a render, which would
     /// mark its own component for the next frame, every frame.
     pub fn update_with<R>(&self, change: impl FnOnce(&mut T) -> R) -> R {
-        let result = change(&mut self.value.borrow_mut());
+        let result = change(&mut self.write());
         self.soil();
         result
     }
@@ -388,23 +411,34 @@ pub fn cell<T: 'static>(slot: Slot, initial: impl FnOnce() -> T) -> State<T> {
     let key = (slot, key_path());
     touch(key.clone());
 
-    let value = CELLS.with(|cells| {
-        let mut cells = cells.borrow_mut();
-        let slots = cells.entry(owner).or_default();
-        // `entry` wants the key owned, and half of this key is a
-        // `String`. Every render after the first finds the cell already
-        // there, so that clone would be made and thrown away on the one
-        // path every cell of every component takes every frame. Asked
-        // for first, cloned only when there is something to insert.
-        match slots.get(&key) {
-            Some(existing) => Rc::clone(existing),
-            None => {
-                let made: Rc<dyn Any> = Rc::new(RefCell::new(initial()));
-                slots.insert(key.clone(), Rc::clone(&made));
-                made
-            }
-        }
+    // Asked for first, cloned only when there is something to insert:
+    // every render after the first finds the cell already there. And
+    // `initial()` runs with `CELLS` released, because an initialiser may
+    // itself declare state or read a store (it panicked with "already
+    // borrowed" when it did).
+    let found = CELLS.with(|cells| {
+        cells
+            .borrow()
+            .get(&owner)
+            .and_then(|slots| slots.get(&key))
+            .map(Rc::clone)
     });
+    let value = match found {
+        Some(existing) => existing,
+        None => {
+            let made: Rc<dyn Any> = Rc::new(RefCell::new(initial()));
+            CELLS.with(|cells| {
+                let mut cells = cells.borrow_mut();
+                Rc::clone(
+                    cells
+                        .entry(owner)
+                        .or_default()
+                        .entry(key.clone())
+                        .or_insert(made),
+                )
+            })
+        }
+    };
 
     // The downcast cannot fail: the same slot is the same `let mut`, and
     // a `let mut` has one type.
@@ -608,14 +642,25 @@ pub fn keep_at<T: 'static>(slot: Slot, build: impl FnOnce() -> T) -> Kept<T> {
     let key = (slot, key_path());
     touch(key.clone());
 
-    let value = CELLS.with(|cells| {
-        let mut cells = cells.borrow_mut();
-        let slots = cells.entry(owner).or_default();
-        let existing = slots
-            .entry(key)
-            .or_insert_with(|| Rc::new(build()) as Rc<dyn Any>);
-        Rc::clone(existing)
+    // Built with `CELLS` released, as `cell` does: a builder may declare
+    // state of its own (`keep(|| …)` calling a helper that does).
+    let found = CELLS.with(|cells| {
+        cells
+            .borrow()
+            .get(&owner)
+            .and_then(|slots| slots.get(&key))
+            .map(Rc::clone)
     });
+    let value = match found {
+        Some(existing) => existing,
+        None => {
+            let made = Rc::new(build()) as Rc<dyn Any>;
+            CELLS.with(|cells| {
+                let mut cells = cells.borrow_mut();
+                Rc::clone(cells.entry(owner).or_default().entry(key).or_insert(made))
+            })
+        }
+    };
 
     let value = value
         .downcast::<T>()

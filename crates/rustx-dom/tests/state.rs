@@ -128,3 +128,62 @@ fn a_key_follows_the_row_when_the_list_is_reordered() {
         .collect();
     assert_eq!(values, [7, 0, 0]);
 }
+
+/// R8: an initialiser that declares state of its own used to panic with
+/// "already borrowed" (`CELLS` was held while it ran).
+#[test]
+fn a_kept_value_or_cell_whose_builder_declares_state_does_not_panic() {
+    use rustx_dom::state::{end_render, keep_at};
+    let _scope = Scope::enter(InstanceId(8_801));
+    let inner = Slot {
+        file: "r8",
+        line: 2,
+        column: 1,
+    };
+    let kept = keep_at(
+        Slot {
+            file: "r8",
+            line: 1,
+            column: 1,
+        },
+        || cell(inner, || 1_i32).get() + 1,
+    );
+    kept.with(|value| assert_eq!(*value, 2));
+    let outer = cell(
+        Slot {
+            file: "r8",
+            line: 3,
+            column: 1,
+        },
+        || cell(inner, || 1_i32).get() * 10,
+    );
+    assert_eq!(outer.get(), 10);
+    let _ = end_render();
+    drop_instance(InstanceId(8_801));
+}
+
+/// R8: changing a state while reading the same state is refused with a
+/// sentence that names the place, not RefCell's "already mutably borrowed".
+#[test]
+fn reading_a_state_inside_its_own_update_names_the_slot() {
+    let _scope = Scope::enter(InstanceId(8_802));
+    let n = cell(
+        Slot {
+            file: "here.rsx",
+            line: 7,
+            column: 5,
+        },
+        || 1_i32,
+    );
+    let same = n.clone();
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        n.update(|v| *v += same.get())
+    }));
+    let message = caught
+        .expect_err("a conflict")
+        .downcast::<String>()
+        .map(|m| *m)
+        .unwrap_or_default();
+    assert!(message.contains("here.rsx:7:5"), "{message}");
+    drop_instance(InstanceId(8_802));
+}
