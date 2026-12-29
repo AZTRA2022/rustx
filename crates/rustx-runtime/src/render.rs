@@ -618,14 +618,32 @@ fn place(
     // `first_attached` and not `dom`, because a fragment has no node of
     // its own and skipping it would put this child *after* everything
     // the fragment holds rather than before it.
-    let before = mounted.at(parent).and_then(|parent| {
-        parent
-            .children
-            .iter()
-            .skip(index + 1)
-            .find_map(crate::tree::MountedNode::first_attached)
-    });
+    let before = following(mounted, parent, index);
     parent_dom.insert_before(node, before.as_ref())
+}
+
+/// The first DOM node after child `index` of `parent`, in document order.
+///
+/// When `parent` is a fragment (a list written as `{items.map(…)}`) it has
+/// no node of its own, and what follows its last child is what follows the
+/// fragment in *its* parent. Looking only inside the fragment found nothing
+/// for a new last item, which was then appended to the element: after a
+/// static sibling written below the list.
+fn following(mounted: &Mounted, parent: &Path, index: usize) -> Option<Node> {
+    let node = mounted.at(parent)?;
+    if let Some(found) = node
+        .children
+        .iter()
+        .skip(index + 1)
+        .find_map(crate::tree::MountedNode::first_attached)
+    {
+        return Some(found);
+    }
+    if node.dom.is_some() {
+        return None;
+    }
+    let position = *parent.0.last()?;
+    following(mounted, &parent_of(parent)?, position)
 }
 
 fn parent_of(path: &Path) -> Option<Path> {
@@ -719,6 +737,46 @@ mod tests {
             2,
             "two added and two removed leaves the registry as it was"
         );
+    }
+
+    /// `<ul>{items.map(…)}<li>static</li></ul>`: the list is a fragment,
+    /// so a new last item belongs before the static `<li>`, not after it
+    /// (mnemo: "a dynamic list followed by a static sibling renders after
+    /// that sibling").
+    #[test]
+    fn a_new_last_item_of_a_list_goes_before_the_sibling_that_follows_the_list() {
+        crate::dom::page_ready(Vec::new());
+        let document = Document::current().expect("a page");
+        let element = |tag: &str| {
+            let mut node = crate::tree::MountedNode::empty();
+            node.dom = Some(document.create_element(tag).expect("an element"));
+            node
+        };
+        let mut list = crate::tree::MountedNode::empty();
+        list.children.push(element("li"));
+        list.children.push(element("li"));
+        let fixed = element("li");
+        let fixed_dom = fixed.dom.clone();
+        let mut ul = element("ul");
+        ul.children.push(list);
+        ul.children.push(fixed);
+        let mut root = crate::tree::MountedNode::empty();
+        root.children.push(ul);
+        let mounted = Mounted {
+            root: document.create_element("div").expect("a root"),
+            tree: Element::Fragment(Vec::new()),
+            nodes: root,
+        };
+
+        // Child 1 of the list (its last) at path [0, 0].
+        let before = following(&mounted, &Path(vec![0, 0]), 1);
+        assert_eq!(before.map(|n| n.id()), fixed_dom.map(|n| n.id()));
+        // Child 0 is still followed by child 1 of the list itself.
+        let inside = following(&mounted, &Path(vec![0, 0]), 0);
+        let second = mounted.at(&Path(vec![0, 0, 1])).and_then(|n| n.dom.clone());
+        assert_eq!(inside.map(|n| n.id()), second.map(|n| n.id()));
+        // The last child of a real element is appended: nothing follows.
+        assert!(following(&mounted, &Path(vec![0]), 1).is_none());
     }
 
     /// And a visit may reach another entry, which a render does
