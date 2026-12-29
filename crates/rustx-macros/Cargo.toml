@@ -22,3 +22,8 @@ path = "src/lib.rs"
 proc-macro2 = "1"
 quote = "1"
 rustx-compiler.workspace = true
+
+[features]
+# The application is drawn by rustx's own engine: name the style rules it
+# does not draw. Other engines (Blitz, the webview) draw them, and say nothing.
+view = []

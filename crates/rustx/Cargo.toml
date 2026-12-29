@@ -62,7 +62,7 @@ gpu = ["native-core", "rustx-native/gpu"]
 # rustx's own engine: its element tree, Taffy, Parley and Vello on the CPU,
 # without Blitz, Stylo or JavaScript: style sheets, text fields, IME,
 # scrolling, headless runs. `default-features = false, features = ["view"]`.
-view = ["dep:rustx-view"]
+view = ["dep:rustx-view", "rustx-macros/view"]
 # rustx's own engine painting on the GPU where there is one (Vello on wgpu).
 view-gpu = ["view", "rustx-view/gpu"]
 # rustx's own engine, and the web engine (Blitz, Stylo, QuickJS) kept for

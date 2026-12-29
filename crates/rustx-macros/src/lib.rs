@@ -291,7 +291,13 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
                 .into();
             }
             Ok(built) => {
-                check_styles(&manifest, built.stylesheet.as_deref());
+                // Only for rustx's own engine, which is the one that skips
+                // them (or when asked, `RUSTX_CSS_REPORT=1`): with Blitz or
+                // a webview they are drawn, and hundreds of lines said
+                // otherwise on every build.
+                if cfg!(feature = "view") || std::env::var_os("RUSTX_CSS_REPORT").is_some() {
+                    check_styles(&manifest, built.stylesheet.as_deref());
+                }
                 // The bundle is a file beside the document now, so what the
                 // binary carries is its name and not its megabyte: a browser
                 // loads a script that size from a URL, and a string that size
