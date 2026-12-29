@@ -89,3 +89,30 @@ fn a_render_that_keeps_reaching_everything_is_quiet() {
         end_render().expect("nothing changed");
     }
 }
+
+/// Rows keyed `1` and `10`; `1` leaves. Its kept value must go with it,
+/// though `"10"` starts with `"1"` (it used to stay, and the render
+/// complained that it was not reached).
+#[test]
+fn a_removed_row_whose_key_prefixes_another_s_takes_its_value_with_it() {
+    use rustx_dom::state::with_key;
+    let slot = here!();
+    let gone = Rc::new(Cell::new(false));
+    let kept = Rc::new(Cell::new(false));
+    {
+        let _scope = Scope::enter(InstanceId(4101));
+        let (g, k) = (gone.clone(), kept.clone());
+        with_key("1", || keep_at(slot, move || Noisy(g)));
+        with_key("10", || keep_at(slot, move || Noisy(k)));
+        end_render().expect("the first render");
+    }
+    {
+        let _scope = Scope::enter(InstanceId(4101));
+        let k = kept.clone();
+        with_key("10", || keep_at(slot, move || Noisy(k)));
+        end_render().expect("a removed row is not a value the render forgot");
+    }
+    assert!(gone.get(), "row 1's Drop never ran");
+    assert!(!kept.get(), "row 10 is still there");
+    drop_instance(InstanceId(4101));
+}

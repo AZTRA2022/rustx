@@ -739,12 +739,19 @@ pub fn end_render() -> Result<(), String> {
         let Some(previous) = before.get(&instance) else {
             return Vec::new();
         };
+        // A row is still there when a reached path's *first segment* is
+        // its key. `starts_with` kept row `1` alive for as long as row
+        // `10` was: its cells leaked and came back if `1` did.
+        let rows_reached: std::collections::HashSet<&str> = reached
+            .iter()
+            .filter_map(|(_, path)| path.split(KEY_SEPARATOR).next())
+            .collect();
         let mut gone: Vec<String> = previous
             .iter()
             .filter(|key| !reached.contains(key))
             .filter_map(|(_, path)| path.split(KEY_SEPARATOR).next())
             .filter(|row| !row.is_empty())
-            .filter(|row| !reached.iter().any(|(_, path)| path.starts_with(*row)))
+            .filter(|row| !rows_reached.contains(row))
             .map(str::to_string)
             .collect();
         gone.sort();
