@@ -4,6 +4,16 @@ use std::fmt::Display;
 use std::rc::Rc;
 
 /// A node of the tree a component returns.
+///
+/// A component returns one; the compiler writes the calls. By hand:
+///
+/// ```
+/// use rustx_dom::Element;
+/// let list = Element::Fragment(vec![
+///     Element::tag("h1").child(Element::Text("Inbox".into())).build(),
+///     Element::Empty,
+/// ]);
+/// ```
 #[derive(Debug, Clone)]
 pub enum Element {
     Tag(TagElement),
@@ -309,6 +319,15 @@ pub fn into_foreign_child<Marker, T: IntoForeignChild<Marker>>(value: T) -> Fore
 
 /// A tag, its attributes, its event handlers and its children, in the
 /// order they were written.
+///
+/// ```
+/// use rustx_dom::{AttributeValue, Element};
+/// let button = Element::tag("button")
+///     .attribute("class", AttributeValue::Text("primary".into()))
+///     .attribute("disabled", AttributeValue::Flag(false))
+///     .child(Element::Text("Save".into()))
+///     .build();
+/// ```
 #[derive(Debug, Clone)]
 pub struct TagElement {
     /// Set by a `key={…}` attribute. `None` means "compare by position".
@@ -320,6 +339,14 @@ pub struct TagElement {
 }
 
 /// What an attribute is set to.
+///
+/// ```
+/// use rustx_dom::{AttributeValue, Element};
+/// let field = Element::tag("input")
+///     .attribute("type", AttributeValue::Text("checkbox".into()))
+///     .attribute("checked", AttributeValue::Flag(true))
+///     .build();
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AttributeValue {
     Text(String),
@@ -341,6 +368,18 @@ pub enum AttributeValue {
 /// `checked`. Empty rather than an `Option` for each, because a page
 /// that asks for the text of a field it knows is a field wants the
 /// text, not a choice to unwrap.
+///
+/// In a page, a handler reads the fields it needs:
+///
+/// ```
+/// use rustx_dom::Event;
+/// let on_key = |event: Event| {
+///     if event.key == "Enter" && !event.shift {
+///         println!("send {}", event.value);
+///     }
+/// };
+/// on_key(Event { key: "Enter".into(), value: "hello".into(), ..Event::of("keydown") });
+/// ```
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Event {
     /// `click`, `input`, `keydown` — the DOM's own name.
@@ -403,12 +442,28 @@ impl Event {
     ///
     /// The default action (a newline typed, a link followed) still
     /// happens: handlers run after the window has handled the event.
+    ///
+    /// ```
+    /// use rustx_dom::Event;
+    /// // onClick={|event| { event.stop_propagation(); delete(id); }}
+    /// let on_delete = |event: Event| {
+    ///     event.stop_propagation();
+    /// };
+    /// on_delete(Event::of("click"));
+    /// # assert!(rustx_dom::take_stopped());
+    /// ```
     pub fn stop_propagation(&self) {
         STOPPED.with(|s| s.set(true));
     }
 
     /// An event of this kind and nothing else — what a test writes, and
     /// what a handler called by hand is given.
+    ///
+    /// ```
+    /// let event = rustx_dom::Event::of("click");
+    /// assert_eq!(event.kind, "click");
+    /// assert!(event.value.is_empty());
+    /// ```
     pub fn of(kind: impl Into<String>) -> Self {
         Self {
             kind: kind.into(),
@@ -424,6 +479,11 @@ impl Event {
     /// des [`crate::Value`]. L'objet d'evenement du DOM, lui, tient des
     /// noeuds et ne traverse pas : ce sont donc ces champs-la, et pas
     /// l'objet, qui font le voyage.
+    ///
+    /// ```
+    /// let event = rustx_dom::Event { value: "abc".into(), ..rustx_dom::Event::of("input") };
+    /// assert_eq!(event.as_value().get("value").and_then(|v| v.as_str()), Some("abc"));
+    /// ```
     pub fn as_value(&self) -> crate::Value {
         use crate::Value;
         Value::Record(vec![
@@ -468,6 +528,13 @@ impl Event {
     /// bibliothèque ordinaire, et refuser serait l'arreter au milieu.
     /// Le texte recu devient `value`, qui est ce qu'une closure allait
     /// en faire.
+    ///
+    /// ```
+    /// use rustx_dom::{Event, Value};
+    /// // A library that calls `onChange("tokio")`:
+    /// let event = Event::from_value(&Value::String("tokio".into()));
+    /// assert_eq!(event.value, "tokio");
+    /// ```
     pub fn from_value(value: &crate::Value) -> Self {
         use crate::Value;
         let text = |key: &str| {
@@ -549,6 +616,13 @@ impl Event {
     ///
     /// `""` is `None` and so is `"abc"`: a field being emptied is the
     /// common case, and it must not read as zero.
+    ///
+    /// ```
+    /// use rustx_dom::Event;
+    /// let typed = Event { value: " 42 ".into(), ..Event::of("input") };
+    /// assert_eq!(typed.number(), Some(42.0));
+    /// assert_eq!(Event::of("input").number(), None);
+    /// ```
     pub fn number(&self) -> Option<f64> {
         self.value.trim().parse().ok()
     }
@@ -561,14 +635,33 @@ impl Event {
 /// `Cell`, or anything else the developer already has in hand. Requiring a
 /// thread bound here would make every `onClick` an argument with the
 /// borrow checker over a thread the closure never reaches.
+///
+/// ```
+/// use rustx_dom::{Element, Event, Handler};
+/// let button = Element::tag("button")
+///     .handler("click", Handler::new(|event: Event| println!("{}", event.kind)))
+///     .build();
+/// ```
 #[derive(Clone)]
 pub struct Handler(Rc<dyn Fn(Event) + 'static>);
 
 impl Handler {
+    /// Wrap a closure as a handler.
+    ///
+    /// ```
+    /// let handler = rustx_dom::Handler::new(|event| println!("{}", event.kind));
+    /// handler.call(rustx_dom::Event::of("click"));
+    /// ```
     pub fn new(handler: impl Fn(Event) + 'static) -> Self {
         Self(Rc::new(handler))
     }
 
+    /// Run the handler with this event, as the engine does when it fires.
+    ///
+    /// ```
+    /// let handler = rustx_dom::Handler::new(|event| assert_eq!(event.kind, "click"));
+    /// handler.call(rustx_dom::Event::of("click"));
+    /// ```
     pub fn call(&self, event: Event) {
         (self.0)(event)
     }
@@ -582,6 +675,10 @@ impl std::fmt::Debug for Handler {
 
 impl Element {
     /// Start building a tag. This is the call the compiler emits.
+    ///
+    /// ```
+    /// let title = rustx_dom::Element::tag("h1").build();
+    /// ```
     pub fn tag(name: &str) -> TagElement {
         TagElement {
             key: None,
@@ -595,26 +692,57 @@ impl Element {
 
 impl TagElement {
     /// Identify this child across a reorder of its siblings.
+    ///
+    /// ```
+    /// use rustx_dom::Element;
+    /// let rows: Vec<Element> = [7, 9]
+    ///     .iter()
+    ///     .map(|id| Element::tag("li").key(*id).child(Element::Text(id.to_string())).build())
+    ///     .collect();
+    /// ```
     pub fn key(mut self, key: impl Into<Key>) -> Self {
         self.key = Some(key.into());
         self
     }
 
+    /// Add an attribute, in the order written.
+    ///
+    /// ```
+    /// use rustx_dom::{AttributeValue, Element};
+    /// let link = Element::tag("a").attribute("href", AttributeValue::Text("/about".into())).build();
+    /// ```
     pub fn attribute(mut self, name: &str, value: AttributeValue) -> Self {
         self.attributes.push((name.to_string(), value));
         self
     }
 
+    /// Add an event handler, by the DOM event's name (`click`, `input`).
+    ///
+    /// ```
+    /// use rustx_dom::{Element, Handler};
+    /// let field = Element::tag("input").handler("input", Handler::new(|event| println!("{}", event.value))).build();
+    /// ```
     pub fn handler(mut self, name: &str, handler: Handler) -> Self {
         self.handlers.push((name.to_string(), handler));
         self
     }
 
+    /// Add a child after the ones already there.
+    ///
+    /// ```
+    /// use rustx_dom::Element;
+    /// let item = Element::tag("li").child(Element::Text("Milk".into())).build();
+    /// ```
     pub fn child(mut self, child: Element) -> Self {
         self.children.push(child);
         self
     }
 
+    /// Finish the tag: the [`Element`] a component returns.
+    ///
+    /// ```
+    /// let empty_div: rustx_dom::Element = rustx_dom::Element::tag("div").build();
+    /// ```
     pub fn build(self) -> Element {
         Element::Tag(self)
     }
@@ -628,6 +756,14 @@ impl TagElement {
 /// without it the blanket `T: Display` implementation would be judged to
 /// overlap the specific ones, since Rust will not reason from the absence
 /// of an implementation.
+///
+/// ```
+/// use rustx_dom::{Element, into_element};
+/// let count = into_element(3);                         // text "3"
+/// let maybe: Option<Element> = None;
+/// let nothing = into_element(maybe);                   // Element::Empty
+/// let many = into_element(vec![Element::Empty]);       // a fragment
+/// ```
 pub trait IntoElement<Marker> {
     fn into_element(self) -> Element;
 }
@@ -664,6 +800,11 @@ impl<T: Display> IntoElement<IsDisplay> for T {
 }
 
 /// Turn whatever was written between braces into a node.
+///
+/// ```
+/// let text = rustx_dom::into_element("hello");
+/// assert!(matches!(text, rustx_dom::Element::Text(t) if t == "hello"));
+/// ```
 pub fn into_element<Marker, T: IntoElement<Marker>>(value: T) -> Element {
     value.into_element()
 }
@@ -674,6 +815,11 @@ pub fn into_element<Marker, T: IntoElement<Marker>>(value: T) -> Element {
 /// an expanded panel — reordered by position moves the state with the
 /// position rather than with the row, so what was typed in the third
 /// field appears in the first. A key says which row is which.
+///
+/// ```
+/// let key: rustx_dom::Key = 42.into();
+/// assert_eq!(key.as_str(), "42");
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Key(String);
 
@@ -684,6 +830,11 @@ impl<T: std::fmt::Display> From<T> for Key {
 }
 
 impl Key {
+    /// The key as the text it was written as.
+    ///
+    /// ```
+    /// assert_eq!(rustx_dom::Key::from("row-7").as_str(), "row-7");
+    /// ```
     pub fn as_str(&self) -> &str {
         &self.0
     }

@@ -17,6 +17,13 @@
 /// can only be a number is a prop no real library can be used with:
 /// `List` and `Record` are what a page hands a library, and they are
 /// built in the render process as V8 values, never as text.
+///
+/// ```
+/// use rustx_dom::Value;
+/// let point = Value::Record(vec![("x".into(), Value::Number(3.0)), ("label".into(), Value::String("A".into()))]);
+/// assert_eq!(point.get("x").and_then(Value::as_f64), Some(3.0));
+/// assert_eq!(point.get("label").map(Value::text).as_deref(), Some("A"));
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Null,
@@ -38,6 +45,10 @@ impl Value {
     /// every `onValueChange` — or, in practice, giving up. A library
     /// that says "a string" hands a string, and `value.text()` is the
     /// whole of what the page wanted to write.
+    ///
+    /// ```
+    /// assert_eq!(rustx_dom::Value::String("hi".into()).as_str(), Some("hi"));
+    /// ```
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Self::String(text) => Some(text),
@@ -46,6 +57,10 @@ impl Value {
     }
 
     /// The number, if it is a number.
+    ///
+    /// ```
+    /// assert_eq!(rustx_dom::Value::Number(0.5).as_f64(), Some(0.5));
+    /// ```
     pub fn as_f64(&self) -> Option<f64> {
         match self {
             Self::Number(number) => Some(*number),
@@ -54,6 +69,10 @@ impl Value {
     }
 
     /// The boolean, if it is a boolean.
+    ///
+    /// ```
+    /// assert_eq!(rustx_dom::Value::Bool(true).as_bool(), Some(true));
+    /// ```
     pub fn as_bool(&self) -> Option<bool> {
         match self {
             Self::Bool(whether) => Some(*whether),
@@ -62,6 +81,12 @@ impl Value {
     }
 
     /// The items, if it is a list.
+    ///
+    /// ```
+    /// use rustx_dom::Value;
+    /// let range = Value::List(vec![Value::Number(10.0), Value::Number(40.0)]);
+    /// assert_eq!(range.as_list().map(|items| items.len()), Some(2));
+    /// ```
     pub fn as_list(&self) -> Option<&[Value]> {
         match self {
             Self::List(items) => Some(items),
@@ -70,6 +95,12 @@ impl Value {
     }
 
     /// The fields, if it is a record.
+    ///
+    /// ```
+    /// use rustx_dom::Value;
+    /// let record = Value::Record(vec![("a".into(), Value::Null)]);
+    /// assert_eq!(record.as_record().map(|fields| fields.len()), Some(1));
+    /// ```
     pub fn as_record(&self) -> Option<&[(String, Value)]> {
         match self {
             Self::Record(fields) => Some(fields),
@@ -79,6 +110,10 @@ impl Value {
 
     /// Whether it is nothing — `null` or `undefined`, which cross as
     /// the same thing.
+    ///
+    /// ```
+    /// assert!(rustx_dom::Value::Null.is_null());
+    /// ```
     pub fn is_null(&self) -> bool {
         matches!(self, Self::Null)
     }
@@ -86,6 +121,12 @@ impl Value {
     /// One field of a record, or an item of a list by its number
     /// written out — `get("0")` — so that a path can be followed
     /// without knowing which of the two it crosses.
+    ///
+    /// ```
+    /// use rustx_dom::Value;
+    /// let list = Value::List(vec![Value::String("first".into())]);
+    /// assert_eq!(list.get("0").and_then(Value::as_str), Some("first"));
+    /// ```
     pub fn get(&self, key: &str) -> Option<&Value> {
         match self {
             Self::Record(fields) => fields
@@ -98,6 +139,15 @@ impl Value {
     }
 
     /// Something nested, by the path to it: `at(["data", "0", "nom"])`.
+    ///
+    /// ```
+    /// use rustx_dom::Value;
+    /// let answer = Value::Record(vec![(
+    ///     "data".into(),
+    ///     Value::List(vec![Value::Record(vec![("name".into(), Value::String("Ada".into()))])]),
+    /// )]);
+    /// assert_eq!(answer.at(&["data", "0", "name"]).map(Value::text).as_deref(), Some("Ada"));
+    /// ```
     pub fn at<'a>(&'a self, path: &[&str]) -> Option<&'a Value> {
         let mut here = self;
         for key in path {
@@ -111,6 +161,12 @@ impl Value {
     /// A number is written out, a boolean is `true` or `false`, nothing
     /// is `""`. What a page puts on screen, and what it would otherwise
     /// write a `match` for.
+    ///
+    /// ```
+    /// use rustx_dom::Value;
+    /// assert_eq!(Value::Number(7.0).text(), "7");
+    /// assert_eq!(Value::Null.text(), "");
+    /// ```
     pub fn text(&self) -> String {
         match self {
             Self::Null => String::new(),
@@ -138,6 +194,12 @@ impl Value {
     ///
     /// A library that passes `"42"` where its documentation says a
     /// number is a library one still has to work with.
+    ///
+    /// ```
+    /// use rustx_dom::Value;
+    /// assert_eq!(Value::String(" 42 ".into()).number(), Some(42.0));
+    /// assert_eq!(Value::Bool(true).number(), Some(1.0));
+    /// ```
     pub fn number(&self) -> Option<f64> {
         match self {
             Self::Number(number) => Some(*number),
@@ -151,6 +213,12 @@ impl Value {
     /// Whether it means yes, the way JavaScript means it: `false`,
     /// nothing, zero and the empty string are no, everything else is
     /// yes.
+    ///
+    /// ```
+    /// use rustx_dom::Value;
+    /// assert!(!Value::String(String::new()).truth());
+    /// assert!(Value::Number(2.0).truth());
+    /// ```
     pub fn truth(&self) -> bool {
         match self {
             Self::Null => false,
@@ -167,6 +235,12 @@ impl Value {
 /// The developer writes the value they already have. What they must not
 /// have to write is the conversion, which is why this is a trait with
 /// the ordinary types done and a `derive` for their own.
+///
+/// ```
+/// use rustx_dom::value::{ToValue, record};
+/// let props = record([("label", "Save".to_value()), ("count", 3.to_value()), ("open", true.to_value())]);
+/// assert_eq!(props.get("count").and_then(|v| v.as_f64()), Some(3.0));
+/// ```
 pub trait ToValue {
     fn to_value(&self) -> Value;
 }

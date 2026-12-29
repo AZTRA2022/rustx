@@ -97,6 +97,16 @@ impl<T> Held<T> {
 /// therefore always reaches the store that is there *now*, and a
 /// [`reset`] cannot leave it writing into an orphan nobody else can
 /// read.
+///
+/// ```
+/// #[derive(Default, Clone)]
+/// struct Cart {
+///     items: Vec<String>,
+/// }
+/// let cart = rustx_dom::store::store::<Cart>();
+/// cart.update(|cart| cart.items.push("tea".into()));
+/// assert_eq!(cart.get().items, ["tea"]);
+/// ```
 pub struct Store<T> {
     of: PhantomData<fn() -> T>,
 }
@@ -113,6 +123,10 @@ impl<T: Default + Clone + 'static> Store<T> {
     /// The value, as a copy. Reading during a render enrols the
     /// component as a reader, which is what makes a later write reach
     /// the screen.
+    ///
+    /// ```
+    /// let count = rustx_dom::store::store::<u32>().get();
+    /// ```
     pub fn get(&self) -> T {
         let shared = held(Key::Type(TypeId::of::<T>()), T::default);
         enrol(&shared);
@@ -122,6 +136,10 @@ impl<T: Default + Clone + 'static> Store<T> {
 
 impl<T: Default + 'static> Store<T> {
     /// Read without copying, for a value that is not `Clone`.
+    ///
+    /// ```
+    /// let total = rustx_dom::store::store::<Vec<u32>>().with(|items| items.len());
+    /// ```
     pub fn with<R>(&self, read: impl FnOnce(&T) -> R) -> R {
         let shared = held(Key::Type(TypeId::of::<T>()), T::default);
         enrol(&shared);
@@ -132,6 +150,12 @@ impl<T: Default + 'static> Store<T> {
     ///
     /// The value that was there is dropped once the lock is released: a
     /// `Drop` is the developer's code, and it may well read this store.
+    ///
+    /// ```
+    /// let theme = rustx_dom::store::store::<String>();
+    /// theme.set("dark".to_string());
+    /// assert_eq!(theme.get(), "dark");
+    /// ```
     pub fn set(&self, value: T) {
         let shared = held(Key::Type(TypeId::of::<T>()), T::default);
         let previous = shared.write(|held| std::mem::replace(held, value));
@@ -144,6 +168,11 @@ impl<T: Default + 'static> Store<T> {
     /// `change` runs while the store is held, so it must not read the
     /// same store — the way a `RefCell` has always behaved, and the way
     /// a lock does too.
+    ///
+    /// ```
+    /// let seen = rustx_dom::store::store::<u64>();
+    /// seen.update(|n| *n += 1);
+    /// ```
     pub fn update(&self, change: impl FnOnce(&mut T)) {
         let shared = held(Key::Type(TypeId::of::<T>()), T::default);
         shared.write(change);
@@ -204,6 +233,17 @@ thread_local! {
 ///
 /// `Default` is what the first ask builds it with: a store nobody has
 /// written to yet is the empty list, the unselected device, the zero.
+///
+/// ```
+/// #[derive(Default, Clone, PartialEq, Debug)]
+/// enum Tab {
+///     #[default]
+///     Inbox,
+///     Sent,
+/// }
+/// rustx_dom::store::store::<Tab>().set(Tab::Sent);
+/// assert_eq!(rustx_dom::store::store::<Tab>().get(), Tab::Sent);
+/// ```
 pub fn store<T: Default + 'static>() -> Store<T> {
     let _ = held(Key::Type(TypeId::of::<T>()), T::default);
     Store { of: PhantomData }
@@ -220,6 +260,13 @@ pub fn store<T: Default + 'static>() -> Store<T> {
 ///
 /// `initial` runs once per thread, on the first ask. Every ask after
 /// finds what is there, whatever it was given.
+///
+/// ```
+/// // `let mut selected = 0;` at the top of two pages means one value:
+/// let selected = rustx_dom::store::shared("selected", || 0usize);
+/// selected.set(3);
+/// assert_eq!(rustx_dom::store::shared("selected", || 0usize).get(), 3);
+/// ```
 pub fn shared<T: 'static>(name: &'static str, initial: impl FnOnce() -> T) -> Shared<T> {
     // What `rustx dev` carried over from the process it replaced, if it
     // carried anything, and if what it carried is still this kind of

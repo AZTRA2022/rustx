@@ -102,6 +102,18 @@ pub struct Route {
 /// A static segment beats a parameter, whatever order the table is in:
 /// `/device/new` is the "new device" screen even though `/device/[id]`
 /// would also have taken it.
+///
+/// ```
+/// use rustx_dom::{Element, route::{Params, Route, match_route}};
+/// fn device(params: &Params) -> Element {
+///     Element::Text(params.get("id").to_string())
+/// }
+/// static TABLE: &[Route] = &[Route { pattern: "/device/[id]", render: device, layouts: &[], loading: None, failed: None }];
+/// let (route, params) = match_route(TABLE, "/device/7?tab=logs").unwrap();
+/// assert_eq!(route.pattern, "/device/[id]");
+/// assert_eq!(params.get("id"), "7");
+/// assert_eq!(params.query("tab"), "logs");
+/// ```
 pub fn match_route<'a>(table: &'a [Route], path: &str) -> Option<(&'a Route, Params)> {
     let (path, query) = split_query(path);
     let wanted: Vec<&str> = segments(path).collect();
@@ -130,6 +142,10 @@ pub fn match_route<'a>(table: &'a [Route], path: &str) -> Option<(&'a Route, Par
 /// where to open. Neither belongs to the path being matched, and both
 /// used to be part of the last segment, so `/depots?q=rust` matched
 /// nothing at all.
+///
+/// ```
+/// assert_eq!(rustx_dom::route::split_query("/repos?q=rust#top"), ("/repos", "q=rust"));
+/// ```
 pub fn split_query(path: &str) -> (&str, &str) {
     let path = path.split('#').next().unwrap_or(path);
     match path.split_once('?') {
@@ -143,6 +159,11 @@ pub fn split_query(path: &str) -> (&str, &str) {
 /// Public because the router answers this question about the path the
 /// application is on, and because a query key belongs to nobody's
 /// route: it is read by whoever wants it.
+///
+/// ```
+/// assert_eq!(rustx_dom::route::query_of("q=rust&page=2", "page"), "2");
+/// assert_eq!(rustx_dom::route::query_of("q=rust", "page"), "");
+/// ```
 pub fn query_of(query: &str, name: &str) -> String {
     parsed_query(query)
         .into_iter()
@@ -152,6 +173,11 @@ pub fn query_of(query: &str, name: &str) -> String {
 }
 
 /// Whether a query string holds this key at all.
+///
+/// ```
+/// assert!(rustx_dom::route::has_query("raw&q=1", "raw"));
+/// assert!(!rustx_dom::route::has_query("q=1", "raw"));
+/// ```
 pub fn has_query(query: &str, name: &str) -> bool {
     parsed_query(query).iter().any(|(key, _)| key == name)
 }
@@ -163,6 +189,12 @@ pub fn has_query(query: &str, name: &str) -> bool {
 /// there is replaced where it was rather than moved to the end: a URL
 /// that reshuffles itself every time a filter changes is a URL nobody
 /// can read.
+///
+/// ```
+/// use rustx_dom::route::with_query;
+/// assert_eq!(with_query("/repos?q=rust", "page", Some("2")), "/repos?q=rust&page=2");
+/// assert_eq!(with_query("/repos?q=rust&page=2", "page", None), "/repos?q=rust");
+/// ```
 pub fn with_query(path: &str, name: &str, value: Option<&str>) -> String {
     let (before, query) = split_query(path);
     let mut pairs = parsed_query(query);

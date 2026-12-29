@@ -262,6 +262,19 @@ pub fn current() -> Option<InstanceId> {
 ///
 /// Cloning is cheap and shares the cell: that is what lets a handler keep
 /// hold of state after the render that built it has returned.
+///
+/// A page writes `let mut clicks = 0;` and `clicks += 1`; the compiler turns
+/// that into a `State` and its calls:
+///
+/// ```
+/// # use rustx_dom::state::{Scope, Slot, cell, next_instance};
+/// # let _rendering = Scope::enter(next_instance());
+/// // What `let mut clicks = 0;` at the top of a component becomes:
+/// let clicks = cell(Slot { file: "counter.rsx", line: 3, column: 5 }, || 0);
+/// let in_handler = clicks.clone();
+/// in_handler.update(|n| *n += 1);
+/// assert_eq!(clicks.get(), 1);
+/// ```
 pub struct State<T> {
     value: Rc<RefCell<T>>,
     owner: InstanceId,
@@ -288,6 +301,14 @@ impl<T: std::fmt::Debug> std::fmt::Debug for State<T> {
 
 impl<T: Clone> State<T> {
     /// The value, as a copy. Reading never marks anything dirty.
+    ///
+    /// ```
+    /// # use rustx_dom::state::{Scope, Slot, cell, next_instance};
+    /// # let _rendering = Scope::enter(next_instance());
+    /// // What `let mut clicks = 0;` at the top of a component becomes:
+    /// let clicks = cell(Slot { file: "counter.rsx", line: 3, column: 5 }, || 0);
+    /// assert_eq!(clicks.get(), 0);
+    /// ```
     pub fn get(&self) -> T {
         self.read().clone()
     }
@@ -295,18 +316,43 @@ impl<T: Clone> State<T> {
 
 impl<T> State<T> {
     /// Replace the value and mark this component for the next frame.
+    ///
+    /// ```
+    /// # use rustx_dom::state::{Scope, Slot, cell, next_instance};
+    /// # let _rendering = Scope::enter(next_instance());
+    /// // What `let mut clicks = 0;` at the top of a component becomes:
+    /// let clicks = cell(Slot { file: "counter.rsx", line: 3, column: 5 }, || 0);
+    /// clicks.set(10);
+    /// assert_eq!(clicks.get(), 10);
+    /// ```
     pub fn set(&self, value: T) {
         *self.write() = value;
         self.soil();
     }
 
     /// Change the value in place — the shape `n += 1` is rewritten into.
+    ///
+    /// ```
+    /// # use rustx_dom::state::{Scope, Slot, cell, next_instance};
+    /// # let _rendering = Scope::enter(next_instance());
+    /// // What `let mut clicks = 0;` at the top of a component becomes:
+    /// let clicks = cell(Slot { file: "counter.rsx", line: 3, column: 5 }, || 0);
+    /// clicks.update(|n| *n += 1);
+    /// ```
     pub fn update(&self, change: impl FnOnce(&mut T)) {
         change(&mut self.write());
         self.soil();
     }
 
     /// Read without copying, for a value that is not `Clone`.
+    ///
+    /// ```
+    /// # use rustx_dom::state::{Scope, Slot, cell, next_instance};
+    /// # let _rendering = Scope::enter(next_instance());
+    /// let names = cell(Slot { file: "list.rsx", line: 2, column: 5 }, || vec!["Ada".to_string()]);
+    /// let count = names.with(|list| list.len());
+    /// assert_eq!(count, 1);
+    /// ```
     pub fn with<R>(&self, read: impl FnOnce(&T) -> R) -> R {
         read(&self.read())
     }
@@ -337,6 +383,14 @@ impl<T> State<T> {
     /// Change the value in place and give back what the change computed: `store.exec(line)`
     /// where `exec` takes `&mut self` and returns something. Not for a render, which would
     /// mark its own component for the next frame, every frame.
+    ///
+    /// ```
+    /// # use rustx_dom::state::{Scope, Slot, cell, next_instance};
+    /// # let _rendering = Scope::enter(next_instance());
+    /// let queue = cell(Slot { file: "queue.rsx", line: 2, column: 5 }, || vec![1, 2]);
+    /// let first = queue.update_with(|items| items.remove(0));
+    /// assert_eq!(first, 1);
+    /// ```
     pub fn update_with<R>(&self, change: impl FnOnce(&mut T) -> R) -> R {
         let result = change(&mut self.write());
         self.soil();
