@@ -185,19 +185,19 @@ fn Copy(text: String) -> Element {
 
 ## What has been built with it
 
-Fourteen applications live in [`apps/`](apps), and they are what the
+Eighteen applications live in [`apps/`](apps), and they are what the
 framework is proved against rather than illustrations drawn for a
 README. Eight of them:
 
 | | |
 |---|---|
-| **AI Agent Manager** — deploy and manage AI agents. Recharts, Tailwind, Lucide, Supabase, an LLM API, Axum, Reqwest. | ![AI Agent Manager](site/assets/promise-1.webp) |
-| **R Intelligent Data** — a full GUI for database management. shadcn tables, `git2`, the Docker CLI, a Kubernetes client. | ![R Intelligent Data](site/assets/promise-2.webp) |
-| **Vault-Storage Secure** — secret storage. A QR-code crate, a cyber-deck typeface, Tailwind. | ![Vault-Storage Secure](site/assets/promise-3.webp) |
-| **Monitor** — remote hardware tracking for agents: CPU, GPU, RAM, disk, network, tokens, and an alert to a human. | ![Monitor](site/assets/promise-4.webp) |
-| **MultiTask Hub** — orchestration across many projects at once. SeaORM, `git2`, Reqwest, shadcn, Tailwind v4. | ![MultiTask Hub](site/assets/promise-5.webp) |
-| **Utility Hub** — management for tech and finance startups: chat, webhooks, notifications, invoicing. | ![Utility Hub](site/assets/promise-6.webp) |
-| **Nemo Design** — a Blender-like 3D editor driven by agents. Three.js, ffmpeg, Rodio, shadcn. | ![Nemo Design](site/assets/promise-7.webp) |
+| **AI Agent Manager** — deploy and manage AI agents. Recharts, Tailwind, Lucide. The chat answers from a stub in Rust, not a paid API; there is no backend. | ![AI Agent Manager](site/assets/promise-1.webp) |
+| **R Intelligent Data** — tables held in memory: load a dropped or picked `.csv`, query, sort, chart and write back to a file. shadcn table, Recharts, Tailwind. | ![R Intelligent Data](site/assets/promise-2.webp) |
+| **Vault-Storage Secure** — secret storage. A QR code from `react-qrcode-logo` (npm), a monospace face, plain CSS. | ![Vault-Storage Secure](site/assets/promise-3.webp) |
+| **Ops Monitor** — the machine it runs on: CPU, per-process load and memory from `sysinfo`, the graphics adapter through the shell, the network link, and a desktop notification as the alert. | ![Monitor](site/assets/promise-4.webp) |
+| **MultiTask Hub** — orchestration across many projects at once: their tasks, their blocked work, one roll-up. `.rsx` only, no backend. | ![MultiTask Hub](site/assets/promise-5.webp) |
+| **Utility Hub** — a production office: departments, crew, call sheets, budget lines; CSV import and export through the system dialogs, clipboard, desktop notifications, autostart. Recharts, Tailwind. | ![Utility Hub](site/assets/promise-6.webp) |
+| **Nemo Design** — a node editor, a 3D viewport and a timeline. React, Three.js, Radix, Tailwind; the music is made in the page. | ![Nemo Design](site/assets/promise-7.webp) |
 | **Altlassian Raw** — a small video editor: real cuts, trims, colour, burned-in subtitles, rendered by ffmpeg. | ![Altlassian Raw](site/assets/promise-8.webp) |
 
 ## The documentation
@@ -266,7 +266,7 @@ closing that leaves `Vec<u32>` and `=>` alone; and inside a `{ }`,
 | | |
 |---|---|
 | [`crates/`](crates) | the eight packages, each with its own README |
-| [`apps/`](apps) | fourteen applications, which are what the plans are proved against |
+| [`apps/`](apps) | eighteen applications, which are what the plans are proved against |
 | [`site/`](site) | the documentation, and the site that serves it |
 | [`editors/vscode`](editors/vscode) | the extension |
 | [`scripts/gates.ps1`](scripts/gates.ps1) | the quality gates |
