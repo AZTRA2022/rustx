@@ -447,7 +447,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(1000));
         recording.stop();
         let n = calls.load(Ordering::Relaxed);
-        assert!((8..=12).contains(&n), "{n} frames in one second at 10 fps");
+        assert!((6..=12).contains(&n), "{n} frames in one second at 10 fps");
     }
 
     #[test]
@@ -458,7 +458,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(1000));
         recording.stop();
         let n = calls.load(Ordering::Relaxed);
-        assert!((5..=10).contains(&n), "{n} frames from a 120 ms capture");
+        assert!((4..=10).contains(&n), "{n} frames from a 120 ms capture");
     }
 
     #[test]

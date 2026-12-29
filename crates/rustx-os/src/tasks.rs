@@ -83,6 +83,24 @@ pub fn offer(tasks: &[Task]) -> Result<(), OsError> {
     crate::platform::tasks::offer(tasks)
 }
 
+/// Declare the application's `AppUserModelID` (Windows), the id the
+/// taskbar groups windows and the jump list under.
+///
+/// Call it once, before the first window is shown, with the same id the
+/// Start menu shortcut carries — when it carries one: a process id that
+/// the pinned shortcut does not have puts the running window on a second
+/// taskbar button. Shaped like `Publisher.Product`, at most 128
+/// characters, no spaces. Does nothing on other platforms.
+pub fn app_id(id: &str) -> Result<(), OsError> {
+    if id.is_empty() || id.chars().count() > 128 || id.contains(char::is_whitespace) {
+        return Err(OsError::Platform(format!(
+            "`{id}` is not an AppUserModelID: 1 to 128 characters and no spaces, like \
+             `Publisher.Product`"
+        )));
+    }
+    crate::platform::tasks::app_id(id)
+}
+
 /// L'enlever.
 pub fn clear() -> Result<(), OsError> {
     crate::platform::tasks::clear()
@@ -138,6 +156,13 @@ mod tests {
         };
         let said = offer(&[blank]).expect_err("refused");
         assert!(said.to_string().contains("blank line"), "got {said}");
+    }
+
+    #[test]
+    fn an_app_id_with_a_space_or_nothing_in_it_is_refused() {
+        assert!(app_id("").is_err());
+        assert!(app_id("My App").is_err());
+        assert!(app_id(&"a".repeat(129)).is_err());
     }
 
     #[test]

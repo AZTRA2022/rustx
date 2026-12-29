@@ -27,18 +27,20 @@
 
 use std::os::windows::ffi::OsStrExt;
 
+use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
+use windows::Win32::Storage::EnhancedStorage::PKEY_Title;
 use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantClear};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-    CoTaskMemAlloc,
+    CoTaskMemAlloc, CoUninitialize,
 };
 use windows::Win32::System::Variant::VT_LPWSTR;
 use windows::Win32::UI::Shell::Common::{IObjectArray, IObjectCollection};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::Win32::UI::Shell::{
-    DestinationList, EnumerableObjectCollection, ICustomDestinationList, IShellLinkW, ShellLink,
+    DestinationList, EnumerableObjectCollection, ICustomDestinationList, IShellLinkW,
+    SetCurrentProcessExplicitAppUserModelID, ShellLink,
 };
-use windows::Win32::Storage::EnhancedStorage::PKEY_Title;
 use windows::core::{Interface, PCWSTR};
 
 use crate::error::OsError;
@@ -57,10 +59,75 @@ fn refused(what: &str, error: windows::core::Error) -> OsError {
     OsError::Platform(format!("{what} was refused by the Shell: {error}"))
 }
 
-fn started() {
-    // SAFETY: COM pour ce fil ; déjà initialisé, l'appel le dit et c'est
-    // sans conséquence.
-    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+/// COM on this thread for the length of one call, left as it was found.
+///
+/// `S_FALSE` (already entered in the same mode) and `RPC_E_CHANGED_MODE`
+/// (already entered as multithreaded — winit, Chromium and WebView2 do
+/// it on some of their threads) are not failures: the Shell objects used
+/// here work in either apartment. Only an apartment this call entered
+/// itself is left again.
+struct Apartment {
+    ours: bool,
+}
+
+impl Apartment {
+    fn entered() -> Result<Self, OsError> {
+        // SAFETY: COM for this thread, balanced in `Drop` when it is ours.
+        let entered = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        apartment_answer(entered)
+    }
+}
+
+/// What `CoInitializeEx` answered, as this file reads it.
+fn apartment_answer(entered: windows::core::HRESULT) -> Result<Apartment, OsError> {
+    if entered == RPC_E_CHANGED_MODE {
+        return Ok(Apartment { ours: false });
+    }
+    if entered.is_ok() {
+        // `S_OK` and `S_FALSE` both count once and are both undone once.
+        return Ok(Apartment { ours: true });
+    }
+    Err(OsError::Platform(format!(
+        "COM could not be started on this thread: {}",
+        windows::core::Error::from(entered)
+    )))
+}
+
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        if self.ours {
+            // SAFETY: balances the `CoInitializeEx` of `entered`.
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+
+/// The `AppUserModelID` given to [`app_id`], if any.
+static APP_ID: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// Declare this process's `AppUserModelID`, and use it for the jump list.
+///
+/// To be called before the first window is shown: the taskbar groups a
+/// window under the id its process had when the window appeared.
+pub fn app_id(id: &str) -> Result<(), OsError> {
+    let text = wide(id);
+    // SAFETY: a NUL-terminated wide string that outlives the call.
+    unsafe { SetCurrentProcessExplicitAppUserModelID(PCWSTR(text.as_ptr())) }
+        .map_err(|error| refused("the AppUserModelID", error))?;
+    *APP_ID.lock().unwrap_or_else(|e| e.into_inner()) = Some(id.to_string());
+    Ok(())
+}
+
+/// Tell the list which application it belongs to, when [`app_id`] named one.
+fn own_list(list: &ICustomDestinationList) -> Result<(), OsError> {
+    let id = APP_ID.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(id) = id {
+        let text = wide(&id);
+        // SAFETY: a live interface and a NUL-terminated wide string.
+        unsafe { list.SetAppID(PCWSTR(text.as_ptr())) }
+            .map_err(|error| refused("the jump list's AppUserModelID", error))?;
+    }
+    Ok(())
 }
 
 /// Un `PROPVARIANT` de type chaîne, et ce qu'il faut savoir pour ne pas
@@ -151,7 +218,7 @@ fn link(task: &Task) -> Result<IShellLinkW, OsError> {
 }
 
 pub fn offer(tasks: &[Task]) -> Result<(), OsError> {
-    started();
+    let _com = Apartment::entered()?;
     // SAFETY: les deux classes documentées de cette API.
     let (list, collection) = unsafe {
         let list: ICustomDestinationList =
@@ -162,6 +229,7 @@ pub fn offer(tasks: &[Task]) -> Result<(), OsError> {
                 .map_err(|error| refused("the jump list", error))?;
         (list, collection)
     };
+    own_list(&list)?;
     // `BeginList` rend le nombre de lignes que l'utilisateur a enlevées
     // de la liste à la main. On ne s'en sert pas — on ne propose que des
     // tâches, pas des documents récents, et une tâche enlevée ne revient
@@ -192,11 +260,12 @@ pub fn offer(tasks: &[Task]) -> Result<(), OsError> {
 }
 
 pub fn clear() -> Result<(), OsError> {
-    started();
+    let _com = Apartment::entered()?;
     // SAFETY: la classe documentée de cette API.
     let list: ICustomDestinationList =
         unsafe { CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER) }
             .map_err(|error| refused("the jump list", error))?;
+    own_list(&list)?;
     // Une liste ouverte puis validée sans tâche est une liste vide : il
     // n'y a pas d'appel « enlever » pour sa propre application
     // (`DeleteList` prend un `AppUserModelID`, qu'un programme non
@@ -211,4 +280,22 @@ pub fn clear() -> Result<(), OsError> {
             .map_err(|error| refused("clearing the jump list", error))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Foundation::{E_OUTOFMEMORY, S_FALSE, S_OK};
+
+    #[test]
+    fn com_already_entered_in_another_mode_is_not_a_failure() {
+        assert!(
+            !apartment_answer(RPC_E_CHANGED_MODE)
+                .expect("tolerated")
+                .ours
+        );
+        assert!(apartment_answer(S_OK).expect("entered").ours);
+        assert!(apartment_answer(S_FALSE).expect("entered again").ours);
+        assert!(apartment_answer(E_OUTOFMEMORY).is_err());
+    }
 }

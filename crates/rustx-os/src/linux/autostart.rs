@@ -48,14 +48,13 @@ fn path(name: &str) -> Result<PathBuf, OsError> {
 /// writing it costs nothing and is read nowhere as `false` by the
 /// others — it only ever helps.
 fn entry(name: &str, exe: &std::path::Path) -> String {
-    format!(
-        "[Desktop Entry]\n\
-         Type=Application\n\
-         Name={name}\n\
-         Exec=\"{}\"\n\
-         X-GNOME-Autostart-enabled=true\n",
-        exe.display()
-    )
+    crate::desktop_entry::Entry {
+        name,
+        exec: crate::desktop_entry::exec(exe, &[], None),
+        keys: vec![("X-GNOME-Autostart-enabled", "true".to_string())],
+        actions: &[],
+    }
+    .text()
 }
 
 pub fn set(on: bool, name: &str) -> Result<(), OsError> {

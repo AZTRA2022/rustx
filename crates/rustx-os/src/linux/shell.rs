@@ -107,13 +107,16 @@ pub(crate) fn mime_package(association: &Association) -> String {
 
 /// L'entrée de bureau qui dit « ce programme ouvre ce type ».
 pub(crate) fn desktop_entry(association: &Association) -> String {
-    format!(
-        "[Desktop Entry]\nType=Application\nName={}\nExec=\"{}\" %f\nMimeType={};\n\
-         NoDisplay=true\n",
-        association.description,
-        association.program.display(),
-        mime_of(association)
-    )
+    crate::desktop_entry::Entry {
+        name: &association.description,
+        exec: crate::desktop_entry::exec(&association.program, &[], Some("%f")),
+        keys: vec![
+            ("MimeType", format!("{};", mime_of(association))),
+            ("NoDisplay", "true".to_string()),
+        ],
+        actions: &[],
+    }
+    .text()
 }
 
 fn escape(text: &str) -> String {
@@ -215,19 +218,17 @@ pub fn open_url(url: &str) -> Result<(), OsError> {
 /// du type MIME, et `%u` à la place de `%f` — l'adresse arrive telle
 /// quelle et non comme un chemin.
 pub(crate) fn scheme_entry(scheme: &Scheme) -> String {
-    format!(
-        "[Desktop Entry]
-Type=Application
-Name={}
-Exec=\"{}\" %u
-         MimeType=x-scheme-handler/{};
-NoDisplay=true
-Terminal=false
-",
-        scheme.name,
-        scheme.program.display(),
-        scheme.scheme
-    )
+    crate::desktop_entry::Entry {
+        name: &scheme.name,
+        exec: crate::desktop_entry::exec(&scheme.program, &[], Some("%u")),
+        keys: vec![
+            ("MimeType", format!("x-scheme-handler/{};", scheme.scheme)),
+            ("NoDisplay", "true".to_string()),
+            ("Terminal", "false".to_string()),
+        ],
+        actions: &[],
+    }
+    .text()
 }
 
 /// Le fichier de l'entrée, et son nom.

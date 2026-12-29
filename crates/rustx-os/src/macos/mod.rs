@@ -52,6 +52,11 @@ pub mod tasks {
         Err(OsError::Unsupported(std::env::consts::OS))
     }
 
+    /// No `AppUserModelID` outside Windows: nothing to declare.
+    pub fn app_id(_: &str) -> Result<(), OsError> {
+        Ok(())
+    }
+
     pub fn clear() -> Result<(), OsError> {
         Ok(())
     }

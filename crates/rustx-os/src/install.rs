@@ -87,7 +87,7 @@ pub fn destination(name: &str) -> Result<PathBuf, OsError> {
 /// `~/.local/share` when it is not set. The install folder and the desktop
 /// entry both go there, as the generated `install.sh` already does.
 #[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
-fn data_home() -> Result<PathBuf, OsError> {
+pub(crate) fn data_home() -> Result<PathBuf, OsError> {
     data_home_of(std::env::var_os("XDG_DATA_HOME"), var("HOME"))
 }
 
@@ -390,14 +390,19 @@ fn register(app: &App, place: &Path, target: &Path) -> Result<(), OsError> {
             let to = place.join("icon.png");
             std::fs::copy(from, &to).ok().map(|_| to)
         });
-    let entry = format!(
-        "[Desktop Entry]\nType=Application\nName={}\nComment={}\nExec=\"{}\"\n{}Terminal=false\nCategories=Utility;\n",
-        app.name.replace('\n', " "),
-        app.publisher.replace('\n', " "),
-        target.display(),
-        icon.map(|path| format!("Icon={}\n", path.display()))
-            .unwrap_or_default()
-    );
+    let mut keys = vec![("Comment", app.publisher.clone())];
+    if let Some(path) = icon {
+        keys.push(("Icon", path.display().to_string()));
+    }
+    keys.push(("Terminal", "false".to_string()));
+    keys.push(("Categories", "Utility;".to_string()));
+    let entry = crate::desktop_entry::Entry {
+        name: &app.name,
+        exec: crate::desktop_entry::exec(target, &[], None),
+        keys,
+        actions: &[],
+    }
+    .text();
     std::fs::write(applications.join(format!("{slug}.desktop")), entry)
         .map_err(|e| file(e, "the desktop entry"))?;
     let bin = home.join(".local/bin");

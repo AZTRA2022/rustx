@@ -80,6 +80,9 @@ pub mod color;
 pub mod data;
 pub mod devices;
 pub mod dialog;
+// The `.desktop` text, written once (install, autostart, handlers, actions).
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
+pub(crate) mod desktop_entry;
 pub mod digest;
 pub mod error;
 pub mod install;
