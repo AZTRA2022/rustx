@@ -8,6 +8,7 @@ repository.workspace = true
 readme.workspace = true
 authors.workspace = true
 description = "What an application writes: a window, its pages, and nothing else."
+documentation = "https://docs.rs/rustx-app"
 keywords = ["gui", "desktop", "react", "native", "rsx"]
 categories = ["gui", "web-programming"]
 
