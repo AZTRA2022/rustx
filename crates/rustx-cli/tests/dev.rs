@@ -349,3 +349,71 @@ fn the_copy_keeps_the_name_the_developer_gave_the_application() {
 
     let _ = fs::remove_dir_all(&project);
 }
+
+#[test]
+fn dev_watches_everything_the_macro_reads() {
+    // `#[rustx::main]` bundles what is under `components/` and `lib/`;
+    // `rustx dev` watched neither, nor `.mjs`, nor the manifest, so an
+    // edit there left the old window on screen with no message. Read
+    // from the macro's own source, so the two lists cannot drift.
+    let macros = fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../rustx-macros/src/lib.rs"),
+    )
+    .expect("the macros' source");
+    let body = &macros[macros.find("fn bundle_inputs").expect("bundle_inputs")..];
+    let body = &body[..body.find("\n}\n").expect("its end")];
+    let quoted = |list: &str| -> Vec<String> {
+        list.split('"')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_string)
+            .collect()
+    };
+    let extensions = {
+        let at = body.find("[\"ts\"").expect("the extensions");
+        quoted(&body[at..at + body[at..].find(']').unwrap()])
+    };
+    let directories = {
+        let at = body.find("for directory in [").expect("the directories");
+        quoted(&body[at..at + body[at..].find(']').unwrap()])
+    };
+    assert!(!extensions.is_empty() && !directories.is_empty());
+
+    let project = PathBuf::from("project");
+    let inputs = dev::build_inputs(&project);
+    for directory in &directories {
+        assert!(
+            inputs.contains(&project.join(directory)),
+            "`{directory}` is read by the build and not watched"
+        );
+    }
+    for extension in &extensions {
+        assert!(
+            dev::SOURCES.contains(&extension.as_str()),
+            "`.{extension}` is read by the build and not watched"
+        );
+    }
+    assert!(inputs.contains(&project.join("Cargo.toml")));
+}
+
+#[test]
+fn a_saved_component_library_file_or_manifest_is_rebuilt() {
+    let project = somewhere("inputs");
+    fs::create_dir_all(project.join("components/ui")).unwrap();
+    fs::create_dir_all(project.join("lib")).unwrap();
+    fs::write(project.join("components/ui/button.tsx"), "export {}\n").unwrap();
+    fs::write(project.join("lib/util.mjs"), "export {}\n").unwrap();
+    fs::write(project.join("Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
+    let mut watched = dev::watching(&project);
+    assert!(!watched.changed());
+    for (file, text) in [
+        ("components/ui/button.tsx", "export const a = 1;\n"),
+        ("lib/util.mjs", "export const b = 2;\n"),
+        ("Cargo.toml", "[package]\nname = \"x\"\n\n[dependencies]\n"),
+    ] {
+        std::thread::sleep(Duration::from_millis(60));
+        fs::write(project.join(file), text).unwrap();
+        assert!(watched.changed(), "{file} changed and was not noticed");
+    }
+    let _ = fs::remove_dir_all(&project);
+}

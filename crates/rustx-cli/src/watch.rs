@@ -58,7 +58,20 @@ impl Watched {
 
     fn census(&self) -> HashMap<PathBuf, SystemTime> {
         let mut found = HashMap::new();
-        let mut left: Vec<PathBuf> = self.roots.clone();
+        let mut left: Vec<PathBuf> = Vec::new();
+        for root in &self.roots {
+            // A root may be a file of its own — `Cargo.toml` — watched
+            // whatever its extension.
+            match std::fs::metadata(root) {
+                Ok(about) if about.is_file() => {
+                    found.insert(
+                        root.clone(),
+                        about.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                    );
+                }
+                _ => left.push(root.clone()),
+            }
+        }
         while let Some(directory) = left.pop() {
             let Ok(entries) = std::fs::read_dir(&directory) else {
                 continue;

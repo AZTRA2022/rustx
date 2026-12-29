@@ -74,5 +74,9 @@ What does not cross:
 
 A value whose *type* changed between two compilations is discarded, not forcibly reinjected.
 
+What triggers a rebuild is everything the build reads: `app/`, `src/`, `system/`,
+`components/` and `lib/` (what the bundler reads, `.mjs` included), and `Cargo.toml`.
+A saved file in `assets/` only reloads the page, except `assets/tailwind.css`, which is compiled in.
+
 What runs during a `rustx dev` is a **copy** of the binary, in
 `target/rustx-dev/`: a running `.exe` is held by Windows, and the next build must be able to rewrite the one that cargo produced — otherwise every save would end in access denied. The copy keeps the application's name, and the folder disappears with `target/`.

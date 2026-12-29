@@ -56,15 +56,7 @@ pub fn watch(project: &Path) -> Result<(), String> {
     // Read once, to fail early on a directory that is not a project.
     build::read(project)?;
 
-    let mut watched = Watched::new(
-        &[
-            project.join("app"),
-            project.join("src"),
-            project.join("system"),
-        ],
-        &["rsx", "rs", "css", "js", "jsx", "ts", "tsx", "json", "html"],
-        &[rustx_compiler::bundle::SERVED],
-    );
+    let mut watched = watching(project);
     // The assets are served from the folder the window runs in, so a saved
     // asset needs no build: the running page is told to reload. The bundle is
     // written into `assets/` by every build; watching it would mean one saved
@@ -129,6 +121,35 @@ pub fn watch(project: &Path) -> Result<(), String> {
 
         std::thread::sleep(EVERY);
     }
+}
+
+/// The kinds of file a build reads, among `build_inputs`.
+///
+/// `mjs` because the bundler reads it under `components/` and `lib/`.
+pub const SOURCES: &[&str] = &[
+    "rsx", "rs", "css", "js", "jsx", "mjs", "ts", "tsx", "json", "html",
+];
+
+/// What a build of `project` reads, and therefore what a change to means
+/// a rebuild: the pages, the Rust, the system pages, what the bundler
+/// reads (`components/`, `lib/`, as `#[rustx::main]`'s `bundle_inputs`
+/// lists them), and the manifest. Editing `components/ui/button.tsx` or
+/// adding a dependency used to leave the old window on screen with no
+/// message.
+pub fn build_inputs(project: &Path) -> Vec<PathBuf> {
+    ["app", "src", "system", "components", "lib", "Cargo.toml"]
+        .iter()
+        .map(|input| project.join(input))
+        .collect()
+}
+
+/// The watch `rustx dev` keeps on `project`'s build inputs.
+pub fn watching(project: &Path) -> Watched {
+    Watched::new(
+        &build_inputs(project),
+        SOURCES,
+        &[rustx_compiler::bundle::SERVED],
+    )
 }
 
 /// The file the application and the loop pass state through.
