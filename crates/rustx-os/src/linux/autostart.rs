@@ -7,12 +7,11 @@
 //! one needed no further research to become real rather than a
 //! refusal.
 //!
-//! # Written, not run
+//! # What has run
 //!
-//! This file was written on a Windows machine and has never run on
-//! Linux. `cargo check --target x86_64-unknown-linux-gnu` is what
-//! verified it compiles; nothing here has been seen to actually start
-//! an application at login.
+//! `tests/autostart.rs` writes, reads back and removes the entry on
+//! Linux. Nothing here has been seen to actually start an application
+//! at login: that is the desktop's part.
 
 use std::io::Write;
 use std::path::PathBuf;

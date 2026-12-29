@@ -34,12 +34,10 @@
 //! directory's `mod.rs` only under `cfg(target_os = "linux")`, which
 //! implies `cfg(unix)`).
 //!
-//! # Written, not run
+//! # What has run
 //!
-//! This file was written on a Windows machine and has never run on
-//! Linux. `cargo check --target x86_64-unknown-linux-gnu` is what
-//! verified it compiles; nothing here has been seen to actually hand
-//! arguments from one process to another.
+//! `tests/instance.rs` runs on Linux: a second instance is refused, and
+//! what it hands over arrives at the first.
 
 pub const AVAILABLE: bool = true;
 

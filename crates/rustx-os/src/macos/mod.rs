@@ -8,10 +8,11 @@
 //! `osascript`, a `LaunchAgent` plist, a Unix domain socket,
 //! `system_profiler`. `dialog.rs` is real too, by the same door —
 //! `osascript` saying `choose file`. `shortcut.rs` (Carbon's
-//! `RegisterEventHotKey`), `tray.rs` (`NSStatusItem`) and `window.rs`
-//! (`NSWindow`) are written, through `objc2` and `appkit.rs` — and
-//! have never been compiled for a Mac nor run; only type-checked on
-//! Windows against `objc2` built for GNUstep. Each says so at its top.
+//! `RegisterEventHotKey`), `tray.rs` (`NSStatusItem`), `window.rs`
+//! (`NSWindow`), `record.rs` (`CGDisplayStream`) and `tasks.rs` (the Dock
+//! menu) are written through `objc2` and `appkit.rs`, type-checked with
+//! `cargo check --target x86_64-apple-darwin`, and have never run on a
+//! Mac. Each says so at its top.
 
 pub mod about;
 mod appkit;

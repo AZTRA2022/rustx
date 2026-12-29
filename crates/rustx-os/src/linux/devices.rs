@@ -18,12 +18,11 @@
 //! `busy` is always `false` for a camera on this platform, which is
 //! honest about what is not known rather than a guess dressed as one.
 //!
-//! # Written, not run
+//! # What has run
 //!
-//! This file was written on a Windows machine and has never run on
-//! Linux. `cargo check --target x86_64-unknown-linux-gnu` is what
-//! verified it compiles; nothing here has been seen to actually list
-//! a real camera.
+//! `tests/devices.rs` runs on Linux and enumerates
+//! `/sys/class/video4linux`; its assertions hold with or without a
+//! camera plugged in, so they do not prove a given camera is listed.
 
 use crate::devices::{Device, Kind};
 

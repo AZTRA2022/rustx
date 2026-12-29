@@ -1,30 +1,28 @@
-//! Window control, on macOS: `NSWindow`, reached from CEF's `NSView`.
+//! Window control, on macOS: `NSWindow`, reached from winit's `NSView`.
 //!
-//! # Never compiled for a Mac, never run
+//! # Type-checked, never run
 //!
-//! This file was written on a Windows machine from Apple's `AppKit`
-//! documentation. It has never been compiled for an Apple target, never
-//! linked, and never seen a window. Its one check is a type-check on
-//! Windows against `objc2` built for GNUstep, which says the Rust and
-//! the `objc2` calls are well-formed — and nothing about whether a
-//! window loses its title bar, fills the screen, or follows the
-//! pointer. `cargo check --target aarch64-apple-darwin` first, then
-//! every order below tried on a real Mac, before any of it is trusted.
-//! The places most likely to be wrong are named where they are.
+//! This file was written from Apple's `AppKit` documentation. It is
+//! type-checked with `cargo check --target x86_64-apple-darwin`, which
+//! says the Rust and the `objc2` calls are well-formed — and nothing
+//! about whether a window loses its title bar, fills the screen, or
+//! follows the pointer. Every order below is to be tried on a real Mac
+//! before any of it is trusted. The places most likely to be wrong are
+//! named where they are.
 //!
 //! # The handle
 //!
-//! On macOS, `BrowserHost::window_handle()` is the browser's `NSView`,
-//! not a window: the window is `[view window]`. And unlike `IsWindow`
+//! On macOS, [`crate::window::Pane`] is winit's `NSView`
+//! (`RawWindowHandle::AppKit`), not a window: the window is `[view window]`. And unlike `IsWindow`
 //! on Windows, nothing in `AppKit` can tell a live `NSView` pointer
 //! from a dangling one without dereferencing it — this file trusts the
-//! engine, which takes the handle fresh from a live browser on every
+//! engine, which takes the handle fresh from a live window on every
 //! order, to pass a view that still exists.
 //!
 //! # The main thread
 //!
 //! Every `NSWindow` call is main-thread only. The engine gives its
-//! orders on CEF's UI thread, which on macOS *is* the main thread, so
+//! orders on winit's event-loop thread, which on macOS *is* the main thread, so
 //! these run directly; from any other thread they are refused by name
 //! rather than carried over (see `appkit.rs`) — an order to a window is
 //! the engine's to give, from where the engine lives.

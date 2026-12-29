@@ -6,8 +6,10 @@
 //! `dialog.rs` and the camera list in `devices.rs` are real — each by
 //! a program or a file every desktop distribution already carries.
 //! `window.rs` is real on X11 (and on Wayland through XWayland), by
-//! this crate's own connection to the display server — compile-checked
-//! only, never run; its own doc says what that means. `shortcut.rs` is
+//! this crate's own connection to the display server, and run by
+//! `tests/window_x11.rs` under Xfwm4. `capture.rs` and `record.rs` read
+//! the X11 root (MIT-SHM), `tasks.rs` writes `.desktop` actions.
+//! `shortcut.rs` is
 //! real on X11 (`XGrabKey`) and goes through the GlobalShortcuts portal on
 //! Wayland (`shortcut_portal.rs`); `tray.rs` is a
 //! `StatusNotifierItem` with its `dbusmenu` on the session bus.

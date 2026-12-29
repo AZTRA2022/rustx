@@ -12,26 +12,24 @@
 //!
 //! # La poignée, et la connexion
 //!
-//! Sous Linux, `BrowserHost::window_handle()` rend un `XID` — un entier
-//! qui désigne une fenêtre X11, la fenêtre de premier niveau que CEF a
-//! faite. C'est ce que [`Pane`] porte, à la place d'un `HWND`.
+//! Sous Linux, [`Pane`] porte un `XID` — l'entier qui désigne une
+//! fenêtre X11 — que `rustx-native` lit de la poignée de fenêtre winit
+//! (`RawWindowHandle::Xlib` ou `Xcb`), à la place d'un `HWND`.
 //!
-//! La connexion au serveur d'affichage n'est *pas* celle de Chromium :
-//! CEF ne l'expose plus (`cef_get_xdisplay` a disparu de son API), et
-//! il n'y a donc rien à faire passer depuis le moteur. Ce n'est pas un
-//! pis-aller : un `XID` vaut pour tout le serveur, pas pour un client,
-//! et c'est précisément ainsi qu'un gestionnaire de fenêtres ou
-//! `xdotool` commandent des fenêtres qui ne sont pas les leurs. Ce
-//! fichier ouvre donc la sienne, une fois, à la première demande.
+//! La connexion au serveur d'affichage n'est *pas* celle de winit : un
+//! `XID` vaut pour tout le serveur, pas pour un client, et c'est
+//! précisément ainsi qu'un gestionnaire de fenêtres ou `xdotool`
+//! commandent des fenêtres qui ne sont pas les leurs. Ce fichier ouvre
+//! donc la sienne, une fois, à la première demande.
 //!
 //! # Wayland
 //!
-//! Le `XID` est la seule poignée que CEF rend sous Linux : une fenêtre
-//! CEF est une fenêtre X11, sous Wayland par XWayland. Une session
-//! Wayland sans XWayland (`$WAYLAND_DISPLAY` sans `$DISPLAY`) n'a donc
-//! pas de fenêtre que ce code puisse atteindre, et c'est refusé en le
-//! disant. `xdg_toplevel` serait la voie Wayland, mais elle n'existe que
-//! pour le client qui a créé la surface — Chromium, pas ce crate.
+//! Une fenêtre winit sous Wayland natif n'a pas d'`XID` (sa poignée est
+//! `RawWindowHandle::Wayland`) : ce code ne l'atteint pas, et c'est
+//! refusé en le disant. Sous XWayland, la fenêtre est une fenêtre X11 et
+//! tout ce qui suit vaut. `xdg_toplevel` serait la voie Wayland, mais
+//! elle n'existe que pour le client qui a créé la surface — winit, pas
+//! ce crate.
 //!
 //! # Ce qui est une demande, et ce qui ne l'est pas
 //!

@@ -12,8 +12,10 @@
 //! un signal D-Bus émis par un objet que l'application doit publier et
 //! garder vivant, et que seuls Unity, Plasma et l'extension « Dash to
 //! Dock » de GNOME affichent. Un `dbus-send` ponctuel ne publie pas
-//! d'objet, et ce crate ne tient pas de connexion D-Bus : c'est un
-//! travail à part, pas un appel.
+//! d'objet ; la connexion D-Bus que ce crate tient déjà pour l'icône de
+//! barre système (`tray.rs`, feature `tray`) pourrait le porter, et
+//! c'est l'étape 5 de F-MENU dans `docs/performance-roadmap.md`, pas
+//! faite.
 
 use crate::error::OsError;
 use crate::window::Pane;

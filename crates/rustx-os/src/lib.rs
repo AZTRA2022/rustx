@@ -23,26 +23,19 @@
 //! and the question "what is left to do on Linux?" is answered by
 //! looking in `linux/`.
 //!
-//! Every capability is written for Windows. On Linux, the clipboard,
-//! notifications, autostart, a single instance, file dialogs and the
-//! camera list are real too — each by a program or a file every
-//! desktop distribution already has (`xclip`/`wl-copy`,
-//! `notify-send`, a `.desktop` file, a Unix socket, `zenity`/
-//! `kdialog`, `/sys/class/video4linux`), not by a library this crate
-//! would have to add and this machine cannot run. Window control is
-//! real on Linux too, on X11, through `x11rb` — compile-checked from
-//! this machine and never run, which `linux/window.rs` says at its
-//! top. Global shortcuts and the tray still refuse on Linux: each
-//! needs a desktop portal or a `StatusNotifierItem` over D-Bus, which
-//! is a larger piece of work than a file at a time. On
-//! macOS, the same five capabilities plus file dialogs are real, by
-//! the same idea applied to what macOS itself ships
-//! (`pbcopy`/`pbpaste`, `osascript`, a `LaunchAgent` plist, a Unix
-//! socket again, `system_profiler`). Global shortcuts (Carbon), the
-//! tray and window control (`AppKit`) are written for macOS too — and
-//! have never been compiled for a Mac, let alone run: each file says
-//! so at its top, and none of the three is to be trusted before it has
-//! been.
+//! Every capability is written for Windows. On Linux (run on X11 by
+//! this repository's tests), the clipboard, notifications, autostart,
+//! a single instance, file dialogs, the camera, screen capture and
+//! recording, window control (`x11rb`), global shortcuts (`XGrabKey` on
+//! X11, the GlobalShortcuts portal on Wayland behind `shortcut-portal`),
+//! the tray (a `StatusNotifierItem` over D-Bus, behind `tray`) and the
+//! icon's menu (`[Desktop Action]` groups) are real — by a program or a
+//! file every desktop distribution has, or by a pure-Rust protocol crate.
+//! On macOS the same list is written, by what macOS ships (`pbcopy`,
+//! `osascript`, a `LaunchAgent` plist, a Unix socket) or through `objc2`
+//! (AppKit, Carbon, CoreGraphics). The `objc2` parts are type-checked
+//! for `x86_64-apple-darwin` and have never run on a Mac: each file
+//! says so at its top, and none is to be trusted before it has.
 //! Every platform that cannot do a capability refuses in a sentence
 //! that names both the platform and the capability: a program that
 //! builds everywhere and silently does nothing on two of the three is
