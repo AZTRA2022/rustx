@@ -19,6 +19,7 @@ mod damage;
 #[cfg(feature = "gpu")]
 mod gpu;
 pub mod headless;
+mod placement;
 mod rich;
 pub mod style;
 pub mod tree;
@@ -37,11 +38,10 @@ use kurbo::Vec2;
 use rustx_runtime::host::{Config, Hooks, HostError};
 use serde_json::{Value as Json, json};
 use winit::application::ApplicationHandler;
-use winit::dpi::LogicalSize;
 use winit::event::{ButtonSource, ElementState, Ime, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
-use winit::window::{Window, WindowAttributes, WindowId};
+use winit::window::{Window, WindowId};
 
 use crate::tree::{Id, Tree};
 use crate::view::{Edit, View};
@@ -234,6 +234,10 @@ struct Engine {
     autofocused: std::collections::HashSet<Id>,
     /// Where the focus was before an `autofocus` took it.
     focus_return: Vec<Id>,
+    /// How the window opens (`Config::min_size`...), until it has.
+    placement: Option<placement::Placement>,
+    /// `remember_window`: where the window is, kept when it closes.
+    remember: bool,
 }
 
 impl Engine {
@@ -275,7 +279,13 @@ impl Engine {
             last_typed: Instant::now(),
             autofocused: std::collections::HashSet::new(),
             focus_return: Vec::new(),
+            placement: None,
+            remember: false,
         };
+        let plan = rustx_runtime::window::planned();
+        engine.remember = plan.remember;
+        engine.view.transparent = plan.transparent;
+        engine.placement = Some(placement::Placement::new(&engine.config, plan));
         engine.view.root_dir = engine.config.root.clone();
         engine.load_sheets();
         engine
@@ -549,7 +559,12 @@ impl Engine {
             return;
         };
         for (px, rgba) in buffer.iter_mut().zip(self.pixels.as_chunks::<4>().0) {
-            *px = (rgba[0] as u32) << 16 | (rgba[1] as u32) << 8 | rgba[2] as u32;
+            // Premultiplied, as vello paints it; the top byte is alpha,
+            // which a transparent (32-bit) window hands to the compositor.
+            *px = (rgba[3] as u32) << 24
+                | (rgba[0] as u32) << 16
+                | (rgba[1] as u32) << 8
+                | rgba[2] as u32;
         }
         let _ = buffer.present();
         // `RUSTX_VIEW_SHOT=frame.ppm`: what was painted, as an image file.
@@ -1758,23 +1773,22 @@ impl ApplicationHandler for Engine {
         if self.window.is_some() {
             return;
         }
-        let attributes = WindowAttributes::default()
-            .with_title(self.config.title.clone())
-            .with_surface_size(LogicalSize::new(
-                self.config.size.0 as f64,
-                self.config.size.1 as f64,
-            ))
-            .with_decorations(self.config.decorations);
-        // AccessKit must know the window before it is shown.
-        #[cfg(feature = "a11y")]
-        let attributes = attributes.with_visible(false);
+        let placement = self
+            .placement
+            .take()
+            .unwrap_or_else(|| placement::Placement::new(&self.config, Default::default()));
+        // Made hidden: AccessKit must know the window before it is shown,
+        // and it is shown once placed.
+        let attributes = placement.attributes(&self.config);
+        // The alpha byte reaches the compositor on macOS and Wayland too.
+        softbuffer::present_alpha(placement.plan.transparent);
         let window: Arc<dyn Window> =
             Arc::from(event_loop.create_window(attributes).expect("a window"));
         #[cfg(feature = "a11y")]
         {
             self.access = a11y::Access::new(window.as_ref());
-            window.set_visible(true);
         }
+        placement::place(window.as_ref(), &placement);
         #[cfg(feature = "gpu")]
         {
             let size = window.surface_size();
@@ -1812,6 +1826,11 @@ impl ApplicationHandler for Engine {
         }
         match event {
             WindowEvent::CloseRequested => {
+                if self.remember
+                    && let Some(w) = &self.window
+                {
+                    placement::remember_now(&self.config.title, w.as_ref());
+                }
                 if rustx_runtime::engine::close_requested() {
                     rustx_runtime::engine::shut_down();
                     event_loop.exit();
@@ -1903,6 +1922,9 @@ impl ApplicationHandler for Engine {
         if let Some(w) = &self.window
             && window::drain(w.as_ref())
         {
+            if self.remember {
+                placement::remember_now(&self.config.title, w.as_ref());
+            }
             rustx_runtime::engine::shut_down();
             event_loop.exit();
             return;

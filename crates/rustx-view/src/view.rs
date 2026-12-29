@@ -167,6 +167,9 @@ pub struct View {
     marker_keys: HashMap<(String, Id, [u8; 4], u32, u32, bool), usize>,
     fixed: Vec<NodeId>,
     pub background: Color,
+    /// `Config::transparent`: the canvas, `html` and `body` let the desktop
+    /// show through; the page's own boxes still paint.
+    pub transparent: bool,
     /// The caret's half of its blink.
     pub caret_on: bool,
     /// Where `<img src="/x.png">` is read from.
@@ -474,6 +477,7 @@ impl View {
             marker_keys: HashMap::new(),
             fixed: Vec::new(),
             background: Color::WHITE,
+            transparent: false,
             caret_on: true,
             root_dir: std::path::PathBuf::from("."),
             images: HashMap::new(),
@@ -593,6 +597,11 @@ impl View {
             if c.hidden {
                 continue;
             }
+            // A transparent window: `html` and `body` paint nothing, as the
+            // other engine's user-agent sheet forces.
+            if self.transparent && (id == tree.root || n.tag == "body") {
+                c.background = None;
+            }
             if id == tree.root {
                 style::ROOT_FONT.with(|r| r.set(c.text.font_size));
             }
@@ -644,15 +653,18 @@ impl View {
         self.root = Some(root);
         // The canvas: the root's background, else body's (CSS propagates it).
         let body = tree.body();
-        self.background = self
-            .style(tree.root)
-            .and_then(|s| s.background)
-            .or_else(|| self.style(body).and_then(|s| s.background))
-            .unwrap_or(if self.dark {
-                Color::BLACK
-            } else {
-                Color::WHITE
-            });
+        self.background = if self.transparent {
+            Color::TRANSPARENT
+        } else {
+            self.style(tree.root)
+                .and_then(|s| s.background)
+                .or_else(|| self.style(body).and_then(|s| s.background))
+                .unwrap_or(if self.dark {
+                    Color::BLACK
+                } else {
+                    Color::WHITE
+                })
+        };
         let t_build = t0.elapsed();
         self.texts.clear();
         self.texts.resize_with(self.leaves.len(), || None);
@@ -2941,6 +2953,20 @@ mod tests {
             view.forget(id);
         }
         assert!(view.rich.is_empty(), "a removed editor is freed");
+    }
+
+    #[test]
+    fn a_transparent_window_paints_no_canvas_html_or_body() {
+        let tree = page(&[json!(["by", 1, "app"])]);
+        let mut view = View::new();
+        view.sheet.add("html,body{background:#123456}");
+        view.layout(&tree, (100.0, 100.0));
+        assert_eq!(view.background, Color::from_rgb8(0x12, 0x34, 0x56));
+        view.transparent = true;
+        view.layout(&tree, (100.0, 100.0));
+        assert_eq!(view.background, Color::TRANSPARENT);
+        let body = tree.body();
+        assert!(view.style(body).unwrap().background.is_none());
     }
 
     #[test]
