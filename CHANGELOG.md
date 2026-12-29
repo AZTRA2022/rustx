@@ -10,6 +10,7 @@
 - **A glass window from Rust alone**: `Config::tint(r, g, b, alpha)` lays a colour under the whole page, and `Config::corner_radius(px)` clips the whole frame to rounded corners. The engine paints both, so no stylesheet is needed. Native engine only.
 - **The view engine opens the window as `Config` says**: `min_size`, `max_size`, `resizable`, `centered`, `position`, `always_on_top`, `remember_window`, `transparent` (CPU painter), `blur` and `assets/icon.png` now apply in `rustx-view` too, by the native engine's rules. `zoom`, `background`, `tint` and `corner_radius` still do nothing there.
 - **rust-analyzer's Rust errors in the page**: the language server dropped the diagnostics rust-analyzer published for a page's shadow, so a type error showed nowhere until `cargo build`. They are now moved back to the `.rsx` through the position map and published with the compiler's, while the page compiles; those about generated code, and those about the file built for a single question, are left out.
+- **A scripted benchmark suite**: `bench/run.sh` builds `bench/scenarios` (empty window, counter, 1,000 and 10,000 rows, theme switch, large text; `native-core`), runs each scenario N times in a real window and headless, and writes the machine's description and raw CSV under `bench/results/`: first painted frame (wall and CPU), idle CPU and context switches, threads, RSS, PSS, USS, and frame time p50/p95/p99. One first run of the counter is committed, with its conditions (a loaded machine).
 
 ### Changed
 

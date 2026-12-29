@@ -41,8 +41,8 @@ requests of the project owner.
 | P2 | V2, V3, V5, V8 | View engine: editor state, image cache, undo memory, idle wake | **done** `ff52105`, `5eda341`, `70c5c0f`, `79a8c31` |
 | P2 | V4 | Incremental restyle / keep `TaffyTree` | open, needs a design (selector invalidation) |
 | P1 | O1 | Orphan jump list wired as `rustx::os::tasks` (Windows) | **done** `962eb79` |
-| P1 | B1, B2, B5 | Reproducible benchmark suite | open (see `docs/benchmark-methodology.md`) |
-| P1 | CI | Linux workspace tests, `native-core` clippy | open |
+| P1 | B1, B2, B5 | Reproducible benchmark suite | **partly done** `ed1abf0` (6 of 13 scenarios scripted; see `docs/benchmark-methodology.md` §6) |
+| P1 | CI | Linux workspace tests, `native-core` clippy | **job added** `1a8d70d`, not run yet |
 | P2 | many | See §P2 | open |
 | P3 | many | See §P3 | open |
 | P2 | — | Window tint and rounded corners from `Config` | **done** `60f937b` |
@@ -208,6 +208,8 @@ Wired as `rustx::os::tasks` (F-MENU step 1, Windows part of step 1): `pub mod ta
 ### B1, B2, B5 — Reproducible benchmark suite
 See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that can be defended.
 
+**Partly done** `ed1abf0`: `bench/run.sh` and `bench/scenarios/` cover scenarios 1, 2, 3, 4, 9, 11 (`native-core` only); one loaded run of the counter in `bench/results/`. Still to do: resize, cold start, GPU and view configurations, compositor CPU, the CI regression subset, the other seven scenarios.
+
 ---
 
 ## P2 — optimisation and compatibility
@@ -233,9 +235,9 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 | O2 (**done** `4ade2de`) | Linux clipboard can freeze the UI | `rustx-os/src/linux/clipboard.rs:106-134` | timeout, kill and wait | S | low | no freeze | fake `xclip` sleeping 10 s |
 | O3 (**done** `0b326ca`) | tray lost on panel restart | `rustx-os/src/linux/tray.rs:360-368` | re-register on `NameOwnerChanged` | S | low | robustness | fake watcher restart |
 | O4 (**done** `dd6477f`, headers only; no table generated from `AVAILABLE`) | platform docs misstate support | `rustx-os/src/lib.rs:25-46` and headers | rewrite; generate from `AVAILABLE` | S | none | correct docs | review |
-| A2 | README false dependency claims | `README.md:194-201` | correct | XS | none | accuracy | review |
-| A3 | three.js test passes without WebGL | `apps/nemo-design/tests/app.rs:29` | fail when WebGL should exist; pixel check | S | none | real evidence | the test |
-| A4 | headless scripts assert nothing | `apps/*/headless.txt` | `expect`/`count` steps; scripts for 5 apps | S per app | none | real evidence | CI |
+| A2 | README false dependency claims | `README.md:194-201` | correct | XS | none | accuracy | **done** `eb3211c` |
+| A3 | three.js test passes without WebGL | `apps/nemo-design/tests/app.rs:29` | fail when WebGL should exist; pixel check | S | none | real evidence | **done** `fbcba88`, not run yet (disk) |
+| A4 | headless scripts assert nothing | `apps/*/headless.txt` | `expect`/`count` steps; scripts for 5 apps | S per app | none | real evidence | **partly done** `a52023b`: agent-manager, capture, catalogue, hybrid, monitor, zoo; the other 6 and the 5 new scripts not built (disk) |
 
 ---
 
