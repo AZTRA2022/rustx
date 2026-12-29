@@ -278,6 +278,10 @@ impl Shell {
     }
 
     fn run_frame(&mut self) {
+        guarded("a frame", || self.frame_unguarded());
+    }
+
+    fn frame_unguarded(&mut self) {
         let mut close = false;
         for view in self.app.windows.values() {
             close |= crate::window::drain(view.window.as_ref());
@@ -447,7 +451,9 @@ impl ApplicationHandler for Shell {
                 return;
             }
             if side.is_some() || self.on_edge {
-                self.app.window_event(event_loop, window_id, event);
+                guarded("a window event", || {
+                    self.app.window_event(event_loop, window_id, event)
+                });
                 if let Some(view) = self.app.windows.get(&window_id) {
                     let icon = side
                         .map(winit::cursor::CursorIcon::from)
@@ -458,7 +464,11 @@ impl ApplicationHandler for Shell {
                 return;
             }
         }
-        self.app.window_event(event_loop, window_id, event);
+        // Painting happens here (`RedrawRequested`), and so do Blitz's
+        // event handling and the page's handlers.
+        guarded("a window event", || {
+            self.app.window_event(event_loop, window_id, event)
+        });
         // What handlers wrote is applied once the events waiting now are
         // all handled (`about_to_wait`): one frame for a burst of them.
         if close && WANTED.swap(false, Ordering::AcqRel) {
@@ -747,5 +757,50 @@ pub(crate) fn surface_of(plan: &rustx_runtime::window::Plan) -> crate::damage::S
     crate::damage::Surface {
         tint: plan.tint,
         radius: f64::from(plan.corner_radius),
+    }
+}
+
+/// Panics in a row, in the loop's own steps.
+static PANICS_IN_A_ROW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Run one step of the loop. A panic in it (Blitz, a host function, the
+/// page's handlers) used to unwind through winit and end the process
+/// without `shut_down`: no component `Drop`, nothing saved. Now it is
+/// reported and the loop goes on; three in a row mean the document is
+/// probably broken, and the program ends cleanly.
+fn guarded(what: &str, step: impl FnOnce()) {
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(step));
+    if give_up_after(outcome.is_err(), &PANICS_IN_A_ROW) {
+        eprintln!("rustx: {what} panicked three times in a row; closing the application");
+        rustx_runtime::engine::shut_down();
+        std::process::exit(1);
+    } else if outcome.is_err() {
+        eprintln!("rustx: {what} panicked (see above); the window goes on");
+    }
+}
+
+/// Count a step's outcome; whether this is the third failure in a row.
+fn give_up_after(failed: bool, in_a_row: &std::sync::atomic::AtomicU32) -> bool {
+    if !failed {
+        in_a_row.store(0, Ordering::Relaxed);
+        return false;
+    }
+    in_a_row.fetch_add(1, Ordering::Relaxed) + 1 >= 3
+}
+
+#[cfg(test)]
+mod guard_tests {
+    use super::give_up_after;
+    use std::sync::atomic::AtomicU32;
+
+    #[test]
+    fn three_panics_in_a_row_give_up_and_a_good_step_resets_the_count() {
+        let n = AtomicU32::new(0);
+        assert!(!give_up_after(true, &n));
+        assert!(!give_up_after(true, &n));
+        assert!(!give_up_after(false, &n), "a good step in between");
+        assert!(!give_up_after(true, &n));
+        assert!(!give_up_after(true, &n));
+        assert!(give_up_after(true, &n), "the third in a row");
     }
 }
