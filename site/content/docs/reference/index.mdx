@@ -4,10 +4,33 @@ description: "The public functions a page and a main.rs call, with their signatu
 ---
 
 Each signature below was read from the source. They are not exhaustive: this is
-what an application meets. For the rest, `cargo doc --open` in the repository
-builds the rustdoc of the eight crates. See [the packages](/docs/tooling/the-packages).
+what an application meets. For the rest, the rustdoc of the facade is on
+[docs.rs/rustx-app](https://docs.rs/rustx-app), and `cargo doc -p rustx-app --open`
+in the repository builds it locally (`cargo doc --open` builds all eight crates).
+Every item the facade defines carries a usage example there, compiled by
+`cargo test --doc`. See [the packages](/docs/tooling/the-packages).
 
 An application imports one crate, `rustx`, and these modules are on it.
+
+## In one line each
+
+| | |
+|---|---|
+| `App`, `Config` | `App::new(Config::new("Notes").size(800, 600))?.run()` |
+| `router` | `rustx::router::navigate("/device/7")` |
+| `window` | `rustx::window::set_title("Notes — draft")`, `rustx::window::drag()` |
+| `task` | `let capture = rustx::task::spawn(\|alive\| while alive.get() { … });` |
+| `files` | `<img src={rustx::files::url(&path)} />` |
+| `dropped` | `rustx::dropped::on_files(\|paths\| { … })` |
+| `frame` | `rustx::frame::publish_rgba("preview", w, h, pixels)?` |
+| `data` | `rustx::data::write_text("settings.json", &json)?` |
+| `update` | `rustx::update::from_github("owner/app")?` (in a task) |
+| `screens` | `return rustx::screens::forbidden();` |
+| `setup` | `rustx::setup::install(\|percent\| progress = percent)?` |
+| `clipboard`, `dialog`, `notify`, `tray`… | `rustx::clipboard::set_text("copied")?` — see [System modules](#system-modules) |
+| `os` | `rustx::os::tasks::offer(&[Task::new("New note", &["--new"])?])?` |
+| `State`, `store`, `Element`, `Event`, `Value` | `event.stop_propagation()`, `rustx::store::store::<Cart>().get()` |
+| `time`, `tokio` | `rustx::time::sleep(Duration::from_millis(10)).await` |
 
 ## Start
 
@@ -203,6 +226,7 @@ Errors are `OsError`, except `dialog`, which has `DialogError` with
 | `devices` | `devices()`, `devices_of(kind)`, `device(id)`, `explain()`. See [devices](/docs/the-system/devices) |
 | `terminal` | `shell() -> Shell`, `run(script, at) -> Output`, `open(dir)`. See [the terminal](/docs/the-system/the-terminal) |
 | `dropped` | `on_files(hook)`, `files()`, `WHAT`. From the engine, not `rustx-os`. See [dropped files](/docs/the-system/dropped-files) |
+| `record` | `start(Request::screen().fps(30))` → `Recording`, `.frame(timeout)`, `.latest()`, `.stop()`. The module; `rustx::record([…])` is the `Value` builder |
 
 ### Through `rustx::os`
 
@@ -223,6 +247,7 @@ window as the system knows it, so the two cannot share a name.
 | `os::screen` | `screens()`, `primary()`, `holding(x, y)`, `Area::between(…)`, `Area::holds(x, y)` |
 | `os::secret` | `store(service, account, secret)`, `fetch(…) -> Option<String>`, `forget(…)`. See [secrets](/docs/the-system/secrets) |
 | `os::shell` | `reveal(path)`, `remember_recent(path)`, `associate(&Association)`, `dissociate(&Association)`, `Association::checked()` |
+| `os::tasks` | `offer(&[Task::new(label, &[args])?])`, `Task::tooltip(…)`, `own_program()`, `app_id(id)`, `clear()`, `supported()` — the taskbar jump list / Dock menu |
 | `os::system` | `theme()`, `power()`, `idle()`, `locked()`, `locale()`, `timezone()`, `scale()`, `ThemeWatch::start()` / `::every(d)` / `.changed()`. See [the machine's state](/docs/the-system/the-machine) |
 | `os::window` | `Pane`, `Dressing`, `Spread`, `Switchable`, `switch`, `dress`, `spread`, `spread_of`, `on_top`, `drag`, `drag_out`, `close`, `pointer()`, `supported()` |
 
