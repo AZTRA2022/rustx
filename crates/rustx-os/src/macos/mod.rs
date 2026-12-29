@@ -40,24 +40,4 @@ pub mod terminal;
 pub mod tray;
 pub mod window;
 
-/// No list of actions on the application's icon here yet: see
-/// `docs/performance-roadmap.md` (F-MENU) for the macOS Dock menu and the
-/// Linux `.desktop` actions.
-pub mod tasks {
-    use crate::error::OsError;
-
-    pub const AVAILABLE: bool = false;
-
-    pub fn offer(_: &[crate::tasks::Task]) -> Result<(), OsError> {
-        Err(OsError::Unsupported(std::env::consts::OS))
-    }
-
-    /// No `AppUserModelID` outside Windows: nothing to declare.
-    pub fn app_id(_: &str) -> Result<(), OsError> {
-        Ok(())
-    }
-
-    pub fn clear() -> Result<(), OsError> {
-        Ok(())
-    }
-}
+pub mod tasks;
