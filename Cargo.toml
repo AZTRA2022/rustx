@@ -37,6 +37,12 @@ rustx-macros = { package = "rustx-macro", path = "crates/rustx-macros", version 
 [profile.dev]
 debug = "line-tables-only"
 
+# The compiler's own tests transpile every page of the examples: at
+# opt-level 0 the `pages` test took 34 s of CPU, at 1 it takes 15 s (2
+# about 12 s, but a slower rebuild of a crate that changes often).
+[profile.dev.package.rustx-compiler]
+opt-level = 1
+
 # The smallest program: what a native window maps and touches is mostly its
 # own code (Stylo is large), so size is memory. `cargo build --profile lean`.
 # Unwinding stays: the runtime catches a panicking handler (panics.rs).
