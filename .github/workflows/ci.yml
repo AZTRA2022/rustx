@@ -141,6 +141,8 @@ jobs:
         run: cargo test -p rustx-native --features media --test media
       - name: rustx-view with its screen reader tree (a11y)
         run: cargo test -p rustx-view --features a11y --lib a11y && cargo clippy -p rustx-view --features a11y --all-targets -- -D warnings
+      - name: rustx-view, painted on the GPU (compiles; the runner has none)
+        run: cargo clippy -p rustx-view --features gpu --all-targets -- -D warnings
       - name: Every application, headless
         run: ./scripts/headless.sh
 
