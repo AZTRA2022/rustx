@@ -481,6 +481,14 @@ impl View {
         }
     }
 
+    /// Drop what the view keeps for a node whose slot was freed: a new
+    /// element in the slot starts clean.
+    pub fn forget(&mut self, id: Id) {
+        self.scroll.remove(&id);
+        self.scroll_max.remove(&id);
+        self.rich.remove(&id);
+    }
+
     /// The image `src` names, read and decoded once.
     fn image(&mut self, src: &str) -> Option<&peniko::ImageData> {
         if !self.images.contains_key(src) {
@@ -2901,6 +2909,38 @@ mod tests {
         let (x, y) = (m.rect.x0 + 10.0, m.rect.y0 + 4.0 + m.row * 0.5);
         assert_eq!(m.row_at(x, y), Some(0));
         assert_eq!(m.row_at(m.rect.x1 + 5.0, y), None);
+    }
+
+    #[test]
+    fn an_editor_mounted_in_a_freed_slot_has_no_undo_history() {
+        let mut tree = page(&[
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "rx-editor"]),
+            json!(["ap", 1, 2]),
+        ]);
+        let mut view = View::new();
+        view.layout(&tree, (400.0, 300.0));
+        let old = tree.of_runtime(2).unwrap();
+        view.rich.get_mut(&old).unwrap().editor.insert_text("hello");
+        assert!(view.rich[&old].editor.can_undo());
+        tree.freed.clear();
+        tree.apply(&[
+            json!(["rm", 2]),
+            json!(["el", 3, "rx-editor"]),
+            json!(["ap", 1, 3]),
+        ]);
+        let new = tree.of_runtime(3).unwrap();
+        assert_eq!(new, old, "the slot is reused");
+        for id in std::mem::take(&mut tree.freed) {
+            view.forget(id);
+        }
+        view.layout(&tree, (400.0, 300.0));
+        assert!(!view.rich[&new].editor.can_undo());
+        tree.apply(&[json!(["rm", 3])]);
+        for id in std::mem::take(&mut tree.freed) {
+            view.forget(id);
+        }
+        assert!(view.rich.is_empty(), "a removed editor is freed");
     }
 
     #[test]

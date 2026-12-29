@@ -318,8 +318,10 @@ impl Engine {
         let freed = std::mem::take(&mut self.tree.freed);
         self.focus_return.retain(|f| !freed.contains(f));
         for id in freed {
-            self.view.scroll.remove(&id);
-            self.view.scroll_max.remove(&id);
+            self.view.forget(id);
+            if self.last_rich == Some(id) {
+                self.last_rich = None;
+            }
             self.history.remove(&id);
             self.autofocused.remove(&id);
             if self.view.state.focus == Some(id) {
