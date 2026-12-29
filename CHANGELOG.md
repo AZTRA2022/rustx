@@ -23,6 +23,7 @@
 
 ### Fixed
 
+- **A panic inside the native engine's loop no longer ends the program on the spot**: a panic in a frame, in event handling or in painting is reported and the window goes on; three in a row run `shut_down` (component `Drop`s, saved state) before the program exits.
 - **A `keep(|| …)` or a state initialiser may declare state itself**: it panicked with `RefCell`'s "already borrowed". Reading a state inside its own `update` is still refused, now with a message that names the `.rsx` line and says to read it into a `let` first.
 - **A brace inside a comment no longer closes an attribute**: `// }` inside an `onClick={…}` handler used to end the attribute, and the tag was then reported unclosed. Block comments now nest, as in Rust.
 - **A list's new last item goes before the static sibling written after the list**, not after that sibling.
