@@ -26,9 +26,14 @@ impl NetProvider for Files {
         if url.scheme() == "http" || url.scheme() == "https" {
             // An image, a stylesheet or a font from the network: fetched on a
             // thread of its own, the window never waits for it.
-            std::thread::spawn(move || match remote(&href) {
-                Ok(body) => handler.bytes(href, Bytes::from(body)),
-                Err(error) => handler.error(href, error),
+            std::thread::spawn(move || {
+                match remote(&href) {
+                    Ok(body) => handler.bytes(href, Bytes::from(body)),
+                    Err(error) => handler.error(href, error),
+                }
+                // Arrived on this thread: the window draws it on the frame
+                // this asks for, not on the next floor tick.
+                rustx_runtime::host::wake();
             });
             return;
         }

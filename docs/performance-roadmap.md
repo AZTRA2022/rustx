@@ -140,7 +140,7 @@ requests of the project owner.
 
 ## P1 — major performance and architecture
 
-### R4 — Async results wait for a 100 ms floor; idle wakeups (wake done; floor open)
+### R4 — Async results wait for a 100 ms floor; idle wakeups — done `8bb86f0` (wake) and the next commit (floor 1 s)
 - **Problem:** async results reach the UI up to 100 ms late; the native engine wakes 10 times a second while idle.
 - **Cause:** `Remote::post` does not wake the loop (`state.rs:1145-1160`); a thread wakes every `FLOOR` = 100 ms (`rustx-native/src/host.rs:588-593`, `rustx-runtime/src/host.rs:31`).
 - **Files:** `crates/rustx-dom/src/state.rs`, `crates/rustx-runtime/src/frame.rs`, `host.rs`, `crates/rustx-native/src/host.rs`.

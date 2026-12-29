@@ -27,8 +27,13 @@ pub struct Config {
 }
 
 /// How long the loop waits for a frame of its own before running one: the
-/// floor under work that nothing announces, such as a write a task made.
-pub const FLOOR: Duration = Duration::from_millis(100);
+/// floor under work that nothing announces.
+///
+/// It was 100 ms, and it was what carried a task's writes to the screen;
+/// those wake the engine now (`Remote::post`, `Poster::post`, window
+/// orders, network resources), so the floor is only a safety net, and an
+/// idle window wakes once a second instead of ten times.
+pub const FLOOR: Duration = Duration::from_secs(1);
 
 impl Config {
     pub fn new(title: &str, root: impl Into<PathBuf>) -> Self {
