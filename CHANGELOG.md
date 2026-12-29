@@ -17,10 +17,12 @@
 
 ### Changed
 
+- **The example applications' headless scripts check what their pages show**: `expect`, `count` and `absent` steps for data-intel, multitask-hub, ops-monitor, utility-hub and vault-storage, and new scripts for agenda, camera-demo and nemo-design (`scripts/headless.sh` runs them).
 - **A transparent window ignores the page's background on `html` and `body`**: an important rule in the native engine's user-agent sheet makes both see-through, so a template's `body` background no longer hides the desktop. Use `Config::tint` for a colour behind the whole page.
 
 ### Performance
 
+- **The compiler's tests run twice as fast in a debug build**: `rustx-compiler` is built at `opt-level = 1` in the `dev` profile. Its `pages` test, same machine, loaded (load 7–9 on 4 cores): 34 s of CPU (29–42 s wall) before, 15 s (13–15 s wall) after.
 - **Large pages translate up to 8× faster**: a page value's uses are searched for within each code span instead of through the rest of the file, and the page's shared values are read once per file instead of once per component. Measured on one machine, release build, mean of 20 runs: `remote-files` (1,741 lines) went from 1.77 s to 0.21 s, `agenda` (1,329 lines) from 439 ms to 114 ms, and `ops-monitor/layout` (287 lines) from 13.6 ms to 6.6 ms. The generated Rust is byte-identical on all 89 pages in `apps/`.
 
 - **One thread for every JavaScript timer**: a page with a 16 ms `setInterval` created a new thread for each deadline. `apps/counter`, debug, real window, the interval injected through `RUSTX_PROBE_DIR`, counted with `strace -f -e clone,clone3` over about 11 s: 720 thread creations before, 7 in the whole run after.
