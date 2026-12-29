@@ -101,6 +101,7 @@ pub mod secret;
 pub mod shell;
 pub mod shortcut;
 pub mod system;
+pub mod tasks;
 pub mod terminal;
 pub mod tray;
 pub mod unzip;

@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Actions on the taskbar icon's menu (Windows)**: `rustx::os::tasks::offer(&[Task::new("New note", &["--new"])?])` fills the jump list. The module existed but was never compiled; it now is, with the `windows` features it needs. Type-checked for `x86_64-pc-windows-gnu`, not run on a machine. macOS and Linux answer `Unsupported` for now.
 - **A glass window from Rust alone**: `Config::tint(r, g, b, alpha)` lays a colour under the whole page, and `Config::corner_radius(px)` clips the whole frame to rounded corners. The engine paints both, so no stylesheet is needed. Native engine only.
 
 ### Changed

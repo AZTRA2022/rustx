@@ -480,3 +480,20 @@ pub mod terminal {
         Err(OsError::Unsupported(WHAT))
     }
 }
+
+/// No list of actions on the application's icon here yet: see
+/// `docs/performance-roadmap.md` (F-MENU) for the macOS Dock menu and the
+/// Linux `.desktop` actions.
+pub mod tasks {
+    use crate::error::OsError;
+
+    pub const AVAILABLE: bool = false;
+
+    pub fn offer(_: &[crate::tasks::Task]) -> Result<(), OsError> {
+        Err(OsError::Unsupported(std::env::consts::OS))
+    }
+
+    pub fn clear() -> Result<(), OsError> {
+        Ok(())
+    }
+}

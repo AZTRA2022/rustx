@@ -94,6 +94,7 @@ pub fn clear() -> Result<(), OsError> {
 /// Ce qui en a besoin : une espace, une tabulation, ou un guillemet. Un
 /// chemin avec une espace passé sans guillemets devient deux arguments,
 /// et c'est le défaut classique de cette API.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn command_line(arguments: &[String]) -> String {
     arguments
         .iter()
