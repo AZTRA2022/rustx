@@ -1156,7 +1156,16 @@ impl<T: 'static> Remote<T> {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         match jobs.as_mut() {
-            Some(waiting) => waiting.push(job),
+            Some(waiting) => {
+                waiting.push(job);
+                drop(jobs);
+                // A write from a task's thread is applied by a frame that
+                // nothing else would ask for: without this it waited for
+                // the engine's 100 ms floor tick.
+                if let Some(wake) = REMOTE_WAKER.get() {
+                    wake();
+                }
+            }
             None => {
                 self.mailbox
                     .refused
@@ -1164,6 +1173,15 @@ impl<T: 'static> Remote<T> {
             }
         }
     }
+}
+
+/// What asks the engine for a frame, from any thread (`rustx-runtime`
+/// installs `host::wake`).
+static REMOTE_WAKER: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// Say how a write posted from another thread asks for a frame.
+pub fn set_remote_waker(wake: fn()) {
+    let _ = REMOTE_WAKER.set(wake);
 }
 
 /// Apply `change` to the cell at `key` of `owner`, or say it has gone.

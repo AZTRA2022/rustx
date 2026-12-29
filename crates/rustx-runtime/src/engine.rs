@@ -29,6 +29,8 @@ pub(crate) fn runner() -> Option<Runner> {
 /// How a frame is asked for from any thread.
 pub fn set_waker(wake: impl Fn() + Send + Sync + 'static) {
     let _ = WAKER.set(Box::new(wake));
+    // A task's result, written through a `Remote`, asks for its frame too.
+    rustx_dom::state::set_remote_waker(crate::host::wake);
 }
 
 pub(crate) fn waker() -> Option<&'static (dyn Fn() + Send + Sync)> {

@@ -20,6 +20,7 @@
 - **A list's new last item goes before the static sibling written after the list**, not after that sibling.
 - **`map.get(&k)` in a render is a read again** when the application also defines a `get(&mut self)`: the standard collections' read methods (`get`, `contains_key`, `len`, `iter`…) are never taken as writes by name alone.
 - **A page value at the end of a match guard is read, not written**: in `Ok(p) if a || flag => …`, the `=>` was read as `flag = …`.
+- **A task's result reaches the screen at once**: a write through a `Remote` (the result of `task(…)`, `awaited`, an HTTP answer) now wakes the engine. Before, it waited for the engine's next 100 ms tick, 50 ms on average. The 100 ms tick itself is unchanged for now.
 - **A damaged JavaScript bytecode cache no longer crashes start-up**: cache files in `~/.cache/rustx/js` now carry a header with their length and checksum, are written to a temporary file then renamed, and a file that fails the check is deleted and compiled again. Files from earlier versions are recompiled once.
 - **A removed keyed row releases its state even when its key prefixes another row's** (`1` and `10`). Before, its kept values leaked, came back if the row did, and the render printed a false "value not reached" warning.
 
