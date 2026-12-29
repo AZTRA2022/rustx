@@ -144,6 +144,44 @@ jobs:
       - name: Every application, headless
         run: ./scripts/headless.sh
 
+  # Every crate's and every application's tests on Linux, not only the
+  # native engine's: the compiler, the DOM, the runtime, the language
+  # server, the applications' scenario tests. video-editor is left out:
+  # its tests drive ffmpeg. Windows runs the whole workspace in
+  # `windows` above; this is the same claim for Linux, under Xvfb.
+  # Then the native engine as `native-core` builds it (no JavaScript,
+  # no WebGL, no audio): code used only with `js` must not warn there.
+  linux-workspace:
+    name: workspace tests and native-core clippy (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-workspace
+      - name: Fonts, X11 under Xvfb, and what the crates link
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb fonts-dejavu-core fonts-noto-core fontconfig libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-0 libasound2-dev libnotify-bin libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-good
+          mkdir -p ~/.config/fontconfig
+          printf '%s\n' '<?xml version="1.0"?>' '<!DOCTYPE fontconfig SYSTEM "fonts.dtd">' '<fontconfig><alias binding="strong"><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias></fontconfig>' > ~/.config/fontconfig/fonts.conf
+          fc-cache -f >/dev/null
+      - name: What the example applications declare
+        shell: bash
+        run: |
+          set -eu
+          for manifest in apps/*/package.json; do
+            (cd "$(dirname "$manifest")" && npm ci --no-audit --no-fund)
+          done
+      - name: The workspace, its tests (video-editor excluded)
+        run: xvfb-run -a cargo test --workspace --exclude video-editor
+      - name: rustx-native as native-core builds it, no clippy warning
+        run: cargo clippy -p rustx-native --no-default-features --all-targets -- -D warnings
+
   # What compiles away from Windows. See the note at the top: this is a
   # narrower claim than "rustx works on Linux", and it is the only one
   # these jobs are entitled to make.
