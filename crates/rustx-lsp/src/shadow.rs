@@ -39,12 +39,19 @@ pub struct Shadow {
 /// shadow that is there is left alone, so completion goes on working
 /// from the last page that made sense.
 pub fn of(uri: &str, source: &str) -> Option<Shadow> {
+    // Not a page of an application: nothing to compile for.
+    application_of(&path_of(uri)?)?;
+    written(uri, crate::transpile(source).ok()?)
+}
+
+/// The same, from a page already compiled.
+pub fn written(uri: &str, out: rustx_compiler::transpile::Transpiled) -> Option<Shadow> {
     let page = path_of(uri)?;
     let (manifest, relative) = application_of(&page)?;
     let directory = rustx_compiler::build::generated_directory(&manifest);
     let generated = directory.join(relative).with_extension("rs");
 
-    let mut out = rustx_compiler::transpile::transpile(source).ok()?;
+    let mut out = out;
     // At the end, so that no line of the page moves: see `crate_for_pages`.
     out.rust.push_str(crate::crate_for_pages::SCOPE);
     if let Some(parent) = generated.parent() {

@@ -338,9 +338,21 @@ fn a_mistake_that_is_fixed_leaves_nothing_behind() {
         .replace(PAGE, GOOD)
         .ended();
     let publications = said.publications(PAGE);
-    assert_eq!(publications.len(), 2, "got {publications:?}");
-    assert_eq!(publications[0].len(), 1);
-    assert_eq!(publications[1], Vec::new(), "the underline was withdrawn");
+    // The open's own underlines may never go out: pages compile off the
+    // reading thread, latest text wins, and a change that arrived while
+    // the open was queued replaces it. What must hold is the end.
+    assert!(
+        (1..=2).contains(&publications.len()),
+        "got {publications:?}"
+    );
+    for earlier in &publications[..publications.len() - 1] {
+        assert_eq!(earlier.len(), 1, "got {publications:?}");
+    }
+    assert_eq!(
+        publications.last(),
+        Some(&Vec::new()),
+        "the underline was withdrawn"
+    );
 }
 
 #[test]
@@ -650,7 +662,8 @@ fn the_same_through_a_tag_that_is_broken_and_then_mended() {
     let said = session.ended();
 
     let publications = said.publications(PAGE);
-    assert!(publications.len() >= 2, "got {publications:?}");
+    // The open and the burst may fold into one compile: latest text wins.
+    assert!(!publications.is_empty(), "got {publications:?}");
     assert_eq!(
         publications.last(),
         Some(&Vec::new()),

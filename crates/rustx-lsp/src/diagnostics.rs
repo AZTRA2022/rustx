@@ -25,10 +25,22 @@ pub struct Diagnostic {
 /// underlines nothing for a moment, and a half-typed tag is what every
 /// `.rsx` is most of the time.
 pub fn of(source: &str) -> Vec<Diagnostic> {
-    let compiled = std::panic::catch_unwind(|| rustx_compiler::transpile::transpile(source));
+    match std::panic::catch_unwind(|| crate::transpile(source)) {
+        Ok(compiled) => from(source, &compiled),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// The same, from a compile already done: the server compiles a page
+/// once per change and reads both the underlines and the shadow out of
+/// that one result.
+pub fn from(
+    source: &str,
+    compiled: &Result<rustx_compiler::transpile::Transpiled, rustx_compiler::CompileError>,
+) -> Vec<Diagnostic> {
     match compiled {
-        Ok(Ok(_)) => Vec::new(),
-        Ok(Err(error)) => {
+        Ok(_) => Vec::new(),
+        Err(error) => {
             let line = error.line.saturating_sub(1);
             let from = error.column.saturating_sub(1);
             let characters = word_at(source, error.line, error.column) as usize;
@@ -47,10 +59,9 @@ pub fn of(source: &str) -> Vec<Diagnostic> {
                 line: line as u32,
                 column: column as u32,
                 length: end.saturating_sub(column) as u32,
-                message: error.message,
+                message: error.message.clone(),
             }]
         }
-        Err(_) => Vec::new(),
     }
 }
 

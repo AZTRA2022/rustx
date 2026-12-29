@@ -6,6 +6,8 @@
 
 fn main() {
     let input = std::io::stdin();
-    let output = std::io::stdout();
-    rustx_lsp::serve(&mut input.lock(), &mut output.lock());
+    // Not locked: pages are compiled on a thread of their own, which
+    // writes their underlines itself, and a lock cannot be shared.
+    let mut output = std::io::stdout();
+    rustx_lsp::serve(&mut input.lock(), &mut output);
 }

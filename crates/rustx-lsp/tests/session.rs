@@ -103,13 +103,18 @@ fn a_change_republishes() {
         .iter()
         .filter(|body| body.contains("publishDiagnostics"))
         .collect();
-    assert_eq!(published.len(), 2, "got {said:?}");
-    assert!(
-        published[0].contains("\"diagnostics\":[]"),
-        "got {}",
-        published[0]
-    );
-    assert!(published[1].contains("dvi"), "got {}", published[1]);
+    // The open may fold into the change (latest text wins), so one or
+    // two publications; the last is about the changed text.
+    assert!((1..=2).contains(&published.len()), "got {said:?}");
+    if published.len() == 2 {
+        assert!(
+            published[0].contains("\"diagnostics\":[]"),
+            "got {}",
+            published[0]
+        );
+    }
+    let last = published[published.len() - 1];
+    assert!(last.contains("dvi"), "got {last}");
 }
 
 #[test]

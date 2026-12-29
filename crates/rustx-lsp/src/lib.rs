@@ -26,6 +26,24 @@ pub mod shadow;
 pub mod suggest;
 pub mod wire;
 
+/// How many times this process has handed a page to the compiler.
+///
+/// A hook for tests: one change must cost one compile, and the only way
+/// to know that it does is to count.
+pub fn compiles() -> usize {
+    COMPILES.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+static COMPILES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Compile a page, counted.
+pub(crate) fn transpile(
+    source: &str,
+) -> Result<rustx_compiler::transpile::Transpiled, rustx_compiler::error::CompileError> {
+    COMPILES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    rustx_compiler::transpile::transpile(source)
+}
+
 /// Do something that reads a half-typed page, and survive it.
 ///
 /// Every one of these is reached from a keystroke, on text that is
@@ -49,7 +67,7 @@ pub fn safely<T>(what: impl FnOnce() -> T) -> Option<T> {
 /// Reading and writing are given in, so that a session is a test: a
 /// stream of messages in, a stream of answers out, and no editor
 /// needed to know whether the right line was underlined.
-pub fn serve(input: &mut impl BufRead, output: &mut impl Write) {
+pub fn serve(input: &mut impl BufRead, output: &mut (impl Write + Send)) {
     // Whoever built the server built `rust-analyzer` too, or did not.
     // Both are ordinary, and only one of them has completion in it.
     //
@@ -71,7 +89,7 @@ pub fn serve(input: &mut impl BufRead, output: &mut impl Write) {
 /// the answer names — is the translation, not the process.
 pub fn serve_with(
     input: &mut impl BufRead,
-    output: &mut impl Write,
+    output: &mut (impl Write + Send),
     downstream: Option<downstream::Server>,
 ) {
     answer(
@@ -205,130 +223,361 @@ impl Downstream {
     }
 }
 
-fn answer(input: &mut impl BufRead, output: &mut impl Write, downstream: Downstream) {
-    let mut downstream = downstream;
-    // The page each open document compiles to, by the document's URI.
-    let mut shadows: std::collections::HashMap<String, shadow::Shadow> =
-        std::collections::HashMap::new();
-    // And the text itself, as the editor last sent it — the one thing in
-    // this process that has to agree with the editor's window byte for
-    // byte. The markup half of completion reads this rather than the
-    // generated file: what is being completed is usually not valid Rust
-    // yet, and that is the normal state of a file somebody is typing in.
-    let mut documents = documents::Documents::new();
-    // A document whose text has moved on but whose underlines have not
-    // gone out yet, because more messages were already in the pipe. It
-    // is flushed before this loop blocks on the pipe again, and before
-    // any question that reads a shadow — so a burst of keystrokes costs
-    // one compile instead of twenty, and nothing is ever left unsaid.
-    let mut deferred: Option<String> = None;
+/// A page to compile, numbered so that only the latest of a document is
+/// ever applied.
+struct Job {
+    uri: String,
+    ticket: u64,
+    text: String,
+}
 
-    let mut frames = rpc::Frames::over(input);
-    loop {
-        if !frames.waiting()
-            && let Some(uri) = deferred.take()
-        {
-            published(output, &uri, &documents, &mut shadows, &mut downstream);
+/// A page compiled: its underlines have gone out already, and this is
+/// the shadow, if the page made one, for the loop to hand downstream.
+struct Done {
+    uri: String,
+    ticket: u64,
+    shadow: Option<shadow::Shadow>,
+}
+
+/// The latest ticket handed out per open document. A compile whose
+/// ticket is not the latest one describes a text no longer on screen.
+type Latest = std::sync::Mutex<std::collections::HashMap<String, u64>>;
+
+/// Compile pages, off the thread that reads the editor.
+///
+/// The compiler takes seconds on a large page in a debug build, and
+/// while it ran nothing else was read: not the next keystroke, not a
+/// completion about the markup that needs no compile at all. Each page
+/// is compiled once, and that one result gives both the underlines and
+/// the shadow. Jobs already queued for the same document are folded
+/// into the last one.
+fn compiling<W: Write>(
+    jobs: &std::sync::mpsc::Receiver<Job>,
+    done: &std::sync::mpsc::Sender<Done>,
+    output: &std::sync::Mutex<&mut W>,
+    latest: &Latest,
+) {
+    while let Ok(first) = jobs.recv() {
+        let mut batch = vec![first];
+        while let Ok(more) = jobs.try_recv() {
+            batch.push(more);
         }
-        let Some(body) = frames.message() else {
+        let last: std::collections::HashMap<String, u64> = batch
+            .iter()
+            .map(|job| (job.uri.clone(), job.ticket))
+            .collect();
+        for job in batch {
+            if last.get(&job.uri) != Some(&job.ticket) {
+                continue;
+            }
+            let current = |latest: &Latest| {
+                latest
+                    .lock()
+                    .map(|held| held.get(&job.uri) == Some(&job.ticket))
+                    .unwrap_or(false)
+            };
+            if !current(latest) {
+                continue;
+            }
+            let compiled = safely(|| transpile(&job.text));
+            let found = compiled
+                .as_ref()
+                .and_then(|compiled| safely(|| diagnostics::from(&job.text, compiled)))
+                .unwrap_or_default();
+            // The underlines first: they are what a keystroke waits for.
+            // Under the output's lock, so that a close cannot slip in
+            // between the check and the write and be overwritten.
+            if let Ok(mut out) = output.lock()
+                && current(latest)
+            {
+                rpc::write(&mut **out, &diagnostics::notification(&job.uri, &found));
+            }
+            let shadow = compiled
+                .and_then(Result::ok)
+                .and_then(|out| safely(|| shadow::written(&job.uri, out)).flatten());
+            let _ = done.send(Done {
+                uri: job.uri,
+                ticket: job.ticket,
+                shadow,
+            });
+        }
+    }
+}
+
+fn answer(input: &mut impl BufRead, output: &mut (impl Write + Send), downstream: Downstream) {
+    let output = std::sync::Mutex::new(output);
+    let latest: Latest = std::sync::Mutex::new(std::collections::HashMap::new());
+    let (jobs_to, jobs) = std::sync::mpsc::channel::<Job>();
+    let (done_to, done) = std::sync::mpsc::channel::<Done>();
+    std::thread::scope(|scope| {
+        let (output, latest) = (&output, &latest);
+        scope.spawn(move || compiling(&jobs, &done_to, output, latest));
+        let mut session = Session {
+            output,
+            latest,
+            jobs: jobs_to,
+            done,
+            applied: std::collections::HashMap::new(),
+            ticket: 0,
+            downstream,
+            shadows: std::collections::HashMap::new(),
+        };
+        session.read(input);
+        // `session` drops here, and with it the queue of jobs: the
+        // worker finishes and the scope ends.
+    });
+}
+
+/// Everything the loop that reads the editor holds.
+struct Session<'a, W: Write> {
+    output: &'a std::sync::Mutex<&'a mut W>,
+    latest: &'a Latest,
+    jobs: std::sync::mpsc::Sender<Job>,
+    done: std::sync::mpsc::Receiver<Done>,
+    /// The ticket last applied per document.
+    applied: std::collections::HashMap<String, u64>,
+    ticket: u64,
+    downstream: Downstream,
+    // The page each open document compiles to, by the document's URI.
+    shadows: std::collections::HashMap<String, shadow::Shadow>,
+}
+
+impl<W: Write> Session<'_, W> {
+    /// Say something to the editor.
+    fn say(&self, body: &str) {
+        if let Ok(mut out) = self.output.lock() {
+            rpc::write(&mut **out, body);
+        }
+    }
+
+    /// Hand the document's current text to the compiler.
+    fn submit(&mut self, uri: &str, documents: &documents::Documents) {
+        let Some(text) = documents.text(uri) else {
             return;
         };
-        // Parsed, rather than searched for a quoted name. A `.rsx` is
-        // allowed to contain the characters `"text":` and `"uri":`, and a
-        // reader that took the document's own for the message's handed
-        // the compiler a fragment of the page as the whole of it.
-        let Some(message) = wire::parse(&body) else {
-            continue;
-        };
-        let Some(method) = message.get("method").as_str().map(str::to_string) else {
-            continue;
-        };
-        let params = message.get("params");
-        let asked = message.get("id");
-        // An id may be a number or, by the specification, a string, and
-        // the answer must carry back the one that was sent: an editor
-        // matches on it, and waits for ever on a question it cannot
-        // match.
-        let id = match asked {
-            wire::Value::Text(text) => format!("\"{}\"", json::escape(text)),
-            other => other.as_i64().unwrap_or(0).to_string(),
-        };
-        let uri_of_document = params
-            .get("textDocument")
-            .get("uri")
-            .as_str()
-            .map(str::to_string);
-
-        // Whatever was deferred goes out unless this very message is the
-        // next keystroke of the same burst. One rule, in one place: a
-        // burst that ended in a `shutdown`, a question, a close, or
-        // anything else at all used to lose its last change — and the
-        // last change of a burst is the text on the developer's screen.
-        let continues_the_burst = method == "textDocument/didChange"
-            && deferred.is_some()
-            && deferred.as_deref() == uri_of_document.as_deref();
-        if !continues_the_burst && let Some(uri) = deferred.take() {
-            published(output, &uri, &documents, &mut shadows, &mut downstream);
+        self.ticket += 1;
+        if let Ok(mut latest) = self.latest.lock() {
+            latest.insert(uri.to_string(), self.ticket);
         }
+        let _ = self.jobs.send(Job {
+            uri: uri.to_string(),
+            ticket: self.ticket,
+            text: text.to_string(),
+        });
+    }
 
-        match method.as_str() {
-            "initialize" => {
-                // What is promised is what there is: an editor told a
-                // server provides completion asks it, and waits. The
-                // server itself starts at the first page opened, which
-                // is the first moment anything says which application
-                // is being worked on.
-                // Completion is promised whatever else is installed: the
-                // tags, the attributes, the components and the style
-                // keys are the server's own, and they need no
-                // `rust-analyzer`, no built project and no compile at
-                // all. An editor that was not told so would never ask.
-                //
-                // The trigger characters are where a developer is when
-                // they want a list: `<` opens a tag, a space starts an
-                // attribute, `/` closes a tag, and `{`, `.` and `:` are
-                // inside an expression.
-                let completion = ",\"completionProvider\":{\"triggerCharacters\":\
+    /// Whether `uri` has a compile out that has not come back.
+    fn pending(&self, uri: &str) -> bool {
+        let latest = self
+            .latest
+            .lock()
+            .ok()
+            .and_then(|held| held.get(uri).copied());
+        latest.is_some_and(|ticket| self.applied.get(uri).copied().unwrap_or(0) < ticket)
+    }
+
+    /// Take in every compile that has come back, without waiting.
+    fn absorb(&mut self) {
+        while let Ok(done) = self.done.try_recv() {
+            self.apply(done);
+        }
+    }
+
+    /// Wait until the shadow of `uri` — or of every document, for
+    /// `None` — is the one for the text on screen. A question about the
+    /// Rust of a page must not be answered from the text before the
+    /// last keystroke.
+    fn settle(&mut self, uri: Option<&str>) {
+        self.absorb();
+        loop {
+            let waiting = match uri {
+                Some(uri) => self.pending(uri),
+                None => {
+                    let uris: Vec<String> = self
+                        .latest
+                        .lock()
+                        .map(|held| held.keys().cloned().collect())
+                        .unwrap_or_default();
+                    uris.iter().any(|uri| self.pending(uri))
+                }
+            };
+            if !waiting {
+                return;
+            }
+            match self.done.recv() {
+                Ok(done) => self.apply(done),
+                Err(_) => return,
+            }
+        }
+    }
+
+    /// A compile that came back: its shadow goes downstream, if it is
+    /// still the latest of a document still open.
+    fn apply(&mut self, done: Done) {
+        let current = self
+            .latest
+            .lock()
+            .map(|held| held.get(&done.uri) == Some(&done.ticket))
+            .unwrap_or(false);
+        if !current {
+            return;
+        }
+        self.applied.insert(done.uri.clone(), done.ticket);
+        let Some(fresh) = done.shadow else {
+            return;
+        };
+        let uri = done.uri;
+        // The first page opened is what says which application is being
+        // worked on, so it is where the server downstream starts.
+        if let Some(page) = shadow::path_of(&uri) {
+            self.downstream.ready_for(&page);
+        }
+        let telling = if self.shadows.contains_key(&uri) {
+            "textDocument/didChange"
+        } else {
+            "textDocument/didOpen"
+        };
+        if let Some(server) = self.downstream.held(&self.shadows) {
+            server.tell(telling, &shadow::told(&fresh, telling));
+        }
+        self.shadows.insert(uri, fresh);
+    }
+
+    /// A document closed: nothing of it is compiled or held any more.
+    fn forget(&mut self, uri: &str, was_open: bool) {
+        if let Ok(mut out) = self.output.lock() {
+            if let Ok(mut latest) = self.latest.lock() {
+                latest.remove(uri);
+            }
+            if was_open {
+                rpc::write(&mut **out, &diagnostics::notification(uri, &[]));
+            }
+        }
+        self.applied.remove(uri);
+    }
+
+    fn read(&mut self, input: &mut impl BufRead) {
+        // And the text itself, as the editor last sent it — the one thing in
+        // this process that has to agree with the editor's window byte for
+        // byte. The markup half of completion reads this rather than the
+        // generated file: what is being completed is usually not valid Rust
+        // yet, and that is the normal state of a file somebody is typing in.
+        let mut documents = documents::Documents::new();
+        // A document whose text has moved on but whose underlines have not
+        // gone out yet, because more messages were already in the pipe. It
+        // is flushed before this loop blocks on the pipe again, and before
+        // any question that reads a shadow — so a burst of keystrokes costs
+        // one compile instead of twenty, and nothing is ever left unsaid.
+        let mut deferred: Option<String> = None;
+
+        let mut frames = rpc::Frames::over(input);
+        loop {
+            self.absorb();
+            if !frames.waiting()
+                && let Some(uri) = deferred.take()
+            {
+                self.submit(&uri, &documents);
+            }
+            let Some(body) = frames.message() else {
+                self.settle(None);
+                return;
+            };
+            self.absorb();
+            // Parsed, rather than searched for a quoted name. A `.rsx` is
+            // allowed to contain the characters `"text":` and `"uri":`, and a
+            // reader that took the document's own for the message's handed
+            // the compiler a fragment of the page as the whole of it.
+            let Some(message) = wire::parse(&body) else {
+                continue;
+            };
+            let Some(method) = message.get("method").as_str().map(str::to_string) else {
+                continue;
+            };
+            let params = message.get("params");
+            let asked = message.get("id");
+            // An id may be a number or, by the specification, a string, and
+            // the answer must carry back the one that was sent: an editor
+            // matches on it, and waits for ever on a question it cannot
+            // match.
+            let id = match asked {
+                wire::Value::Text(text) => format!("\"{}\"", json::escape(text)),
+                other => other.as_i64().unwrap_or(0).to_string(),
+            };
+            let uri_of_document = params
+                .get("textDocument")
+                .get("uri")
+                .as_str()
+                .map(str::to_string);
+
+            // Whatever was deferred goes out unless this very message is the
+            // next keystroke of the same burst. One rule, in one place: a
+            // burst that ended in a `shutdown`, a question, a close, or
+            // anything else at all used to lose its last change — and the
+            // last change of a burst is the text on the developer's screen.
+            let continues_the_burst = method == "textDocument/didChange"
+                && deferred.is_some()
+                && deferred.as_deref() == uri_of_document.as_deref();
+            if !continues_the_burst && let Some(uri) = deferred.take() {
+                self.submit(&uri, &documents);
+            }
+
+            match method.as_str() {
+                "initialize" => {
+                    // What is promised is what there is: an editor told a
+                    // server provides completion asks it, and waits. The
+                    // server itself starts at the first page opened, which
+                    // is the first moment anything says which application
+                    // is being worked on.
+                    // Completion is promised whatever else is installed: the
+                    // tags, the attributes, the components and the style
+                    // keys are the server's own, and they need no
+                    // `rust-analyzer`, no built project and no compile at
+                    // all. An editor that was not told so would never ask.
+                    //
+                    // The trigger characters are where a developer is when
+                    // they want a list: `<` opens a tag, a space starts an
+                    // attribute, `/` closes a tag, and `{`, `.` and `:` are
+                    // inside an expression.
+                    let completion = ",\"completionProvider\":{\"triggerCharacters\":\
                                   [\"<\",\" \",\"/\",\"{\",\".\",\":\"]}";
-                // `resolveProvider` only when there is a server behind
-                // this one to resolve with: a developer with no
-                // `rust-analyzer` must never be promised an import
-                // edit nobody will ever supply.
-                let completion_with_resolve = ",\"completionProvider\":{\"triggerCharacters\":\
+                    // `resolveProvider` only when there is a server behind
+                    // this one to resolve with: a developer with no
+                    // `rust-analyzer` must never be promised an import
+                    // edit nobody will ever supply.
+                    let completion_with_resolve = ",\"completionProvider\":{\"triggerCharacters\":\
                                   [\"<\",\" \",\"/\",\"{\",\".\",\":\"],\
                                   \"resolveProvider\":true}";
-                // Everything else `rust-analyzer` answers, promised
-                // only when there is a `rust-analyzer` to answer it.
-                //
-                // They are all the same round trip as `definition`,
-                // and they are correct for one reason worth writing
-                // down: a generated page keeps its own line numbers.
-                // `every_page_keeps_its_line_count` is a law of the
-                // compiler, so line *N* of the shadow is line *N* of
-                // the `.rsx`, and a range that comes back needs no
-                // translation at all. Columns are the only thing that
-                // moves, and only on the lines the rewrite rebuilt.
-                //
-                // Not here, and each for a reason:
-                // `rename` and `codeAction`, because both hand back
-                // edits with columns in them and a column that is
-                // wrong by two characters rewrites the wrong part of
-                // somebody's file; and `formatting`, because the text
-                // being formatted is generated Rust and the answer
-                // would be a `.rsx` reformatted as Rust.
-                let more = "\"hoverProvider\":true,\"definitionProvider\":true,\
+                    // Everything else `rust-analyzer` answers, promised
+                    // only when there is a `rust-analyzer` to answer it.
+                    //
+                    // They are all the same round trip as `definition`,
+                    // and they are correct for one reason worth writing
+                    // down: a generated page keeps its own line numbers.
+                    // `every_page_keeps_its_line_count` is a law of the
+                    // compiler, so line *N* of the shadow is line *N* of
+                    // the `.rsx`, and a range that comes back needs no
+                    // translation at all. Columns are the only thing that
+                    // moves, and only on the lines the rewrite rebuilt.
+                    //
+                    // Not here, and each for a reason:
+                    // `rename` and `codeAction`, because both hand back
+                    // edits with columns in them and a column that is
+                    // wrong by two characters rewrites the wrong part of
+                    // somebody's file; and `formatting`, because the text
+                    // being formatted is generated Rust and the answer
+                    // would be a `.rsx` reformatted as Rust.
+                    let more = "\"hoverProvider\":true,\"definitionProvider\":true,\
                             \"typeDefinitionProvider\":true,\"implementationProvider\":true,\
                             \"referencesProvider\":true,\"documentHighlightProvider\":true,\
                             \"documentSymbolProvider\":true,\"foldingRangeProvider\":true,\
                             \"inlayHintProvider\":true,\
                             \"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\",\"]}";
-                let assistance = if downstream.exists() {
-                    format!("{completion_with_resolve},{more}")
-                } else {
-                    completion.to_string()
-                };
-                rpc::write(
-                    output,
+                    let assistance = if self.downstream.exists() {
+                        format!("{completion_with_resolve},{more}")
+                    } else {
+                        completion.to_string()
+                    };
+                    self.say(
                     &format!(
                         "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{{\"capabilities\":{{\
                          \"textDocumentSync\":1{assistance}}},\"serverInfo\":{{\"name\":\"rustx-lsp\",\
@@ -336,225 +585,203 @@ fn answer(input: &mut impl BufRead, output: &mut impl Write, downstream: Downstr
                         env!("CARGO_PKG_VERSION")
                     ),
                 );
-            }
-            // The three a developer asks for with the keyboard. Each one
-            // is the same three steps: the position becomes a position in
-            // the shadow, the question goes downstream, and what comes
-            // back is told where it really is.
-            // Whole-file questions: no position in them, so the
-            // shadow answers directly. `rust-analyzer` already holds
-            // the shadow's current text -- every question that swaps it
-            // puts it back -- so nothing has to be handed over first.
-            "textDocument/documentSymbol"
-            | "textDocument/foldingRange"
-            | "textDocument/inlayHint" => {
-                let answer =
-                    safely(|| about_the_file(&method, &body, &shadows, downstream.held(&shadows)))
-                        .flatten()
-                        .unwrap_or_else(|| "[]".to_string());
-                rpc::write(
-                    output,
-                    &format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{answer}}}"),
-                );
-            }
-            "textDocument/completion"
-            | "textDocument/hover"
-            | "textDocument/definition"
-            | "textDocument/typeDefinition"
-            | "textDocument/implementation"
-            | "textDocument/references"
-            | "textDocument/documentHighlight"
-            | "textDocument/signatureHelp" => {
-                // The markup first: it needs nothing but the text, so
-                // it answers while `rust-analyzer` is still loading, and
-                // it answers for positions that have no counterpart in
-                // the generated file at all.
-                let answer = match safely(|| offer(&method, params, &documents)).flatten() {
-                    Some(items) => items,
-                    None => safely(|| {
-                        assist(
-                            &method,
-                            params,
-                            &shadows,
-                            &documents,
-                            downstream.held(&shadows),
+                }
+                // The three a developer asks for with the keyboard. Each one
+                // is the same three steps: the position becomes a position in
+                // the shadow, the question goes downstream, and what comes
+                // back is told where it really is.
+                // Whole-file questions: no position in them, so the
+                // shadow answers directly. `rust-analyzer` already holds
+                // the shadow's current text -- every question that swaps it
+                // puts it back -- so nothing has to be handed over first.
+                "textDocument/documentSymbol"
+                | "textDocument/foldingRange"
+                | "textDocument/inlayHint" => {
+                    if let Some(uri) = &uri_of_document {
+                        self.settle(Some(uri));
+                    }
+                    let shadows = &self.shadows;
+                    let answer = safely(|| {
+                        about_the_file(&method, &body, shadows, self.downstream.held(shadows))
+                    })
+                    .flatten()
+                    .unwrap_or_else(|| "[]".to_string());
+                    self.say(&format!(
+                        "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{answer}}}"
+                    ));
+                }
+                "textDocument/completion"
+                | "textDocument/hover"
+                | "textDocument/definition"
+                | "textDocument/typeDefinition"
+                | "textDocument/implementation"
+                | "textDocument/references"
+                | "textDocument/documentHighlight"
+                | "textDocument/signatureHelp" => {
+                    // The markup first: it needs nothing but the text, so
+                    // it answers while `rust-analyzer` is still loading, and
+                    // it answers for positions that have no counterpart in
+                    // the generated file at all.
+                    let answer = match safely(|| offer(&method, params, &documents)).flatten() {
+                        Some(items) => items,
+                        None => {
+                            if let Some(uri) = &uri_of_document {
+                                self.settle(Some(uri));
+                            }
+                            let shadows = &self.shadows;
+                            safely(|| {
+                                assist(
+                                    &method,
+                                    params,
+                                    shadows,
+                                    &documents,
+                                    self.downstream.held(shadows),
+                                )
+                            })
+                            .unwrap_or_else(|| empty_for(&method).to_string())
+                        }
+                    };
+                    // `completionItem/resolve` carries no document at all —
+                    // only whatever `data` the item already has — so the
+                    // page it came from has to travel on the item itself.
+                    let answer = if method == "textDocument/completion" {
+                        match &uri_of_document {
+                            Some(uri) => safely(|| json::tag_items(&answer, uri))
+                                .unwrap_or_else(|| answer.clone()),
+                            None => answer,
+                        }
+                    } else {
+                        answer
+                    };
+                    self.say(&format!(
+                        "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{answer}}}"
+                    ));
+                }
+                // The whole text arrives on open, and on every change too
+                // unless a client has decided otherwise: `textDocumentSync:
+                // 1` is what this server asks for, because a compiler reads
+                // a file from its first byte. A client that sends ranges
+                // anyway is applied correctly rather than misread.
+                "textDocument/didOpen" => {
+                    let (Some(uri), Some(text)) = (
+                        uri_of_document,
+                        params.get("textDocument").get("text").as_str(),
+                    ) else {
+                        continue;
+                    };
+                    let version = params
+                        .get("textDocument")
+                        .get("version")
+                        .as_i64()
+                        .unwrap_or(0);
+                    documents.opened(&uri, text.to_string(), version);
+                    self.submit(&uri, &documents);
+                }
+                "textDocument/didChange" => {
+                    let Some(uri) = uri_of_document else {
+                        continue;
+                    };
+                    let version = params.get("textDocument").get("version").as_i64();
+                    let changes = documents::changes_in(params);
+                    if documents.changed(&uri, version, &changes) == documents::Applied::Ignored {
+                        continue;
+                    }
+                    // Somebody typing quickly puts several notifications in
+                    // the pipe before the first has been answered, and every
+                    // one but the last describes a text that is no longer on
+                    // screen. The change itself is always applied; only the
+                    // compiling waits for the end of the burst.
+                    if frames.waiting() {
+                        deferred = Some(uri);
+                    } else {
+                        self.submit(&uri, &documents);
+                    }
+                }
+                // The editor has closed the file. Everything held for it goes
+                // — and its underlines are withdrawn, because an editor keeps
+                // showing what a server published until the server says
+                // there is nothing, and a closed file that still has a red
+                // squiggle in the problems panel is a lie that survives
+                // until the window is reloaded.
+                "textDocument/didClose" => {
+                    let Some(uri) = uri_of_document else {
+                        continue;
+                    };
+                    // What was being compiled for it goes out first, so the
+                    // withdrawal is the last word about the file.
+                    self.settle(Some(&uri));
+                    let was_open = documents.closed(&uri);
+                    let shadow = self.shadows.remove(&uri);
+                    self.forget(&uri, was_open);
+                    // And the downstream server is told too, or it keeps a
+                    // text nobody has open and answers about it.
+                    if let Some(shadow) = shadow
+                        && let Some(server) = self.downstream.held(&self.shadows)
+                    {
+                        server.tell(
+                            "textDocument/didClose",
+                            &format!(
+                                "{{\"textDocument\":{{\"uri\":\"{}\"}}}}",
+                                json::escape(&shadow.uri)
+                            ),
+                        );
+                    }
+                }
+                // The item is `params` itself, with no envelope and no
+                // document attached to the question — the tag this server
+                // wrote onto it (Task 2) is the only way back to a shadow.
+                "completionItem/resolve" => {
+                    // Forwarded as it was written, which is why this one is
+                    // read out of the raw body: an item carries `data` that
+                    // belongs to `rust-analyzer`, and it has to go back
+                    // exactly as it came.
+                    let item = json::object_field(&body, "params").unwrap_or("{}");
+                    let (untagged, tagged) = json::untag_item(item);
+                    if let Some(uri) = &tagged {
+                        self.settle(Some(uri));
+                    }
+                    let shadows = &self.shadows;
+                    let answer = safely(|| {
+                        resolved(
+                            &untagged,
+                            tagged.as_deref(),
+                            shadows,
+                            self.downstream.held(shadows),
                         )
                     })
-                    .unwrap_or_else(|| empty_for(&method).to_string()),
-                };
-                // `completionItem/resolve` carries no document at all —
-                // only whatever `data` the item already has — so the
-                // page it came from has to travel on the item itself.
-                let answer = if method == "textDocument/completion" {
-                    match &uri_of_document {
-                        Some(uri) => safely(|| json::tag_items(&answer, uri))
-                            .unwrap_or_else(|| answer.clone()),
-                        None => answer,
-                    }
-                } else {
-                    answer
-                };
-                rpc::write(
-                    output,
-                    &format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{answer}}}"),
-                );
-            }
-            // The whole text arrives on open, and on every change too
-            // unless a client has decided otherwise: `textDocumentSync:
-            // 1` is what this server asks for, because a compiler reads
-            // a file from its first byte. A client that sends ranges
-            // anyway is applied correctly rather than misread.
-            "textDocument/didOpen" => {
-                let (Some(uri), Some(text)) = (
-                    uri_of_document,
-                    params.get("textDocument").get("text").as_str(),
-                ) else {
-                    continue;
-                };
-                let version = params
-                    .get("textDocument")
-                    .get("version")
-                    .as_i64()
-                    .unwrap_or(0);
-                documents.opened(&uri, text.to_string(), version);
-                published(output, &uri, &documents, &mut shadows, &mut downstream);
-            }
-            "textDocument/didChange" => {
-                let Some(uri) = uri_of_document else {
-                    continue;
-                };
-                let version = params.get("textDocument").get("version").as_i64();
-                let changes = documents::changes_in(params);
-                if documents.changed(&uri, version, &changes) == documents::Applied::Ignored {
-                    continue;
+                    .unwrap_or_else(|| item.to_string());
+                    self.say(&format!(
+                        "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{answer}}}"
+                    ));
                 }
-                // Somebody typing quickly puts several notifications in
-                // the pipe before the first has been answered, and every
-                // one but the last describes a text that is no longer on
-                // screen. The change itself is always applied; only the
-                // compiling waits for the end of the burst.
-                if frames.waiting() {
-                    deferred = Some(uri);
-                } else {
-                    published(output, &uri, &documents, &mut shadows, &mut downstream);
+                "shutdown" => {
+                    // Whatever is still compiling goes out first.
+                    self.settle(None);
+                    self.say(&format!(
+                        "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":null}}"
+                    ));
                 }
-            }
-            // The editor has closed the file. Everything held for it goes
-            // — and its underlines are withdrawn, because an editor keeps
-            // showing what a server published until the server says
-            // there is nothing, and a closed file that still has a red
-            // squiggle in the problems panel is a lie that survives
-            // until the window is reloaded.
-            "textDocument/didClose" => {
-                let Some(uri) = uri_of_document else {
-                    continue;
-                };
-                let was_open = documents.closed(&uri);
-                let shadow = shadows.remove(&uri);
-                if was_open {
-                    rpc::write(output, &diagnostics::notification(&uri, &[]));
+                // The editor is closing this window. Anything after it is
+                // not ours to answer.
+                "exit" => {
+                    self.settle(None);
+                    return;
                 }
-                // And the downstream server is told too, or it keeps a
-                // text nobody has open and answers about it.
-                if let Some(shadow) = shadow
-                    && let Some(server) = downstream.held(&shadows)
-                {
-                    server.tell(
-                        "textDocument/didClose",
-                        &format!(
-                            "{{\"textDocument\":{{\"uri\":\"{}\"}}}}",
-                            json::escape(&shadow.uri)
-                        ),
-                    );
-                }
-            }
-            // The item is `params` itself, with no envelope and no
-            // document attached to the question — the tag this server
-            // wrote onto it (Task 2) is the only way back to a shadow.
-            "completionItem/resolve" => {
-                // Forwarded as it was written, which is why this one is
-                // read out of the raw body: an item carries `data` that
-                // belongs to `rust-analyzer`, and it has to go back
-                // exactly as it came.
-                let item = json::object_field(&body, "params").unwrap_or("{}");
-                let answer = safely(|| {
-                    let (untagged, uri) = json::untag_item(item);
-                    resolved(
-                        &untagged,
-                        uri.as_deref(),
-                        &shadows,
-                        downstream.held(&shadows),
-                    )
-                })
-                .unwrap_or_else(|| item.to_string());
-                rpc::write(
-                    output,
-                    &format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{answer}}}"),
-                );
-            }
-            "shutdown" => {
-                rpc::write(
-                    output,
-                    &format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":null}}"),
-                );
-            }
-            // The editor is closing this window. Anything after it is
-            // not ours to answer.
-            "exit" => return,
-            // Something this server does not do. A notification is
-            // ignored, which is what the specification asks for; a
-            // *request* is refused, because a request with no answer is
-            // an editor waiting on a spinner until it times out.
-            _ => {
-                if !asked.is_null() {
-                    rpc::write(
-                        output,
-                        &format!(
+                // Something this server does not do. A notification is
+                // ignored, which is what the specification asks for; a
+                // *request* is refused, because a request with no answer is
+                // an editor waiting on a spinner until it times out.
+                _ => {
+                    if !asked.is_null() {
+                        self.say(&format!(
                             "{{\"jsonrpc\":\"2.0\",\"id\":{id},\"error\":{{\"code\":-32601,\
                              \"message\":\"rustx-lsp does not answer {}\"}}}}",
                             json::escape(&method)
-                        ),
-                    );
+                        ));
+                    }
                 }
             }
         }
-    }
-}
-
-/// Underline a document, and write the Rust that stands in for it.
-///
-/// The underlining goes out first: it is what a keystroke is waiting
-/// for, and the shadow is for the question after it. Both are wrapped,
-/// because both call the compiler on a text that is mid-edit and
-/// therefore not valid anything.
-fn published(
-    output: &mut impl Write,
-    uri: &str,
-    documents: &documents::Documents,
-    shadows: &mut std::collections::HashMap<String, shadow::Shadow>,
-    downstream: &mut Downstream,
-) {
-    let Some(text) = documents.text(uri) else {
-        return;
-    };
-    let found = safely(|| diagnostics::of(text)).unwrap_or_default();
-    rpc::write(output, &diagnostics::notification(uri, &found));
-
-    if let Some(fresh) = safely(|| shadow::of(uri, text)).flatten() {
-        // The first page opened is what says which application is being
-        // worked on, so it is where the server downstream starts.
-        if let Some(page) = shadow::path_of(uri) {
-            downstream.ready_for(&page);
-        }
-        let telling = if shadows.contains_key(uri) {
-            "textDocument/didChange"
-        } else {
-            "textDocument/didOpen"
-        };
-        if let Some(server) = downstream.held(shadows) {
-            server.tell(telling, &shadow::told(&fresh, telling));
-        }
-        shadows.insert(uri.to_string(), fresh);
     }
 }
 
