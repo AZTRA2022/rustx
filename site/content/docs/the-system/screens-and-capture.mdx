@@ -1,6 +1,6 @@
 ---
 title: "Screens and capture"
-description: "How many monitors there are, where each one is, and an image of what is on them."
+description: "How many monitors there are, where each one is, an image of what is on them, and a recording as raw frames."
 ---
 
 A page knows about one screen: `window.screen` describes the monitor the
@@ -136,12 +136,57 @@ Wayland does not let any program read another's window at all; that is a
 design decision of Wayland, not a gap here, and it is refused by saying
 so.
 
+## Recording
+
+A run of frames at a rate, for an application that records, streams or
+watches the screen. <Highlight>Raw frames only</Highlight>: each one is
+BGRA, like a capture. Turning them into a video file is the
+application's choice of encoder (`openh264`, `rav1e`, a pipe into
+`ffmpeg`), not rustx's.
+
+```rust
+use rustx::os::record::{self, Request};
+use std::time::Duration;
+
+let recording = record::start(Request::screen().fps(30))?;   // or .area(rect)
+loop {
+    let frame = recording.frame(Duration::from_secs(1))?;    // waits for the next one
+    encoder.push(frame.width, frame.height, &frame.bgra);    // yours
+    if done() { break; }
+}
+recording.stop();   // dropping it does the same
+```
+
+The shape is the camera's: the capture runs on its own thread.
+
+| | |
+|---|---|
+| `start(Request)` | opens the capture and takes a first picture, so a missing display is an error here and not at the first frame |
+| `Request::screen()` | the whole screen at 30 fps. `.area(rect)` for a rectangle, `.fps(n)` for 1 to 240 |
+| `frame(timeout)` | the next frame not handed out yet. After a platform error, the same error |
+| `latest()` | the newest frame, read or not, without waiting |
+| `fps()` | frames per second delivered since the start |
+| `Frame` | `width`, `height`, `index` (a gap is a skipped frame), `captured` (an `Instant`), `bgra` (an `Arc<Vec<u8>>`) |
+
+Frames are taken at `start + n × period`. When a capture takes longer
+than a period, the ticks it missed are skipped, not made up in a burst:
+a slow machine records fewer frames, never a pile of old ones.
+
+| Platform | How | State |
+|---|---|---|
+| Linux X11 | the MIT-SHM segment the capture keeps, read once per tick | **tested**: 1 s at 10 fps gives 9 to 11 frames of 1366×768 on the test machine (≥ 5 is the bar) |
+| Linux Wayland | — | **not done**: refused in a sentence. It needs the ScreenCast portal and a PipeWire stream, and rustx does not take the `pipewire` crate |
+| Windows | DXGI Desktop Duplication of the primary monitor, into a D3D11 staging texture | **type-checked** for `x86_64-pc-windows-gnu`, never run. Other monitors and window recording are not done |
+| macOS | `CGDisplayStream` of the main display (deprecated since macOS 14 in favour of ScreenCaptureKit, still present) | **type-checked** for `x86_64-apple-darwin`, never run. Needs the Screen Recording permission |
+
+System audio is not recorded.
+
 ## Platforms
 
 | | |
 |---|---|
 | **Windows** | written and run. `screen` has an integration test that runs on the real machine: at least one screen, exactly one primary, every `work` inside its `bounds`, and the screen under the mouse one of the listed ones |
-| **Linux** | written. Never run. `capture` refuses under Wayland by design |
+| **Linux** | written and run on X11 (the recording test captures real frames). `capture` refuses under Wayland by design |
 | **macOS** | written. Never compiled for a Mac |
 
 `capture`'s own tests cover the refusals and the size arithmetic;

@@ -131,16 +131,18 @@ See [platforms](/docs/the-system/platforms).
 
 ## Actions on the icon's menu
 
-A right click on the taskbar icon (Windows) shows the application's own
-actions above the system's: "New note", "Open the last file". Each one
-**starts the program again** with the arguments you gave it. It is not a
-message to the running window. A running application receives the
-arguments through [its single instance](/docs/the-system/a-single-instance);
-a stopped one starts with them.
+A right click on the taskbar icon (Windows), the Dock icon (macOS) or
+the launcher (Linux) shows the application's own actions above the
+system's: "New note", "Open the last file". Each one **starts the program
+again** with the arguments you gave it. It is not a message to the
+running window. A running application receives the arguments through
+[its single instance](/docs/the-system/a-single-instance); a stopped one
+starts with them.
 
 ```rust
 use rustx::os::tasks::{self, Task};
 
+tasks::app_id("MyCompany.MyApp")?;   // Windows: before the first window; elsewhere nothing
 if tasks::supported() {
     tasks::offer(&[
         Task::new("New note", &["--new"])?,
@@ -150,11 +152,26 @@ if tasks::supported() {
 // tasks::clear()?; removes the list.
 ```
 
+`app_id` sets the Windows `AppUserModelID` of the process and of the
+jump list. Give it the id your Start menu shortcut carries, if it carries
+one: a process id the pinned shortcut does not have puts the running
+window on a second taskbar button. rustx's own installer does not stamp
+one on its shortcut yet, so without your own id, do not call it.
+
+On Linux the actions are `[Desktop Action]` groups written into the
+application's own per-user `.desktop` file: the one
+`rustx::os::install` writes, or the one `rustx package`'s `install.sh`
+puts in `~/.local/share/applications`. A copy run from a build folder or
+installed by a system package has no such file, and `offer` refuses in
+a sentence rather than write one the user never installed. Desktops
+read the file, not the program: the menu is static until the next
+`offer`.
+
 | Platform | State |
 |---|---|
-| Windows | the jump list (`ICustomDestinationList`); type-checked for `x86_64-pc-windows-gnu`, not run on a machine |
-| macOS | not done: `supported()` is `false`, `offer` returns `OsError::Unsupported` (the Dock menu is planned) |
-| Linux | not done: same (`.desktop` actions are planned) |
+| Windows | the jump list (`ICustomDestinationList`), `app_id` (`SetCurrentProcessExplicitAppUserModelID`), and COM already entered as multithreaded (`RPC_E_CHANGED_MODE`) tolerated. **Type-checked** for `x86_64-pc-windows-gnu`, never run |
+| Linux | `[Desktop Action]` groups in the per-user `.desktop` entry. **Tested**: the generated text, the rewrite of an installed entry, and `desktop-file-validate` on the output. Not seen in a desktop's launcher. The dynamic quicklist (`com.canonical.Unity.LauncherEntry`) is **not done** |
+| macOS | the Dock menu, by adding `applicationDockMenu:` to winit's app delegate at run time. **Type-checked** for `x86_64-apple-darwin`, never run on a Mac. `offer` must come after the event loop started (the delegate exists then) |
 
 A task with an empty label is refused: it would be a blank line in the menu.
 

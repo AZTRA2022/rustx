@@ -94,10 +94,10 @@ audit or the code names one.
 | HTTP (updater) | ✅ WinHTTP | 🔶 `curl`/`wget` | 🔶 same | 🔶 `curl` | `piped.rs:1-40` |
 | HiDPI | ✅ | ✅ winit + RandR | ✅ winit | 🟡 | `linux/screen.rs:96` |
 | Screenshot (still) | ✅ GDI BitBlt / PrintWindow | ✅ MIT-SHM | ❌ | 🔶 `screencapture` | `linux/capture.rs:1-29` |
-| Screen recording | ❌ absent | ❌ absent | ❌ absent | ❌ absent | `capture.rs:10-13`; design in `docs/performance-roadmap.md` F-REC |
+| Screen recording (raw frames) | 🟡 DXGI Desktop Duplication, primary monitor | ✅ MIT-SHM, `record.rs` test | ❌ refused (no PipeWire) | 🟡 `CGDisplayStream` | `record.rs`, `*/record.rs` (`6e7e137`) |
 | Taskbar progress | ✅ | ❌ | ❌ | 🟡 | `linux/attention.rs:24-35` |
 | Taskbar badge | ❌ | ❌ | ❌ | 🟡 | same |
-| Jump list / dock menu / `.desktop` actions | dead code (never compiled) | ❌ | ❌ | ❌ | `tasks.rs`, `windows/tasks.rs`; design F-MENU |
+| Jump list / dock menu / `.desktop` actions | 🟡 jump list + `app_id` | ✅ `[Desktop Action]` text tested, 🔶 needs a per-user entry | same as X11 | 🟡 `applicationDockMenu:` | `tasks.rs`, `*/tasks.rs`, `desktop_entry.rs` |
 | WebGL (`native`) | not verified | compiled in CI; never rendered there (`RUSTX_SOFTWARE=1`) | not verified | 🟡 | `rustx-native/src/webgl.rs` |
 | Audio (`native`) | not verified | ✅ audit machine, PipeWire/PulseAudio (one timing-sensitive test) | same as X11 (audio does not use the display server) | 🟡 | `rustx-native/tests/audio.rs` |
 | Video (`media`, GStreamer) | not verified | ✅ CI media test (ubuntu, GStreamer installed) | not verified | 🟡 | `apps/video-editor`, `.github/workflows/ci.yml` |

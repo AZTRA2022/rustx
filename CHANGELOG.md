@@ -4,8 +4,11 @@
 
 ### Added
 
-- **Actions on the taskbar icon's menu (Windows)**: `rustx::os::tasks::offer(&[Task::new("New note", &["--new"])?])` fills the jump list. The module existed but was never compiled; it now is, with the `windows` features it needs. Type-checked for `x86_64-pc-windows-gnu`, not run on a machine. macOS and Linux answer `Unsupported` for now.
+- **Actions on the taskbar icon's menu (Windows)**: `rustx::os::tasks::offer(&[Task::new("New note", &["--new"])?])` fills the jump list. The module existed but was never compiled; it now is, with the `windows` features it needs. Type-checked for `x86_64-pc-windows-gnu`, not run on a machine.
+- **The icon's menu on Linux and macOS, and an AppUserModelID on Windows**: on Linux, `tasks::offer` writes `[Desktop Action]` groups into the application's per-user `.desktop` entry (tested, and checked by `desktop-file-validate`); on macOS it fills the Dock menu (type-checked for `x86_64-apple-darwin`, never run on a Mac). `tasks::app_id("Publisher.Product")` sets the Windows process and jump list id (type-checked only).
+- **Screen recording as raw frames**: `rustx::record::start(Request::screen().fps(30))` hands BGRA frames through `frame(timeout)` and `latest()`, like the camera; dropping the recording stops it. Linux X11 through the MIT-SHM capture, tested (9–11 frames in 1 s at 10 fps, 1366×768). Windows (DXGI Desktop Duplication) and macOS (`CGDisplayStream`) type-checked, never run. Wayland refused in a sentence. Encoding is the application's.
 - **A glass window from Rust alone**: `Config::tint(r, g, b, alpha)` lays a colour under the whole page, and `Config::corner_radius(px)` clips the whole frame to rounded corners. The engine paints both, so no stylesheet is needed. Native engine only.
+- **The view engine opens the window as `Config` says**: `min_size`, `max_size`, `resizable`, `centered`, `position`, `always_on_top`, `remember_window`, `transparent` (CPU painter), `blur` and `assets/icon.png` now apply in `rustx-view` too, by the native engine's rules. `zoom`, `background`, `tint` and `corner_radius` still do nothing there.
 
 ### Changed
 
@@ -20,9 +23,15 @@
 - **Big keyed lists stay within a frame**: the end of each render and the release of a component no longer scan their lists for every entry. One machine, release build, one run each, the state bookkeeping alone (no layout or paint): re-rendering 8,000 keyed rows with one value each went from 709 ms to 7.6 ms (1,000 rows: 12 ms to 0.8 ms), and removing 8,000 row components from 219 ms to 12 ms.
 - **The language server compiles a page once per change, off the thread that reads the editor**: the underlines and the shadow file came from two compiles, and nothing else was read meanwhile. Now one compile, on a worker, with the latest text winning; a completion in the markup is answered during a compile. `apps/remote-files/app/page.rsx`, debug server, no rust-analyzer: an open and a change went from 5.9 s to 3.1 s (about 2.9 s to 1.5 s per change), and a completion sent between them from 2.9 s to 16 ms.
 - **rust-analyzer builds dependencies once for all applications**: behind the language server it checked each application in a target directory of its own, about 0.9 GB per application opened (908 MB and 906 MB measured for `agenda` and `remote-files`). It now uses one shared directory in the user cache (`RUSTX_ANALYZER_TARGET` overrides it). Not re-measured after the change.
+- **An idle view-engine window no longer wakes every 16 ms**: `rustx-view` waits for events, runtime writes and a 1 s floor, and wakes on its own only for the caret's blink and the first frames. `apps/counter --no-default-features --features view`, debug build, real X11 window, 20 s idle after 5 s, two runs each: 2,502 and 2,547 voluntary context switches before, 94 and 80 after.
+- **`<rx-editor>` undo keeps only what each change reached**: a step held a full copy of the document (up to 500). 1,000 one-key edits at different places of an 882,000-byte document: 828,000 bytes of history (before: about 441 MB, computed). Capped at 500 steps and 64 MiB.
+- **The view engine's image cache is bounded**: past 256 MiB of decoded pixels, images the last layout did not use go first; a missing or rewritten file is read again.
 
 ### Fixed
 
+- **A hanging clipboard helper no longer freezes a Linux window**: `xclip`, `wl-copy` and `wl-paste` are waited for at most 1 s, then killed and reaped. Tested with a fake `xclip` that sleeps 10 s.
+- **The Linux tray icon comes back after the panel restarts**: it registers again when a new `StatusNotifierWatcher` appears on the bus. Tested with a fake watcher that restarts.
+- **One `.desktop` writer in `rustx-os`**: the installed entry, autostart, and the file and URL handlers quote `Exec=` by the specification, and the URL handler's `MimeType=` line no longer starts with spaces.
 - **`matchMedia('(prefers-color-scheme: …)')` agrees with the CSS and follows the system's theme**: it was read once from `gsettings` (blocking the first call) and never changed, while CSS followed the window. Both now read the window's colour scheme; when the window system gives no theme (X11), the desktop's setting is applied to the CSS as well; `change` listeners hear a theme switch. Headless runs are light unless `RUSTX_THEME=dark`.
 - **A page sees every dependency of its application in the editor**: the language server copied only the lines under `[dependencies]` into its shadow crate, so `[dependencies.foo]` tables, `[target.'cfg(…)'.dependencies]` (`libc` in `remote-files`) and `foo.workspace = true` were lost, and their types were `{unknown}` in pages. The manifest is now read as TOML; inherited dependencies are resolved against the workspace, and `optional` is dropped.
 - **rust-analyzer behind the language server is told what the editor can do**: it was started with empty capabilities, so hovers were plain text and no completion brought its own `use`. The editor's `textDocument` capabilities are now passed on, with UTF-16 positions; `workspace`, `window` and `experimental` are left out because the server cannot answer for them. Not tried against a live rust-analyzer yet.
@@ -36,6 +45,8 @@
 - **A damaged JavaScript bytecode cache no longer crashes start-up**: cache files in `~/.cache/rustx/js` now carry a header with their length and checksum, are written to a temporary file then renamed, and a file that fails the check is deleted and compiled again. Files from earlier versions are recompiled once.
 - **A removed keyed row releases its state even when its key prefixes another row's** (`1` and `10`). Before, its kept values leaked, came back if the row did, and the render printed a false "value not reached" warning.
 - **Typing in a page no longer touches what the build compiles**: the language server wrote each unsaved buffer into `target/rustx-pages/`, the files `#[rustx::main]` includes, so cargo rebuilt after every edit and a build could pick up unsaved text. Its shadow crate now lives in `target/rustx-editor/`, with copies of the pages.
+- **A new `<rx-editor>` no longer inherits a removed one's undo history** in the view engine, and removed editors are freed.
+
 
 ## 0.7.2
 

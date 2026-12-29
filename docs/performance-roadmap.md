@@ -44,8 +44,8 @@ requests of the project owner.
 | P2 | many | See §P2 | open |
 | P3 | many | See §P3 | open |
 | P2 | — | Window tint and rounded corners from `Config` | **done** `60f937b` |
-| feature | F-REC | Screen recording | design, needs owner validation |
-| feature | F-MENU | Taskbar/dock icon menu | design, needs owner validation |
+| feature | F-REC | Screen recording (raw frames) | **done** `6e7e137`: Linux X11 tested; Windows, macOS type-checked; Wayland refused |
+| feature | F-MENU | Taskbar/dock icon menu | steps 1–4 **done** `962eb79`, `8d9b55c`, `ad5fd3a`, `8406723`; step 5 open |
 | feature | F-DOC | API documentation with usage | plan |
 | feature | F-LSP | Single language server | recommendation |
 | feature | F-3D | Native wgpu `<Viewport3D>` | design, needs owner validation |
@@ -228,9 +228,9 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 | V4 | full restyle/new `TaffyTree` per change | `view.rs:504-604` | chain restyle; keep tree, `mark_dirty` | M–L | medium | 10 000-row layout 4 149.6 ms measured (one run, loaded) | 10 000-node hover bench |
 | V5 | undo holds 500 document copies | `rustx-ui/src/editor.rs:409-418` | inverse ops, byte cap | M | medium | not measured | memory under k × doc for 1 000 edits |
 | V8 | view idle wake every 16 ms | `rustx-view/src/lib.rs:1946-1951` | deadline-driven loop (with R4) | M | medium | not measured | `perf stat -e context-switches` idle |
-| O2 | Linux clipboard can freeze the UI | `rustx-os/src/linux/clipboard.rs:106-134` | timeout, kill and wait | S | low | no freeze | fake `xclip` sleeping 10 s |
-| O3 | tray lost on panel restart | `rustx-os/src/linux/tray.rs:360-368` | re-register on `NameOwnerChanged` | S | low | robustness | fake watcher restart |
-| O4 | platform docs misstate support | `rustx-os/src/lib.rs:25-46` and headers | rewrite; generate from `AVAILABLE` | S | none | correct docs | review |
+| O2 (**done** `4ade2de`) | Linux clipboard can freeze the UI | `rustx-os/src/linux/clipboard.rs:106-134` | timeout, kill and wait | S | low | no freeze | fake `xclip` sleeping 10 s |
+| O3 (**done** `0b326ca`) | tray lost on panel restart | `rustx-os/src/linux/tray.rs:360-368` | re-register on `NameOwnerChanged` | S | low | robustness | fake watcher restart |
+| O4 (**done** `dd6477f`, headers only; no table generated from `AVAILABLE`) | platform docs misstate support | `rustx-os/src/lib.rs:25-46` and headers | rewrite; generate from `AVAILABLE` | S | none | correct docs | review |
 | A2 | README false dependency claims | `README.md:194-201` | correct | XS | none | accuracy | review |
 | A3 | three.js test passes without WebGL | `apps/nemo-design/tests/app.rs:29` | fail when WebGL should exist; pixel check | S | none | real evidence | the test |
 | A4 | headless scripts assert nothing | `apps/*/headless.txt` | `expect`/`count` steps; scripts for 5 apps | S per app | none | real evidence | CI |
@@ -245,7 +245,7 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 - **R14** audio test deadline 30 s or skip in CI (`crates/rustx-native/tests/audio.rs:24-40`).
 - Native small items: cache `RUSTX_JS_PROFILE`; no per-node `String` in `Collect::handle_event`; save placement on programmatic close; re-entrancy flag on `DOC`; measure `M_ARENA_MAX=1`.
 - **V6** GPU resize by dimensions. **V7** one panic-hook wrapper (both engines). **V9** `HostError` instead of `expect`. **V10** shared paint crate for `damage.rs`/`window.rs` **[needs owner validation]**. IME cursor area (`rustx-view/src/lib.rs:715-727`).
-- **O5** Center/SkipTaskbar/Print. **O6** `SetWindowSubclass`. **O7** one `.desktop` writer (needed by F-MENU). **O8** MF guard.
+- **O5** Center/SkipTaskbar/Print. **O6** `SetWindowSubclass`. **O7** one `.desktop` writer (needed by F-MENU) — done in `rustx-os` `8d9b55c`; the two `rustx-cli` writers (`resources.rs`, `installer.rs`) are not migrated. **O8** MF guard.
 - `clippy::undocumented_unsafe_blocks` in `rustx-os` (313 unsafe blocks, 224 `SAFETY` comments).
 - Docs: `compatibility.mdx` re-measured on the native engine; Convex comment in `crates/rustx-cli/src/new.rs:271`; move `docs/superpowers/`; stale `hybrid` copy ("V8").
 
@@ -253,7 +253,8 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 
 ## Feature items requested by the owner
 
-### F-REC — Multi-platform screen recording [needs owner validation]
+### F-REC — Multi-platform screen recording — done `6e7e137`
+- **State:** `rustx::record` (`record.rs`, `{linux,windows,macos}/record.rs`, refusal in `other/mod.rs`). Own `record::Frame` (BGRA `Arc<Vec<u8>>`) rather than `camera::Frame`, which is RGBA/JPEG. No `window`/`cursor` fields yet. Linux X11 tested: 9–11 frames in 1 s at 10 fps (1366×768, MIT-SHM). Windows (Desktop Duplication, primary monitor only) and macOS (`CGDisplayStream`, not ScreenCaptureKit) type-checked only. Wayland refused (no `pipewire` crate).
 - **Problem:** no recording exists. `crates/rustx-os/src/capture.rs:10-13` says so; no Desktop Duplication, ScreenCaptureKit, ScreenCast or PipeWire code in `crates/`.
 - **Scope rule:** rustx delivers raw frames; encoding is the app's choice (`openh264`, `rav1e`, an `ffmpeg` pipe).
 - **API (mirrors `camera::Camera`, `camera/mod.rs:244-430`):**
@@ -279,7 +280,8 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 - **Measurement:** delivered fps and frame latency at 1080p per platform.
 - **Tests:** Linux X11: 1 s at 10 fps gives ≥ 5 frames of screen size (skip without `$DISPLAY`); Windows CI: one Desktop Duplication frame; macOS manual.
 
-### F-MENU — Taskbar/dock icon context menu [step 1 done `962eb79`; steps 2–5 need owner validation]
+### F-MENU — Taskbar/dock icon context menu [steps 1–4 done: `962eb79`, `8d9b55c`, `ad5fd3a`, `8406723`; step 5 open]
+- **State:** step 2 `8d9b55c`: `tasks::app_id` (process AUMID + `SetAppID`), `RPC_E_CHANGED_MODE` tolerated and COM balanced; type-checked. The installer still stamps no AUMID on its shortcut. Step 3 `ad5fd3a`: Dock menu, type-checked for `x86_64-apple-darwin`. Step 4 `8d9b55c`, `8406723`: `desktop_entry.rs` + `linux/tasks.rs`, tested with `desktop-file-validate`. Step 5 not done.
 - **Problem:** the Windows jump list exists (`crates/rustx-os/src/tasks.rs`, `windows/tasks.rs`, 4 tests) but is never compiled (O1). No macOS dock menu, no Linux `.desktop` actions.
 - **Model kept:** each action relaunches the program with arguments; the running copy receives them through `instance` (`tasks.rs:11-21`).
 - **Steps:**
