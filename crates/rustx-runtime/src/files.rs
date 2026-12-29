@@ -36,6 +36,11 @@ fn grants() -> &'static Mutex<Vec<PathBuf>> {
 }
 
 /// Let the page read `path`: a file, or a folder and what is under it.
+///
+/// ```no_run
+/// # use rustx_runtime::files;
+/// files::allow("/home/me/Pictures");
+/// ```
 pub fn allow(path: impl AsRef<Path>) {
     let path = path.as_ref().to_path_buf();
     let mut held = grants()
@@ -60,6 +65,12 @@ fn granted(path: &Path) -> bool {
 /// The address a page loads `path` from, granted on the way: the one to
 /// write in a `src`. Every byte that is not part of a name is encoded, so
 /// `#`, `%`, `?`, spaces and accents come out right.
+///
+/// ```no_run
+/// # use rustx_runtime::files;
+/// // <img src={files::url(&picked)} />
+/// let src = files::url("/home/me/Pictures/cat #1.png");
+/// ```
 pub fn url(path: impl AsRef<Path>) -> String {
     let path = path.as_ref();
     allow(path);

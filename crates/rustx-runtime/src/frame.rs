@@ -76,6 +76,14 @@ impl std::error::Error for PostError {}
 ///
 /// It carries no DOM and no application state — only a function to run
 /// later, where running it is safe.
+///
+/// ```no_run
+/// let poster = rustx_runtime::poster();
+/// std::thread::spawn(move || {
+///     let answer = 6 * 7;
+///     let _ = poster.post(move || println!("on the UI thread: {answer}"));
+/// });
+/// ```
 #[derive(Clone, Debug)]
 pub struct Poster {
     _private: (),
@@ -83,6 +91,12 @@ pub struct Poster {
 
 impl Poster {
     /// Queue `job` to run on the UI thread at the start of the next frame.
+    ///
+    /// ```no_run
+    /// if let Err(why) = rustx_runtime::poster().post(|| println!("next frame")) {
+    ///     eprintln!("{why:?}");
+    /// }
+    /// ```
     pub fn post(&self, job: impl FnOnce() + Send + 'static) -> Result<(), PostError> {
         let mut guard = queue()
             .lock()
@@ -106,6 +120,10 @@ impl Poster {
 }
 
 /// A poster for the current application. Hand it to any thread.
+///
+/// ```no_run
+/// let poster = rustx_runtime::poster();
+/// ```
 pub fn poster() -> Poster {
     Poster { _private: () }
 }
@@ -164,6 +182,11 @@ fn nobody_will_drain(queued: usize, frames: u64) -> bool {
 ///
 /// This is where rendering belongs. Mutating state does not draw anything;
 /// a frame does.
+///
+/// ```no_run
+/// let mut frames = 0u64;
+/// rustx_runtime::on_frame(move || frames += 1);
+/// ```
 pub fn on_frame(callback: impl FnMut() + 'static) {
     ON_FRAME.with(|callbacks| callbacks.borrow_mut().push(Box::new(callback)));
 }

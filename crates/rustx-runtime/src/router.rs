@@ -358,6 +358,12 @@ pub fn install(table: &'static [Route], path: &str, screens: Screens) {
 ///
 /// Safe from a worker thread's posted job, and safe to call twice in one
 /// frame: it writes a value, and the frame draws what the value became.
+///
+/// ```no_run
+/// # use rustx_runtime::router;
+/// // onClick={|_| router::navigate(format!("/device/{id}"))}
+/// router::navigate("/device/7");
+/// ```
 pub fn navigate(path: impl Into<String>) {
     let path = path.into();
     let mounted = ROUTER.with(|router| {
@@ -390,6 +396,12 @@ pub fn navigate(path: impl Into<String>) {
 /// What a redirection is, and what a form that has just been sent
 /// wants: going back from the screen that follows must not come back to
 /// the form and send it again.
+///
+/// ```no_run
+/// # use rustx_runtime::router;
+/// // After a form is sent: going back must not show it again.
+/// router::replace("/sent");
+/// ```
 pub fn replace(path: impl Into<String>) {
     let path = path.into();
     let mounted = ROUTER.with(|router| {
@@ -412,6 +424,13 @@ pub fn replace(path: impl Into<String>) {
 }
 
 /// Go back to the screen before this one. `false` if there is none.
+///
+/// ```no_run
+/// # use rustx_runtime::router;
+/// if !router::back() {
+///     router::navigate("/");
+/// }
+/// ```
 pub fn back() -> bool {
     let previous = ROUTER.with(|router| {
         let mut router = router.borrow_mut();
@@ -438,6 +457,11 @@ pub fn back() -> bool {
 
 /// Go forward again, to a screen we came back from. `false` if there is
 /// none — which is the case as soon as one has gone somewhere new.
+///
+/// ```no_run
+/// # use rustx_runtime::router;
+/// let moved = router::forward();
+/// ```
 pub fn forward() -> bool {
     let next = ROUTER.with(|router| {
         let mut router = router.borrow_mut();
@@ -462,6 +486,11 @@ pub fn forward() -> bool {
 /// What a "retour" button asks before it draws itself grey. Until this
 /// existed, the only way to know was to call `back` and read what it
 /// gave back — that is, to have already gone.
+///
+/// ```no_run
+/// # use rustx_runtime::router;
+/// let back_button_enabled = router::can_go_back();
+/// ```
 pub fn can_go_back() -> bool {
     if !on_the_page_thread() {
         return remembered().at > 0;
@@ -475,6 +504,11 @@ pub fn can_go_back() -> bool {
 }
 
 /// And whether there is anywhere to go forward to.
+///
+/// ```no_run
+/// # use rustx_runtime::router;
+/// let forward_button_enabled = router::can_go_forward();
+/// ```
 pub fn can_go_forward() -> bool {
     if !on_the_page_thread() {
         let held = remembered();
@@ -490,6 +524,12 @@ pub fn can_go_forward() -> bool {
 
 /// Where the application has been, oldest first, and where it stands in
 /// that list.
+///
+/// ```no_run
+/// # use rustx_runtime::router;
+/// let (paths, here) = router::history();
+/// println!("on {} of {}", here + 1, paths.len());
+/// ```
 pub fn history() -> (Vec<String>, usize) {
     if !on_the_page_thread() {
         let held = remembered();
@@ -511,6 +551,11 @@ fn show(path: &str) {
 }
 
 /// The path the application is on, query string included.
+///
+/// ```no_run
+/// # use rustx_runtime::router;
+/// let here = router::current(); // "/repos?q=rust"
+/// ```
 pub fn current() -> String {
     if on_the_page_thread() {
         return store::<Current>().get().0;
@@ -519,6 +564,11 @@ pub fn current() -> String {
 }
 
 /// The path alone, without what follows a `?`.
+///
+/// ```no_run
+/// # use rustx_runtime::router;
+/// let on_settings = router::route() == "/settings";
+/// ```
 pub fn route() -> String {
     let here = current();
     rustx_dom::route::split_query(&here).0.to_string()
@@ -529,6 +579,11 @@ pub fn route() -> String {
 /// `/depots?q=rust` gives `query("q") == "rust"`. A query key belongs to
 /// the request and not to the route, so no page declares it as a
 /// parameter: it is read here, by whoever wants it, layout included.
+///
+/// ```no_run
+/// # use rustx_runtime::router;
+/// let search = router::query("q");
+/// ```
 pub fn query(name: &str) -> String {
     let here = current();
     let (_, query) = rustx_dom::route::split_query(&here);
@@ -537,6 +592,11 @@ pub fn query(name: &str) -> String {
 
 /// Whether the current path's query string holds this key at all —
 /// `?brut` says nothing and is still there.
+///
+/// ```no_run
+/// # use rustx_runtime::router;
+/// let raw = router::has_query("raw");
+/// ```
 pub fn has_query(name: &str) -> bool {
     let here = current();
     let (_, query) = rustx_dom::route::split_query(&here);
@@ -549,6 +609,11 @@ pub fn has_query(name: &str) -> bool {
 /// Written here because a page that wants "the same screen, sorted
 /// differently" would otherwise rebuild the URL by hand, and the one
 /// thing nobody should have to write by hand is percent-encoding.
+///
+/// ```no_run
+/// # use rustx_runtime::router;
+/// router::navigate(router::with_query("sort", Some("name")));
+/// ```
 pub fn with_query(name: &str, value: Option<&str>) -> String {
     let here = current();
     rustx_dom::route::with_query(&here, name, value)
@@ -561,6 +626,12 @@ pub fn with_query(name: &str, value: Option<&str>) -> String {
 /// the store's reader, so a `navigate` marks exactly that instance for
 /// the next frame. Which is why this is a component and not a getter:
 /// calling it outside a render answers correctly and enrols nobody.
+///
+/// ```no_run
+/// # use rustx_runtime::router;
+/// // A layout of its own around the current screen:
+/// let page = router::screen();
+/// ```
 pub fn screen() -> Element {
     let path = store::<Current>().get().0;
 
@@ -585,6 +656,11 @@ thread_local! {
 
 /// A path that always shows another screen (`/old` shows `/new`), like the
 /// `redirects` of a Next.js config. Declared once, at start-up.
+///
+/// ```no_run
+/// # use rustx_runtime::router;
+/// router::redirect("/old-settings", "/settings");
+/// ```
 pub fn redirect(from: &str, to: &str) {
     REDIRECTS.with(|list| list.borrow_mut().push((from.to_string(), to.to_string())));
 }
@@ -779,6 +855,11 @@ fn fell_over(pourquoi: String) -> Element {
 }
 
 /// Next.js's `unauthorized()` screen: `401 | You must be signed in to see this page.`
+///
+/// ```no_run
+/// # use rustx_runtime::router;
+/// let screen = router::unauthorized_screen();
+/// ```
 pub fn unauthorized_screen() -> Element {
     next_error(
         "rustx-unauthorized",
@@ -789,6 +870,11 @@ pub fn unauthorized_screen() -> Element {
 }
 
 /// Next.js's `forbidden()` screen: `403 | You are not allowed to see this page.`
+///
+/// ```no_run
+/// # use rustx_runtime::router;
+/// let screen = router::forbidden_screen();
+/// ```
 pub fn forbidden_screen() -> Element {
     next_error(
         "rustx-forbidden",
@@ -799,11 +885,21 @@ pub fn forbidden_screen() -> Element {
 }
 
 /// The default not-found screen, for an application that wraps it.
+///
+/// ```no_run
+/// # use rustx_runtime::router;
+/// let screen = router::not_found_screen();
+/// ```
 pub fn not_found_screen() -> Element {
     no_such_screen()
 }
 
 /// The default error screen, given what went wrong.
+///
+/// ```no_run
+/// # use rustx_runtime::router;
+/// let screen = router::error_screen("the device stopped answering");
+/// ```
 pub fn error_screen(reason: impl Into<String>) -> Element {
     fell_over(reason.into())
 }

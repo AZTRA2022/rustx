@@ -57,6 +57,11 @@ fn with<T>(f: impl FnOnce(&mut HashMap<String, Slot>) -> T) -> T {
 }
 
 /// The `src` that shows the pictures published as `name`.
+///
+/// ```
+/// # use rustx_runtime::pictures;
+/// assert_eq!(pictures::url("camera"), "rustx-frame://camera");
+/// ```
 pub fn url(name: &str) -> String {
     format!("{SCHEME}{name}")
 }
@@ -68,6 +73,14 @@ pub fn name_of(src: &str) -> Option<&str> {
 
 /// Show these pixels wherever `name` is shown, from any thread. Returns
 /// the publication's generation. `rgba` is four bytes a pixel.
+///
+/// ```no_run
+/// # use rustx_runtime::pictures;
+/// // A 2×2 red square, shown by <img src={rustx::frame::url("swatch")}>.
+/// let red = std::sync::Arc::new([255u8, 0, 0, 255].repeat(4));
+/// pictures::publish_rgba("swatch", 2, 2, red)?;
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
 pub fn publish_rgba(
     name: &str,
     width: u32,
@@ -104,6 +117,14 @@ pub fn publish(name: &str, frame: &rustx_os::camera::Frame) -> Result<u64, OsErr
 }
 
 /// The latest picture of `name`, if it is newer than `seen`.
+///
+/// ```no_run
+/// # use rustx_runtime::pictures;
+/// let mut seen = 0;
+/// if let Some(picture) = pictures::newer("camera", seen) {
+///     seen = picture.generation;
+/// }
+/// ```
 pub fn newer(name: &str, seen: u64) -> Option<Picture> {
     with(|slots| {
         let slot = slots.get(name)?;
@@ -129,6 +150,11 @@ pub fn shown(name: &str) -> u64 {
 
 /// Forget the picture of `name` (its pixels are freed once nothing shows
 /// them). An element still showing it keeps the last one.
+///
+/// ```no_run
+/// # use rustx_runtime::pictures;
+/// pictures::clear("camera");
+/// ```
 pub fn clear(name: &str) {
     with(|slots| slots.remove(name));
 }

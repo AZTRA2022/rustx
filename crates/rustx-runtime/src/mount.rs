@@ -39,6 +39,12 @@ pub fn mount(element: Element, into: &Node) -> Result<(), DomError> {
 }
 
 /// Attach `element` under the element carrying this `id`.
+///
+/// ```no_run
+/// let banner = rustx_dom::Element::Text("Offline".into());
+/// rustx_runtime::mount_at_id(banner, "status")?;
+/// # Ok::<(), rustx_runtime::DomError>(())
+/// ```
 pub fn mount_at_id(element: Element, id: &str) -> Result<(), DomError> {
     let root = root_node(id)?;
     mount(element, &root)

@@ -17,11 +17,25 @@ thread_local! {
 
 /// Run `hook` with the paths of the files dropped on the window, in the
 /// order the hooks were registered.
+///
+/// ```no_run
+/// # use rustx_runtime::dropped;
+/// dropped::on_files(|paths| {
+///     for path in paths {
+///         println!("dropped {}", path.display());
+///     }
+/// });
+/// ```
 pub fn on_files(hook: impl Fn(Vec<PathBuf>) + 'static) {
     HOOKS.with(|hooks| hooks.borrow_mut().push(Box::new(hook)));
 }
 
 /// The files of the last drop nobody has read yet.
+///
+/// ```no_run
+/// # use rustx_runtime::dropped;
+/// let waiting = dropped::files();
+/// ```
 pub fn files() -> Vec<PathBuf> {
     WAITING.with(|waiting| std::mem::take(&mut *waiting.borrow_mut()))
 }

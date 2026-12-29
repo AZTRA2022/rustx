@@ -35,6 +35,16 @@ struct Shared {
 ///
 /// `Clone` and `Send`, so a task that fans out over several threads can
 /// hand each of them the same answer to "should I still be working?".
+///
+/// ```
+/// # use rustx_runtime::task;
+/// let task = task::spawn(|alive| {
+///     while alive.get() {
+///         std::thread::sleep(std::time::Duration::from_millis(10));
+///     }
+/// });
+/// drop(task); // the loop sees `alive.get() == false` and returns
+/// ```
 #[derive(Clone)]
 pub struct Alive {
     shared: Arc<Shared>,
@@ -42,6 +52,13 @@ pub struct Alive {
 
 impl Alive {
     /// Whether the work is still wanted. `false` once the token is gone.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::task;
+    /// let task = task::spawn(|alive| {
+    ///     while alive.get() { /* read a device */ }
+    /// });
+    /// ```
     pub fn get(&self) -> bool {
         self.shared.alive.load(Ordering::Acquire)
     }
@@ -51,6 +68,15 @@ impl Alive {
     /// A cancelled task's work is refused rather than queued: the
     /// component that would have read it is, by the time the task is
     /// cancelled, on its way out of the tree.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::task;
+    /// let task = task::spawn(|alive| {
+    ///     let reading = 42;
+    ///     // Runs on the UI thread at the next frame, unless the task was dropped.
+    ///     let _ = alive.post(move || println!("reading {reading}"));
+    /// });
+    /// ```
     pub fn post(&self, job: impl FnOnce() + Send + 'static) -> Result<(), PostError> {
         if !self.get() {
             return Err(PostError::Cancelled);
@@ -63,6 +89,12 @@ impl Alive {
 ///
 /// Keep it in a component (the compiler's `task(…)` does exactly that) and
 /// the work lasts precisely as long as the component does.
+///
+/// ```no_run
+/// # use rustx_runtime::task;
+/// let task = task::spawn(|alive| while alive.get() {});
+/// assert!(!task.is_finished());
+/// ```
 pub struct Task {
     shared: Arc<Shared>,
     /// Set when the body is a `Future` rather than a thread. A thread is
@@ -80,6 +112,12 @@ impl Task {
     ///
     /// A cancelled task may answer `true` for a moment longer: the flag is
     /// read by the task itself, which notices when it next looks.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::task;
+    /// let task = task::spawn(|_alive| {});
+    /// let still = task.is_running();
+    /// ```
     pub fn is_running(&self) -> bool {
         self.shared.running.load(Ordering::Acquire)
     }
@@ -87,6 +125,12 @@ impl Task {
 
 impl Task {
     /// Has the work ended, by itself?
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::task;
+    /// let task = task::spawn(|_alive| {});
+    /// while !task.is_finished() {}
+    /// ```
     pub fn is_finished(&self) -> bool {
         match &self.abandon {
             Some(handle) => handle.is_finished(),
@@ -132,6 +176,19 @@ impl Drop for Task {
 /// The body runs inside a `catch_unwind`: a thread that touches hardware
 /// will panic one day, and a framework whose first application drives
 /// hardware has to stay on screen long enough to say so.
+///
+/// ```no_run
+/// # use rustx_runtime::task;
+/// let capture = task::spawn(|alive| {
+///     while alive.get() {
+///         let frame = vec![0u8; 16]; // read from a device
+///         if alive.post(move || drop(frame)).is_err() {
+///             return;
+///         }
+///     }
+/// });
+/// // Keep `capture` in the component; dropping it stops the loop.
+/// ```
 pub fn spawn(work: impl FnOnce(Alive) + Send + 'static) -> Task {
     let shared = Arc::new(Shared {
         alive: AtomicBool::new(true),
@@ -166,6 +223,14 @@ pub fn spawn(work: impl FnOnce(Alive) + Send + 'static) -> Task {
 ///
 /// The runtime starts here, on the first future of the process, and not
 /// before — an application that writes no `async` pays for no thread.
+///
+/// ```no_run
+/// # use rustx_runtime::task;
+/// let fetch = task::spawn_future(async {
+///     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+///     println!("a second later");
+/// });
+/// ```
 pub fn spawn_future(future: impl Future<Output = ()> + Send + 'static) -> Task {
     spawn_future_for(future, None)
 }
@@ -305,6 +370,11 @@ fn report_panic() {
 }
 
 /// How many tasks have panicked in this process.
+///
+/// ```no_run
+/// # use rustx_runtime::task;
+/// let crashed = task::panics() > 0;
+/// ```
 pub fn panics() -> u32 {
     PANICS.load(Ordering::Relaxed)
 }
@@ -314,6 +384,13 @@ pub fn panics() -> u32 {
 /// The same sentence that went to stderr, kept so that the application —
 /// and the test suite, which cannot rely on a CEF sub-process inheriting
 /// the parent's stderr — can see that it was said.
+///
+/// ```no_run
+/// # use rustx_runtime::task;
+/// if let Some(why) = task::last_panic() {
+///     eprintln!("a task fell over: {why}");
+/// }
+/// ```
 pub fn last_panic() -> Option<String> {
     notice()
         .lock()

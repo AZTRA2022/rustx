@@ -55,6 +55,10 @@ fn refused(name: &str) -> Option<String> {
 
 /// Put `source` in every page, before the page's own scripts run. A name
 /// already used is not put twice.
+///
+/// ```no_run
+/// rustx_runtime::inject("theme", "document.documentElement.dataset.theme = 'dark';");
+/// ```
 pub fn inject(name: &str, source: &str) {
     SCRIPTS.with(|scripts| {
         let mut scripts = scripts.borrow_mut();
@@ -70,11 +74,26 @@ pub fn inject(name: &str, source: &str) {
 ///
 /// Hooks run once per process, in the order they were registered. One
 /// registered after the window has opened never runs.
+///
+/// ```no_run
+/// rustx_runtime::on_context_created(|| {
+///     rustx_runtime::inject("analytics-off", "window.__noAnalytics = true;");
+/// });
+/// ```
 pub fn on_context_created(hook: impl Fn() + 'static) {
     HOOKS.with(|hooks| hooks.borrow_mut().push(Box::new(hook)));
 }
 
 /// Make a Rust function callable from the page under `name`.
+///
+/// ```no_run
+/// use rustx_runtime::{NativeError, Value};
+/// rustx_runtime::register_native("add", |arguments| {
+///     let a = arguments.first().and_then(Value::as_f64).ok_or_else(|| NativeError::new("a number"))?;
+///     let b = arguments.get(1).and_then(Value::as_f64).unwrap_or(0.0);
+///     Ok(Value::Number(a + b))
+/// });
+/// ```
 pub fn register_native(
     name: &str,
     function: impl Fn(&[Value]) -> Result<Value, NativeError> + 'static,
@@ -97,6 +116,17 @@ pub fn register_native(
 /// a promise. The closure runs at once on the window's thread and must only
 /// start the work: the future it returns runs on the async runtime, so a long
 /// one leaves the page and the window free, as a Server Action does.
+///
+/// ```no_run
+/// use rustx_runtime::Value;
+/// rustx_runtime::register_async_native("slow_echo", |arguments| {
+///     let said = arguments.first().cloned().unwrap_or(Value::Null);
+///     async move {
+///         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+///         Ok(said)
+///     }
+/// });
+/// ```
 pub fn register_async_native<F, Fut>(name: &str, function: F)
 where
     F: Fn(&[Value]) -> Fut + 'static,

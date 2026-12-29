@@ -8,6 +8,12 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
 /// What an application says it is.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// let about = window::about();
+/// let footer = format!("{} {}", about.name, about.version);
+/// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct About {
     /// The window's title, which is also the application's name.
@@ -34,6 +40,11 @@ pub fn declare(icon: Option<PathBuf>, about: About) {
 }
 
 /// What the application said it is.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// let title = window::about().name;
+/// ```
 pub fn about() -> About {
     declared()
         .lock()
@@ -43,6 +54,11 @@ pub fn about() -> About {
 }
 
 /// The icon the application declared, if it declared one.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// let has_icon = window::icon().is_some();
+/// ```
 pub fn icon() -> Option<PathBuf> {
     declared()
         .lock()
@@ -53,6 +69,12 @@ pub fn icon() -> Option<PathBuf> {
 
 /// What a second window is before it exists. It is a process of its own,
 /// as every window was on the CEF engine, so it has its own state.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// let inspector = window::open(window::What::new("inspector").titled("Inspector").size(420, 640).at("/inspect"))?;
+/// # Ok::<(), rustx_runtime::EngineError>(())
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct What {
     pub name: String,
@@ -65,6 +87,12 @@ pub struct What {
 }
 
 impl What {
+    /// A window named `name`, titled the same, 900 by 640, on `/`.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// let what = window::What::new("preview");
+    /// ```
     pub fn new(name: impl Into<String>) -> Self {
         let name = name.into();
         Self {
@@ -76,20 +104,43 @@ impl What {
             dressing: Dressing::System,
         }
     }
+    /// The title bar's text, when it is not the name.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// let what = window::What::new("preview").titled("Preview");
+    /// ```
     pub fn titled(mut self, title: impl Into<String>) -> Self {
         self.title = title.into();
         self
     }
+    /// Its first size, in logical pixels.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// let what = window::What::new("preview").size(640, 480);
+    /// ```
     pub fn size(mut self, width: u32, height: u32) -> Self {
         self.width = width;
         self.height = height;
         self
     }
+    /// The route it opens on.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// let what = window::What::new("settings").at("/settings");
+    /// ```
     pub fn at(mut self, route: impl Into<String>) -> Self {
         self.at = route.into();
         self
     }
     /// Without the system's frame: the page draws it, and [`drag`] moves the window.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// let what = window::What::new("palette").frameless();
+    /// ```
     pub fn frameless(mut self) -> Self {
         self.dressing = Dressing::None;
         self
@@ -98,12 +149,28 @@ impl What {
 
 /// An open window, by name. Dropping it does not close it: a handler opens
 /// one and returns. [`Window::close`] does.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// let preview = window::open(window::What::new("preview"))?;
+/// preview.set_title("Preview — draft");
+/// preview.close();
+/// # Ok::<(), rustx_runtime::EngineError>(())
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Window {
     name: String,
 }
 
 impl Window {
+    /// The name it was opened with.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// let preview = window::open(window::What::new("preview"))?;
+    /// assert_eq!(preview.name(), "preview");
+    /// # Ok::<(), rustx_runtime::EngineError>(())
+    /// ```
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -111,6 +178,13 @@ impl Window {
     /// Send an order to the window over the pipe that links the two processes:
     /// `{"order":"title","value":"…"}`, `size` (`[w,h]`), `position` (`[x,y]`),
     /// `center`, `focus`, `show`, `hide`, `maximize`. False when it is gone.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// let preview = window::open(window::What::new("preview"))?;
+    /// preview.order(serde_json::json!({"order": "center"}));
+    /// # Ok::<(), rustx_runtime::EngineError>(())
+    /// ```
     pub fn order(&self, order: serde_json::Value) -> bool {
         use std::io::Write;
         children().with(|held| {
@@ -125,19 +199,50 @@ impl Window {
         })
     }
 
+    /// Change that window's title. `false` when it is gone.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// let preview = window::open(window::What::new("preview"))?;
+    /// let still_open = preview.set_title("Preview — 3 pages");
+    /// # Ok::<(), rustx_runtime::EngineError>(())
+    /// ```
     pub fn set_title(&self, title: &str) -> bool {
         self.order(serde_json::json!({"order": "title", "value": title}))
     }
 
+    /// Resize that window (logical pixels). `false` when it is gone.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// let preview = window::open(window::What::new("preview"))?;
+    /// preview.set_size(800, 600);
+    /// # Ok::<(), rustx_runtime::EngineError>(())
+    /// ```
     pub fn set_size(&self, width: u32, height: u32) -> bool {
         self.order(serde_json::json!({"order": "size", "value": [width, height]}))
     }
 
+    /// Move that window (logical pixels). `false` when it is gone.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// let preview = window::open(window::What::new("preview"))?;
+    /// preview.set_position(40, 40);
+    /// # Ok::<(), rustx_runtime::EngineError>(())
+    /// ```
     pub fn set_position(&self, x: i32, y: i32) -> bool {
         self.order(serde_json::json!({"order": "position", "value": [x, y]}))
     }
 
     /// Close the window. The process behind it ends when its pipe does.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// let preview = window::open(window::What::new("preview"))?;
+    /// preview.close();
+    /// # Ok::<(), rustx_runtime::EngineError>(())
+    /// ```
     pub fn close(&self) {
         children().with(|held| held.borrow_mut().remove(&self.name));
     }
@@ -165,6 +270,11 @@ pub fn set_frameless(frameless: bool) {
 
 /// Does the window have no system frame, so that a page must give back what the
 /// frame did (a bar to drag, minimize, maximize, close)?
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// let draw_own_title_bar = window::is_frameless();
+/// ```
 pub fn is_frameless() -> bool {
     FRAMELESS.load(std::sync::atomic::Ordering::SeqCst)
 }
@@ -182,6 +292,13 @@ fn route(asked: &str) -> String {
 /// Open a second window: this executable again, told what to show. It
 /// stays open while the pipe on its input does, so it goes with this
 /// process, and with [`Window::close`].
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// // In a handler: onClick={|_| { let _ = window::open(window::What::new("about").at("/about")); }}
+/// let about = window::open(window::What::new("about").size(360, 240).at("/about"))?;
+/// # Ok::<(), rustx_runtime::EngineError>(())
+/// ```
 pub fn open(what: What) -> Result<Window, crate::error::EngineError> {
     let name = what.name.clone();
     if children().with(|held| {
@@ -267,6 +384,11 @@ pub(crate) fn asked() -> Option<serde_json::Value> {
 }
 
 /// The route this window was opened on, when it is not the first one.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// let start = window::page_asked_for().unwrap_or_else(|| "/".to_string());
+/// ```
 pub fn page_asked_for() -> Option<String> {
     asked()?.get("at")?.as_str().map(str::to_string)
 }
@@ -343,6 +465,12 @@ pub fn planned() -> Plan {
 
 /// What the window is now. Kept up to date by the loop, so it can be read from
 /// any thread without asking the window.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// let now = window::state();
+/// let logical_width = now.width as f64 / now.scale;
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct State {
     /// The window's outer position, in physical pixels.
@@ -375,6 +503,14 @@ pub fn publish(state: State) {
 }
 
 /// The window as the loop last saw it.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// let now = window::state();
+/// if now.maximized {
+///     window::restore();
+/// }
+/// ```
 pub fn state() -> State {
     *state_cell().lock().unwrap_or_else(|p| p.into_inner())
 }
@@ -405,10 +541,21 @@ fn op(op: WindowOp) {
     crate::host::window_op(op);
 }
 
+/// Change the window's title.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// window::set_title("Notes — draft.md");
+/// ```
 pub fn set_title(title: &str) {
     op(WindowOp::Title(title.to_string()));
 }
 /// Resize the page area, in logical pixels.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// window::set_size(1024, 700);
+/// ```
 pub fn set_size(width: u32, height: u32) {
     // Windows applies the limits to the user's dragging, not to a size the
     // program sets: clamp here so a limit means the same everywhere.
@@ -426,9 +573,20 @@ pub fn set_size(width: u32, height: u32) {
     op(WindowOp::Size(width, height));
 }
 /// Move the window, in logical pixels.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// window::set_position(0, 0);
+/// ```
 pub fn set_position(x: i32, y: i32) {
     op(WindowOp::Position(x, y));
 }
+/// The smallest the user may make the window (logical pixels); `None` lifts the limit.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// window::set_min_size(Some((480, 320)));
+/// ```
 pub fn set_min_size(size: Option<(u32, u32)>) {
     planned_cell()
         .lock()
@@ -436,6 +594,12 @@ pub fn set_min_size(size: Option<(u32, u32)>) {
         .min_size = size;
     op(WindowOp::MinSize(size));
 }
+/// The largest the user may make the window (logical pixels); `None` lifts the limit.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// window::set_max_size(None);
+/// ```
 pub fn set_max_size(size: Option<(u32, u32)>) {
     planned_cell()
         .lock()
@@ -443,33 +607,84 @@ pub fn set_max_size(size: Option<(u32, u32)>) {
         .max_size = size;
     op(WindowOp::MaxSize(size));
 }
+/// Whether the user can resize the window by its edges.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// window::set_resizable(false);
+/// ```
 pub fn set_resizable(resizable: bool) {
     op(WindowOp::Resizable(resizable));
 }
 /// Put the window in the middle of the screen it is on.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// window::center();
+/// ```
 pub fn center() {
     op(WindowOp::Center);
 }
 /// Bring it to the front and give it the keyboard.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// window::focus();
+/// ```
 pub fn focus() {
     op(WindowOp::Focus);
 }
+/// Show the window again after [`hide`].
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// window::show();
+/// ```
 pub fn show() {
     op(WindowOp::Visible(true));
 }
+/// Hide the window without closing it; [`show`] brings it back.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// // Close to the tray: hide on the X, show again from the tray menu.
+/// window::confirm_close(|| {
+///     window::hide();
+///     false
+/// });
+/// ```
 pub fn hide() {
     op(WindowOp::Visible(false));
 }
 /// Keep it off the taskbar (Windows and Linux).
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// window::skip_taskbar(true);
+/// ```
 pub fn skip_taskbar(skip: bool) {
     op(WindowOp::SkipTaskbar(skip));
 }
 /// Let mouse events through the window to what is behind it.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// window::click_through(true);
+/// ```
 pub fn click_through(through: bool) {
     op(WindowOp::ClickThrough(through));
 }
 
 /// What happened to the window.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// window::on_event(|event| match event {
+///     window::Event::Resized { width, height } => println!("{width}×{height}"),
+///     window::Event::Focused(false) => println!("lost focus"),
+///     _ => {}
+/// });
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Event {
     /// Physical pixels.
@@ -492,6 +707,15 @@ thread_local! {
 
 /// Hear about the window moving, resizing, gaining or losing focus, and being
 /// asked to close. Called on the loop's thread (the application's own).
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// window::on_event(|event| {
+///     if let window::Event::Moved { x, y } = event {
+///         println!("now at {x},{y}");
+///     }
+/// });
+/// ```
 pub fn on_event(listener: impl Fn(&Event) + 'static) {
     LISTENERS.with(|held| held.borrow_mut().push(Box::new(listener)));
 }
@@ -499,6 +723,13 @@ pub fn on_event(listener: impl Fn(&Event) + 'static) {
 /// Decide whether a request to close (the window's X, Alt+F4) is honoured:
 /// return `false` to keep the window, to ask about unsaved work first.
 /// [`shut`] and the system shutting down are not asked.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// let unsaved = std::rc::Rc::new(std::cell::Cell::new(true));
+/// let held = unsaved.clone();
+/// window::confirm_close(move || !held.get());
+/// ```
 pub fn confirm_close(guard: impl Fn() -> bool + 'static) {
     GUARD.with(|held| *held.borrow_mut() = Some(Box::new(guard)));
 }
@@ -513,11 +744,21 @@ pub(crate) fn may_close() -> bool {
 
 /// Print the page this window shows, with the system's own dialog. Writing
 /// straight to a PDF is not here: the engines give no way to do it yet.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// window::print();
+/// ```
 pub fn print() {
     crate::host::print();
 }
 
 /// Give the window an order.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// window::command(rustx_os::window::Order::Drag);
+/// ```
 pub fn command(order: rustx_os::window::Order) {
     crate::host::order(order);
 }
@@ -532,20 +773,84 @@ use rustx_os::window::{Order, Spread, Switchable};
 
 controls! {
     /// Remove the system's frame: the page draws everything, and [`drag`] moves the window.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// window::frameless();
+    /// ```
     frameless() => Order::Dress(Dressing::None);
     /// Put the system's frame back.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// window::framed();
+    /// ```
     framed() => Order::Dress(Dressing::System);
+    /// Minimize the window to the taskbar or dock.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// window::minimize();
+    /// ```
     minimize() => Order::Spread(Spread::Minimized);
+    /// Fill the screen, keeping the taskbar.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// window::maximize();
+    /// ```
     maximize() => Order::Spread(Spread::Maximized);
+    /// Back to the size it had before it was minimized, maximized or full screen.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// window::restore();
+    /// ```
     restore() => Order::Spread(Spread::Normal);
+    /// The whole screen, without the taskbar.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// window::fullscreen();
+    /// ```
     fullscreen() => Order::Spread(Spread::Fullscreen);
+    /// Maximize, or restore when already maximized.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// // The middle button of a page-drawn title bar.
+    /// window::toggle_maximize();
+    /// ```
     toggle_maximize() => Order::Switch(Switchable::Maximized);
+    /// Full screen, or back when already full screen.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// // onKeyDown: F11
+    /// window::toggle_fullscreen();
+    /// ```
     toggle_fullscreen() => Order::Switch(Switchable::Fullscreen);
     /// Keep the window in front of the others, or give it back its rank.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// window::on_top(true);
+    /// ```
     on_top(above: bool) => Order::OnTop(above);
     /// Start moving the window with the mouse: call it from the press on the page's own title bar.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// // <div class="titlebar" onMouseDown={|_| window::drag()}>
+    /// window::drag();
+    /// ```
     drag() => Order::Drag;
     /// Close the window.
+    ///
+    /// ```no_run
+    /// # use rustx_runtime::window;
+    /// window::shut();
+    /// ```
     shut() => Order::Close;
 }
 
