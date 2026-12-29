@@ -37,7 +37,9 @@ requests of the project owner.
 | P2 | — | `HashMap::get` and match-arm guards read as writes (mnemo, `BUG.md`) | **done** `2a29cda` |
 | P1 | R3 | Sub-root re-render and memoisation | open, needs owner validation |
 | P1 | L2–L7, D1 | LSP bridge and dev watcher | open |
-| P1 | V1, V11 | View window plan; view `gpu` in CI | open |
+| P1 | V1, V11 | View window plan; view `gpu` in CI | **done** V1 `3efe003` (zoom, background, tint, corner radius still not applied; GPU path opaque), V11 `d4eb2b3` (local `cargo clippy -p rustx-view --features gpu --all-targets -- -D warnings` clean) |
+| P2 | V2, V3, V5, V8 | View engine: editor state, image cache, undo memory, idle wake | **done** `ff52105`, `5eda341`, `70c5c0f`, `79a8c31` |
+| P2 | V4 | Incremental restyle / keep `TaffyTree` | open, needs a design (selector invalidation) |
 | P1 | O1 | Orphan jump list wired as `rustx::os::tasks` (Windows) | **done** `962eb79` |
 | P1 | B1, B2, B5 | Reproducible benchmark suite | open (see `docs/benchmark-methodology.md`) |
 | P1 | CI | Linux workspace tests, `native-core` clippy | open |
@@ -223,11 +225,11 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 | C4 | every page recompiled per build | `crates/rustx-macros/src/lib.rs:88-110,396-466` | per-page hash cache | M | low-medium | not measured | time `cargo build` after touching one page |
 | C5 | compiler unoptimised in monorepo | root `Cargo.toml:37-38` | opt-level override | XS | none | `pages` test now 110–136 s; after: not measured | time the `pages` test |
 | A1 | view CSS warnings for every engine | `rustx-macros/src/lib.rs:538`, `rustx-compiler/src/css.rs:538` | report only with `view` | S | low | clean CI diagnostics count | `native-core` build prints none |
-| V2 | rich-editor state in reused slots | `rustx-view/src/lib.rs:318-342` | free the entry | XS | very low | correctness | remount editor, `undo()` no-op |
-| V3 | image cache unbounded | `rustx-view/src/view.rs:485-498` | LRU, invalidation, async decode | M | low | bounded RSS | 200 images under the cap |
-| V4 | full restyle/new `TaffyTree` per change | `view.rs:504-604` | chain restyle; keep tree, `mark_dirty` | M–L | medium | 10 000-row layout 4 149.6 ms measured (one run, loaded) | 10 000-node hover bench |
-| V5 | undo holds 500 document copies | `rustx-ui/src/editor.rs:409-418` | inverse ops, byte cap | M | medium | not measured | memory under k × doc for 1 000 edits |
-| V8 | view idle wake every 16 ms | `rustx-view/src/lib.rs:1946-1951` | deadline-driven loop (with R4) | M | medium | not measured | `perf stat -e context-switches` idle |
+| V2 | rich-editor state in reused slots | `rustx-view/src/lib.rs:318-342` | free the entry | XS | very low | **done** `ff52105` | remount editor, `undo()` no-op (test) |
+| V3 | image cache unbounded | `rustx-view/src/view.rs:485-498` | LRU, invalidation, async decode | M | low | **done** `5eda341`: 256 MiB cap on images the last layout did not use; size+mtime invalidation; decode still on the UI thread | 200 images under the cap (test) |
+| V4 | full restyle/new `TaffyTree` per change | `view.rs:504-604` | chain restyle; keep tree, `mark_dirty` | M–L | medium | open, needs a design: `:hover` invalidation through descendant and sibling combinators, and a Taffy tree kept across tree edits. 10 000-row layout 4 149.6 ms measured (one run, loaded) | 10 000-node hover bench |
+| V5 | undo holds 500 document copies | `rustx-ui/src/editor.rs:409-418` | inverse ops, byte cap | M | medium | **done** `70c5c0f`: touched-range snapshots, 500 steps / 64 MiB; 1 000 edits of an 882 000-byte doc hold 828 000 bytes (was ~441 MB, computed) | memory under k × doc for 1 000 edits (test) |
+| V8 | view idle wake every 16 ms | `rustx-view/src/lib.rs:1946-1951` | deadline-driven loop (with R4) | M | medium | **done** `79a8c31`: `apps/counter` view, debug, X11, 20 s idle, voluntary context switches 2 502 / 2 547 → 94 / 80 | `/proc/*/task/*/status` voluntary switches, idle |
 | O2 (**done** `4ade2de`) | Linux clipboard can freeze the UI | `rustx-os/src/linux/clipboard.rs:106-134` | timeout, kill and wait | S | low | no freeze | fake `xclip` sleeping 10 s |
 | O3 (**done** `0b326ca`) | tray lost on panel restart | `rustx-os/src/linux/tray.rs:360-368` | re-register on `NameOwnerChanged` | S | low | robustness | fake watcher restart |
 | O4 (**done** `dd6477f`, headers only; no table generated from `AVAILABLE`) | platform docs misstate support | `rustx-os/src/lib.rs:25-46` and headers | rewrite; generate from `AVAILABLE` | S | none | correct docs | review |
