@@ -1393,7 +1393,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
         })?,
     )?;
     // `localStorage`: one JSON file in the application's data folder, read
-    // once and written on each change.
+    // once, and written a moment after a burst of changes (and at exit).
     host.set(
         "storageLoad",
         Function::new(ctx.clone(), || -> String {
@@ -1405,9 +1405,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     )?;
     host.set(
         "storageSave",
-        Function::new(ctx.clone(), |text: String| {
-            let _ = rustx_os::data::write_text(&app(), STORAGE_FILE, &text);
-        })?,
+        Function::new(ctx.clone(), |text: String| storage().save(text))?,
     )?;
     // Canvas `measureText`: width, ascent, descent of the text in a CSS font.
     host.set(
@@ -1487,6 +1485,124 @@ fn probe() {
             rustx_runtime::host::wake();
         }
     });
+}
+
+/// Writes that may wait a moment: the last of a burst is the one written,
+/// by a thread of its own, and whatever waits is written at exit.
+///
+/// `setItem` wrote the whole `localStorage` file on the window's thread at
+/// every call: a loop of a thousand `setItem`s was a thousand file writes.
+pub(crate) struct Debounced {
+    pending: Mutex<Option<String>>,
+    changed: std::sync::Condvar,
+    /// Held across a take and its write, so an older text never lands
+    /// after a newer one.
+    writing: Mutex<()>,
+    write: fn(&str),
+    delay: Duration,
+}
+
+impl Debounced {
+    pub(crate) fn new(write: fn(&str), delay: Duration) -> &'static Debounced {
+        let me: &'static Debounced = Box::leak(Box::new(Debounced {
+            pending: Mutex::new(None),
+            changed: std::sync::Condvar::new(),
+            writing: Mutex::new(()),
+            write,
+            delay,
+        }));
+        let _ = std::thread::Builder::new()
+            .name("rustx-storage".into())
+            .spawn(move || me.run());
+        me
+    }
+
+    pub(crate) fn save(&self, text: String) {
+        *self.pending.lock().unwrap_or_else(|p| p.into_inner()) = Some(text);
+        self.changed.notify_one();
+    }
+
+    /// Write what waits, now.
+    pub(crate) fn flush(&self) {
+        let _writing = self.writing.lock().unwrap_or_else(|p| p.into_inner());
+        let text = self
+            .pending
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        if let Some(text) = text {
+            (self.write)(&text);
+        }
+    }
+
+    fn run(&self) {
+        loop {
+            {
+                let mut pending = self.pending.lock().unwrap_or_else(|p| p.into_inner());
+                while pending.is_none() {
+                    pending = self
+                        .changed
+                        .wait(pending)
+                        .unwrap_or_else(|p| p.into_inner());
+                }
+            }
+            std::thread::sleep(self.delay);
+            self.flush();
+        }
+    }
+}
+
+fn storage() -> &'static Debounced {
+    static STORAGE: std::sync::OnceLock<&'static Debounced> = std::sync::OnceLock::new();
+    STORAGE.get_or_init(|| {
+        extern "C" fn at_exit() {
+            if let Some(storage) = STORAGE.get() {
+                storage.flush();
+            }
+        }
+        // `std::process::exit` (and returning from `main`) runs these.
+        unsafe { libc::atexit(at_exit) };
+        Debounced::new(
+            |text| {
+                let _ = rustx_os::data::write_text(&app(), STORAGE_FILE, text);
+            },
+            Duration::from_millis(100),
+        )
+    })
+}
+
+#[cfg(test)]
+mod storage_tests {
+    use super::Debounced;
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    static WRITTEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    fn write(text: &str) {
+        WRITTEN.lock().unwrap().push(text.to_string());
+    }
+
+    #[test]
+    fn a_burst_of_saves_is_one_write_of_the_last_and_flush_writes_what_waits() {
+        let storage = Debounced::new(write, Duration::from_millis(50));
+        for n in 0..1000 {
+            storage.save(format!("{{\"n\":\"{n}\"}}"));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(*WRITTEN.lock().unwrap(), vec![r#"{"n":"999"}"#.to_string()]);
+        storage.save("last".into());
+        storage.flush();
+        assert_eq!(
+            WRITTEN.lock().unwrap().last().map(String::as_str),
+            Some("last")
+        );
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(
+            WRITTEN.lock().unwrap().len(),
+            2,
+            "nothing left to write twice"
+        );
+    }
 }
 
 #[cfg(test)]

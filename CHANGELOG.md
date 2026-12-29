@@ -27,6 +27,7 @@
 - **An idle view-engine window no longer wakes every 16 ms**: `rustx-view` waits for events, runtime writes and a 1 s floor, and wakes on its own only for the caret's blink and the first frames. `apps/counter --no-default-features --features view`, debug build, real X11 window, 20 s idle after 5 s, two runs each: 2,502 and 2,547 voluntary context switches before, 94 and 80 after.
 - **`<rx-editor>` undo keeps only what each change reached**: a step held a full copy of the document (up to 500). 1,000 one-key edits at different places of an 882,000-byte document: 828,000 bytes of history (before: about 441 MB, computed). Capped at 500 steps and 64 MiB.
 - **The view engine's image cache is bounded**: past 256 MiB of decoded pixels, images the last layout did not use go first; a missing or rewritten file is read again.
+- **`localStorage.setItem` no longer writes the file each time**: a burst of changes is written once, about 100 ms later, by a thread of its own, and what waits is written at exit. `apps/counter`, debug, real window, 1000 `setItem` calls injected through `RUSTX_PROBE_DIR` then the window closed by the window manager, counted with `strace -e openat,rename*`: 2003 calls on the storage file before, 3 after; the file holds the last values both times.
 
 ### Fixed
 
