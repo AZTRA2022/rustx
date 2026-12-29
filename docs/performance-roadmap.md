@@ -31,12 +31,12 @@ requests of the project owner.
 | P0 | R1 | Keyed-row prefix bug | **done** `136cc4d` |
 | P0 | R2 | Quadratic state bookkeeping | **done** `9f27d62` (rows with state: 709 → 7.6 ms at 8k; removing 8k components: 219 → 12 ms) |
 | P0 | C1 | Superlinear transpile time | **partly done** `d2a646f` |
-| P0 | L1 | One transpile per LSP change, off the read loop | open |
+| P0 | L1 | One transpile per LSP change, off the read loop | **done** `7e44755` (remote-files, debug: open + change 5.9 → 3.1 s; markup completion during a compile 2.9 s → 16 ms) |
 | P1 | R4 | Wake on remote writes; remove the 10 Hz floor | **partly done** `8bb86f0` (wake added; floor stays) |
 | P1 | R5 | Atomic, validated QuickJS bytecode cache | **done** `e193535` |
 | P2 | — | `HashMap::get` and match-arm guards read as writes (mnemo, `BUG.md`) | **done** `2a29cda` |
 | P1 | R3 | Sub-root re-render and memoisation | open, needs owner validation |
-| P1 | L2–L7, D1 | LSP bridge and dev watcher | open |
+| P1 | L2–L7, D1 | LSP bridge and dev watcher | **done** L2+L3 `7fb2739`, L4 `2cff9b8`, L5+L6 `01f6550`, L7 `bc3f45c`, D1 `11897f5` (D1 list not shared through `rustx-compiler`: a test reads the macro's list instead; L4–L6 not tried against a live rust-analyzer) |
 | P1 | V1, V11 | View window plan; view `gpu` in CI | **done** V1 `3efe003` (zoom, background, tint, corner radius still not applied; GPU path opaque), V11 `d4eb2b3` (local `cargo clippy -p rustx-view --features gpu --all-targets -- -D warnings` clean) |
 | P2 | V2, V3, V5, V8 | View engine: editor state, image cache, undo memory, idle wake | **done** `ff52105`, `5eda341`, `70c5c0f`, `79a8c31` |
 | P2 | V4 | Incremental restyle / keep `TaffyTree` | open, needs a design (selector invalidation) |
