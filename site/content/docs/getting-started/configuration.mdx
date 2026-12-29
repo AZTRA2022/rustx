@@ -76,6 +76,16 @@ follows (`crates/rustx-native/src/host.rs`):
 
 See [engines](/docs/getting-started/engines) for what else the native engine does not do yet.
 
+### What the view engine applies
+
+The view engine (`crates/rustx-view/src/placement.rs`) applies the title,
+`.size()`, `.frameless()`, `.min_size`, `.max_size`, `.resizable`,
+`.centered`, `.position`, `.always_on_top`, `.remember_window` (saved when the
+window closes), `.transparent()` (no canvas, `html` or `body` background; the
+GPU path stays opaque), `.blur()`, and `assets/icon.png` as the window's icon.
+A window larger than its screen is shrunk and centred. `.zoom`, `.background`,
+`.tint` and `.corner_radius` do nothing there yet.
+
 ```rust title="src/main.rs"
 use rustx::{App, Config};
 
