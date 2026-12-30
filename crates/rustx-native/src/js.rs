@@ -515,6 +515,15 @@ fn unseal(file: &[u8]) -> Option<&[u8]> {
 /// whole text of every function (for `Function.prototype.toString`), several
 /// MB for an application bundle.
 fn eval_stripped(ctx: &Ctx<'_>, code: &str) -> rquickjs::Result<()> {
+    eval_stripped_with(ctx, code, true)
+}
+
+/// [`eval_stripped`], reading the cache or not. A cache file QuickJS will
+/// not read (written by another build of the engine with another bytecode
+/// version, same rustx version: "invalid version (82 expected=29)") is
+/// removed and the script compiled again, never reported as the page's
+/// error.
+fn eval_stripped_with(ctx: &Ctx<'_>, code: &str, use_cache: bool) -> rquickjs::Result<()> {
     use rquickjs::qjs;
     // `RUSTX_JS_DEBUG=1`: plain source, so an error has its file, line and
     // column (stripped bytecode keeps neither).
@@ -533,7 +542,7 @@ fn eval_stripped(ctx: &Ctx<'_>, code: &str) -> rquickjs::Result<()> {
     }
     let raw = ctx.as_raw().as_ptr();
     let cached = cache_file(code);
-    let from_cache = cached.as_ref().and_then(|file| {
+    let from_cache = cached.as_ref().filter(|_| use_cache).and_then(|file| {
         let sealed = std::fs::read(file).ok()?;
         let body = unseal(&sealed).map(<[u8]>::to_vec);
         if body.is_none() {
@@ -543,6 +552,7 @@ fn eval_stripped(ctx: &Ctx<'_>, code: &str) -> rquickjs::Result<()> {
         }
         body
     });
+    let was_cached = from_cache.is_some();
     let bytes: Vec<u8> = match from_cache {
         Some(bytes) => bytes,
         None => {
@@ -602,6 +612,13 @@ fn eval_stripped(ctx: &Ctx<'_>, code: &str) -> rquickjs::Result<()> {
         );
         drop(bytes);
         if qjs::JS_IsException(function) {
+            if was_cached {
+                qjs::JS_FreeValue(raw, qjs::JS_GetException(raw));
+                if let Some(file) = &cached {
+                    let _ = std::fs::remove_file(file);
+                }
+                return eval_stripped_with(ctx, code, false);
+            }
             return Err(rquickjs::Error::Exception);
         }
         let result = qjs::JS_EvalFunction(raw, function);
@@ -1657,6 +1674,29 @@ mod timer_tests {
 #[cfg(test)]
 mod cache_tests {
     use super::{seal, unseal};
+
+    #[test]
+    fn a_cache_file_from_another_engine_build_is_compiled_again() {
+        use super::{cache_file, eval_stripped};
+        let dir = std::env::temp_dir().join(format!("rustx-js-cache-{}", std::process::id()));
+        // SAFETY: only this test reads XDG_CACHE_HOME in this binary.
+        unsafe { std::env::set_var("XDG_CACHE_HOME", &dir) };
+        let code = format!("globalThis.__ok = 1; /* {} */", "x".repeat(70 * 1024));
+        let file = cache_file(&code).unwrap();
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        // Sealed, so it reaches `JS_ReadObject`, but not bytecode this
+        // engine reads: what another QuickJS version left.
+        std::fs::write(&file, seal(b"\x52not bytecode of this version")).unwrap();
+        let rt = rquickjs::Runtime::new().unwrap();
+        let cx = rquickjs::Context::full(&rt).unwrap();
+        cx.with(|ctx| {
+            eval_stripped(&ctx, &code).unwrap();
+            assert_eq!(ctx.globals().get::<_, i32>("__ok").unwrap(), 1);
+        });
+        let fresh = std::fs::read(&file).unwrap();
+        assert!(unseal(&fresh).is_some_and(|b| !b.starts_with(b"\x52not")), "rewritten");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_whole_cache_file_gives_its_bytecode_back() {
