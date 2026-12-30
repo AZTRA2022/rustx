@@ -36,6 +36,7 @@ mod net;
 mod page;
 mod pictures;
 mod render;
+mod select;
 #[doc(hidden)]
 pub mod testing;
 // Canvas text and `measureText`: only scripts draw text this way.

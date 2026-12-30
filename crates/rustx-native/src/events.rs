@@ -30,6 +30,8 @@ struct Collect<'a> {
     /// default action, so that one may prevent it. Off in tests that read
     /// what was collected.
     run: bool,
+    /// Presses, clicks and Escape, for the list of a runtime `<select>`.
+    gestures: &'a mut Vec<crate::select::Gesture>,
 }
 
 impl EventHandler for Collect<'_> {
@@ -41,6 +43,16 @@ impl EventHandler for Collect<'_> {
         state: &mut EventState,
     ) {
         let name = event.name();
+        let gesture = match &event.data {
+            DomEventData::MouseDown(_) => Some(crate::select::Gesture::Press(event.target)),
+            DomEventData::Click(_) => Some(crate::select::Gesture::Click(event.target)),
+            DomEventData::KeyDown(key)
+                if key.key == keyboard_types::Key::Named(keyboard_types::NamedKey::Escape) =>
+            {
+                Some(crate::select::Gesture::Escape)
+            }
+            _ => None,
+        };
         // The page's JavaScript: the nearest node it knows gets the event,
         // and its DOM runs capture and bubbling itself.
         if self.js_types.contains(name) {
@@ -80,6 +92,7 @@ impl EventHandler for Collect<'_> {
             }
         }
         if wanted.is_empty() {
+            self.gestures.extend(gesture);
             return;
         }
         // A field's input gets the next number; what the page writes back
@@ -120,6 +133,9 @@ impl EventHandler for Collect<'_> {
             if send(now) && event.cancelable {
                 state.prevent_default();
             }
+        }
+        if !state.is_cancelled() {
+            self.gestures.extend(gesture);
         }
     }
 }
@@ -342,6 +358,7 @@ pub(crate) fn handle(doc: &mut NativeDoc, event: UiEvent) {
         adopted,
         js_fired,
         bursts,
+        gestures,
         ..
     } = doc;
     {
@@ -357,11 +374,16 @@ pub(crate) fn handle(doc: &mut NativeDoc, event: UiEvent) {
             out: fired,
             bursts,
             run: true,
+            gestures,
         };
         EventDriver::new(&mut *inner, collect).handle_ui_event(event);
     }
     if !dropped.is_empty() {
         rustx_runtime::dropped::landed(dropped);
+    }
+    let gestures = std::mem::take(&mut doc.gestures);
+    if !gestures.is_empty() {
+        doc.select_gestures(gestures);
     }
     deliver(doc);
 }
@@ -540,6 +562,7 @@ mod tests {
                 adopted,
                 js_fired,
                 bursts,
+                gestures,
                 ..
             } = &mut doc;
             let mut inner = html.inner_mut();
@@ -556,6 +579,7 @@ mod tests {
                     out: fired,
                     bursts,
                     run: false,
+                    gestures,
                 },
             )
             .handle_dom_event(event);
@@ -652,6 +676,7 @@ mod tests {
                 adopted,
                 js_fired,
                 bursts,
+                gestures,
                 ..
             } = &mut doc;
             let mut inner = html.inner_mut();
@@ -668,6 +693,7 @@ mod tests {
                     out: fired,
                     bursts,
                     run: false,
+                    gestures,
                 },
             )
             .handle_dom_event(event);
