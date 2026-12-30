@@ -826,6 +826,11 @@ impl Session {
 /// "export" or "save" must not write into the project or into the data the
 /// application keeps for the person whose machine it is.
 pub(crate) fn sandbox() {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(sandbox_now);
+}
+
+fn sandbox_now() {
     let dir = std::env::temp_dir().join(format!("rustx-headless-{}", std::process::id()));
     for sub in ["data", "config", "state"] {
         let _ = std::fs::create_dir_all(dir.join(sub));

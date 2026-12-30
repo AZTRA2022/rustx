@@ -57,6 +57,14 @@ mod window;
 
 pub use apply::NativeDoc;
 
+/// A headless run's sandbox (`RUSTX_HEADLESS`): the data, config and state
+/// folders and the working directory moved to a temporary folder. Done by
+/// `install` too; `#[rustx::main]` does it first, before the application's
+/// own code runs. Call it before the program starts threads.
+pub fn headless_sandbox() {
+    headless::sandbox();
+}
+
 /// Make `App::run` start this engine unless `RUSTX_ENGINE=webview`.
 /// With `RUSTX_HEADLESS` set, no window: the page runs that script
 /// ([`headless`]) and the process exits with its verdict.

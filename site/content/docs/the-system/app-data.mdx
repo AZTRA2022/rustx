@@ -42,6 +42,13 @@ renames it over, so a crash halfway through loses the new contents and
 not the old ones. That is the difference between this and
 `std::fs::write`, and the reason to prefer it for a settings file.
 
+The folder is named after `Config::new`'s title, so in an application
+(`#[rustx::main]`) **`rustx::data` before `App::new` is refused** with an error
+that says so: the folder is not known yet, and a file written then would land
+where the application never reads it. Read settings after `App::new`, or in a
+closure that runs on the first frame. A program without `#[rustx::main]` (a
+test, a tool) uses the folder `rustx-app`.
+
 [`rustx::os::data`](/docs/the-system) is the same module with the
 application's name passed in by hand, for code that runs before a window
 exists.

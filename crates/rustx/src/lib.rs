@@ -143,16 +143,14 @@ pub mod data {
 
     /// The name the folder is under: the application's own, as
     /// `Config::new` was given it.
-    fn app() -> String {
-        let named = crate::rustx_engine::window::about().name;
-        if named.is_empty() {
-            // Before `App::new` has run -- a test, a tool -- there is
-            // no title yet. A folder nobody chose is better than a
-            // panic, and it is the same one every time.
-            "rustx-app".to_string()
-        } else {
-            named
-        }
+    ///
+    /// Before `App::new`, an application (`#[rustx::main]`) has no name
+    /// yet, and the folder would be another one than after: refused, so a
+    /// setting is not written where the application will never read it.
+    /// A program without `#[rustx::main]` (a test, a tool) has the folder
+    /// `rustx-app`, the same one every time.
+    fn app() -> Result<String, OsError> {
+        crate::folder_name()
     }
 
     /// What the user would mind losing.
@@ -163,7 +161,7 @@ pub mod data {
     /// # Ok::<(), rustx::OsError>(())
     /// ```
     pub fn directory() -> Result<PathBuf, OsError> {
-        rustx_os::data::directory(&app())
+        rustx_os::data::directory(&app()?)
     }
 
     /// What can be deleted at any moment.
@@ -174,7 +172,7 @@ pub mod data {
     /// # Ok::<(), rustx::OsError>(())
     /// ```
     pub fn cache() -> Result<PathBuf, OsError> {
-        rustx_os::data::cache(&app())
+        rustx_os::data::cache(&app()?)
     }
 
     /// Where to write what somebody will be asked to send.
@@ -184,7 +182,7 @@ pub mod data {
     /// # Ok::<(), rustx::OsError>(())
     /// ```
     pub fn logs() -> Result<PathBuf, OsError> {
-        rustx_os::data::logs(&app())
+        rustx_os::data::logs(&app()?)
     }
 
     /// The path of one file in [`directory`], without touching it.
@@ -195,7 +193,7 @@ pub mod data {
     /// # Ok::<(), rustx::OsError>(())
     /// ```
     pub fn path(name: &str) -> Result<PathBuf, OsError> {
-        rustx_os::data::path(&app(), name)
+        rustx_os::data::path(&app()?, name)
     }
 
     /// The bytes of a file, or `None` when it has never been written.
@@ -205,7 +203,7 @@ pub mod data {
     /// # Ok::<(), rustx::OsError>(())
     /// ```
     pub fn read(name: &str) -> Result<Option<Vec<u8>>, OsError> {
-        rustx_os::data::read(&app(), name)
+        rustx_os::data::read(&app()?, name)
     }
 
     /// The same, as text.
@@ -215,7 +213,7 @@ pub mod data {
     /// # Ok::<(), rustx::OsError>(())
     /// ```
     pub fn read_text(name: &str) -> Result<Option<String>, OsError> {
-        rustx_os::data::read_text(&app(), name)
+        rustx_os::data::read_text(&app()?, name)
     }
 
     /// Write a file, whole or not at all.
@@ -225,7 +223,7 @@ pub mod data {
     /// # Ok::<(), rustx::OsError>(())
     /// ```
     pub fn write(name: &str, bytes: &[u8]) -> Result<(), OsError> {
-        rustx_os::data::write(&app(), name, bytes)
+        rustx_os::data::write(&app()?, name, bytes)
     }
 
     /// The same, from text.
@@ -235,7 +233,7 @@ pub mod data {
     /// # Ok::<(), rustx::OsError>(())
     /// ```
     pub fn write_text(name: &str, text: &str) -> Result<(), OsError> {
-        rustx_os::data::write_text(&app(), name, text)
+        rustx_os::data::write_text(&app()?, name, text)
     }
 
     /// Forget a file. One that was never written is not an error.
@@ -245,7 +243,7 @@ pub mod data {
     /// # Ok::<(), rustx::OsError>(())
     /// ```
     pub fn remove(name: &str) -> Result<(), OsError> {
-        rustx_os::data::remove(&app(), name)
+        rustx_os::data::remove(&app()?, name)
     }
 
     /// What this application has saved, by name.
@@ -257,7 +255,7 @@ pub mod data {
     /// # Ok::<(), rustx::OsError>(())
     /// ```
     pub fn list() -> Result<Vec<String>, OsError> {
-        rustx_os::data::list(&app())
+        rustx_os::data::list(&app()?)
     }
 }
 
@@ -286,13 +284,8 @@ pub mod update {
     use rustx_os::OsError;
     pub use rustx_os::update::{Outcome, Release, clean, restart};
 
-    fn app() -> String {
-        let named = crate::rustx_engine::window::about().name;
-        if named.is_empty() {
-            "rustx-app".to_string()
-        } else {
-            named
-        }
+    fn app() -> Result<String, OsError> {
+        crate::folder_name()
     }
 
     /// The version this build says it is -- `Config::version(…)`, which
@@ -315,7 +308,7 @@ pub mod update {
     /// # Ok::<(), rustx::OsError>(())
     /// ```
     pub fn newest(repository: &str) -> Result<Option<Release>, OsError> {
-        let Some(release) = rustx_os::update::latest(repository, &app())? else {
+        let Some(release) = rustx_os::update::latest(repository, &app()?)? else {
             return Ok(None);
         };
         Ok(release.is_newer_than(&running()).then_some(release))
@@ -337,7 +330,7 @@ pub mod update {
     /// # Ok::<(), rustx::OsError>(())
     /// ```
     pub fn from_github(repository: &str) -> Result<Outcome, OsError> {
-        rustx_os::update::from_github(repository, &app(), &running(), &mut |_, _| {})
+        rustx_os::update::from_github(repository, &app()?, &running(), &mut |_, _| {})
     }
 
     /// The same, with the bytes so far and the bytes expected handed to
@@ -356,7 +349,7 @@ pub mod update {
         repository: &str,
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<Outcome, OsError> {
-        rustx_os::update::from_github(repository, &app(), &running(), progress)
+        rustx_os::update::from_github(repository, &app()?, &running(), progress)
     }
 }
 
@@ -461,6 +454,40 @@ pub fn block_on<T>(work: impl std::future::Future<Output = T>) -> T {
 /// application's own crate rather than this one.
 /// Said by `#[rustx::main]` with what the crate's own `Cargo.toml` says, so the
 /// About screen knows a version without `Config::version`.
+/// The name `rustx::data` and `rustx::update` file things under.
+pub(crate) fn folder_name() -> Result<String, OsError> {
+    let named = crate::rustx_engine::window::about().name;
+    if !named.is_empty() {
+        return Ok(named);
+    }
+    if EARLY.with(|e| e.borrow().is_some()) {
+        return Err(OsError::Failed(
+            "rustx::data was used before App::new: its folder is named after \
+             Config::new's title, which is not known yet. Call it after App::new \
+             (or in a closure that runs on the first frame)"
+                .to_string(),
+        ));
+    }
+    Ok("rustx-app".to_string())
+}
+
+thread_local! {
+    /// The crate's own name, said by `#[rustx::main]` before anything else.
+    static EARLY: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// Said by `#[rustx::main]` as the first thing `main` does: the package's
+/// name, and a headless run's sandbox (`RUSTX_HEADLESS`) put in place now,
+/// before the application's own code can write to the user's folders.
+#[doc(hidden)]
+pub fn install_early(package: &str) {
+    EARLY.with(|e| *e.borrow_mut() = Some(package.to_string()));
+    #[cfg(feature = "native-core")]
+    if std::env::var_os("RUSTX_HEADLESS").is_some() {
+        rustx_native::headless_sandbox();
+    }
+}
+
 #[doc(hidden)]
 pub fn install_package(version: &str, authors: &str, description: &str) {
     PACKAGE.with(|held| {
@@ -1969,6 +1996,17 @@ fn install_about_native() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn data_before_app_new_is_refused_in_an_application() {
+        // A program without `#[rustx::main]`: the shared fallback folder.
+        assert_eq!(crate::folder_name().unwrap(), "rustx-app");
+        // `#[rustx::main]` ran, `App::new` did not: refused, said why.
+        crate::install_early("demo");
+        let refused = crate::data::write_text("settings.txt", "x").unwrap_err();
+        assert!(refused.to_string().contains("before App::new"), "{refused}");
+        crate::EARLY.with(|e| *e.borrow_mut() = None);
+    }
+
     use super::*;
 
     #[test]

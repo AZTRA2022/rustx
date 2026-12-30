@@ -55,3 +55,27 @@ fn a_sheet_set_from_rust_applies_at_the_next_frame_and_goes_when_removed() {
     frame(&mut doc);
     assert_eq!(width_of(&doc, "box"), 100.0);
 }
+
+#[test]
+fn set_zoom_draws_the_page_bigger_at_the_next_frame() {
+    let html = blitz_html::HtmlDocument::from_html(
+        "<html><head></head><body style='margin:0'><div id=app></div></body></html>",
+        blitz_dom::DocumentConfig {
+            ua_stylesheets: rustx_native::user_agent_sheets(),
+            ..Default::default()
+        },
+    );
+    let mut doc = rustx_native::NativeDoc::new(html);
+    doc.inner_mut().set_viewport(blitz_traits::shell::Viewport {
+        window_size: (400, 300),
+        ..Default::default()
+    });
+    let before = doc.inner().viewport().zoom();
+    rustx_runtime::window::set_zoom(2.0);
+    doc.poll(None);
+    assert_eq!(before, 1.0);
+    assert_eq!(doc.inner().viewport().zoom(), 2.0);
+    rustx_runtime::window::set_zoom(99.0);
+    doc.poll(None);
+    assert_eq!(doc.inner().viewport().zoom(), 4.0, "clamped");
+}

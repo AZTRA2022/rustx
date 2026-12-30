@@ -186,6 +186,19 @@ Config::new("Fichiers").size(1440, 900).zoom(0.8)
 
 The value is kept between 0.25 and 4. `Ctrl` + `=` / `-` / `0` still change it while the application runs.
 
+From Rust, while the window is open, `rustx::window::set_zoom` changes it for
+the next frame (a zoom setting, a "larger text" switch):
+
+```rust
+<input type="range" min="80" max="200" value={zoom.to_string()}
+    onInput={move |e| {
+        zoom = e.value.parse().unwrap_or(100);
+        rustx::window::set_zoom(zoom as f32 / 100.0);
+    }} />
+```
+
+The native engine applies it; in the view engine it is the opening value only.
+
 ## References
 
 - winit, [`Window::set_blur`](https://docs.rs/winit/latest/winit/window/trait.Window.html#tymethod.set_blur)

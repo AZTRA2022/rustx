@@ -19,6 +19,10 @@ rustx-native headless: files go to /tmp/rustx-headless-48213
 rustx-native headless: ok
 ```
 
+The data, config and state folders move to that temporary folder as the first
+thing `main` does (`#[rustx::main]` puts it there), so nothing the application
+writes, even before `App::new`, reaches the user's own folders.
+
 It runs in the native engine, the default. A build with the experimental
 `view` engine reads the same variable and prints `rustx-view headless: …`
 instead; the system guards below apply to both.

@@ -545,6 +545,30 @@ fn op(op: WindowOp) {
     crate::host::window_op(op);
 }
 
+/// The page's zoom set while the window is open, as `f32` bits (0: none).
+static ZOOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Draw the page this much bigger than its CSS pixels, while the window is
+/// open, as a browser's zoom does (`Config::zoom` is the one it opens
+/// with). Clamped to 0.25 to 4; layout follows at the next frame.
+///
+/// ```no_run
+/// # use rustx_runtime::window;
+/// window::set_zoom(1.25);
+/// ```
+pub fn set_zoom(zoom: f32) {
+    let zoom = if zoom.is_finite() { zoom.clamp(0.25, 4.0) } else { 1.0 };
+    ZOOM.store(zoom.to_bits(), std::sync::atomic::Ordering::Release);
+    crate::host::wake();
+}
+
+/// The zoom asked with [`set_zoom`] since the engine last took it, for the
+/// engine. `None` when nothing new was asked.
+pub fn take_zoom() -> Option<f32> {
+    let bits = ZOOM.swap(0, std::sync::atomic::Ordering::AcqRel);
+    (bits != 0).then(|| f32::from_bits(bits))
+}
+
 /// Change the window's title.
 ///
 /// ```no_run

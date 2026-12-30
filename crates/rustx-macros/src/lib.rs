@@ -203,6 +203,7 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
 
         let prelude = if routed {
             quote! {
+                rustx::install_early(env!("CARGO_PKG_NAME"));
                 rustx::install_manifest_dir(env!("CARGO_MANIFEST_DIR"));
                 rustx::install_package(env!("CARGO_PKG_VERSION"), env!("CARGO_PKG_AUTHORS"), env!("CARGO_PKG_DESCRIPTION"));
                 rustx::install_routes(__rustx_pages::route_table());
@@ -211,6 +212,7 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
             }
         } else {
             quote! {
+                rustx::install_early(env!("CARGO_PKG_NAME"));
                 rustx::install_manifest_dir(env!("CARGO_MANIFEST_DIR"));
                 rustx::install_package(env!("CARGO_PKG_VERSION"), env!("CARGO_PKG_AUTHORS"), env!("CARGO_PKG_DESCRIPTION"));
             }
@@ -264,6 +266,7 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
         (
             TokenStream2::new(),
             quote! {
+                rustx::install_early(env!("CARGO_PKG_NAME"));
                 rustx::install_manifest_dir(env!("CARGO_MANIFEST_DIR"));
             },
         )
