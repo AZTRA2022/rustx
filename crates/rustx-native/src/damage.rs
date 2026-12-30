@@ -1078,11 +1078,14 @@ pub(crate) struct Surface {
     pub tint: Option<(u8, u8, u8, u8)>,
     /// Logical pixels.
     pub radius: f64,
+    /// `Config::glass`: a sheen under the page, a rim over it.
+    pub glass: bool,
 }
 
 static SURFACE: std::sync::Mutex<Surface> = std::sync::Mutex::new(Surface {
     tint: None,
     radius: 0.0,
+    glass: false,
 });
 /// The window's scale factor, as `f64` bits (1.0 until the host says).
 static SCALE: std::sync::atomic::AtomicU64 =
@@ -1137,7 +1140,13 @@ fn record_with(
                 anyrender::AntiAliasing::Enabled,
             );
         }
+        if surface.glass {
+            sheen(&mut scene, whole);
+        }
         draw(&mut scene);
+        if surface.glass {
+            rim(&mut scene, whole, radius, scale);
+        }
         if radius > 0.0 {
             scene.pop_layer();
         }
@@ -1153,6 +1162,46 @@ fn record_with(
     );
     draw(&mut scene);
     scene
+}
+
+/// Glass, under the page: light falling on the top of the pane, fading
+/// out before its middle.
+fn sheen(scene: &mut Scene, whole: Rect) {
+    let light = peniko::Gradient::new_linear((0.0, 0.0), (0.0, whole.height() * 0.45))
+        .with_stops([
+            peniko::Color::from_rgba8(255, 255, 255, 30),
+            peniko::Color::from_rgba8(255, 255, 255, 0),
+        ]);
+    scene.fill(
+        peniko::Fill::NonZero,
+        Affine::IDENTITY,
+        peniko::BrushRef::from(&light),
+        None,
+        &whole,
+        anyrender::AntiAliasing::Enabled,
+    );
+}
+
+/// Glass, over the page: the bright edge of a pane, strongest where the
+/// light comes from (top left), faint along the sides, catching again at
+/// the bottom right.
+fn rim(scene: &mut Scene, whole: Rect, radius: f64, scale: f64) {
+    let width = scale.max(1.0);
+    let edge = whole.inset(-width / 2.0);
+    let light = peniko::Gradient::new_linear((0.0, 0.0), (whole.width(), whole.height()))
+        .with_stops([
+            (0.0, peniko::Color::from_rgba8(255, 255, 255, 150)),
+            (0.45, peniko::Color::from_rgba8(255, 255, 255, 28)),
+            (1.0, peniko::Color::from_rgba8(255, 255, 255, 80)),
+        ]);
+    scene.stroke(
+        &kurbo::Stroke::new(width),
+        Affine::IDENTITY,
+        peniko::BrushRef::from(&light),
+        None,
+        &edge.to_rounded_rect((radius - width / 2.0).max(0.0)),
+        anyrender::AntiAliasing::Enabled,
+    );
 }
 
 #[cfg(test)]
@@ -1253,6 +1302,7 @@ mod tests {
         let surface = Surface {
             tint: Some((40, 40, 40, 160)),
             radius: 10.0,
+            glass: false,
         };
         let scene = record_with(40, 40, Some(surface), 2.0, |s| {
             s.fill(
@@ -1276,6 +1326,35 @@ mod tests {
         assert_eq!(at(20, 1)[3], 255, "the page's red, inside the shape");
         assert_eq!(at(20, 20)[3], 160, "the tint under the page");
         assert!(at(20, 20)[0] > 0, "{:?}", at(20, 20));
+    }
+
+    /// `Config::glass`: a bright rim at the edge, brighter at the top left
+    /// than along the sides, and over the page; a sheen under the page at
+    /// the top, none at the bottom.
+    #[test]
+    fn a_glass_window_has_a_bright_rim_over_the_page_and_a_sheen_at_the_top() {
+        let surface = Surface {
+            tint: Some((0, 0, 0, 100)),
+            radius: 0.0,
+            glass: true,
+        };
+        let scene = record_with(40, 40, Some(surface), 1.0, |s| {
+            s.fill(
+                peniko::Fill::NonZero,
+                Affine::IDENTITY,
+                peniko::Color::from_rgba8(0, 0, 255, 255),
+                None,
+                &Rect::new(0.0, 0.0, 40.0, 4.0),
+                anyrender::AntiAliasing::Enabled,
+            );
+        });
+        let mut pixels = vec![0u8; 40 * 40 * 4];
+        Painter::new().paint(scene, 40, 40, 0, &mut pixels);
+        let at = |x: usize, y: usize| pixels[(y * 40 + x) * 4..(y * 40 + x) * 4 + 4].to_vec();
+        assert!(at(1, 0)[0] > 60, "the rim lights the page's blue edge: {:?}", at(1, 0));
+        assert!(at(1, 0)[0] > at(39, 20)[0], "top left brighter than the side");
+        assert!(at(20, 6)[0] > at(20, 30)[0], "sheen at the top: {:?} {:?}", at(20, 6), at(20, 30));
+        assert_eq!(at(20, 30)[0], 0, "no sheen low down");
     }
 
     #[test]

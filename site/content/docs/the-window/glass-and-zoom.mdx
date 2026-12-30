@@ -156,6 +156,26 @@ X-GNOME-Autostart-enabled=true
 
 **macOS.** Nothing to set up. The frost is winit's `NSVisualEffectView` under the page, active even when the window is not key (`rustx::os::window::blur_behind` adds the same view to any `NSView` handle). With *Reduce transparency* on in *Accessibility → Display*, macOS draws it opaque. Not tested on a machine.
 
+## `glass()`: the glass of iOS and macOS 26
+
+```rust title="src/main.rs"
+Config::new("Notes")
+    .frameless()
+    .glass()
+```
+
+`glass()` is `blur_behind()` plus what makes a pane look like glass, painted by the native engine:
+
+- a faint white tint (unless `tint()` set one before), and 22-pixel corners (unless `corner_radius()` set some before);
+- a sheen under the page: light falling on the top of the pane, gone before its middle;
+- a rim over the page: a one-pixel bright edge, strongest at the top left, faint along the sides, catching again at the bottom right.
+
+On **macOS 26 and later**, the system's own glass, [`NSGlassEffectView`](https://developer.apple.com/documentation/appkit/nsglasseffectview), is put behind the page with the window's corner radius (`rustx::os::window::glass_behind(pane, radius)`). An older macOS gets the frost of `blur_behind()`. Type-checked; not tested on a Mac.
+
+What is not drawn: the refraction of Apple's Liquid Glass, where what is behind bends at the edges. The engine never sees the desktop behind the window, so it cannot bend it. Inside the page, a box can still frost what the page drew behind it with `backdrop-filter: blur()`.
+
+Tested on Linux X11 (XFCE's compositor): the corners are clipped, the rim and the sheen show. XFCE does not blur, so the pane there is tinted, not frosted. The `view` engine has the blur and the tint, not the sheen and the rim.
+
 ## `zoom(f32)`
 
 The page is drawn `zoom` times its CSS pixels, as a browser's zoom does: layout, text and hit testing all follow. A design taken from a screenshot at another scale keeps its numbers:

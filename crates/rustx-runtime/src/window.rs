@@ -423,6 +423,9 @@ pub struct Plan {
     /// The window's corners, rounded by the engine (logical pixels): see
     /// `Config::corner_radius`.
     pub corner_radius: f32,
+    /// The engine paints a glass edge, a light sheen and a bright rim, over
+    /// what the compositor blurs: see `Config::glass`.
+    pub glass: bool,
 }
 
 impl Default for Plan {
@@ -441,6 +444,7 @@ impl Default for Plan {
             blur: false,
             tint: None,
             corner_radius: 0.0,
+            glass: false,
         }
     }
 }

@@ -33,7 +33,7 @@ pub const AVAILABLE: bool = true;
 
 #[allow(unused_imports)]
 pub use real::{
-    blur_behind, close, drag, dress, frame_of, on_top, pointer, spread, spread_of,
+    blur_behind, glass_behind, close, drag, dress, frame_of, on_top, pointer, spread, spread_of,
 };
 
 // ─────────────── What is computed without a window ───────────────
@@ -484,13 +484,35 @@ mod real {
     /// `transparent` do) for the frost to show. Twice is once: a view
     /// already frosted is left alone. Never run on a Mac.
     pub fn blur_behind(pane: Pane) -> Result<bool, OsError> {
+        behind(pane, false)
+    }
+
+    /// Liquid Glass: an `NSGlassEffectView` (macOS 26) under the page,
+    /// with this corner radius. On an older macOS, the frost of
+    /// [`blur_behind`]. Never run on a Mac.
+    pub fn glass_behind(pane: Pane, corner_radius: f64) -> Result<bool, OsError> {
+        if objc2::runtime::AnyClass::get(c"NSGlassEffectView").is_none() {
+            return behind(pane, false);
+        }
+        GLASS_RADIUS.store(corner_radius.to_bits(), Ordering::Relaxed);
+        behind(pane, true)
+    }
+
+    static GLASS_RADIUS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+    fn behind(pane: Pane, glass: bool) -> Result<bool, OsError> {
         let _window = window(pane)?;
         let view = pane.0 as *mut AnyObject;
         // SAFETY: documented `NSView`/`NSArray` reads and
         // `NSVisualEffectView` setters, on the main thread (checked by
         // `window` above), on a view the engine says is alive.
         unsafe {
-            let class = objc2::class!(NSVisualEffectView);
+            let class = match glass {
+                // Checked by `glass_behind`.
+                true => objc2::runtime::AnyClass::get(c"NSGlassEffectView")
+                    .unwrap_or(objc2::class!(NSVisualEffectView)),
+                false => objc2::class!(NSVisualEffectView),
+            };
             let children: *mut AnyObject = msg_send![view, subviews];
             let count: usize = msg_send![children, count];
             let parent: *mut AnyObject = msg_send![view, superview];
@@ -515,9 +537,14 @@ mod real {
             if frost.is_null() {
                 return Ok(false);
             }
-            let _: () = msg_send![frost, setBlendingMode: BEHIND_WINDOW];
-            let _: () = msg_send![frost, setMaterial: HUD_MATERIAL];
-            let _: () = msg_send![frost, setState: ALWAYS_ACTIVE];
+            if glass {
+                let radius = f64::from_bits(GLASS_RADIUS.load(Ordering::Relaxed));
+                let _: () = msg_send![frost, setCornerRadius: radius];
+            } else {
+                let _: () = msg_send![frost, setBlendingMode: BEHIND_WINDOW];
+                let _: () = msg_send![frost, setMaterial: HUD_MATERIAL];
+                let _: () = msg_send![frost, setState: ALWAYS_ACTIVE];
+            }
             let _: () = msg_send![frost, setAutoresizingMask: FOLLOWS_SIZE];
             let _: () = msg_send![
                 host,
@@ -573,6 +600,9 @@ mod real {
         unreachable!("{ELSEWHERE}")
     }
     pub fn pointer() -> Result<(i32, i32), OsError> {
+        unreachable!("{ELSEWHERE}")
+    }
+    pub fn glass_behind(_pane: Pane, _corner_radius: f64) -> Result<bool, OsError> {
         unreachable!("{ELSEWHERE}")
     }
     pub fn blur_behind(_pane: Pane) -> Result<bool, OsError> {

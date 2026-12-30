@@ -159,10 +159,24 @@ fn pane_of(window: &dyn Window) -> Option<rustx_os::window::Pane> {
 /// (KWin's property, Acrylic); Wayland (`ext-background-effect-v1`,
 /// `org_kde_kwin_blur`) and macOS (`NSVisualEffectView`) through winit,
 /// whose window already knows its surface and its content view.
-fn blur(window: &dyn Window) {
+///
+/// `Config::glass` on macOS asks for the system's own glass
+/// (`NSGlassEffectView`, macOS 26), which `rustx_os` falls back from to
+/// the frost on an older one.
+fn blur(window: &dyn Window, plan: &rustx_runtime::window::Plan) {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let raw = window.window_handle().map(|h| h.as_raw());
+    if plan.glass
+        && matches!(raw, Ok(RawWindowHandle::AppKit(_)))
+        && let Some(pane) = pane_of(window)
+    {
+        if let Err(e) = rustx_os::window::glass_behind(pane, f64::from(plan.corner_radius)) {
+            eprintln!("rustx: glass behind the window: {e}");
+        }
+        return;
+    }
     let through_winit = matches!(
-        window.window_handle().map(|h| h.as_raw()),
+        raw,
         Ok(RawWindowHandle::Wayland(_) | RawWindowHandle::AppKit(_))
     );
     match through_winit {
@@ -329,7 +343,7 @@ impl ApplicationHandler for Shell {
             for view in self.app.windows.values() {
                 place(view.window.as_ref(), &p);
                 if p.plan.blur {
-                    blur(view.window.as_ref());
+                    blur(view.window.as_ref(), &p.plan);
                 }
             }
         }
@@ -778,6 +792,7 @@ pub(crate) fn surface_of(plan: &rustx_runtime::window::Plan) -> crate::damage::S
     crate::damage::Surface {
         tint: plan.tint,
         radius: f64::from(plan.corner_radius),
+        glass: plan.glass,
     }
 }
 

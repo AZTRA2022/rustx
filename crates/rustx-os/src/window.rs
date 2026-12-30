@@ -138,6 +138,22 @@ pub fn blur_behind(pane: Pane) -> Result<bool, OsError> {
     }
 }
 
+/// Glass behind the window, as macOS 26's Liquid Glass: an
+/// `NSGlassEffectView` with this corner radius (logical pixels) on macOS
+/// 26 and later; elsewhere, and on an older macOS, the same as
+/// [`blur_behind`]. `Ok(true)` if the system does it.
+pub fn glass_behind(pane: Pane, corner_radius: f64) -> Result<bool, OsError> {
+    #[cfg(target_os = "macos")]
+    {
+        crate::platform::window::glass_behind(pane, corner_radius)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = corner_radius;
+        blur_behind(pane)
+    }
+}
+
 /// Réduire, agrandir, revenir, ou prendre tout l'écran.
 pub fn spread(pane: Pane, spread: Spread) -> Result<(), OsError> {
     crate::platform::window::spread(pane, spread)

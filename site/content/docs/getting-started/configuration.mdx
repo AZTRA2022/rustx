@@ -84,7 +84,7 @@ The view engine (`crates/rustx-view/src/placement.rs`) applies the title,
 window closes), `.transparent()` (no canvas, `html` or `body` background; the
 GPU path stays opaque), `.blur()`, and `assets/icon.png` as the window's icon.
 A window larger than its screen is shrunk and centred. `.zoom`, `.background`,
-`.tint` and `.corner_radius` do nothing there yet.
+`.tint`, `.corner_radius` and the sheen and rim of `.glass()` do nothing there yet.
 
 ```rust title="src/main.rs"
 use rustx::{App, Config};

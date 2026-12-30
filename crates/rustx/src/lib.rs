@@ -869,6 +869,39 @@ impl Config {
         self
     }
 
+    /// Glass, as iOS and macOS 26 draw it: what is behind the window
+    /// blurred, a faint tint, a light sheen at the top and a bright rim
+    /// along the edge, painted by the engine over the page. Implies
+    /// [`Config::blur_behind`]; keeps a [`Config::tint`] or
+    /// [`Config::corner_radius`] set before it, and gives the window
+    /// 22-pixel corners and a light tint if not. Usually with
+    /// [`Config::frameless`].
+    ///
+    /// On macOS 26 and later the system's own glass (`NSGlassEffectView`)
+    /// is put behind the page; on an older macOS, Windows and KWin the
+    /// blur is the system's frost. The refraction of Apple's glass (what
+    /// is behind bent at the edges) is not drawn: the engine does not see
+    /// the desktop behind the window. Without a compositor that blurs, the
+    /// glass is a tinted pane. The sheen and rim are drawn by the native
+    /// engine; the `view` engine has the blur and tint only.
+    ///
+    /// ```no_run
+    /// rustx::Config::new("Notes").frameless().glass()
+    /// # ;
+    /// ```
+    pub fn glass(mut self) -> Self {
+        self.plan.transparent = true;
+        self.plan.blur = true;
+        self.plan.glass = true;
+        if self.plan.tint.is_none() {
+            self.plan.tint = Some((255, 255, 255, 20));
+        }
+        if self.plan.corner_radius == 0.0 {
+            self.plan.corner_radius = 22.0;
+        }
+        self
+    }
+
     /// The window will not shrink below this (logical pixels).
     ///
     /// ```
