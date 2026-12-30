@@ -604,22 +604,31 @@ mod gpu {
     }
 
     /// Whether wgpu sees a GPU that is not a software one, asked before
-    /// compiling any shader (a second or more on a software adapter).
-    /// OpenGL needs the window's display to list its adapters: asked for
-    /// (`WGPU_BACKEND`), it is taken on trust.
-    fn hardware_adapter() -> bool {
+    /// compiling any shader (a second or more on a software adapter), and
+    /// the adapters it saw. OpenGL needs the window's display to list its
+    /// adapters: asked for (`WGPU_BACKEND`), it is taken on trust.
+    fn hardware_adapter() -> (bool, Vec<String>) {
         use anyrender_vello::wgpu;
         let backends = wgpu::Backends::from_env().unwrap_or(wgpu::Backends::PRIMARY);
         if backends.contains(wgpu::Backends::GL) {
-            return true;
+            return (true, Vec::new());
         }
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends,
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        pollster::block_on(instance.enumerate_adapters(backends))
+        let adapters = pollster::block_on(instance.enumerate_adapters(backends));
+        let seen = adapters
             .iter()
-            .any(|a| a.get_info().device_type != wgpu::DeviceType::Cpu)
+            .map(|a| {
+                let i = a.get_info();
+                format!("{} ({:?}, {:?})", i.name, i.device_type, i.backend)
+            })
+            .collect();
+        let hardware = adapters
+            .iter()
+            .any(|a| a.get_info().device_type != wgpu::DeviceType::Cpu);
+        (hardware, seen)
     }
 
     impl Gpu {
@@ -637,11 +646,25 @@ mod gpu {
             if crate::damage::SEE_THROUGH.load(std::sync::atomic::Ordering::Relaxed) {
                 return None;
             }
-            if wanted.is_none() && !hardware_adapter() {
-                if super::frame_log() {
-                    eprintln!("rustx-native: no hardware GPU; painting on the processor");
+            if wanted.is_none() {
+                let (hardware, seen) = hardware_adapter();
+                if !hardware {
+                    // Said every time, not only with RUSTX_FRAME_LOG: a GPU in
+                    // the machine that the window does not use is a question
+                    // the person will ask, and a `<Viewport3D>` then reads
+                    // its texture back.
+                    eprintln!(
+                        "rustx-native: wgpu offers no hardware GPU (it sees: {}); painting on the processor. \
+                         A GPU missing from that list has no Vulkan driver wgpu accepts; \
+                         `WGPU_BACKEND=gl` tries OpenGL, `RUSTX_RENDERER=gpu` takes a software adapter",
+                        if seen.is_empty() {
+                            "nothing".to_string()
+                        } else {
+                            seen.join(", ")
+                        }
+                    );
+                    return None;
                 }
-                return None;
             }
             // Asked for by name, the reason it fails is printed.
             let quiet = wanted.is_none().then(|| {
@@ -688,8 +711,10 @@ mod gpu {
                 );
                 return None;
             }
-            if super::frame_log()
-                && let Some(i) = &info
+            // Asked for by name, where it lands is said: a software adapter
+            // chosen this way is the processor again, through Vulkan.
+            if let Some(i) = &info
+                && (super::frame_log() || wanted == Some(true))
             {
                 eprintln!(
                     "rustx-native: painting on {} ({:?}, {:?})",

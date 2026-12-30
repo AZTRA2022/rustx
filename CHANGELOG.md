@@ -15,6 +15,7 @@
 
 ### Fixed
 
+- **A window that paints on the processor although the machine has a GPU says why**, every time (not only under `RUSTX_FRAME_LOG`), naming the adapters wgpu saw; `RUSTX_RENDERER=gpu` says which adapter it landed on (llvmpipe through Vulkan on an Intel HD 4600, whose Vulkan driver wgpu does not offer; its OpenGL driver crashes compiling Vello's shaders). `viewport3d`'s public fields are documented (28 `missing_docs` warnings with the feature on). Reported from uniform_app.
 - **A `<select>` written in `.rsx` was an empty box on the native engine**: Blitz draws none, and the stand-in (the chosen option shown, a list on a press) lived in the page's JavaScript, which never sees the runtime's nodes. The native engine now marks the chosen option of the runtime's selects and opens the same list itself; a pick sets the value and fires `input` then `change`. Arrow keys on a closed `.rsx` select do not change it yet. Tested in `crates/rustx-native/tests/rsx_select.rs`. Reported from uniform_app.
 - **A `//` comment line that names a tag** (`// draws <select> badly`) between children reported "unclosed tag <div>": the scanner now skips comments in markup text by the parser's rule. Reported from uniform_app.
 
