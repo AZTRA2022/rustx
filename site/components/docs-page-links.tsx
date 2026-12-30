@@ -33,7 +33,7 @@ export function DocsPageLinks({ page }: { page: string; url?: string }) {
             rel="noreferrer"
             className="inline-flex items-center gap-2 transition-colors hover:text-foreground"
           >
-            Les paquets sur crates.io
+            The packages on crates.io
           </Link>
         </li>
       </ul>

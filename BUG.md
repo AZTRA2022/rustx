@@ -4,6 +4,23 @@
 - n'appliques que les correctifs fournis par ton advisor 
 [bugs]
 
+** trouvés pendant UPGRADE (scripts headless des apps, 2026-12-29) **
+- [corrigé 93f47a0] nemo-design: après `click [aria-label=Play]`, `count [aria-label=Pause] 1` échoue au hasard (pris d'abord pour un bug de sélecteur Blitz).
+  - Cause: `new AudioContext()` construisait la base HRTF de web-audio-api en 15–19 s dans un build debug (hrtf, rubato, rustfft à opt-level 0); la lecture, réglée sur l'horloge, avait fini avant la première image et le bouton redevenait Play. Ces crates sont compilées en opt-level 3 en dev (0,5 s); les apps créées par `rustx new` optimisent déjà toutes leurs dépendances.
+- [corrigé] Headless: `click` / `type` sur un élément sous la ligne de flottaison ne fait rien, même après `scroll_into_view`.
+  - Repro: `apps/hybrid` à sa taille 900×640, `click #add` laisse le compteur à 0; avec `RUSTX_HEADLESS_SIZE=1400x1400` ça marche. Le script hybrid saute ces deux étapes.
+  - Cause: le clic donnait à Blitz `page_x/page_y` = coordonnées fenêtre, sans le défilement du viewport; le hit-test tombait 411 px plus haut. Corrigé (page = client + scroll, comme blitz-shell); hybrid clique `#add` et tape dans `#titre` à 900×640.
+- [corrigé 740534d] Headless: un `click` sur une case à cocher n'atteint pas `onChange` (multitask-hub: le compteur « done » reste à 2).
+  - Cause: Blitz n'émet que `input` au basculement d'une case/radio, jamais `change` — bug du moteur natif, pas seulement du headless. Le collecteur d'événements émet maintenant aussi `change`.
+- [corrigé] Moteur natif: GLTFLoader (three.js) ne charge pas une texture depuis une URL `blob:` — `THREE.GLTFLoader: Couldn't load texture blob:rustx://app/…` (nemo-design; le test de scénario n'atteint jamais `done`).
+  - [corrigé] Causes: `fetch(blob:)` partait vers l'hôte, `Response.blob()` n'était pas un `Blob`, `createImageBitmap` ne prenait ni `Blob` ni options, et Blitz ne chargeait pas un `<img>` hors du document (`new Image()`). Le `monkey` de nemo-design dépasse maintenant cette étape; il bute ensuite sur une tâche JS interrompue par le chien de garde de 10 s (en debug, machine chargée) — en cours d'analyse.
+- [corrigé] Headless: `rustx::secret::store` n'est pas refusé en headless (appelle `secret-tool` sous Linux; vault-storage pendant `monkey`).
+  - En headless, `rustx::secret` garde les secrets en mémoire pour la durée du run (store/fetch/forget marchent, le trousseau de l'utilisateur n'est jamais lu ni écrit; vérifié: aucun `exec` de `secret-tool`).
+- [corrigé 28cd908] Headless: un sélecteur avec des guillemets (`input[placeholder='…']`) est refusé: « `input[placeholder=` is not a selector ».
+  - Cause: l'étape coupait au premier `'`, même entre `[...]`.
+- [corrigé] Headless: `click` sur un `<tr>` échoue avec « is not visible (0 x 0) »; cliquer son `<td>` marche.
+  - Blitz ne donne pas de boîte à la ligne; `click` prend la boîte autour de ses enfants. agent-manager clique la ligne elle-même.
+
 
 ** trouvés en construisant l'app `silo` (rustx-app 0.5, Windows) **
 Reproductions et preuves: projet `C:\Users\aztra\projects\silo`, pages générées dans `target\rustx-pages\`.
@@ -88,12 +105,261 @@ Projet `~/Codes/rustx-apps/mnemo`, branche `feat/mnemo-300-features`.
   - Repro: `pub fn seconds_now()` dans `src/a.rs` et dans `src/b.rs`, puis `#[rustx::main]`.
   - Cause: la macro importe par nom tous les items publics des modules racine dans les pages.
   - Effet: erreur d'import ambigu sans dire que la macro en est la source. Contournement dans mnemo: renommer (`links_seen`, `stats_board`, `PrivacyMask`, ...).
+  - [examiné, 2026-12-29] Les fonctions sont déjà couvertes (`functions_in_several`: un appel nomme les modules). Pour les types, un alias masquant a été essayé puis retiré: `fn F(m: Mask)` compilait alors en silence, et l'erreur n'arrivait qu'à l'appel, moins claire. Sans alias, rustc dit `E0659: Mask is ambiguous … multiple glob imports` et montre les deux candidats. Reste à faire: un message de la macro qui dise que ces imports viennent de `#[rustx::main]` (pas fait).
 - [moyen] Un `let mut` de page est partagé par nom dans toute l'application.
   - Repro: `let mut query` dans `app/search/page.rsx` et dans `app/notes/page.rsx`: les deux pages lisent et écrivent la même valeur.
   - Effet: deux pages sans rapport se marchent dessus en silence. Contournement: préfixer (`sr_*`, `flag_*`).
-- [moyen] `.get(` est lu comme une écriture dès qu'une méthode `get(&mut self)` existe sur un type.
+- [corrigé, 2026-12-29] `.get(` est lu comme une écriture dès qu'une méthode `get(&mut self)` existe sur un type.
   - Effet: erreur d'écriture pendant le rendu pour une simple lecture. Contournement: renommer `Cache::get` en `lookup`, `Maps::get` en `mapping`.
-- [moyen] `match … { Ok(p) if cond || dash_present => … }` est lu comme une écriture de `dash_present` pendant le rendu. Même erreur avec `match if dash_present {…} else {…} {`.
+  - Correctif (`build.rs`, `STANDARD_READS`): les méthodes de lecture des collections std (`get`, `contains_key`, `len`, `iter`…) comptent comme `&self`. Un appel à son propre `get(&mut self)` sur une valeur de page donne alors E0596 de rustc (pas d'erreur silencieuse). Test `a_get_that_takes_mut_self_does_not_make_every_get_a_write`. Commit 2a29cda.
+- [corrigé, 2026-12-29] `match … { Ok(p) if cond || dash_present => … }` est lu comme une écriture de `dash_present` pendant le rendu. Même erreur avec `match if dash_present {…} else {…} {`.
   - Contournement: un `let` avant le `return`.
-- [moyen] Une liste dynamique suivie d'un frère statique dans le même parent s'affiche après ce frère.
+  - Cause: le `=` de `=>` était lu comme une affectation (`promote.rs`, `mutations_in` et `assigns_through_path`). La seconde forme passait déjà sur `main`. Test `a_page_value_at_the_end_of_a_match_guard_is_read_not_written`. Commit 2a29cda.
+- [corrigé, 2026-12-29] Une liste dynamique suivie d'un frère statique dans le même parent s'affiche après ce frère.
   - Contournement: mettre la liste dans son propre `div`.
+  - Cause: `place` (`crates/rustx-runtime/src/render.rs`) cherchait le nœud suivant seulement dans le fragment de la liste; un nouveau dernier élément était ajouté à la fin de l'élément. Il remonte maintenant hors des fragments (`following`). Vérifié en headless: page `<ul>{liste}<li>static</li></ul>`, clic qui ajoute un élément: ordre correct après correctif, faux avant. Test unitaire `a_new_last_item_of_a_list_goes_before_the_sibling_that_follows_the_list`. Commit b55d314.
+
+
+** trouvés en augmentant le code de glass-notes **
+[corrigé, 2026-12-29] Cause réelle: `skip_braces` (`crates/rustx-compiler/src/scan.rs`) ne sautait pas les commentaires: `// }` dans un gestionnaire fermait l'attribut, puis « unclosed tag ». Les commentaires de bloc s'imbriquent maintenant comme en Rust. Les formes du rapport (blocs, closures imbriquées, `match`, plusieurs gestionnaires, chaînes, chaînes brutes, commentaires, accolades fermantes en marge) ont un test qui relit le Rust émis avec `syn` (`handlers_with_blocks_closures_matches_strings_and_comments_stay_one_expression`). Vérifié en compilant une page avec toutes ces formes (`cargo check -p counter`). Commit aff1eb0. Le passage complet à `syn` n'a pas été fait: le scanner lexical suffit une fois les commentaires gérés.
+[ajouté, 2026-12-29] Fenêtre translucide sans CSS: `Config::tint(r, g, b, alpha)` et `Config::corner_radius(px)` sont peints par le moteur; une fenêtre `transparent()` force `html`/`body` transparents. Commit 60f937b.
+Projet sur mon autre PC. Voici un rapport.
+# RustX Compiler: Fix RSX Event Handler Parsing and Code Generation
+
+You are working directly inside the RustX repository.
+
+Repository: https://github.com/AZTRA2022/rustx
+
+## Problem
+
+RustX currently generates invalid Rust code when RSX elements contain certain event-handler props, particularly:
+
+- `onClick`
+- `onInput`
+- `onChange`
+- `onMouseDown`
+- Other event handlers accepting Rust closures.
+
+Example:
+
+```rust
+let mut note = String::new();
+
+fn Page() -> Element {
+    return <div>
+        <input
+            value={note.clone()}
+            onInput={move |event| {
+                note = event.value;
+            }}
+        />
+
+        <button onClick={move |_| {
+            note = "Updated".to_string();
+
+            if note.is_empty() {
+                note = "Empty".to_string();
+            }
+        }}>
+            "Update"
+        </button>
+    </div>;
+}
+```
+
+The compiler generates Rust code containing event handlers, but some combinations of closures and nested blocks result in malformed generated Rust.
+
+One observed generated fragment is:
+
+```rust
+.handler("onInput", rustx_dom::Handler::new(move |event| {
+    note = event.value;
+})).build())
+```
+
+The Rust compiler subsequently reports:
+
+```text
+error: unexpected closing delimiter: `}`
+```
+
+The issue appears to involve interactions between RSX expression parsing, event-handler closures and delimiter tracking.
+
+## Objective
+
+Identify and fix the actual root cause inside `rustx-compiler`.
+
+Do not modify the application code to work around the compiler defect.
+
+Preserve the existing RustX syntax and public API.
+
+## Phase 1: Investigate the compiler
+
+1. Inspect the complete architecture of `rustx-compiler`.
+2. Identify:
+   - The RSX lexer.
+   - The parser responsible for tags and attributes.
+   - The parser responsible for `{...}` expressions.
+   - The internal AST representation of attributes.
+   - The Rust code-generation pipeline.
+   - The specific implementation responsible for event-handler generation.
+3. Trace how this expression:
+
+```rust
+onClick={move |_| {
+    if condition {
+        action();
+    }
+}}
+```
+
+travels from source text to generated Rust.
+
+4. Determine whether the defect originates in:
+   - Lexical analysis.
+   - Brace/delimiter tracking.
+   - Expression extraction.
+   - Attribute classification.
+   - AST construction.
+   - Code generation.
+   - Source-position preservation.
+
+Do not assume that the generator is responsible before tracing the complete pipeline.
+
+## Phase 2: Implement a robust solution
+
+Prefer a token-aware parsing strategy.
+
+Consider using the existing dependencies before introducing new ones.
+
+If compatible with the current architecture, use `syn` to parse Rust expressions:
+
+- `syn::Expr`
+- `syn::ExprClosure`
+- `syn::Block`
+
+Use `proc_macro2::TokenStream` and `quote` for safe Rust code generation where appropriate.
+
+Important architectural requirements:
+
+1. RSX delimiters must be distinguished from delimiters belonging to embedded Rust expressions.
+2. Nested closures must work.
+3. Nested `if`, `match`, loops and blocks must work.
+4. Strings containing `{` or `}` must not affect delimiter tracking.
+5. Rust comments and raw strings must be handled correctly.
+6. Event handlers must remain distinct from ordinary HTML attributes.
+7. The generated Rust must preserve the original closure semantics.
+8. Source-position mapping must remain accurate.
+9. Existing RSX syntax and generated DOM behavior must remain compatible.
+
+Do not implement a simplistic brace counter that ignores Rust lexical rules.
+
+Do not rewrite the entire compiler unless the investigation demonstrates that its architecture requires it.
+
+## Phase 3: Regression tests
+
+Add tests covering at least:
+
+### Basic handlers
+
+```rust
+<button onClick={move |_| count += 1} />
+```
+
+```rust
+<input onInput={move |event| note = event.value} />
+```
+
+### Nested blocks
+
+```rust
+<button onClick={move |_| {
+    if condition {
+        action();
+    }
+}} />
+```
+
+### Nested closures
+
+```rust
+<button onClick={move |_| {
+    items.iter().for_each(|item| {
+        process(item);
+    });
+}} />
+```
+
+### Match expressions
+
+```rust
+<button onClick={move |_| {
+    match state {
+        0 => first(),
+        1 => second(),
+        _ => fallback(),
+    }
+}} />
+```
+
+### Multiple event handlers
+
+```rust
+<input
+    onInput={move |event| value = event.value}
+    onChange={move |_| validate()}
+    onKeyDown={move |event| handle_key(event)}
+/>
+```
+
+### Strings and comments
+
+Include strings containing braces, raw strings, nested comments and closures containing comments.
+
+### Mixed RSX and Rust
+
+Test event handlers alongside:
+- Conditional attributes.
+- Dynamic style expressions.
+- Component props.
+- Nested RSX components.
+- SVG elements.
+- Ordinary Rust expressions.
+
+## Phase 4: Validation
+
+For every regression test:
+
+1. Compile the `.rsx` input.
+2. Inspect the generated Rust.
+3. Parse the generated Rust with `syn::parse_file`.
+4. Verify delimiter balance.
+5. Compile representative generated applications.
+6. Verify that existing compiler tests still pass.
+
+Do not rely exclusively on string comparisons. A syntactically valid generated Rust file is essential.
+
+Also verify that event handlers execute correctly at runtime, rather than merely producing valid Rust syntax.
+
+## Phase 5: Deliverables
+
+At completion, provide:
+
+1. Root cause, with exact file names and function names.
+2. Explanation of why the previous parser failed.
+3. Files modified and architectural changes.
+4. Regression tests added.
+5. Commands executed and their results.
+6. Any remaining limitations.
+
+## Constraints
+
+- Do not break the existing `.rsx` syntax.
+- Do not rename public APIs.
+- Do not introduce a workaround requiring users to rewrite closures.
+- Avoid unnecessary dependencies.
+- Preserve source mapping for RustX LSP.
+- Keep the compiler lightweight.
+- Avoid unrelated refactoring.
+
+The goal is to make RustX correctly support ordinary Rust closures inside RSX props, not merely to fix the specific Notes application.

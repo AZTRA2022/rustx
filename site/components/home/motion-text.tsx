@@ -33,7 +33,7 @@ export function OneProcessHeading({ className }: { className?: string }) {
       </h2>
       <div
         aria-hidden="true"
-        className="flex flex-wrap items-baseline gap-x-2 text-2xl font-semibold tracking-tight md:text-3xl"
+        className="flex flex-wrap items-baseline gap-x-3 font-display text-3xl tracking-[-0.03em] md:text-5xl"
       >
         <span>One process for</span>
         {reduceMotion ? (

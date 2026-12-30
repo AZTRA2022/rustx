@@ -14,17 +14,7 @@ let mut underline = false;
 let mut align = "left".to_string();
 let mut note = rustx::data::read_text("note.txt").ok().flatten().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| SAMPLE.to_string());
 
-const SAMPLE: &str = "A project manager is a professional who organizes, plans, and executes projects while working within restraints like budgets and schedules. Project managers lead entire teams, define project goals, communicate with stakeholders, and see a project through to its closure.
-
-A project is typically divided into five different phases: initiation, planning, execution, and closure.
-
-In this position, you play a key role in a company's success. These five skills can help you build a foundation for success in the field:
-
-• Leadership: You'll lead a team to achieve a goal.
-• Communication: You're often the first line of communication for team members, vendors, stakeholders, and customers.
-• Organization: The ability to prioritize and multitask will keep projects running smoothly.
-• Critical thinking: Analyzing and evaluating a situation critically helps prevent issues before they happen.
-• A sense of humor: Approaching a project with a positive attitude can ease stress and energize your team.";
+const SAMPLE: &str = "sample text !";
 
 fn Glyph(path: String) -> Element {
     return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>;
@@ -35,11 +25,11 @@ fn Tool(label: String, path: String, on: bool, which: String) -> Element {
     return <button aria-label={label} title={label.clone()} style={look} onClick={move |_| {
         match which.as_str() {
             "bold" => bold = !bold,
-            "italic" => italic = !italic,
-            "underline" => underline = !underline,
-            other => align = other.to_string(),
-        }
-    }}>{Glyph(path)}</button>;
+        "italic" => italic = !italic,
+        "underline" => underline = !underline,
+        other => align = other.to_string(),
+}
+}}>{Glyph(path)}</button>;
 }
 
 fn Bar() -> Element {
@@ -86,7 +76,6 @@ fn Page() -> Element {
     // The window: a dark tint over whatever is behind, rounded by the page.
     return <div style={{ position: "relative", height: "100vh", boxSizing: "border-box", display: "flex", flexDirection: "column", borderRadius: "28px", background: "rgba(38,40,44,0.62)", border: "1px solid rgba(255,255,255,0.16)", overflow: "hidden" }}>
         {Header()}
-        {Bar()}
-        {Body()}
+        ...
     </div>;
 }

@@ -1,3 +1,4 @@
+import * as React from "react"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { mdxComponents } from "@/mdx-components"
@@ -11,9 +12,7 @@ import { Comments } from "@/components/comments"
 import { DocsCopyPage } from "@/components/docs-copy-page"
 import { DocsPageLinks } from "@/components/docs-page-links"
 import { DocsTableOfContents, DocsTocScroll } from "@/components/docs-toc"
-import { MagicCard } from "@/components/magicui/magic-card"
 import { PageFeedback } from "@/components/page-feedback"
-import { Button } from "@/components/ui/button"
 
 export const revalidate = false
 export const dynamic = "force-static"
@@ -73,56 +72,60 @@ export default async function Page(props: {
   // The page's file under content/docs, `index.mdx` pages included.
   const filePath = page.path
   const slugPath = page.slugs.join("/") || "index"
+  // The section bar's trail: the folders the page is in, by their names.
+  const crumbs = page.slugs
+    .slice(0, -1)
+    .map((slug) => slug.replace(/-/g, " "))
 
   return (
     <div
       data-slot="docs"
-      className="flex scroll-mt-24 items-stretch pb-8 text-[1.05rem] sm:text-[15px] xl:w-full"
+      className="flex scroll-mt-24 items-stretch text-[1.05rem] sm:text-[15px] xl:w-full xl:bg-[linear-gradient(to_left,transparent_calc(var(--sidebar-width)-1px),var(--border)_calc(var(--sidebar-width)-1px),var(--border)_var(--sidebar-width),transparent_var(--sidebar-width))]"
     >
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="h-(--top-spacing) shrink-0" />
-        <div className="mx-auto flex w-full max-w-160 min-w-0 flex-1 flex-col gap-6 px-4 py-6 text-foreground md:px-0 lg:py-8">
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between md:items-start">
-              <h1 className="scroll-m-24 text-3xl font-semibold tracking-tight">
-                {doc.title}
-              </h1>
-              <div className="docs-nav flex items-center gap-2">
-                <div className="hidden sm:block">
-                  <DocsCopyPage page={raw} url={absoluteUrl(page.url)} />
-                </div>
-                <div className="ml-auto flex gap-2">
-                  {neighbours.previous && (
-                    <Button
-                      variant="secondary"
-                      size="icon"
-                      className="extend-touch-target size-8 shadow-none md:size-7"
-                      asChild
-                    >
-                      <Link href={neighbours.previous.url}>
-                        <IconArrowLeft />
-                        <span className="sr-only">Previous</span>
-                      </Link>
-                    </Button>
-                  )}
-                  {neighbours.next && (
-                    <Button
-                      variant="secondary"
-                      size="icon"
-                      className="extend-touch-target size-8 shadow-none md:size-7"
-                      asChild
-                    >
-                      <Link href={neighbours.next.url}>
-                        <span className="sr-only">Next</span>
-                        <IconArrowRight />
-                      </Link>
-                    </Button>
-                  )}
-                </div>
-              </div>
+        {/* The section bar: where the page sits, and the way out of it. */}
+        <div className="sticky top-(--header-height) z-20 flex h-11 items-center justify-between gap-4 border-b border-border bg-background/95 px-5 md:px-10">
+          <p className="hud-label truncate text-muted-foreground">
+            <span className="text-faint">Docs</span>
+            {crumbs.map((crumb) => (
+              <React.Fragment key={crumb}>
+                <span className="mx-2 text-faint">/</span>
+                {crumb}
+              </React.Fragment>
+            ))}
+          </p>
+          <div className="docs-nav flex shrink-0 items-center gap-2">
+            <div className="hidden sm:block">
+              <DocsCopyPage page={raw} url={absoluteUrl(page.url)} />
             </div>
+            {neighbours.previous && (
+              <Link
+                href={neighbours.previous.url}
+                className="invert-block flex size-7 items-center justify-center border border-border text-muted-foreground [&_svg]:size-3.5"
+              >
+                <IconArrowLeft />
+                <span className="sr-only">Previous</span>
+              </Link>
+            )}
+            {neighbours.next && (
+              <Link
+                href={neighbours.next.url}
+                className="invert-block flex size-7 items-center justify-center border border-border text-muted-foreground [&_svg]:size-3.5"
+              >
+                <span className="sr-only">Next</span>
+                <IconArrowRight />
+              </Link>
+            )}
+          </div>
+        </div>
+        <div className="mx-auto flex w-full max-w-170 min-w-0 flex-1 flex-col gap-8 px-5 pb-12 text-foreground md:px-10">
+          <div className="flex flex-col gap-4 pt-12">
+            <h1 className="scroll-m-24 font-display text-4xl leading-[1.04] tracking-[-0.035em] text-balance md:text-5xl">
+              {doc.title}
+            </h1>
             {doc.description && (
-              <p className="text-[1.05rem] text-muted-foreground sm:text-base sm:text-balance md:max-w-[80%]">
+              <p className="max-w-2xl text-lg leading-relaxed text-muted-foreground sm:text-balance">
                 {doc.description}
               </p>
             )}
@@ -130,36 +133,38 @@ export default async function Page(props: {
           <div className="typeset w-full flex-1 pb-16 *:data-[slot=alert]:first:mt-0 sm:pb-0">
             <MDX components={mdxComponents} />
           </div>
-          <div className="hidden h-16 w-full items-center gap-2 px-4 sm:flex sm:px-0">
-            {neighbours.previous && (
-              <MagicCard
-                className="rounded-lg"
-                gradientColor="var(--color-muted)"
-                gradientSize={120}
+          <nav className="grid gap-px border border-border bg-border sm:grid-cols-2">
+            {neighbours.previous ? (
+              <Link
+                href={neighbours.previous.url}
+                className="group flex flex-col gap-2 bg-background px-5 py-4 hover:bg-invert hover:text-invert-foreground"
               >
-                <Link
-                  href={neighbours.previous.url}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[inherit] px-3 text-sm font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&_svg]:size-4 [&_svg]:shrink-0"
-                >
-                  <IconArrowLeft /> {neighbours.previous.name}
-                </Link>
-              </MagicCard>
+                <span className="hud-label flex items-center gap-1.5 text-faint group-hover:text-invert-foreground/60 [&_svg]:size-3">
+                  <IconArrowLeft /> Previous
+                </span>
+                <span className="font-display text-lg tracking-[-0.02em]">
+                  {neighbours.previous.name}
+                </span>
+              </Link>
+            ) : (
+              <div className="hidden bg-background sm:block" />
             )}
-            {neighbours.next && (
-              <MagicCard
-                className="ml-auto rounded-lg"
-                gradientColor="var(--color-muted)"
-                gradientSize={120}
+            {neighbours.next ? (
+              <Link
+                href={neighbours.next.url}
+                className="group flex flex-col items-end gap-2 bg-background px-5 py-4 text-right hover:bg-invert hover:text-invert-foreground"
               >
-                <Link
-                  href={neighbours.next.url}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[inherit] px-3 text-sm font-medium whitespace-nowrap outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&_svg]:size-4 [&_svg]:shrink-0"
-                >
-                  {neighbours.next.name} <IconArrowRight />
-                </Link>
-              </MagicCard>
+                <span className="hud-label flex items-center gap-1.5 text-faint group-hover:text-invert-foreground/60 [&_svg]:size-3">
+                  Next <IconArrowRight />
+                </span>
+                <span className="font-display text-lg tracking-[-0.02em]">
+                  {neighbours.next.name}
+                </span>
+              </Link>
+            ) : (
+              <div className="hidden bg-background sm:block" />
             )}
-          </div>
+          </nav>
           <PageFeedback
             title={doc.title ?? slugPath}
             url={absoluteUrl(page.url)}
@@ -171,10 +176,10 @@ export default async function Page(props: {
           />
         </div>
       </div>
-      <div className="sticky top-[calc(var(--header-height)+1px)] z-30 ml-auto hidden h-[90svh] w-(--sidebar-width) flex-col gap-4 overflow-hidden overscroll-none pb-8 xl:flex">
+      <div className="sticky top-(--header-height) z-30 ml-auto hidden h-[calc(100svh-var(--header-height))] w-(--sidebar-width) flex-col gap-4 overflow-hidden overscroll-none pt-8 pb-8 xl:flex">
         <div className="h-(--top-spacing) shrink-0" />
         {doc.toc?.length ? (
-          <DocsTocScroll className="flex scroll-fade scrollbar-none flex-col gap-8 overflow-y-auto px-8">
+          <DocsTocScroll className="flex scroll-fade scrollbar-none flex-col gap-8 overflow-y-auto px-6">
             <DocsTableOfContents toc={doc.toc} />
           </DocsTocScroll>
         ) : null}
