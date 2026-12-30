@@ -641,6 +641,7 @@ fn style_threading() -> blitz_dom::StyleThreading {
 
 pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
     lean_malloc();
+    crate::net::decode_off_thread();
     crate::mark("start");
     let (html, page_scripts) =
         crate::page::load(&config.root, &config.entry, config.document.as_deref());

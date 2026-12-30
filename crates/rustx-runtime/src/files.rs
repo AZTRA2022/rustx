@@ -30,8 +30,9 @@ const CHUNK: u64 = 4 * 1024 * 1024;
 /// A file read whole into one answer, when no range is asked for.
 const WHOLE: u64 = 256 * 1024 * 1024;
 
-fn grants() -> &'static Mutex<Vec<PathBuf>> {
-    static GRANTS: OnceLock<Mutex<Vec<PathBuf>>> = OnceLock::new();
+/// What was granted, and its canonical form when it existed at the time.
+fn grants() -> &'static Mutex<Vec<(PathBuf, Option<PathBuf>)>> {
+    static GRANTS: OnceLock<Mutex<Vec<(PathBuf, Option<PathBuf>)>>> = OnceLock::new();
     GRANTS.get_or_init(|| Mutex::new(Vec::new()))
 }
 
@@ -43,11 +44,19 @@ fn grants() -> &'static Mutex<Vec<PathBuf>> {
 /// ```
 pub fn allow(path: impl AsRef<Path>) {
     let path = path.as_ref().to_path_buf();
+    let real = path.canonicalize().ok();
     let mut held = grants()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !held.contains(&path) {
-        held.push(path);
+    // A file under a folder already granted adds nothing: a list of a
+    // thousand thumbnails, each through `url`, made every file served look
+    // through a thousand grants, each resolved again on disk.
+    let covered = held.iter().any(|(each, each_real)| {
+        *each == path
+            || matches!((&real, each_real), (Some(real), Some(each_real)) if real.starts_with(each_real))
+    });
+    if !covered {
+        held.push((path, real));
     }
 }
 
@@ -58,8 +67,11 @@ fn granted(path: &Path) -> bool {
     let held = grants()
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    held.iter()
-        .any(|each| each.canonicalize().is_ok_and(|each| real.starts_with(each)))
+    held.iter().any(|(each, each_real)| match each_real {
+        Some(each_real) => real.starts_with(each_real),
+        // Granted before it existed: resolved now.
+        None => each.canonicalize().is_ok_and(|each| real.starts_with(each)),
+    })
 }
 
 /// The address a page loads `path` from, granted on the way: the one to

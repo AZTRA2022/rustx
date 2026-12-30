@@ -20,7 +20,7 @@ impl NetProvider for Files {
         let href = url.to_string();
         if url.scheme() == "data" {
             match data_url(&href) {
-                Some(bytes) => handler.bytes(href, Bytes::from(bytes)),
+                Some(bytes) => deliver(handler, href, bytes),
                 None => handler.error(href, "bad data: URL".into()),
             }
             return;
@@ -47,17 +47,81 @@ impl NetProvider for Files {
         if let Some(rest) = url.path().strip_prefix(rustx_runtime::files::PATH) {
             let answer = rustx_runtime::files::serve(rest, None, false);
             return if answer.status == 200 {
-                handler.bytes(href, Bytes::from(answer.body))
+                deliver(handler, href, answer.body)
             } else {
                 handler.error(href, format!("{}", answer.status))
             };
         }
         let served = rustx_runtime::assets::serve(&self.root, url.path());
         if served.status == 200 {
-            handler.bytes(href, Bytes::from(served.body));
+            deliver(handler, href, served.body);
         } else {
             handler.error(href, format!("{}", served.status));
         }
+    }
+}
+
+/// Whether a picture is decoded off the interface thread: set by the window,
+/// left off by the headless runner and the tests, whose first frame must
+/// already hold every picture.
+static OFF_THREAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Decode pictures on worker threads from now on (the window calls this).
+pub(crate) fn decode_off_thread() {
+    OFF_THREAD.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether these bytes are a raster picture (what `image` decodes): PNG,
+/// JPEG, WebP, GIF, BMP, ICO. A stylesheet, a font or an SVG is not.
+fn is_picture(b: &[u8]) -> bool {
+    b.starts_with(b"\x89PNG")
+        || b.starts_with(&[0xFF, 0xD8, 0xFF])
+        || (b.len() >= 12 && &b[..4] == b"RIFF" && &b[8..12] == b"WEBP")
+        || b.starts_with(b"GIF8")
+        || b.starts_with(b"BM")
+        || b.starts_with(&[0, 0, 1, 0])
+}
+
+/// Hand the bytes over. A picture's handler decodes it in `bytes`, which on
+/// the interface thread cost about 30 ms a thumbnail: a hundred results held
+/// the window for 3 s. In a window it runs on a few worker threads instead,
+/// and the window is woken when it lands, as a browser decodes images.
+fn deliver(handler: Box<dyn NetHandler>, href: String, bytes: Vec<u8>) {
+    if !OFF_THREAD.load(std::sync::atomic::Ordering::Relaxed) || !is_picture(&bytes) {
+        return handler.bytes(href, Bytes::from(bytes));
+    }
+    type Job = Box<dyn FnOnce() + Send>;
+    static POOL: std::sync::OnceLock<std::sync::Mutex<std::sync::mpsc::Sender<Job>>> =
+        std::sync::OnceLock::new();
+    let pool = POOL.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<Job>();
+        let rx = std::sync::Arc::new(std::sync::Mutex::new(rx));
+        // One core left to the interface thread.
+        let workers =
+            std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1).max(1));
+        for i in 0..workers {
+            let rx = rx.clone();
+            let _ = std::thread::Builder::new()
+                .name(format!("rustx-image-{i}"))
+                .spawn(move || {
+                    loop {
+                        let job = match rx.lock().unwrap_or_else(|e| e.into_inner()).recv() {
+                            Ok(job) => job,
+                            Err(_) => return,
+                        };
+                        // A picture that panics its decoder is one picture missing.
+                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                        rustx_runtime::host::wake();
+                    }
+                });
+        }
+        std::sync::Mutex::new(tx)
+    });
+    let job: Job = Box::new(move || handler.bytes(href, Bytes::from(bytes)));
+    if let Err(std::sync::mpsc::SendError(job)) =
+        pool.lock().unwrap_or_else(|e| e.into_inner()).send(job)
+    {
+        job();
     }
 }
 
@@ -165,6 +229,16 @@ fn base64(s: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pictures_are_told_from_other_files() {
+        assert!(super::is_picture(b"\x89PNG\r\n"));
+        assert!(super::is_picture(&[0xFF, 0xD8, 0xFF, 0xE0]));
+        assert!(super::is_picture(b"RIFF\0\0\0\0WEBPVP8 "));
+        assert!(!super::is_picture(b"<svg xmlns"));
+        assert!(!super::is_picture(b"body { color: red }"));
+        assert!(!super::is_picture(b"wOFF"));
+    }
+
     #[test]
     fn data_urls_decode() {
         assert_eq!(
