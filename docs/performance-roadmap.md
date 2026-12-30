@@ -331,7 +331,13 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
   4. Optional: C as a VS Code-only mode that disables the proxy's own rust-analyzer when the RA extension is present.
 - **Measurement:** completion/hover p50/p95 on remote-files; RSS of all language-server processes; disk under `target/`.
 
-### F-3D — Native wgpu 3D surface `<Viewport3D>` [needs owner validation]
+### F-DRAG — Drag files, text or a link out of the window — done `f46d4c5`, `8553371`
+Asked by the owner on 2026-12-30. `rustx::drag::start(Drag::files|text|url)` from a handler while a button is held. X11: XDND v5 source, tested (`drag_x11`, 6 runs) and dropped into a real GTK3 window. Windows `SHDoDragDrop`, macOS `beginDraggingSessionWithItems`: type-checked. Native Wayland: refused with an `Err` (works under XWayland). remote-files drags a local file out of its list. Open: no cursor change on X11, HTML `draggable` does not leave the window.
+
+### F-GLASS — iOS-style glass window — done `8003a51`
+Asked by the owner on 2026-12-30. `Config::glass()`: blur behind, tint, 22 px corners, an engine-painted sheen under the page and rim over it; `NSGlassEffectView` on macOS 26+ (type-checked). Tested by a pixel test and a real X11 window. Refraction is not drawn (the engine does not see the desktop).
+
+### F-3D — Native wgpu 3D surface `<Viewport3D>` [validated; on branch `feat/viewport3d`, steps 0–4 done]
 - **Goal:** an app draws 3D with its own wgpu code into a texture that the engine composites into the page with no copy (GPU renderer), and with a CPU readback on the CPU renderer.
 - **Contract:** wgpu 30 (the workspace lock has `wgpu 30.0.2`); textures `Rgba8Unorm` with `COPY_SRC` usage; colours unpremultiplied.
 - **Own branch.** Estimate: about 1.5–2 weeks in `rustx-native`, plus about 1 week in `rustx-view`. An estimate, not a measurement.
