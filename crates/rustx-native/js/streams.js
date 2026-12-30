@@ -308,7 +308,9 @@
       this.audioBitsPerSecond = 0; this.videoBitsPerSecond = 0;
       for (const k of ["ondataavailable", "onstart", "onstop", "onerror", "onpause", "onresume"]) this[k] = null;
       if (!A) throw new DOMException("recording needs the Web Audio API (rustx-native feature `audio`)", "NotSupportedError");
-      if (!stream.getAudioTracks().length) throw new DOMException("recording pictures is not written: rustx has no video encoder. Record the sound, or take the frames from a canvas", "NotSupportedError");
+      // A stream with pictures is refused whole: keeping its sound only would
+      // hand back a file that is not what was asked for.
+      if (stream.getVideoTracks().length || !stream.getAudioTracks().length) throw new DOMException("recording pictures is not written: rustx has no video encoder. Record a stream of sound, or take the frames from a canvas", "NotSupportedError");
       if (!MediaRecorder.isTypeSupported(this.mimeType)) throw new DOMException(`${this.mimeType} is not recorded here; audio/wav is`, "NotSupportedError");
       this.mimeType = "audio/wav";
       try { this._id = A.recorder(soundOf(stream), "audio/wav"); } catch (e) { throw named(e, "NotSupportedError"); }

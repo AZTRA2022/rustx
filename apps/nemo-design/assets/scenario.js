@@ -115,7 +115,8 @@
       report("playhead", (document.body.textContent.match(/0:0[1-9]/g) || []).length > 0);
 
       // Export: five seconds, recorded for real, written through the native (stood in for here).
-      if (typeof MediaRecorder === "undefined") {
+      // The engine records sound only: no video MediaRecorder is the same answer.
+      if (typeof MediaRecorder === "undefined" || !MediaRecorder.isTypeSupported("video/webm")) {
         report("export", "no MediaRecorder");
       } else if (!document.querySelector("canvas")) {
         // Nothing to record: the machine gave the preview no WebGL.

@@ -149,7 +149,8 @@ await video.play();
 
 A webcam that sends MJPEG (most USB ones) is decoded with `rustx`'s
 `camera` feature; without it its track ends at the first frame and says
-why. Pictures are not recorded: rustx carries no video encoder.
+why. `MediaRecorder` refuses a stream with pictures (`NotSupportedError`):
+rustx carries no video encoder, and `isTypeSupported("video/webm")` says so.
 
 ## A drawing
 

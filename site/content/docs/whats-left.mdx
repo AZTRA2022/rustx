@@ -52,8 +52,8 @@ yet, each read from `crates/rustx-native` (the list with the reasons is on
 - **`<video>` and `<audio>` need the `media` feature** (`rustx = { …,
   features = ["media"] }`), which links GStreamer: without it a source fails
   with `MEDIA_ERR_SRC_NOT_SUPPORTED`. The Web Audio API is on by default.
-- **`MediaRecorder` records sound, as WAV, in one piece.** Pictures are not
-  recorded (rustx carries no video encoder: record the frames in Rust with a
+- **`MediaRecorder` records sound, as WAV, in one piece.** A stream with pictures is
+  refused (rustx carries no video encoder: record the frames in Rust with a
   codec crate), `start(timeslice)` hands everything over at `stop()`, and
   `pause()` and `requestData()` refuse.
 - **The native engine is run by a person on Linux only.** CI runs it on
