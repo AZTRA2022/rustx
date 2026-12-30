@@ -156,9 +156,9 @@ fn read_back_returns_rows_without_padding() {
     );
     let pixels = viewport3d::read_back(&gpu.device, &gpu.queue, &texture).unwrap();
     assert_eq!(pixels.len(), 3 * 2 * 4);
-    for px in pixels.chunks_exact(4) {
+    for px in pixels.as_chunks::<4>().0 {
         // Unpremultiplied, as the contract says: blue stays 255 under alpha 128.
-        assert_eq!(px, [0, 0, 255, 128]);
+        assert_eq!(*px, [0, 0, 255, 128]);
     }
 }
 
