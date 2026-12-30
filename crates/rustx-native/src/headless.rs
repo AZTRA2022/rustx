@@ -95,7 +95,9 @@ impl Session {
             },
         );
         let mut doc = NativeDoc::new(html);
-        doc.page_has_scripts = !page_scripts.is_empty();
+        doc.page_has_scripts = !page_scripts.is_empty()
+        // A `contenteditable` in `index.html` is edited by the engine too.
+        || blitz_dom::Document::inner(&doc.html).query_selector("[contenteditable]").ok().flatten().is_some();
         doc.scripts = config.scripts.iter().cloned().chain(page_scripts).collect();
         doc.root = config.root.clone();
         // Light, unless `RUSTX_THEME=dark` asks otherwise: a run does not

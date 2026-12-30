@@ -223,8 +223,11 @@ Each of these is read from the code (`crates/rustx-native`), not guessed.
   `window.open` answers `null`; `history` and `location` are fixed;
   `getSelection()` is empty; `devicePixelRatio` is 1 and `screen` is
   1920 by 1080.
-- **`contenteditable` does not take typing.** Fields do; a rich text editor
-  built on `contenteditable` shows its content only.
+- **`contenteditable` needs the `js` feature.** It is edited by the engine's
+  DOM (selection, caret, typing, Backspace, Enter, arrows, copy and paste), so
+  it needs `rustx`'s `js` feature, and starts the JavaScript engine the first time
+  a page uses it, even a page written only in `.rsx`. Without `js` it shows its
+  content and does not take typing.
 - **`<video>` and `<audio>` need the `media` feature**, which links GStreamer
   (`rustx = { …, features = ["media"] }`; on Debian the program then needs
   `libgstreamer1.0-0` and the plugins of the formats it plays, which
@@ -269,7 +272,7 @@ Each gap above has a way round that stays inside the native engine:
 | `indexedDB`, large local data | [`rustx::data`](/docs/the-system/app-data) or a Rust database crate |
 | a `Worker` for heavy JavaScript | the work in Rust, on a [worker thread](/docs/async/worker-threads) |
 | a remote image | download it in Rust, show it as a `data:` URL or a granted file (`rustx::files::url`) |
-| a `contenteditable` editor | a `<textarea>` or `<input>`, which take typing |
+| a `contenteditable` editor without the `js` feature | a `<textarea>` or `<input>`, which take typing |
 
 What has no way round yet (printing, runs on Windows and macOS) is listed in [what's left](/docs/whats-left).
 

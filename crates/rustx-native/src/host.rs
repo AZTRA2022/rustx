@@ -638,7 +638,9 @@ pub(crate) fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError>
     crate::mark("document parsed");
     let mut native = NativeDoc::new(doc);
     // As the webview orders them: the application's scripts, then the page's.
-    native.page_has_scripts = !page_scripts.is_empty();
+    native.page_has_scripts = !page_scripts.is_empty()
+        // A `contenteditable` in `index.html` is edited by the engine too.
+        || blitz_dom::Document::inner(&native.html).query_selector("[contenteditable]").ok().flatten().is_some();
     native.scripts = config.scripts.iter().cloned().chain(page_scripts).collect();
     native.root = config.root.clone();
     let ids = native.element_ids();

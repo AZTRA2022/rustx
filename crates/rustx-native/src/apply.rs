@@ -786,6 +786,19 @@ impl NativeDoc {
                 value,
             } => {
                 let node = self.node(*node)?;
+                // A `contenteditable` is edited by js/dom.js (selection,
+                // caret, typing): a page written only in `.rsx` starts the
+                // engine for it, as a page with scripts does.
+                if written.eq_ignore_ascii_case("contenteditable") && value != "false" {
+                    self.page_has_scripts = true;
+                    // Its pointer and keys go to the engine, which places
+                    // the caret and types (the default actions of dom.js).
+                    let id = self.adopt_node(node);
+                    self.adopted.insert(id);
+                    for kind in ["mousedown", "mouseup", "click", "keydown", "focus"] {
+                        self.js_types.insert(kind.to_string());
+                    }
+                }
                 let mut name = attr_name(written);
                 if written == "src"
                     && let Some(instead) = crate::pictures::src_set(self, node, value)

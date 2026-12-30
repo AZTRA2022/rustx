@@ -4310,7 +4310,8 @@
       settle();
     },
     event(target, type, record) {
-      const node = nodeById(target);
+      // A `contenteditable` the `.rsx` made: seen from here at its first event.
+      const node = nodeById(target) ?? (host.tag(target) ? rustNode(target) : undefined);
       if (!node) return;
       const r = JSON.parse(record);
       if (node.nodeType === 1 && (type === "input" || type === "change")) node._live.value = r.value;
