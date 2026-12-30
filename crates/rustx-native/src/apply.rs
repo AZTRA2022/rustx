@@ -452,6 +452,12 @@ impl NativeDoc {
                 let svg = SVG_TAGS.contains(&tag.as_str());
                 let node = DocumentMutator::new(&mut self.html.inner_mut())
                     .create_element(qual(&tag, svg), Vec::new());
+                #[cfg(feature = "viewport3d")]
+                if tag == crate::viewport3d::TAG {
+                    self.html
+                        .inner_mut()
+                        .set_custom_widget(node, Box::new(crate::viewport3d::Viewport3D::new()));
+                }
                 self.bind(id, node);
             }
             "tx" => {

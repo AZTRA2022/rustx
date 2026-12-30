@@ -20,6 +20,7 @@ const RULES: &str = r#"
 select:not([multiple]) { display: inline-block; white-space: nowrap; overflow: hidden; cursor: default; vertical-align: middle; }
 select:not([multiple]) option[data-rustx-shown] { display: block; background: transparent !important; color: inherit !important; }
 select[multiple] option { display: block; }
+rx-viewport3d { display: block; }
 [data-rustx-select-list] {
   z-index: 2147483647; overflow-y: auto; padding: 4px; border-radius: 8px;
   background: var(--popover, Canvas); color: var(--popover-foreground, CanvasText);

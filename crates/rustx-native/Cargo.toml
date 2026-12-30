@@ -88,3 +88,9 @@ parallel-paint = ["anyrender_vello_cpu/multithreading"]
 # processor's painter when there is none. Larger and heavier at rest; for
 # windows that are large, animated or scrolled a lot.
 gpu = ["dep:anyrender_vello", "dep:pollster"]
+# `<Viewport3D>` (src/viewport3d.rs): a wgpu texture the application draws,
+# shown in the page. Turns Blitz's custom widgets back on (they cost the
+# memory the comment on `blitz-dom` above names), and the GPU painter, whose
+# wgpu device the application shares. With the processor's painter the
+# texture is read back each frame.
+viewport3d = ["gpu", "blitz-dom/custom-widget", "blitz-paint/custom-widget", "blitz-shell/custom-widget"]
