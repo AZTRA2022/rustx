@@ -42,6 +42,9 @@ pub mod testing;
 #[cfg(feature = "js")]
 mod text;
 mod ua;
+/// `<Viewport3D>`: a wgpu texture the application draws, shown in the page.
+#[cfg(feature = "viewport3d")]
+pub mod viewport3d;
 /// The user-agent stylesheets a native window starts with (Blitz's, then rustx's).
 pub use ua::sheets as user_agent_sheets;
 #[cfg(feature = "webgl")]

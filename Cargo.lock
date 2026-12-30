@@ -3946,6 +3946,7 @@ name = "rustx-blitz-dom"
 version = "0.3.0-beta.8"
 dependencies = [
  "accesskit",
+ "anyrender",
  "app_units",
  "atomic_refcell",
  "bitflags 2.13.2",

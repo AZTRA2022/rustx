@@ -96,6 +96,26 @@ pub use crate::rustx_engine::pictures as frame;
 
 pub mod setup;
 
+/// `<Viewport3D>`: a surface in the page the application draws with wgpu
+/// (`features = ["viewport3d"]`, native engine).
+///
+/// ```ignore
+/// rustx::viewport3d::on_frame("model", |frame| {
+///     let gpu = rustx::viewport3d::gpu().unwrap();
+///     // Make a texture of frame.width x frame.height when the size changed
+///     // (format FORMAT, usages USAGES), register it once, draw into it.
+/// });
+/// rustx::viewport3d::set_continuous("model", true);
+/// ```
+#[cfg(feature = "viewport3d")]
+pub mod viewport3d {
+    pub use rustx_native::viewport3d::{
+        FORMAT, Frame, Gpu, Input, Keys, PixelsError, PointerKind, TextureError, USAGES, gpu,
+        gpu_error, on_frame, on_input, read_back, register_texture, request_redraw,
+        set_continuous, set_pixels, unregister_texture, wgpu,
+    };
+}
+
 /// Where this application keeps its own files, and what it writes
 /// there.
 ///
@@ -1191,6 +1211,24 @@ impl Config {
     /// ```
     pub fn on_context_created(mut self, hook: impl Fn() + 'static) -> Self {
         self.hooks.push(std::rc::Rc::new(hook));
+        self
+    }
+
+    /// wgpu features the application's `<Viewport3D>` drawing needs, asked
+    /// of the device when the window opens (it is too late after). One the
+    /// adapter lacks is left out: check `rustx::viewport3d::gpu()`'s
+    /// `device.features()`.
+    #[cfg(feature = "viewport3d")]
+    pub fn wgpu_features(self, features: rustx_native::viewport3d::wgpu::Features) -> Self {
+        rustx_native::viewport3d::require(Some(features), None);
+        self
+    }
+
+    /// wgpu limits for the same device, in place of wgpu's defaults (the
+    /// window's painter needs the defaults at least).
+    #[cfg(feature = "viewport3d")]
+    pub fn wgpu_limits(self, limits: rustx_native::viewport3d::wgpu::Limits) -> Self {
+        rustx_native::viewport3d::require(None, Some(limits));
         self
     }
 }

@@ -53,6 +53,11 @@ pub(crate) fn frame_with(doc: &mut NativeDoc, tick: &dyn Fn()) -> bool {
     let mut changed = doc.apply(&ops) > 0;
     // Pictures a task published (`rustx::frame`): no command, a new image.
     changed |= crate::pictures::present(doc).pictures > 0;
+    // A `<Viewport3D>` whose picture changed (`viewport3d::request_redraw`).
+    #[cfg(feature = "viewport3d")]
+    {
+        changed |= crate::viewport3d::take_redraw();
+    }
     let applied = started.elapsed();
     // What React was given, the window's events for it, its timers: their
     // writes are applied inside, so the document may have changed.

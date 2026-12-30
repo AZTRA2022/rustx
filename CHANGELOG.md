@@ -15,12 +15,14 @@
 - **Every markup mistake of a page at once**: `rustx_compiler::transpile::transpile_all` reports one mistake per markup region instead of stopping at the first, and the language server underlines them all. `transpile` is unchanged (it gives the first). A mistake in the Rust around the markup, or one that stops the scan, is still the only one reported.
 - **Usage examples in the rustdoc**: every item the facade defines (`Config`'s builder methods, `App`, `data`, `update`, `screens`, `setup`), and the most used items behind it (`window`, `task`, `router`, `files`, `frame`, natives; `Element`, `Event`, `State`, `store`, `Value`; `clipboard`, `notify`, `shell`, `data`, `dialog`, `system`, `tasks`, `record`, `tray`, `secret`, `screen`), now shows a short example, compiled by `cargo test --doc` (`no_run` where it would open a window or touch the machine). Items with an example: facade 5 → 79, `rustx-dom` 1 → 54, `rustx-runtime` 0 → 83, `rustx-os` 2 → 118 (`python3 scripts/doc-coverage.py`). The site's API reference links the rustdoc, and `rustx-app` declares `documentation = "https://docs.rs/rustx-app"`.
 - **Drag out of the window** (`rustx::drag`): `drag::start(Drag::files([..]) | Drag::url(..) | Drag::text(..))`, called while the mouse button is held, hands files, a link or text to a file manager, editor or browser. X11/XWayland speaks XDND v5 (`text/uri-list`, `text/plain`), tested against an in-process XDND target; Windows (`SHDoDragDrop`, `CF_HDROP` + `CF_UNICODETEXT`) and macOS (`NSDraggingSession`) are type-checked only; native Wayland refuses with an error. `os::window::drag_out`, which refused everywhere, now drags. remote-files: a file of this machine drags out of the list.
-`Config::glass()`: blur, tint, rounded corners, a sheen and a bright rim painted by the engine; the system's `NSGlassEffectView` on macOS 26+. `rustx::os::window::glass_behind`.
+- `Config::glass()`: blur, tint, rounded corners, a sheen and a bright rim painted by the engine; the system's `NSGlassEffectView` on macOS 26+. `rustx::os::window::glass_behind`.
+- **`<Viewport3D>`: a surface the application draws with wgpu** (feature `viewport3d`, native engine). `rustx::viewport3d` gives the wgpu device and queue the window paints with, a per-frame callback with the size and scale factor, texture registration (`Rgba8Unorm`, `COPY_SRC`, unpremultiplied alpha), continuous redraw, and pointer, wheel and key input. `Config::wgpu_features` and `Config::wgpu_limits` ask the device for more before the window opens. With the processor's painter the texture is read back each frame. Example: `cargo run -p rustx-app --example viewport3d --features viewport3d`.
 
 ### Changed
 
 - **The example applications' headless scripts check what their pages show**: `expect`, `count` and `absent` steps for data-intel, multitask-hub, ops-monitor, utility-hub and vault-storage, and new scripts for agenda, camera-demo and nemo-design (`scripts/headless.sh` runs them).
 - **A transparent window ignores the page's background on `html` and `body`**: an important rule in the native engine's user-agent sheet makes both see-through, so a template's `body` background no longer hides the desktop. Use `Config::tint` for a colour behind the whole page.
+- The GPU painter draws a frame identical to the last one again when a texture is registered with it (its pixels change with no change to the scene).
 
 ### Performance
 
@@ -60,12 +62,12 @@
 - **`rustx dev` rebuilds when a component, a library file or the manifest changes**: it watched `app/`, `src/` and `system/` only, so saving `components/ui/*.tsx`, a file under `lib/` (`.mjs` included) or `Cargo.toml` left the old window on screen with no message. The watched inputs now cover what `#[rustx::main]` bundles, checked by a test that reads the macro's list.
 - **The rustx-view CSS report is printed only for rustx-view builds**: every build named the style rules rustx-view does not draw, whatever the engine. `apps/agenda` (native): 40 lines before, 0 after; `RUSTX_CSS_REPORT=1` brings them back for any engine.
 - **Headless `click` and `type` reach elements below the fold, and `click` works on a table row**: the pointer's page coordinates left out the viewport's scroll, so the click landed 411 px higher in `apps/hybrid`; a `<tr>` (no box of its own in Blitz) is clicked in the box around its cells. `hybrid` and `agent-manager` scripts now click `#add`, type in `#titre` and click the row itself.
-Headless scripts accept selectors with quoted attribute values, such as `input[placeholder='Name']`.
-Native engine: `onChange` on a checkbox or radio runs when it is toggled (Blitz reported only `input`).
-Headless runs keep `rustx::secret` in memory instead of the user's keyring.
-Native engine: three.js GLTF models with embedded textures load (`fetch` of `blob:` URLs, `createImageBitmap` of a Blob, `new Image()` out of the document).
-Native engine: a script bytecode cache written by another QuickJS build no longer fails the page ("invalid version"); it is compiled again.
-Debug builds: `new AudioContext()` no longer stalls the page for 15 s. web-audio-api builds its HRTF database when a context opens, and hrtf, rubato, rustfft, realfft and web-audio-api ran it at `opt-level = 0`; they are now built at `opt-level = 3` in the `dev` profile (opening a context: 6.9 s alone, 15–18 s in a page, now 0.24–0.53 s). In nemo-design a click on Play came back after the playhead had already run past the project's 10 s, so the button was "Play" again and a headless `count [aria-label=Pause] 1` failed at random; the selector matching was not at fault.
+- Headless scripts accept selectors with quoted attribute values, such as `input[placeholder='Name']`.
+- Native engine: `onChange` on a checkbox or radio runs when it is toggled (Blitz reported only `input`).
+- Headless runs keep `rustx::secret` in memory instead of the user's keyring.
+- Native engine: three.js GLTF models with embedded textures load (`fetch` of `blob:` URLs, `createImageBitmap` of a Blob, `new Image()` out of the document).
+- Native engine: a script bytecode cache written by another QuickJS build no longer fails the page ("invalid version"); it is compiled again.
+- Debug builds: `new AudioContext()` no longer stalls the page for 15 s. web-audio-api builds its HRTF database when a context opens, and hrtf, rubato, rustfft, realfft and web-audio-api ran it at `opt-level = 0`; they are now built at `opt-level = 3` in the `dev` profile (opening a context: 6.9 s alone, 15–18 s in a page, now 0.24–0.53 s). In nemo-design a click on Play came back after the playhead had already run past the project's 10 s, so the button was "Play" again and a headless `count [aria-label=Pause] 1` failed at random; the selector matching was not at fault.
 
 ## 0.7.2
 
