@@ -1672,7 +1672,19 @@
     close() { this._bitmap = null; }
   }
   // A copy of the pixels at the time of the call, as a browser takes it.
-  function createImageBitmap(image, sx, sy, sw, sh) {
+  // A Blob is decoded first, through an <img> of its bytes; an options
+  // object (premultiplyAlpha, colorSpaceConversion...) is accepted and,
+  // but for imageOrientation "flipY", not applied.
+  function createImageBitmap(image, sx, sy, sw, sh, options) {
+    if (typeof sx === "object" && sx !== null) { options = sx; sx = sy = sw = sh = undefined; }
+    if (image instanceof Blob) {
+      return new Promise((resolve, reject) => {
+        const img = document.createElement("img");
+        img.addEventListener("load", () => createImageBitmap(img, sx, sy, sw, sh, options).then(resolve, reject), { once: true });
+        img.addEventListener("error", () => reject(Object.assign(new Error("createImageBitmap: the blob is not an image this window decodes"), { name: "InvalidStateError" })), { once: true });
+        img.src = dataURLOf(image);
+      });
+    }
     try {
       const probe = CanvasRenderingContext2D.prototype._source.call(CanvasRenderingContext2D.prototype, image);
       if (!probe) return Promise.reject(Object.assign(new Error("createImageBitmap: the source has no pixels yet"), { name: "InvalidStateError" }));
@@ -1682,6 +1694,14 @@
       if (data && sx === undefined) pixels = new ImageData(new Uint8ClampedArray(data.data), data.width, data.height);
       else if (image._id !== undefined) pixels = new ImageData(new Uint8ClampedArray(host.canvasRead(image._id, sx || 0, sy || 0, w, h)), w, h);
       else pixels = new ImageData(new Uint8ClampedArray(data.data), data.width, data.height);
+      if (options && options.imageOrientation === "flipY") {
+        const row = w * 4, d = pixels.data, tmp = new Uint8ClampedArray(row);
+        for (let top = 0, bottom = h - 1; top < bottom; top++, bottom--) {
+          tmp.set(d.subarray(top * row, top * row + row));
+          d.copyWithin(top * row, bottom * row, bottom * row + row);
+          d.set(tmp, bottom * row);
+        }
+      }
       return Promise.resolve(new ImageBitmap(pixels, w, h));
     } catch (e) { return Promise.reject(e); }
   }
@@ -2479,7 +2499,7 @@
     arrayBuffer() { return this._take(); }
     text() { return this._take().then((b) => new TextDecoder().decode(b)); }
     json() { return this.text().then(JSON.parse); }
-    blob() { return this._take().then((b) => ({ size: b.byteLength, type: this.headers.get("content-type") || "", arrayBuffer: () => Promise.resolve(b), text: () => Promise.resolve(new TextDecoder().decode(b)) })); }
+    blob() { return this._take().then((b) => new Blob([b], { type: this.headers.get("content-type") || "" })); }
     clone() { return new Response(this._body.slice(0), { status: this.status, statusText: this.statusText, headers: this.headers, url: this.url }); }
   }
   // What three.js's FileLoader and other loaders build before they fetch.
@@ -2501,6 +2521,12 @@
     const url = String(input && input.url ? input.url : input);
     const method = ((init && init.method) || (input instanceof Request && input.method) || "GET").toUpperCase();
     if (method !== "GET" && method !== "HEAD") return Promise.reject(new TypeError("fetch: only GET in the native window; use a Rust command"));
+    // A blob the page named (URL.createObjectURL): its own bytes.
+    if (url.startsWith("blob:")) {
+      const blob = blobURLs.get(url);
+      if (!blob) return Promise.reject(new TypeError("fetch: " + url + ": no such blob (revoked?)"));
+      return Promise.resolve(new Response(method === "HEAD" ? new ArrayBuffer(0) : blob._bytes.slice(0), { status: 200, headers: { "content-type": blob.type || "" }, url }));
+    }
     const got = host.fetch(url);
     if (got.status === 0) return Promise.reject(new TypeError("fetch: " + url + ": no network in the native window; use a Rust command"));
     return Promise.resolve(new Response(method === "HEAD" ? new ArrayBuffer(0) : got.body, { status: got.status, headers: { "content-type": got.mime }, url }));

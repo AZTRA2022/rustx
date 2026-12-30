@@ -307,7 +307,20 @@ impl Js {
             };
             let called = started.elapsed();
             if let Err(e) = ctx.drain_jobs() {
-                crate::headless::failed(format_args!("a promise job failed: {e:?}"));
+                // The exception itself, with its stack, not the token's id.
+                let what = e
+                    .into_value(&ctx)
+                    .ok()
+                    .map(|v| match v.as_object() {
+                        Some(o) => format!(
+                            "{} {}",
+                            o.get::<_, String>("message").unwrap_or_default(),
+                            o.get::<_, String>("stack").unwrap_or_default()
+                        ),
+                        None => format!("{v:?}"),
+                    })
+                    .unwrap_or_else(|| format!("{e:?}"));
+                crate::headless::failed(format_args!("a promise job failed: {what}"));
             }
             let drained = started.elapsed();
             let _ = bridge(&ctx)
