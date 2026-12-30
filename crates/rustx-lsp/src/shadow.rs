@@ -57,7 +57,7 @@ pub fn written(uri: &str, out: rustx_compiler::transpile::Transpiled) -> Option<
     if let Some(parent) = generated.parent() {
         std::fs::create_dir_all(parent).ok()?;
     }
-    std::fs::write(&generated, &out.rust).ok()?;
+    rewritten(&generated, &out.rust).ok()?;
 
     Some(Shadow {
         uri: uri_of(&generated),
@@ -67,6 +67,30 @@ pub fn written(uri: &str, out: rustx_compiler::transpile::Transpiled) -> Option<
         manifest,
         directory,
     })
+}
+
+/// Write `text` to `path`, unless it is already there.
+///
+/// On Windows a file just written is often held open for a moment by
+/// whoever scans new files, and a write in that moment fails with a
+/// sharing violation: the page then had no shadow, and a definition came
+/// back empty (CI, `a_definition_in_the_shadow_comes_back_on_the_rsx`).
+/// The same text is not written again, and a refused write is tried a
+/// few more times.
+fn rewritten(path: &Path, text: &str) -> std::io::Result<()> {
+    if std::fs::read(path).is_ok_and(|held| held == text.as_bytes()) {
+        return Ok(());
+    }
+    let mut tries = 0;
+    loop {
+        match std::fs::write(path, text) {
+            Err(_) if tries < 5 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            done => return done,
+        }
+    }
 }
 
 /// The application a page belongs to, and where the page sits in its
