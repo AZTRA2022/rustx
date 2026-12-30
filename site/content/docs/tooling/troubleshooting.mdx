@@ -68,11 +68,13 @@ or `body` and end the list with `sans-serif`. See [fonts](/docs/getting-started/
 **`rustx-native: cannot read font <path>`** — a file in `RUSTX_FONTS` does
 not exist or cannot be read. The others are still used.
 
-**Tailwind classes have no effect** —
-the compiled Tailwind stylesheet reaches a native window through a script,
-and scripts run only once the JavaScript engine has started: at the first
-library component, or at start when `assets/index.html` has a `<script>` of its
-own. Known, and open; see [styling](/docs/getting-started/styling).
+**Tailwind classes have no effect** — before 0.10, the compiled Tailwind
+stylesheet reached a native window only through a script, so a window made only
+of `.rsx` never had it. Update rustx. If a class still does nothing, check that
+the build ran Tailwind (`@tailwindcss/cli` in `package.json`, an
+`assets/tailwind.css` that imports `tailwindcss`) and that the class is written
+in a file Tailwind reads (`app/**/*.rsx`, `src/**/*.rs`, `components/**`,
+`lib/**`); see [styling](/docs/getting-started/styling#tailwind).
 
 **The `<script>` in `assets/index.html` never runs** — the application was
 built without the `js` feature (`native-core` has no JavaScript engine). With

@@ -42,13 +42,13 @@ The native engine became the default in December 2026. What it does not do
 yet, each read from `crates/rustx-native` (the list with the reasons is on
 [engines](/docs/getting-started/engines)):
 
-- **The framework's scripts wait for the JavaScript engine.** It starts when a
+- **A page's own scripts wait for the JavaScript engine.** It starts when a
   page mounts a component of an npm library, or at start when
-  `assets/index.html` has a `<script>` of its own, and the scripts the
-  framework injects run then. A window made only of `.rsx`, with no script in
-  `assets/index.html`, runs none of them, which means **no compiled Tailwind
-  stylesheet** and no `Config::without_scrollbars()` there.
-  <Highlight action="highlight">This is the largest gap, because it is silent.</Highlight>
+  `assets/index.html` has a `<script>` of its own. The framework's styles do
+  not wait for it any more: the compiled Tailwind stylesheet,
+  `Config::without_scrollbars()` and the sheets written with
+  [`rustx::style`](/docs/getting-started/styling#from-rust) are put in the
+  document by the engine from the first frame.
 - **The framework's default font.** In headless runs on Linux, text that only
   inherited the framework's `html` font was sometimes drawn in the serif
   fallback (in a page that declared its own `@font-face`), and `RUSTX_INTER`

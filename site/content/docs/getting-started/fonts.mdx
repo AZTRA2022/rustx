@@ -10,6 +10,43 @@ exist** for that list to find.
 
 ## The short version
 
+Say it in Rust, in `main.rs`: no HTML and no CSS to write.
+
+```rust title="src/main.rs"
+use rustx::{App, Config};
+
+#[rustx::main]
+fn main() -> Result<(), rustx::Error> {
+    App::new(
+        Config::new("Notes")
+            .font_face("Inter", "fonts/Inter.ttf")   // assets/fonts/Inter.ttf, shipped
+            .font("Inter")                           // the whole page
+            .monospace_font("JetBrains Mono"),       // code, pre, kbd, samp
+    )?
+    .run()
+}
+```
+
+`font` ends the list with `system-ui, sans-serif` for you, and `font_face` makes
+the file the same letters on every machine. A family shipped as one file per
+weight takes one `font_face_with` per file:
+
+```rust
+use rustx::style::FontFace;
+
+Config::new("Notes")
+    .font_face_with(FontFace::new("Lora", "fonts/Lora-Regular.ttf").weight(400))
+    .font_face_with(FontFace::new("Lora", "fonts/Lora-Bold.ttf").weight(700))
+    .font_face_with(FontFace::new("Lora", "fonts/Lora-Italic.ttf").italic())
+    .font("Lora")
+```
+
+While the window is open, `rustx::style::set_font("Georgia")` and
+`rustx::style::set_font_size(18.0)` change it for the whole page (a reader's
+setting, a theme). See [styling from Rust](/docs/getting-started/styling#from-rust).
+
+### The same in CSS
+
 Name your font yourself, on `html` or `body`, and end the list with a generic
 family:
 

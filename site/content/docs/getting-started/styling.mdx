@@ -3,9 +3,51 @@ title: "Styling"
 description: "Every way CSS reaches a rustx window, in which order, and what the native and view engines support."
 ---
 
-A rustx window is styled with CSS, the same CSS as a web page: <Highlight action="highlight">there is no
-styling API in Rust.</Highlight> This page says where the CSS can live, how it reaches the
-window, and what the native engine draws.
+A rustx window is styled with CSS, the same CSS as a web page, and <Highlight action="highlight">all of it
+can be written from Rust</Highlight>: the page's font, its size, its variables and whole
+stylesheets, at start with `Config` and while the window is open with
+`rustx::style`, with no `index.html` and no `.css` file. This page says where the CSS can
+live, how it reaches the window, and what the native engine draws.
+
+## From Rust
+
+At start, in `main.rs`:
+
+```rust title="src/main.rs"
+use rustx::{App, Config};
+
+#[rustx::main]
+fn main() -> Result<(), rustx::Error> {
+    App::new(
+        Config::new("Notes")
+            .font_face("Inter", "fonts/Inter.ttf")    // a file under assets/
+            .font("Inter")                            // the whole page
+            .monospace_font("JetBrains Mono")         // code, pre, kbd, samp
+            .font_size(15.0)                          // px on <html>
+            .css_var("accent", "#7f5af0")             // var(--accent)
+            .stylesheet(".card { border-radius: 12px }"),
+    )?
+    .run()
+}
+```
+
+While the window is open, from any handler or task:
+
+```rust
+rustx::style::set_var("accent", "#e11d48");   // every var(--accent) follows
+rustx::style::set_font("Georgia");
+rustx::style::set_font_size(18.0);
+rustx::style::set("compact", "button { padding: 2px 6px }");  // named
+rustx::style::remove("compact");
+rustx::style::remove_var("accent");           // the page's own value again
+```
+
+What both write is ordinary CSS, put in `<head>` after the page's own sheets and
+after the Tailwind one, so it wins over both. The engine puts it there itself:
+no JavaScript runs for it. A sheet set again under the same name replaces the one
+before and keeps its place. In the [view engine](/docs/getting-started/engines),
+`Config`'s sheets apply; `rustx::style` while the window is open is the native
+engine's for now.
 
 ## Where CSS can live
 
@@ -97,6 +139,8 @@ The native engine reads `assets/index.html` itself, before the window opens:
 - when the page links **no** stylesheet, every `.css` file at the top of
   `assets/` is inlined instead, `tailwind.css` first;
 - the framework's defaults are put first in `<head>`;
+- the compiled Tailwind stylesheet, then the sheets `Config` wrote in Rust,
+  are put last in `<head>`, so they win;
 - `<script>` elements are taken out, to be run by the JavaScript engine when
   it starts.
 
@@ -124,18 +168,12 @@ The native engine reads `assets/index.html` itself, before the window opens:
   caption="Everything is inlined before the window opens; nothing is fetched."
 />
 
-<Callout type="warn" title="Tailwind in the native engine, today">
-The **compiled** Tailwind stylesheet is put in the page by a script, and the
-native engine runs scripts only once a page has mounted a component of an npm
-library (React, shadcn…), or at start when `assets/index.html` has a `<script>`
-of its own. <Highlight>In a window made only of `.rsx`, with no such script, the utility classes
-are therefore missing</Highlight>: checked on 2026-12-15 with a page whose only content was
-`<div className="bg-red-500 p-8">` (the compiled sheet had the rule; the window
-did not). What the native engine inlines instead is your **source**
-`assets/tailwind.css`, so your own plain rules in it (`:root` variables,
-`@font-face`, `@layer base`) do apply. Until this is fixed, write the rules a
-`.rsx`-only window needs as plain CSS, or check the window with a `shot` step.
-</Callout>
+Since 0.10 the **compiled** Tailwind stylesheet is in the document from the
+first frame, put there by the engine. Before, a script put it there, and a window
+made only of `.rsx` (no npm component, no `<script>` in `assets/index.html`) ran
+no script and had no utility classes: a project from `rustx new` was such a
+window. Checked on a project from `rustx new`, `className="bg-violet-500"` on the
+page: the window is painted `rgb(142, 81, 255)` with no JavaScript.
 
 ## What the native engine supports
 
@@ -235,8 +273,8 @@ utilities alone, without its reset, for a page that brings its own stylesheet.
 
 The window scrolls like a page. `Config::without_scrollbars()` keeps the
 scrolling and stops drawing the bars, everywhere, with an `!important` sheet
-that wins over a component library's own scrollbar rules. In the native engine
-it is a script too, so it applies once the JavaScript engine has started.
+that wins over a component library's own scrollbar rules. The engine puts it in
+the document from the first frame.
 
 ```rust title="src/main.rs"
 use rustx::{App, Config};

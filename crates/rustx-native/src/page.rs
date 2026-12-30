@@ -46,7 +46,43 @@ pub fn load(root: &Path, entry: &str, document: Option<&str>) -> (String, Vec<St
             rustx_runtime::base::css_with(std::env::var_os("RUSTX_INTER").is_some())
         ),
     );
+    // The application's own sheets (the Tailwind one `#[rustx::main]`
+    // compiled in, `Config::stylesheet`), last in `<head>`, so they win
+    // over the page's, as the webview's `<style>` did. No JavaScript.
+    let own: String = STYLESHEETS
+        .lock()
+        .map(|sheets| {
+            sheets
+                .iter()
+                .map(|css| format!("<style id=\"rustx-stylesheet\">{css}</style>"))
+                .collect()
+        })
+        .unwrap_or_default();
+    let html = insert_head_end(&html, &own);
     (html, scripts)
+}
+
+static STYLESHEETS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// A stylesheet every window of this process starts with, after the page's
+/// own: the engine adds it to the document itself, with no script.
+pub fn add_stylesheet(css: &str) {
+    if let Ok(mut sheets) = STYLESHEETS.lock()
+        && !sheets.iter().any(|s| s == css)
+    {
+        sheets.push(css.to_string());
+    }
+}
+
+/// `what` just before `</head>` (or at the start of `<body>`, or the end).
+fn insert_head_end(html: &str, what: &str) -> String {
+    if what.is_empty() {
+        return html.to_string();
+    }
+    match html.find("</head>").or_else(|| html.find("<body")) {
+        Some(i) => format!("{}{what}{}", &html[..i], &html[i..]),
+        None => format!("{html}{what}"),
+    }
 }
 
 /// The text of each `<script>`, in order: inline, or the file its `src`

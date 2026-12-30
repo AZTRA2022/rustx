@@ -57,6 +57,8 @@ pub struct NativeDoc {
     /// Presses, clicks and Escape seen during a dispatch, for that list.
     pub(crate) gestures: Vec<crate::select::Gesture>,
     next_adopted: u64,
+    /// The version of `rustx::style`'s sheets this document shows.
+    style_seen: u64,
     /// `fm`/`fu` of this frame, run once its commands are applied.
     pending_js: Vec<JsTask>,
     /// Events for the JavaScript DOM: target id, kind, record.
@@ -145,6 +147,54 @@ pub(crate) fn attr_name(name: &str) -> QualName {
 }
 
 impl NativeDoc {
+    /// The sheets the application set from Rust (`rustx::style`), when they
+    /// changed: the text of `<style id="rustx-runtime-style">`, made on the
+    /// first change. Returns whether the document changed.
+    pub(crate) fn apply_runtime_style(&mut self) -> bool {
+        let Some(css) = rustx_runtime::style::take_changed(&mut self.style_seen) else {
+            return false;
+        };
+        let mut inner = self.html.inner_mut();
+        let style = match inner.get_element_by_id("rustx-runtime-style") {
+            Some(id) => id,
+            None => {
+                let Some(head) = inner
+                    .query_selector("head")
+                    .ok()
+                    .flatten()
+                    .or_else(|| inner.try_root_element().map(|e| e.id))
+                else {
+                    return false;
+                };
+                let mut m = inner.mutate();
+                let id = m.create_element(
+                    blitz_dom::QualName::new(None, blitz_dom::ns!(html), blitz_dom::local_name!("style")),
+                    vec![blitz_dom::Attribute {
+                        name: blitz_dom::QualName::new(None, blitz_dom::ns!(), blitz_dom::local_name!("id")),
+                        value: "rustx-runtime-style".into(),
+                    }],
+                );
+                m.append_children(head, &[id]);
+                drop(m);
+                id
+            }
+        };
+        let text = inner.get_node(style).and_then(|n| n.children.first().copied());
+        let mut m = inner.mutate();
+        match text {
+            Some(text) => m.set_node_text(text, &css),
+            None => {
+                let text = m.create_text_node(&css);
+                m.append_children(style, &[text]);
+            }
+        }
+        drop(m);
+        inner.process_style_element(style);
+        true
+    }
+}
+
+impl NativeDoc {
     /// A document to drive, from a parsed HTML document.
     pub fn new(html: HtmlDocument) -> Self {
         #[allow(unused_mut)]
@@ -187,6 +237,7 @@ impl NativeDoc {
             open_list: None,
             gestures: Vec::new(),
             next_adopted: 0,
+            style_seen: 0,
             pending_js: Vec::new(),
             js_fired: Vec::new(),
             scripts: Vec::new(),

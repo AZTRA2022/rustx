@@ -2,7 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- **Styles and fonts from Rust** (`rustx::style`): `Config::font`, `monospace_font`, `font_face`, `font_face_with(FontFace)`, `font_size`, `css_var` and `stylesheet` at start; `rustx::style::set_var`, `set_font`, `set_font_size`, `set`, `remove` and `remove_var` while the window is open. No `index.html` or `.css` to write; the engine puts the CSS last in `<head>` itself, with no JavaScript. Tested in `crates/rustx-native/tests/runtime_style.rs`, and on a project from `rustx new`: a variable set in `Config` then changed by a click repaints the element (`rgb(10, 200, 30)` then `rgb(200, 10, 30)`), and a `font_face` file changes the text (452 px wide in the shipped monospace font, 397 px in the system's).
+- **The keyboard with nothing focused** (asked by uniform): a key goes to the page's root element instead of `<html>`, Tab focuses the first focusable element and Shift+Tab the last; Enter clicks a focused button, link or `<summary>`, Space released clicks a button, checkbox or radio; `:focus-visible` matches after keyboard navigation and in text fields, not after a click. `crates/rustx-native/tests/keyboard.rs`.
+
 ### Fixed
+
+- **Tailwind did nothing in a project from `rustx new`**: the compiled stylesheet reached a native window only through a script, and a window made only of `.rsx` runs none. The engine now puts it in the document from the first frame (also `Config::without_scrollbars()`). Checked on a fresh `rustx new` project: `className="bg-violet-500"` paints `rgb(142, 81, 255)`.
 
 - **The docs said 0.7.1 under 0.9.0**: the version is compiled into each docs page, and the bundler's build cache, kept between deployments, kept pages whose `.mdx` had not changed. The root `Cargo.toml` is now a dependency of every page. Checked by building with the cache in place after changing the version: the page followed it (it said `0.7.1` before the change).
 - **`scripts/set-version.sh` left drifted copies behind without a word**: it rewrote only copies holding the previous version (`rustx-os`'s README still asked for `0.3`). It now rewrites any version, covers every crate README, and fails naming the file when a copy still lacks the new version. `one_version` checks crate READMEs and the site's dependency on `Cargo.toml`.

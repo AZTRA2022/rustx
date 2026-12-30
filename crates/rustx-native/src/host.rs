@@ -51,6 +51,8 @@ pub(crate) fn frame_with(doc: &mut NativeDoc, tick: &dyn Fn()) -> bool {
     let ops = rustx_runtime::engine::take_typed_ops();
     let count = ops.len();
     let mut changed = doc.apply_ops(&ops) > 0;
+    // Sheets the application set from Rust (`rustx::style`).
+    changed |= doc.apply_runtime_style();
     // Pictures a task published (`rustx::frame`): no command, a new image.
     changed |= crate::pictures::present(doc).pictures > 0;
     // A `<Viewport3D>` whose picture changed (`viewport3d::request_redraw`).

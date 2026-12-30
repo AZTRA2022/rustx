@@ -96,6 +96,7 @@ pub use crate::rustx_engine::{
 pub use crate::rustx_engine::pictures as frame;
 
 pub mod setup;
+pub mod style;
 
 /// `<Viewport3D>`: a surface in the page the application draws with wgpu
 /// (`features = ["viewport3d"]`, native engine).
@@ -709,6 +710,8 @@ pub struct Config {
     updates: Option<String>,
     redirects: Vec<(String, String)>,
     capabilities: Option<Vec<String>>,
+    /// CSS the application wrote in Rust (`font`, `stylesheet`, …), in order.
+    styles: Vec<String>,
 }
 
 impl Config {
@@ -737,6 +740,7 @@ impl Config {
             },
             dressing: rustx_os::window::Dressing::System,
             scrollbars: true,
+            styles: Vec::new(),
             plan: Default::default(),
             portable: false,
             permissions: Vec::new(),
@@ -1058,6 +1062,92 @@ impl Config {
         self
     }
 
+    /// The whole page's font: a family installed on the machine, or one
+    /// declared with [`font_face`](Self::font_face). The system's own
+    /// sans-serif is the fallback.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").font("Inter");
+    /// ```
+    pub fn font(mut self, family: &str) -> Self {
+        self.styles.push(crate::style::font_rule(family));
+        self
+    }
+
+    /// The font of `code`, `pre`, `kbd` and `samp`.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Editor").monospace_font("JetBrains Mono");
+    /// ```
+    pub fn monospace_font(mut self, family: &str) -> Self {
+        self.styles.push(crate::style::monospace_rule(family));
+        self
+    }
+
+    /// A font file of the application, under a family name: `path` is
+    /// relative to `assets/`. Then [`font`](Self::font) can name it, and so
+    /// can any `font-family`.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes")
+    ///     .font_face("Inter", "fonts/Inter.ttf")
+    ///     .font("Inter");
+    /// ```
+    pub fn font_face(self, family: &str, path: &str) -> Self {
+        self.font_face_with(crate::style::FontFace::new(family, path))
+    }
+
+    /// A font file with its weight or style, for a family shipped as one
+    /// file per weight.
+    ///
+    /// ```
+    /// use rustx::style::FontFace;
+    /// let config = rustx::Config::new("Notes")
+    ///     .font_face_with(FontFace::new("Lora", "fonts/Lora-Regular.ttf").weight(400))
+    ///     .font_face_with(FontFace::new("Lora", "fonts/Lora-Bold.ttf").weight(700))
+    ///     .font_face_with(FontFace::new("Lora", "fonts/Lora-Italic.ttf").italic());
+    /// ```
+    pub fn font_face_with(mut self, face: crate::style::FontFace) -> Self {
+        // First: a `@font-face` must come before the rules that use it.
+        self.styles.insert(0, face.css());
+        self
+    }
+
+    /// The page's text size in pixels, on `<html>`: everything in `rem`
+    /// follows it.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes").font_size(15.0);
+    /// ```
+    pub fn font_size(mut self, px: f32) -> Self {
+        self.styles.push(format!("html {{ font-size: {px}px; }}"));
+        self
+    }
+
+    /// A CSS variable on the whole page (`--name`), for `var(--name)` in the
+    /// pages and for Tailwind's theme tokens. `name` may carry its `--`.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes")
+    ///     .css_var("background", "#0b0b10")
+    ///     .css_var("accent", "#7f5af0");
+    /// ```
+    pub fn css_var(mut self, name: &str, value: &str) -> Self {
+        self.styles.push(crate::style::var_rule(name, value));
+        self
+    }
+
+    /// A stylesheet, as CSS text, after the page's own and the Tailwind one.
+    ///
+    /// ```
+    /// let config = rustx::Config::new("Notes")
+    ///     .stylesheet("button { border-radius: 8px }");
+    /// ```
+    pub fn stylesheet(mut self, css: impl Into<String>) -> Self {
+        self.styles.push(css.into());
+        self
+    }
+
     /// A document other than `assets/index.html`.
     ///
     /// ```
@@ -1318,6 +1408,29 @@ impl App {
         // writes its components in `.rsx`; the bridge between the two
         // is the framework's, so the framework brings it.
         let scrollbars = config.scrollbars;
+        // What the document carries from its first frame, put there by the
+        // engine itself: the Tailwind sheet, then what `Config` wrote in
+        // Rust, then the hidden scrollbars. A `.rsx`-only window runs no
+        // JavaScript, so nothing else would put them there.
+        {
+            let mut sheets: Vec<String> = Vec::new();
+            if let Some(css) = STYLESHEET.with(Cell::get) {
+                sheets.push(css.to_string());
+            }
+            sheets.extend(config.styles.iter().cloned());
+            if !scrollbars {
+                sheets.push(crate::style::HIDDEN_SCROLLBARS.to_string());
+            }
+            for css in &sheets {
+                #[cfg(feature = "native-core")]
+                rustx_native::add_stylesheet(css);
+                #[cfg(feature = "view")]
+                if Some(css.as_str()) != STYLESHEET.with(Cell::get) {
+                    rustx_view::add_stylesheet(css);
+                }
+            }
+            let _ = &sheets;
+        }
         crate::rustx_engine::on_context_created(move || {
             crate::rustx_engine::inject("react-runtime", include_str!("../assets/runtime.js"));
             // And the application's own libraries, after the runtime
@@ -1352,6 +1465,7 @@ impl App {
                         // would have no stylesheet for ever.
                         "(() => {{ const css = {}; const put = () => {{ \
                          if (!document.head) {{ setTimeout(put, 16); return; }} \
+                         if (document.getElementById('rustx-stylesheet')) return; \
                          const sheet = document.createElement('style'); \
                          sheet.id = 'rustx-stylesheet'; sheet.textContent = css; \
                          document.head.appendChild(sheet); }}; put(); }})();",
@@ -1709,14 +1823,11 @@ fn hash_of(path: &Path) -> u64 {
 /// that is never composited never calls `requestAnimationFrame` back,
 /// so this waits on a timer rather than on a frame.
 fn hidden_scrollbars() -> String {
-    const CSS: &str = "\
-        html, body, * { scrollbar-width: none !important; \
-        -ms-overflow-style: none !important; } \
-        html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { \
-        width: 0 !important; height: 0 !important; display: none !important; }";
+    const CSS: &str = crate::style::HIDDEN_SCROLLBARS;
     format!(
         "(() => {{ const css = {}; const put = () => {{ \
          if (!document.head) {{ setTimeout(put, 16); return; }} \
+         if (document.getElementById('rustx-stylesheet')) return; \
          const sheet = document.createElement('style'); \
          sheet.id = 'rustx-no-scrollbars'; sheet.textContent = css; \
          document.head.appendChild(sheet); }}; put(); }})();",

@@ -47,6 +47,7 @@ mod ua;
 #[cfg(feature = "viewport3d")]
 pub mod viewport3d;
 /// The user-agent stylesheets a native window starts with (Blitz's, then rustx's).
+pub use page::add_stylesheet;
 pub use ua::sheets as user_agent_sheets;
 #[cfg(feature = "webgl")]
 mod webgl;

@@ -39,6 +39,11 @@ fn main() -> Result<(), rustx::Error> {
 | `.background(r, g, b)` | the colour behind the page, so a dark application does not flash white | the system's |
 | `.frameless()` | no system frame. The page draws everything. See [commanding the window](/docs/the-window/commanding-the-window) | system frame |
 | `.without_scrollbars()` | the window still scrolls; no scrollbar is painted, and it takes no width. See [the window](/docs/the-window) | scrollbars |
+| `.font(family)`, `.monospace_font(family)` | the whole page's font, and the font of code. See [fonts](/docs/getting-started/fonts#the-short-version) | Inter, then the system's sans-serif |
+| `.font_face(family, path)`, `.font_face_with(FontFace)` | a font file under `assets/`, under a family name | none |
+| `.font_size(px)` | the text size on `<html>`; `rem` follow it | 16 |
+| `.css_var(name, value)` | a CSS variable (`--name`) on the whole page | none |
+| `.stylesheet(css)` | CSS text, after the page's own sheets and the Tailwind one | none |
 | `.index(path)` | a document other than `assets/index.html` | `assets/index.html`, or a generated one |
 | `.icon(path)` | the window's `.ico`, relative to the project | `assets/icon.ico` if it exists |
 | `.version(text)`, `.description(text)`, `.publisher(text)` | what `rustx_about()` and the About screen return | `Cargo.toml`'s `version`, `description` and first author |
@@ -71,7 +76,7 @@ follows (`crates/rustx-native/src/host.rs`):
 | the title, `.size()`, `.frameless()` | applied |
 | `.icon(path)` | not used: the native window's icon is `assets/icon.png`, found by its name. The `.ico` still stamps the `.exe` |
 | `.min_size`, `.max_size`, `.resizable`, `.centered`, `.position`, `.always_on_top`, `.remember_window`, `.background` | **not applied when the window opens**. The same calls through `rustx::window` at run time work, except `center()` |
-| `.without_scrollbars()` | applied by a script, so only once a page has mounted a library component |
+| `.without_scrollbars()`, `.font`, `.font_face`, `.font_size`, `.css_var`, `.stylesheet` | applied: put in the document by the engine, with no script |
 | `.index`, `.host`, `.start`, `.not_found`, `.on_error`, `.redirect`, `.capabilities`, `.permissions`, `.updates`, `.portable`, `.mount`, `.on_context_created`, `.version`, `.description`, `.publisher` | applied: they belong to the runtime, not to the engine |
 
 See [engines](/docs/getting-started/engines) for what else the native engine does not do yet.

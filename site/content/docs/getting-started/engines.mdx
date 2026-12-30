@@ -203,8 +203,10 @@ Each of these is read from the code (`crates/rustx-native`), not guessed.
   mounts a component of an npm library, or at start when `assets/index.html`
   carries a `<script>` of its own, which then runs as in a browser. A window
   made only of `.rsx`, with no `<script>` in `assets/index.html`, never starts
-  it, and so never gets what the framework adds through scripts: the
-  compiled Tailwind stylesheet and `Config::without_scrollbars()`.
+  it. It needs none for its styles: the compiled Tailwind stylesheet,
+  `Config::without_scrollbars()` and every sheet written with
+  [`rustx::style`](/docs/getting-started/styling#from-rust) are put in the
+  document by the engine itself (since 0.10).
 - **No network from JavaScript.** `fetch` answers `GET` and `HEAD` for the
   application's own files (`/data.json`, `rustx://app/…`) and `data:` URLs;
   an `http://` or `https://` URL is rejected with "no network in the native
