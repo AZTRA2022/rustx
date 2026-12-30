@@ -10,6 +10,12 @@
 
 use crate::error::OsError;
 
+// Every device in one place: `devices::camera`, `devices::microphone`,
+// `devices::sound`, `devices::screen`, `devices::bluetooth`. The same
+// modules stay at the top of the crate (`rustx_os::camera` …) for
+// programs written before.
+pub use crate::{bluetooth, camera, microphone, screen, sound};
+
 /// What kind of thing it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {

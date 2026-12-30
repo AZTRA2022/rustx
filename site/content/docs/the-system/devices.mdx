@@ -3,6 +3,18 @@ title: "Devices"
 description: "What is plugged in: cameras, microphones, screens — and who reads them afterwards."
 ---
 
+Everything plugged in is under `rustx::os::devices`: the list below, and one
+module per kind of device, `devices::camera`, `devices::microphone`,
+`devices::sound`, `devices::screen` and `devices::bluetooth` (the same
+modules stay at `rustx::os::camera` and so on, for code written before).
+
+| | features |
+|---|---|
+| listing, the volume, the screens | none |
+| `devices::microphone::open` (samples, level) | `microphone` |
+| `devices::sound::play` | `sound` |
+| `devices::camera` frames as RGBA | `camera` |
+
 ```rust
 use rustx::devices;
 

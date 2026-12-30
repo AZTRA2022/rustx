@@ -352,8 +352,9 @@ fn lens(p: &mut Pixels, region: Rect, shape: &BezPath, depth: f64) {
         h: p.h,
         px: coverage(shape, region, p.w, p.h),
     };
+    // The bent band: as wide as the depth, as in thick glass.
     let band = depth.max(2.0);
-    blur(&mut mask, band / 2.0, band / 2.0);
+    blur(&mut mask, band * 0.75, band * 0.75);
     let height = |x: isize, y: isize| {
         mask.px
             [(y.clamp(0, p.h as isize - 1) as usize) * p.w + x.clamp(0, p.w as isize - 1) as usize]
@@ -377,7 +378,7 @@ fn lens(p: &mut Pixels, region: Rect, shape: &BezPath, depth: f64) {
             // 1 on the edge (where the blurred coverage is one half), 0 a
             // band's width in.
             let near = ((1.0 - h) * 2.0).clamp(0.0, 1.0);
-            let bend = near * near * depth as f32;
+            let bend = near.powf(1.5) * depth as f32;
             let (nx, ny) = (gx * strength, gy * strength);
             let len = (nx * nx + ny * ny).sqrt().min(1.0);
             let (dx, dy) = if len > 0.0 {

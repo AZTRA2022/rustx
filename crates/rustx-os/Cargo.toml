@@ -25,6 +25,8 @@ camera = ["dep:zune-jpeg"]
 # Listening to a microphone (`microphone::open`), through cpal: ALSA on
 # Linux (links libasound), WASAPI on Windows, CoreAudio on macOS.
 microphone = ["dep:cpal"]
+# Playing samples (`sound::play`), through cpal, as the microphone.
+sound = ["dep:cpal"]
 
 [dependencies]
 # Reading the archive the updater downloads. Deflate only, and the zip

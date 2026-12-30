@@ -79,6 +79,12 @@ compat = ["view", "native"]
 # the text of the page reach the system's accessibility API. The tree is built
 # only while a screen reader is listening.
 a11y = ["native-core", "rustx-native/a11y"]
+# Devices (`rustx::os::devices`): listening to a microphone, playing
+# sound (cpal: ALSA on Linux, WASAPI, CoreAudio), the camera's frames as
+# RGBA (zune-jpeg). Listing them and the volume need none of these.
+microphone = ["rustx-os/microphone"]
+sound = ["rustx-os/sound"]
+camera = ["rustx-os/camera"]
 # The system tray icon on Linux (D-Bus, through zbus: 67 crates). Windows
 # and macOS have it either way.
 tray = ["rustx-os/tray"]

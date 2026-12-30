@@ -1,6 +1,6 @@
 ---
 title: "Sound"
-description: "Which speakers and microphones exist, which one the system is using, and the volume."
+description: "Which speakers and microphones exist, the volume, and playing samples."
 ---
 
 A page cannot do this. `navigator.mediaDevices` lists devices, but only
@@ -21,7 +21,32 @@ audio::set_muted(true)?;
 ```
 
 `audio` is on the facade as `rustx::audio`, and under `rustx::os` too — see
-[the system](/docs/the-system).
+[the system](/docs/the-system). `rustx::os::sound` (also
+`rustx::os::devices::sound`) is the same module plus playing.
+
+## Playing samples
+
+```toml
+rustx = { package = "rustx-app", version = "{{rustx_version}}", features = ["sound"] }
+```
+
+```rust
+use rustx::os::devices::sound;
+
+let beep = sound::tone(880.0, 200, 48_000);       // mono f32 samples
+let playing = sound::play(beep, 48_000, 1)?;      // samples, rate, channels
+playing.wait();                                    // or .stop(), or drop it
+```
+
+`play` takes `f32` samples in `-1.0..=1.0`, interleaved when there are
+several channels, at any rate: `sound::fit` converts them to the output's
+rate and channel count (linear interpolation; mono to every channel, more
+channels to fewer averaged). It plays on the system's default output through
+cpal (ALSA on Linux, WASAPI, CoreAudio); without the `sound` feature it
+refuses and names it. Decoding a file (WAV, MP3, Opus) is a crate's job: hand
+its samples here. Run on Linux (`cargo run -p rustx-os --features sound
+--example sound`: a 300 ms tone, played to the end); compiled for Windows and
+macOS.
 
 ## The endpoints
 

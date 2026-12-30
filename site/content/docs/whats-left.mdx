@@ -49,9 +49,6 @@ yet, each read from `crates/rustx-native` (the list with the reasons is on
   `Config::without_scrollbars()` and the sheets written with
   [`rustx::style`](/docs/getting-started/styling#from-rust) are put in the
   document by the engine from the first frame.
-- **No network from JavaScript**: `fetch` reads the application's own files and
-  `data:` URLs. Network goes through Rust. No `WebSocket`, `XMLHttpRequest` or
-  `Worker`. (`localStorage` is kept in the application's data folder.)
 - **`contenteditable` is not editable.** Fields (`<input>`, `<textarea>`) are;
   a rich text editor built on `contenteditable` shows its content and does not
   take typing.

@@ -98,6 +98,7 @@ pub mod screen;
 pub mod secret;
 pub mod shell;
 pub mod shortcut;
+pub mod sound;
 pub mod system;
 pub mod tasks;
 pub mod terminal;

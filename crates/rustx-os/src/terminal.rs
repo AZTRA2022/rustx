@@ -106,6 +106,153 @@ pub fn run(script: &str, at: Option<&Path>) -> Result<Output, OsError> {
     crate::platform::terminal::run(script, at)
 }
 
+/// A line a running script wrote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Line {
+    Out(String),
+    Err(String),
+}
+
+/// A script started by [`spawn`]: its lines as they come, and the means
+/// to stop it. Dropping it does not stop the script; [`Running::kill`] does.
+#[derive(Debug)]
+pub struct Running {
+    child: std::process::Child,
+    lines: std::sync::mpsc::Receiver<Line>,
+}
+
+impl Running {
+    /// The lines written since the last call, without waiting.
+    pub fn lines(&self) -> Vec<Line> {
+        self.lines.try_iter().collect()
+    }
+
+    /// The next line, waiting for it; `None` once the script has closed
+    /// both outputs.
+    pub fn next_line(&self) -> Option<Line> {
+        self.lines.recv().ok()
+    }
+
+    /// The process id, for the system's own tools.
+    pub fn id(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// Its exit code, if it has finished.
+    pub fn finished(&mut self) -> Option<i32> {
+        self.child
+            .try_wait()
+            .ok()
+            .flatten()
+            .map(|s| s.code().unwrap_or(-1))
+    }
+
+    /// Wait for it to end; its exit code (`-1` when a signal ended it).
+    pub fn wait(mut self) -> Result<i32, OsError> {
+        self.child
+            .wait()
+            .map(|s| s.code().unwrap_or(-1))
+            .map_err(|e| OsError::Platform(format!("the script could not be waited for: {e}")))
+    }
+
+    /// Wait at most `limit`: its exit code, or `None` if it is still
+    /// running (it is not stopped: [`Running::kill`] does that).
+    pub fn wait_for(&mut self, limit: std::time::Duration) -> Option<i32> {
+        let until = std::time::Instant::now() + limit;
+        loop {
+            if let Some(code) = self.finished() {
+                return Some(code);
+            }
+            if std::time::Instant::now() >= until {
+                return None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    /// Stop it now.
+    pub fn kill(mut self) -> Result<(), OsError> {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        Ok(())
+    }
+}
+
+/// Start a script in this platform's shell without waiting for it: its
+/// output arrives line by line (a build's progress, a log), and it can be
+/// stopped. Nothing is shown, as with [`run`]; its input is closed, so a
+/// prompt ends it rather than hanging.
+///
+/// ```no_run
+/// let build = rustx_os::terminal::spawn("cargo build", None)?;
+/// while let Some(line) = build.next_line() {
+///     println!("{line:?}");
+/// }
+/// println!("exit {}", build.wait()?);
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
+pub fn spawn(script: &str, at: Option<&Path>) -> Result<Running, OsError> {
+    use std::io::BufRead;
+    use std::process::{Command, Stdio};
+    if script.trim().is_empty() {
+        return Err(OsError::Platform(
+            "there is no script to run — `spawn` was given an empty string".to_string(),
+        ));
+    }
+    if let Some(directory) = at {
+        in_a_directory(directory)?;
+    }
+    let shell = shell()?;
+    let mut command = Command::new(&shell.program);
+    if cfg!(windows) {
+        // As `run`: no profile banner, no prompt.
+        command.arg("-NoProfile").arg("-NonInteractive");
+    }
+    command
+        .arg(&shell.run_flag)
+        .arg(script)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // No console window flashing up: see `run`.
+        command.creation_flags(0x0800_0000);
+    }
+    if let Some(directory) = at {
+        command.current_dir(directory);
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|e| OsError::Platform(format!("{} could not be started: {e}", shell.name)))?;
+    let (send, lines) = std::sync::mpsc::channel();
+    let out = child
+        .stdout
+        .take()
+        .map(|o| (Box::new(o) as Box<dyn std::io::Read + Send>, true));
+    let err = child
+        .stderr
+        .take()
+        .map(|e| (Box::new(e) as Box<dyn std::io::Read + Send>, false));
+    for (pipe, is_out) in [out, err].into_iter().flatten() {
+        let send = send.clone();
+        std::thread::spawn(move || {
+            for line in std::io::BufReader::new(pipe).lines().map_while(Result::ok) {
+                let line = if is_out {
+                    Line::Out(line)
+                } else {
+                    Line::Err(line)
+                };
+                if send.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+    Ok(Running { child, lines })
+}
+
 /// Open a terminal window, in this directory, and leave it to the user.
 ///
 /// This returns as soon as the terminal has been started: it is a
@@ -176,6 +323,35 @@ fn with_extensions(base: PathBuf) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_spawned_script_says_its_lines_and_can_be_stopped() {
+        let Ok(shell) = shell() else { return };
+        let script = if shell.name.contains("pwsh") || shell.name.contains("powershell") {
+            "Write-Output one; [Console]::Error.WriteLine('two'); exit 3"
+        } else {
+            "echo one; echo two >&2; exit 3"
+        };
+        let running = spawn(script, None).unwrap();
+        let mut seen = Vec::new();
+        while let Some(line) = running.next_line() {
+            seen.push(line);
+        }
+        assert!(seen.contains(&Line::Out("one".into())), "{seen:?}");
+        assert!(seen.contains(&Line::Err("two".into())), "{seen:?}");
+        assert_eq!(running.wait().unwrap(), 3);
+        let mut long = spawn(
+            if cfg!(windows) {
+                "Start-Sleep 30"
+            } else {
+                "sleep 30"
+            },
+            None,
+        )
+        .unwrap();
+        assert_eq!(long.wait_for(std::time::Duration::from_millis(100)), None);
+        long.kill().unwrap();
+    }
 
     #[test]
     fn a_directory_that_is_not_there_is_refused_by_name() {

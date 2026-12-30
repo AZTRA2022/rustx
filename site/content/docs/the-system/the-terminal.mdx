@@ -159,6 +159,31 @@ let script = if shell.name.starts_with("pwsh") || shell.name == "powershell" {
 };
 ```
 
+## Line by line: `spawn`
+
+A build or a log is read as it comes, not at the end. `spawn` starts the
+script the same way (the platform's shell, nothing shown, input closed so a
+prompt ends it instead of hanging) and returns at once:
+
+```rust
+use rustx::terminal::{self, Line};
+
+let build = terminal::spawn("cargo build", Some(&project))?;
+while let Some(line) = build.next_line() {      // waits; None when both outputs close
+    match line {
+        Line::Out(text) => log.update(|l| l.push(text)),
+        Line::Err(text) => log.update(|l| l.push(format!("! {text}"))),
+    }
+}
+let code = build.wait()?;                        // -1 when a signal ended it
+```
+
+`lines()` takes what has arrived without waiting (for a page polling on a
+timer), `finished()` says the exit code once there is one, `wait_for(limit)`
+waits at most that long, `kill()` stops it, `id()` is its process id.
+Dropping a `Running` does not stop the script. Tested on Linux: lines from
+both outputs, the exit code, a `sleep 30` killed after 100 ms.
+
 ## `shell`
 
 ```rust
