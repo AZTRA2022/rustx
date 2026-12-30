@@ -540,9 +540,10 @@ impl Session {
         let rest = rest.trim();
         // `<selector> '<text>'`: the text is the last quoted part.
         let quoted = || -> Result<(&str, &str), String> {
-            let open = rest
-                .find('\'')
-                .ok_or_else(|| format!("`{step}`: the text goes between ' '"))?;
+            // The first quote outside `[…]`: a selector such as
+            // `input[placeholder='Name']` has quotes of its own.
+            let open =
+                text_quote(rest).ok_or_else(|| format!("`{step}`: the text goes between ' '"))?;
             let text = rest[open + 1..]
                 .strip_suffix('\'')
                 .ok_or_else(|| format!("`{step}`: the text is not closed"))?;
@@ -933,4 +934,34 @@ fn boxed(
         });
     }
     around.or(Some(own))
+}
+
+/// Where the text of `<selector> '<text>'` opens: the first `'` that is not
+/// inside an attribute selector's brackets.
+fn text_quote(rest: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut inner_quote = false;
+    for (at, c) in rest.char_indices() {
+        match c {
+            '\'' if depth > 0 => inner_quote = !inner_quote,
+            '\'' => return Some(at),
+            '[' if !inner_quote => depth += 1,
+            ']' if !inner_quote => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod quote_tests {
+    use super::text_quote;
+
+    #[test]
+    fn the_text_opens_at_the_first_quote_outside_brackets() {
+        let rest = "input[placeholder='a name'] 'hello'";
+        assert_eq!(&rest[text_quote(rest).unwrap()..], "'hello'");
+        assert_eq!(text_quote("#out 'x'"), Some(5));
+        assert_eq!(text_quote("#out"), None);
+    }
 }
