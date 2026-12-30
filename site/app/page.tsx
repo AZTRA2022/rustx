@@ -305,7 +305,7 @@ export default async function HomePage() {
               kind={ARGUMENT_KINDS[i]}
               title={argument.titre}
               className={ARGUMENT_LAYOUT[i]}
-              figure={i === 0 ? <ArchitectureBeam className="absolute inset-x-6 top-1/2 -translate-y-1/2" /> : undefined}
+              figure={i === 0 ? <div className="absolute inset-0 flex items-center px-8 md:px-10"><ArchitectureBeam className="w-full" /></div> : undefined}
               figureClassName={i === 0 ? "h-64 lg:h-80" : undefined}
             >
               {argument.texte}

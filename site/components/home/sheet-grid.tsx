@@ -22,7 +22,7 @@ export function SheetSection({
   children: React.ReactNode
 }) {
   return (
-    <section className="relative border-t border-border">
+    <section id={`section-${index}`} className="relative scroll-mt-(--header-height) border-t border-border">
       <div className="relative mx-auto max-w-[1280px] border-x border-border">
         <span aria-hidden className="tick -top-[6px] -left-[6px] z-10" />
         <span aria-hidden className="tick -top-[6px] -right-[6px] z-10" />

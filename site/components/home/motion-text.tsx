@@ -35,7 +35,7 @@ export function OneProcessHeading({ className }: { className?: string }) {
         aria-hidden="true"
         className="flex flex-wrap items-baseline gap-x-3 font-display text-3xl tracking-[-0.03em] md:text-5xl"
       >
-        <span>One process for</span>
+        <span>One process for{"\u00a0"}</span>
         {reduceMotion ? (
           <span className="text-orange-600 dark:text-orange-400">
             the window, your Rust and the npm libraries
