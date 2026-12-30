@@ -242,9 +242,13 @@ impl<'doc, Handler: EventHandler> EventDriver<'doc, Handler> {
             UiEventData::PointerMove(event) => {
                 hover_node_id = self.handle_pointer_move(event, timestamp);
             }
+            UiEventData::KeyDown(_) => {
+                self.doc.inner_mut().keyboard_modality = true;
+            }
             UiEventData::PointerDown(event) => {
                 hover_node_id = self.handle_pointer_move(event, timestamp);
                 let mut doc = self.doc.inner_mut();
+                doc.keyboard_modality = false;
                 doc.active_node();
                 doc.set_mousedown_node_id(hover_node_id);
             }
@@ -336,6 +340,17 @@ impl<'doc, Handler: EventHandler> EventDriver<'doc, Handler> {
             UiEventData::DragOver(_) => drag_target,
             UiEventData::DragLeave(_) => drag_target,
             UiEventData::Drop(_) => drag_target,
+        };
+        // A key with nothing focused goes to the node the embedder named
+        // (`set_key_fallback`: the page's root), then to `<body>`.
+        let target = match event {
+            UiEventData::KeyUp(_) | UiEventData::KeyDown(_) if target.is_none() => {
+                let doc = self.doc.inner();
+                doc.key_fallback
+                    .filter(|id| doc.get_node(*id).is_some_and(|n| n.flags.is_in_document()))
+                    .or_else(|| doc.query_selector("body").ok().flatten())
+            }
+            _ => target,
         };
         // Fall back to the root element. A document without a root element (e.g. an
         // empty iframe sub-document) has no event target, so there is nothing to do.

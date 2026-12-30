@@ -343,6 +343,11 @@ pub struct BaseDocument {
     pub(crate) pointer_captures: SmallVec<[(BlitzPointerId, NodeId); 2]>,
     /// The node which is currently focussed (if any)
     pub(crate) focus_node_id: Option<NodeId>,
+    /// Whether the last input was the keyboard rather than a pointer: a
+    /// focus then shows its ring (`:focus-visible`), as in a browser.
+    pub(crate) keyboard_modality: bool,
+    /// Where a key goes when nothing is focused (`set_key_fallback`).
+    pub(crate) key_fallback: Option<NodeId>,
     /// The node which is currently active (if any)
     pub(crate) active_node_id: Option<NodeId>,
     /// The node which recieved a mousedown event (if any)
@@ -591,6 +596,8 @@ impl BaseDocument {
             hover_node_is_text: false,
             last_client_pointer_position: None,
             focus_node_id: None,
+            keyboard_modality: true,
+            key_fallback: None,
             active_node_id: None,
             mousedown_node_id: None,
             has_active_animations: false,
@@ -790,6 +797,12 @@ impl BaseDocument {
 
     pub fn get_node_mut(&mut self, node_id: NodeId) -> Option<&mut Node> {
         self.nodes.get_mut(node_id)
+    }
+
+    /// The focused node, or `None` when nothing has the focus (unlike
+    /// `get_focussed_node_id`, which then answers the root element).
+    pub fn focus_node(&self) -> Option<NodeId> {
+        self.focus_node_id
     }
 
     pub fn get_focussed_node_id(&self) -> Option<NodeId> {
@@ -2052,7 +2065,8 @@ impl BaseDocument {
     }
 
     pub(crate) fn focus_next_node_at(&mut self, timestamp: Timestamp) -> Option<NodeId> {
-        let focussed_node_id = self.get_focussed_node_id()?;
+        // With nothing focused, Tab starts from the top of the document.
+        let focussed_node_id = self.focus_node_id.unwrap_or(self.root_node().id);
         let id = self.next_node(&self.nodes[focussed_node_id], |node| node.is_focussable())?;
         self.set_focus_to_at(id, timestamp);
         Some(id)
@@ -2064,7 +2078,8 @@ impl BaseDocument {
     }
 
     pub(crate) fn focus_prev_node_at(&mut self, timestamp: Timestamp) -> Option<NodeId> {
-        let focussed_node_id = self.get_focussed_node_id()?;
+        // With nothing focused, Shift+Tab starts from the end of the document.
+        let focussed_node_id = self.focus_node_id.unwrap_or(self.root_node().id);
         let id = self.prev_node(&self.nodes[focussed_node_id], |node| node.is_focussable())?;
         self.set_focus_to_at(id, timestamp);
         Some(id)
@@ -2101,6 +2116,12 @@ impl BaseDocument {
 
     /// Focus the given node, returning whether the focus changed. Queues blur and focusout
     /// events for the previously focussed node and focus and focusin events for the new one.
+    /// Where a key press goes while nothing is focused. Unset, or once the
+    /// node has left the document, it goes to `<body>`, as in a browser.
+    pub fn set_key_fallback(&mut self, node: Option<NodeId>) {
+        self.key_fallback = node;
+    }
+
     pub fn set_focus_to(&mut self, focus_node_id: NodeId) -> bool {
         self.set_focus_to_at(focus_node_id, self.frame_time())
     }
@@ -2130,11 +2151,21 @@ impl BaseDocument {
             });
         }
 
-        // Focus the new node
+        // Focus the new node. Its ring (`:focus-visible`) shows when the
+        // keyboard moved the focus, and always in a text field.
+        let ring = self.keyboard_modality
+            || self.nodes[focus_node_id]
+                .element_data()
+                .is_some_and(|el| el.text_input_data().is_some());
         self.snapshot_node_and(
             focus_node_id,
             ElementState::FOCUS | ElementState::FOCUSRING,
-            |node| node.focus(shell_provider),
+            |node| {
+                node.focus(shell_provider);
+                if !ring && let Some(data) = node.element_data_mut() {
+                    data.element_state.remove(ElementState::FOCUSRING);
+                }
+            },
         );
 
         // Update :focus-within on the ancestor chains (shared prefix stays)

@@ -363,6 +363,17 @@ pub(crate) fn handle(doc: &mut NativeDoc, event: UiEvent) {
     } = doc;
     {
         let mut inner = html.inner_mut();
+        // A key with nothing focused goes to the page's root element (the
+        // first element in `#app`), so an `onKeyDown` there hears it.
+        if matches!(
+            event.data,
+            blitz_traits::events::UiEventData::KeyDown(_)
+                | blitz_traits::events::UiEventData::KeyUp(_)
+        ) && inner.focus_node().is_none()
+        {
+            let root = page_root(&inner);
+            inner.set_key_fallback(root);
+        }
         let collect = Collect {
             rids,
             js_types,
@@ -386,6 +397,16 @@ pub(crate) fn handle(doc: &mut NativeDoc, event: UiEvent) {
         doc.select_gestures(gestures);
     }
     deliver(doc);
+}
+
+/// The page's root element: the first element child of `#app`.
+fn page_root(doc: &blitz_dom::BaseDocument) -> Option<NodeId> {
+    let app = doc.query_selector("#app").ok().flatten()?;
+    doc.get_node(app)?
+        .children
+        .iter()
+        .copied()
+        .find(|c| doc.get_node(*c).is_some_and(|n| n.is_element()))
 }
 
 /// Hand what happened to the runtime (its handlers run now, on this thread),

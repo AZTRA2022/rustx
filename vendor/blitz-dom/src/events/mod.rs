@@ -284,8 +284,8 @@ pub(crate) fn handle_dom_event(
         DomEventData::KeyPress(_) => {
             // Do nothing (no default action)
         }
-        DomEventData::KeyUp(_) => {
-            // Do nothing (no default action)
+        DomEventData::KeyUp(event) => {
+            keyboard::activate_on_key_up(doc, target_node_id, event, timestamp);
         }
         DomEventData::AppleStandardKeybinding(event) => {
             handle_key_or_input_event(

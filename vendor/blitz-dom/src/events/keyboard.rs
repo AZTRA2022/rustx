@@ -30,6 +30,20 @@ pub(crate) fn handle_key_or_input_event(
             return;
         }
 
+        // Enter on a focused button or link acts as a click, as in a
+        // browser (Space acts on its release, see `activate_on_key_up`).
+        if event.state.is_pressed()
+            && event.key == Key::Named(NamedKey::Enter)
+            && event.modifiers.is_empty()
+            && let Some(node_id) = doc.focus_node_id
+            && target == node_id
+            && activation(doc, node_id).is_some_and(|a| a.on_enter)
+        {
+            let click = doc.nodes[node_id].synthetic_click_event(event.modifiers);
+            doc.queue_ua_event(node_id, click, timestamp);
+            return;
+        }
+
         // Handle copy (Ctrl+C/Cmd+C) for text selection when no text input is focused
         if event.state.is_pressed() {
             let action_mod = event.modifiers.contains(ACTION_MOD);
@@ -88,6 +102,63 @@ pub(crate) fn handle_key_or_input_event(
             }
         }
     }
+}
+
+/// How a focused element answers the keyboard, if it is one a click acts on.
+pub(crate) struct Activation {
+    /// Enter clicks it (buttons, links); a checkbox or radio takes Space only.
+    pub on_enter: bool,
+}
+
+/// Buttons, links, `<summary>`, and the `<input>`s a click acts on.
+pub(crate) fn activation(doc: &BaseDocument, node_id: NodeId) -> Option<Activation> {
+    let el = doc.get_node(node_id)?.element_data()?;
+    if el.text_input_data().is_some() {
+        return None;
+    }
+    let name = &el.name.local;
+    if *name == local_name!("button") || *name == local_name!("summary") {
+        return Some(Activation { on_enter: true });
+    }
+    if *name == local_name!("a") && el.attr(local_name!("href")).is_some() {
+        return Some(Activation { on_enter: true });
+    }
+    if *name == local_name!("input") {
+        let kind = el
+            .attr(local_name!("type"))
+            .unwrap_or("text")
+            .to_ascii_lowercase();
+        return match kind.as_str() {
+            "button" | "submit" | "reset" | "image" => Some(Activation { on_enter: true }),
+            "checkbox" | "radio" => Some(Activation { on_enter: false }),
+            _ => None,
+        };
+    }
+    // `role="button"` with a tab stop, as pages write their own buttons.
+    if el.attr(local_name!("role")) == Some("button") && el.is_focussable {
+        return Some(Activation { on_enter: true });
+    }
+    None
+}
+
+/// Space released on a focused button, checkbox or radio clicks it.
+pub(crate) fn activate_on_key_up(
+    doc: &mut BaseDocument,
+    target: NodeId,
+    event: &BlitzKeyEvent,
+    timestamp: Timestamp,
+) {
+    if event.key != Key::Character(" ".into()) || !event.modifiers.is_empty() {
+        return;
+    }
+    let Some(node_id) = doc.focus_node_id else {
+        return;
+    };
+    if target != node_id || activation(doc, node_id).is_none() {
+        return;
+    }
+    let click = doc.nodes[node_id].synthetic_click_event(event.modifiers);
+    doc.queue_ua_event(node_id, click, timestamp);
 }
 
 impl BaseDocument {
