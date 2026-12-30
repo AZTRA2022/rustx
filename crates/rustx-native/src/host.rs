@@ -154,6 +154,29 @@ fn remember_now(title: &str, window: &dyn Window) {
     let _ = rustx_os::data::write_text(title, STATE_FILE, &saved.to_string());
 }
 
+/// A native Wayland window: its connection and surface, for
+/// `rustx::os::drag::start` to drag out of it.
+#[cfg(target_os = "linux")]
+fn attach_wayland(window: &dyn Window) {
+    use winit::raw_window_handle::{
+        HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle,
+    };
+    let (Ok(display), Ok(surface)) = (window.display_handle(), window.window_handle()) else {
+        return;
+    };
+    if let (RawDisplayHandle::Wayland(d), RawWindowHandle::Wayland(w)) =
+        (display.as_raw(), surface.as_raw())
+    {
+        // SAFETY: winit's connection and the window's surface, which live as
+        // long as the window, the application's.
+        let attached =
+            unsafe { rustx_os::drag::attach_wayland(d.display.as_ptr(), w.surface.as_ptr()) };
+        if let Err(e) = attached {
+            eprintln!("rustx: dragging out of the window: {e}");
+        }
+    }
+}
+
 /// The window as `rustx_os` names it.
 fn pane_of(window: &dyn Window) -> Option<rustx_os::window::Pane> {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -350,6 +373,8 @@ impl ApplicationHandler for Shell {
         // native Wayland window, which it cannot reach and says so.
         if let Some(view) = self.app.windows.values().next() {
             rustx_os::drag::attach(pane_of(view.window.as_ref()));
+            #[cfg(target_os = "linux")]
+            attach_wayland(view.window.as_ref());
         }
         if let Some(p) = self.placement.take() {
             for view in self.app.windows.values() {

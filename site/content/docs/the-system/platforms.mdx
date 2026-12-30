@@ -35,7 +35,7 @@ what the file does, not that anyone has seen it do it.
 | `shortcut` | written — `XGrabKey` on X11; on Wayland the `GlobalShortcuts` portal over D-Bus, with the `shortcut-portal` feature | written — Carbon's `RegisterEventHotKey`, compiled on a CI Mac |
 | `tray` | written — a `StatusNotifierItem` over D-Bus, with the `tray` feature; refuses without it | written — `NSStatusItem`, compiled on a CI Mac |
 | `about` | **refuses.** Linux has no system About panel: `GtkAboutDialog` is GTK's, and no desktop protocol defines one | written — the standard panel |
-| `menu` | **refuses.** X11 and Wayland have no menu; a toolkit draws one, and linking GTK for it would cost the whole of GTK and a second event loop. Draw it in the page | written — `NSMenu`, compiled on a CI Mac |
+| `menu` | `popup` **refuses** (X11 and Wayland have no menu; a toolkit draws one). [`menu::show`](/docs/the-system/menus#in-the-page-show-and-the-bar) draws one in the page, as on the other two | written — `NSMenu`, compiled on a CI Mac |
 | `data` | written — the XDG base directories | written — `~/Library/{Application Support,Caches,Logs}` |
 | `update` | written. The HTTP under it is `curl`, then `wget` | the same |
 | `attention`, `audio`, `bluetooth`, `capture`, `color`, `net`, `print`, `screen`, `secret`, `shell`, `system`, `terminal` | written | written |

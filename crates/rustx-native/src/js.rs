@@ -25,6 +25,9 @@ const WEBGL_JS: &str = include_str!("../js/webgl.js");
 /// The Web Audio API's classes over `host.audio` (`src/audio.rs`).
 #[cfg(feature = "audio")]
 const AUDIO_JS: &str = include_str!("../js/audio.js");
+/// `navigator.mediaDevices`, `MediaStream`, `MediaRecorder`,
+/// `captureStream` (`src/usermedia.rs`, and `src/audio.rs` for sound).
+const STREAMS_JS: &str = include_str!("../js/streams.js");
 
 thread_local! {
     static DOC: Cell<*mut NativeDoc> = const { Cell::new(std::ptr::null_mut()) };
@@ -258,6 +261,7 @@ impl Js {
             }
             #[cfg(feature = "audio")]
             eval_stripped(&ctx, AUDIO_JS)?;
+            eval_stripped(&ctx, STREAMS_JS)?;
             for script in scripts {
                 if let Err(e) = eval_stripped(&ctx, script).catch(&ctx) {
                     crate::headless::failed(format_args!("a page script failed: {e}"));
@@ -750,7 +754,7 @@ fn read_dropped<'js>(
         .transpose()
 }
 
-fn node_of(doc: &NativeDoc, id: f64) -> Option<blitz_dom::NodeId> {
+pub(crate) fn node_of(doc: &NativeDoc, id: f64) -> Option<blitz_dom::NodeId> {
     doc.ids.get(&(id as u64)).copied()
 }
 
@@ -1515,6 +1519,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     crate::webgl::install(ctx, &host)?;
     #[cfg(feature = "audio")]
     crate::audio::install(ctx, &host)?;
+    crate::usermedia::install(ctx, &host)?;
     #[cfg(all(feature = "media", not(windows)))]
     crate::media::install(ctx, &host)?;
     // Every host function but the reads below may change the document: it

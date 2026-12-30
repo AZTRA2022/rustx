@@ -35,6 +35,7 @@ pub mod record;
 pub mod screen;
 pub mod secret;
 pub mod shell;
+pub mod wayland_drag;
 // x11rb et zbus ne sont des dépendances que sous Linux : ce fichier ne
 // se compile pas ailleurs, même en vérification croisée.
 #[cfg(target_os = "linux")]

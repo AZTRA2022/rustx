@@ -214,7 +214,7 @@ fn shadow_of(op: &Json, w: u32, h: u32, sources: &[Option<Source>], s: Shadow) -
         .iter()
         .map(|p| [0.0, 0.0, 0.0, p[3] as f32 / 255.0])
         .collect();
-    crate::backdrop::blur_pixels(
+    anyrender_vello_cpu::backdrop::blur_pixels(
         &mut alpha,
         w as usize,
         h as usize,

@@ -17,20 +17,25 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use rquickjs::{ArrayBuffer, Ctx, Exception, Function, Object};
 use web_audio_api::context::{
     AudioContext, AudioContextLatencyCategory, AudioContextOptions, AudioContextState,
     BaseAudioContext, OfflineAudioContext,
 };
+use web_audio_api::media_devices::{
+    self, MediaDeviceInfoKind, MediaStreamConstraints, MediaTrackConstraints,
+};
+use web_audio_api::media_recorder::{MediaRecorder, MediaRecorderOptions};
+use web_audio_api::media_streams::MediaStream;
 use web_audio_api::node::{
     AnalyserNode, AudioBufferSourceNode, AudioDestinationNode, AudioNode, AudioScheduledSourceNode,
     BiquadFilterNode, BiquadFilterType, ChannelCountMode, ChannelInterpretation, ChannelMergerNode,
     ChannelSplitterNode, ConstantSourceNode, ConvolverNode, DelayNode, DistanceModelType,
     DynamicsCompressorNode, GainNode, IIRFilterNode, MediaStreamAudioDestinationNode,
-    OscillatorNode, OscillatorType, OverSampleType, PannerNode, PanningModelType, StereoPannerNode,
-    WaveShaperNode,
+    MediaStreamAudioSourceNode, OscillatorNode, OscillatorType, OverSampleType, PannerNode,
+    PanningModelType, StereoPannerNode, WaveShaperNode,
 };
 use web_audio_api::{AudioBuffer, AudioListener, AudioParam, PeriodicWaveOptions};
 
@@ -84,6 +89,7 @@ enum Node {
     Panner(PannerNode),
     Iir(IIRFilterNode),
     StreamDestination(MediaStreamAudioDestinationNode),
+    StreamSource(MediaStreamAudioSourceNode),
 }
 
 impl Node {
@@ -107,6 +113,7 @@ impl Node {
             Node::Panner(n) => n,
             Node::Iir(n) => n,
             Node::StreamDestination(n) => n,
+            Node::StreamSource(n) => n,
         })
     }
 
@@ -159,6 +166,9 @@ struct Table {
     next: u32,
     contexts: HashMap<u32, Context>,
     nodes: HashMap<u32, Entry>,
+    /// `MediaStream`s: a microphone's, a stream destination's.
+    streams: HashMap<u32, MediaStream>,
+    recorders: HashMap<u32, MediaRecorder>,
 }
 
 thread_local! {
@@ -168,11 +178,32 @@ thread_local! {
 
 /// What happened on the audio thread since the page last asked: a source
 /// that ended (`ended:<node>`), a context whose state changed
-/// (`state:<context>`).
-static EVENTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// (`state:<context>`), a recorder's news (`data:`, `stop:`, `error:`), and
+/// what each recorder encoded (`dataavailable`).
+///
+/// One per page's thread, as the table is: the numbers are that table's, and
+/// a second window must not take the first one's news.
+#[derive(Default)]
+struct Inbox {
+    events: Vec<String>,
+    recorded: Vec<(u32, Vec<u8>)>,
+}
+type Sink = Arc<Mutex<Inbox>>;
 
-fn event(text: String) {
-    EVENTS.lock().unwrap_or_else(|p| p.into_inner()).push(text);
+thread_local! {
+    static INBOX: Sink = Sink::default();
+}
+
+/// This page's inbox, for a callback of the audio thread to write to.
+fn sink() -> Sink {
+    INBOX.with(Sink::clone)
+}
+
+fn event(to: &Sink, text: String) {
+    to.lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .events
+        .push(text);
     rustx_runtime::host::wake();
 }
 
@@ -309,7 +340,8 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
                     .or_else(|_| AudioContext::try_new(options("none")))
                     .map_err(|e| format!("NotSupportedError: {e}"))?;
                 let id = t.id();
-                context.set_onstatechange(move |_| event(format!("state:{id}")));
+                let to = sink();
+                context.set_onstatechange(move |_| event(&to, format!("state:{id}")));
                 let out = vec![
                     id as f64,
                     context.sample_rate() as f64,
@@ -711,9 +743,10 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
     audio.set(
         "watchEnded",
         Function::new(ctx.clone(), |ctx: Ctx<'js>, id: u32| {
+            let to = sink();
             guarded(&ctx, |t| {
                 scheduled!(&mut t.node_mut(id)?.node, |n| n
-                    .set_onended(move |_| event(format!("ended:{id}"))));
+                    .set_onended(move |_| event(&to, format!("ended:{id}"))));
                 Ok(())
             })
         })?,
@@ -721,7 +754,7 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
     audio.set(
         "events",
         Function::new(ctx.clone(), || {
-            std::mem::take(&mut *EVENTS.lock().unwrap_or_else(|p| p.into_inner()))
+            INBOX.with(|i| std::mem::take(&mut i.lock().unwrap_or_else(|p| p.into_inner()).events))
         })?,
     )?;
     // The page dropped a node: the graph keeps what still sounds.
@@ -874,7 +907,187 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
             },
         )?,
     )?;
+    install_streams(ctx, &audio)?;
     host.set("audio", audio)?;
+    Ok(())
+}
+
+/// `navigator.mediaDevices`' sound: the devices, a microphone's stream,
+/// a stream in and out of a graph, and `MediaRecorder` (WAV, the one format
+/// the crate encodes).
+fn install_streams<'js>(ctx: &Ctx<'js>, audio: &Object<'js>) -> rquickjs::Result<()> {
+    // devices() -> [[kind, deviceId, label, groupId], …]
+    audio.set(
+        "devices",
+        Function::new(ctx.clone(), || -> Vec<Vec<String>> {
+            media_devices::enumerate_devices_sync()
+                .into_iter()
+                .map(|d| {
+                    let kind = match d.kind() {
+                        MediaDeviceInfoKind::AudioInput => "audioinput",
+                        MediaDeviceInfoKind::AudioOutput => "audiooutput",
+                        MediaDeviceInfoKind::VideoInput => "videoinput",
+                    };
+                    vec![
+                        kind.into(),
+                        d.device_id().into(),
+                        d.label().into(),
+                        d.group_id().unwrap_or_default().into(),
+                    ]
+                })
+                .collect()
+        })?,
+    )?;
+    // microphone(deviceId or "") -> stream
+    audio.set(
+        "microphone",
+        Function::new(ctx.clone(), |ctx: Ctx<'js>, device: String| {
+            guarded(&ctx, |t| {
+                let constraints = if device.is_empty() {
+                    MediaStreamConstraints::Audio
+                } else {
+                    let mut c = MediaTrackConstraints::default();
+                    c.device_id = Some(device);
+                    MediaStreamConstraints::AudioWithConstraints(c)
+                };
+                // The crate panics when the input cannot start: `guarded`.
+                let stream = media_devices::get_user_media_sync(constraints);
+                let id = t.id();
+                t.streams.insert(id, stream);
+                Ok(id)
+            })
+        })?,
+    )?;
+    // closeStream(stream): its tracks end, the device is released.
+    audio.set(
+        "closeStream",
+        Function::new(ctx.clone(), |ctx: Ctx<'js>, id: u32| {
+            guarded(&ctx, |t| {
+                if let Some(stream) = t.streams.remove(&id) {
+                    for track in stream.get_tracks() {
+                        track.close();
+                    }
+                }
+                Ok(())
+            })
+        })?,
+    )?;
+    // streamSource(context, stream) -> node
+    audio.set(
+        "streamSource",
+        Function::new(ctx.clone(), |ctx: Ctx<'js>, context: u32, stream: u32| {
+            guarded(&ctx, |t| {
+                let stream = t
+                    .streams
+                    .get(&stream)
+                    .ok_or("InvalidStateError: the stream has ended")?
+                    .clone();
+                let node = match t.context(context)? {
+                    Context::Online(c) => c.create_media_stream_source(&stream),
+                    Context::Offline(_) => {
+                        return Err(
+                            "NotSupportedError: a MediaStream source needs a realtime context"
+                                .into(),
+                        );
+                    }
+                };
+                Ok(t.add(context, Node::StreamSource(node)))
+            })
+        })?,
+    )?;
+    // destinationStream(node) -> stream: a MediaStreamAudioDestinationNode's.
+    audio.set(
+        "destinationStream",
+        Function::new(ctx.clone(), |ctx: Ctx<'js>, node: u32| {
+            guarded(&ctx, |t| {
+                let stream = match &t.node(node)?.node {
+                    Node::StreamDestination(n) => n.stream().clone(),
+                    _ => return Err("InvalidStateError: not a stream destination".into()),
+                };
+                let id = t.id();
+                t.streams.insert(id, stream);
+                Ok(id)
+            })
+        })?,
+    )?;
+    // recorder(stream, mimeType) -> recorder
+    audio.set(
+        "recorder",
+        Function::new(ctx.clone(), |ctx: Ctx<'js>, stream: u32, mime: String| {
+            guarded(&ctx, |t| {
+                if !MediaRecorder::is_type_supported(&mime) {
+                    return Err(format!(
+                        "NotSupportedError: {mime} is not recorded here; audio/wav is"
+                    ));
+                }
+                let stream = t
+                    .streams
+                    .get(&stream)
+                    .ok_or("InvalidStateError: the stream has ended")?;
+                let mut options = MediaRecorderOptions::default();
+                options.mime_type = mime;
+                let recorder = MediaRecorder::new(stream, options);
+                let id = t.id();
+                let to = sink();
+                recorder.set_ondataavailable(move |e| {
+                    to.lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .recorded
+                        .push((id, e.blob.data));
+                    event(&to, format!("data:{id}"));
+                });
+                let to = sink();
+                recorder.set_onstop(move |_| event(&to, format!("stop:{id}")));
+                let to = sink();
+                recorder.set_onerror(move |_| event(&to, format!("error:{id}")));
+                t.recorders.insert(id, recorder);
+                Ok(id)
+            })
+        })?,
+    )?;
+    audio.set(
+        "recorderStart",
+        Function::new(ctx.clone(), |ctx: Ctx<'js>, id: u32| {
+            guarded(&ctx, |t| {
+                t.recorders
+                    .get(&id)
+                    .ok_or("InvalidStateError: the recorder is gone")?
+                    .start();
+                Ok(())
+            })
+        })?,
+    )?;
+    // recorderStop(id): what is left is encoded (`data:`), then `stop:`.
+    audio.set(
+        "recorderStop",
+        Function::new(ctx.clone(), |ctx: Ctx<'js>, id: u32| {
+            guarded(&ctx, |t| {
+                if let Some(recorder) = t.recorders.remove(&id) {
+                    recorder.stop();
+                }
+                Ok(())
+            })
+        })?,
+    )?;
+    // recorded(id) -> the bytes encoded since the last call.
+    audio.set(
+        "recorded",
+        Function::new(ctx.clone(), |ctx: Ctx<'js>, id: u32| {
+            let inbox = sink();
+            let mut inbox = inbox.lock().unwrap_or_else(|p| p.into_inner());
+            let mut bytes = Vec::new();
+            inbox.recorded.retain_mut(|(of, data)| {
+                if *of == id {
+                    bytes.append(data);
+                    false
+                } else {
+                    true
+                }
+            });
+            drop(inbox);
+            ArrayBuffer::new(ctx, bytes)
+        })?,
+    )?;
     Ok(())
 }
 

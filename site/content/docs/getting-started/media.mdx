@@ -123,8 +123,33 @@ fn Player(path: std::path::PathBuf) -> Element {
 - **Sound made in code** (a tone, a mix, effects): the Web Audio API from
   a page script, with the `audio` feature (on by default with `native`).
 - **The system's volume and outputs**: [sound](/docs/the-system/sound).
-- **Recording**: [the microphone](/docs/the-system/camera-and-microphone).
-  `getUserMedia` and `MediaRecorder` are not written: record in Rust.
+- **Recording**: `MediaRecorder` in a page (WAV), or
+  [the microphone](/docs/the-system/camera-and-microphone) from Rust.
+
+## Streams in the page
+
+What a browser page does with a camera works in the native window, with the
+`js` feature:
+
+```js
+const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640 }, audio: true });
+video.srcObject = stream;          // the camera's pictures, its sound played
+await video.play();
+```
+
+| | what it gives |
+|---|---|
+| `navigator.mediaDevices.getUserMedia({ video, audio })` | a camera (`rustx::os::camera`; `deviceId`, `width`, `height`, `frameRate`) and a microphone (the `audio` feature). `NotFoundError`, `NotReadableError` as a browser names them |
+| `navigator.mediaDevices.getDisplayMedia()` | the whole screen (`rustx::os::record`); no picker, the program chose |
+| `navigator.mediaDevices.enumerateDevices()` | cameras, microphones, outputs |
+| `<video>.srcObject = stream` | shows the pictures (CSS sizes them, `object-fit` places them), plays the sound |
+| `canvas.captureStream(fps)`, `video.captureStream()` | a stream of what the canvas draws or the video plays; `track.requestFrame()` for `captureStream(0)` |
+| `AudioContext.createMediaStreamSource(stream)`, `createMediaStreamDestination().stream` | a stream into and out of a Web Audio graph |
+| `new MediaRecorder(stream)` | the sound, as `audio/wav`: `dataavailable` with a `Blob`, then `stop` |
+
+A webcam that sends MJPEG (most USB ones) is decoded with `rustx`'s
+`camera` feature; without it its track ends at the first frame and says
+why. Pictures are not recorded: rustx carries no video encoder.
 
 ## A drawing
 

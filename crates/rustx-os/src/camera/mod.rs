@@ -394,6 +394,17 @@ impl Camera {
         }
     }
 
+    /// Why the capture ended by itself (the camera was unplugged, or
+    /// another program took it), or `None` while it runs.
+    pub fn ended(&self) -> Option<OsError> {
+        self.shared
+            .latest
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .ended
+            .clone()
+    }
+
     /// The latest frame, read or not, without waiting.
     pub fn latest(&self) -> Option<Frame> {
         self.shared

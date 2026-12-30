@@ -75,6 +75,36 @@ pub fn close() {
     }
 }
 
+/// Where the menu goes: at the point, or above it and to its left when it
+/// would cross the window's bottom or right edge, as a system menu flips.
+/// Its size is estimated from its items (it is not drawn yet, so it cannot
+/// be measured); CSS compares it with the window's (`100vw`, `100vh`): the
+/// `clamp` is 0 when the menu fits and its whole size when it does not.
+fn place(items: &[Item], at: (f64, f64)) -> String {
+    let (x, y) = (at.0.max(0.0), at.1.max(0.0));
+    let height = 14.0
+        + items
+            .iter()
+            .map(|i| if i.label.is_empty() { 11.0 } else { 32.0 })
+            .sum::<f64>();
+    let longest = items
+        .iter()
+        .map(|i| i.label.chars().count())
+        .max()
+        .unwrap_or(0);
+    let width = (longest as f64 * 7.5 + 48.0).clamp(180.0, 320.0);
+    let flip = |at: f64, size: f64, window: &str| {
+        format!(
+            "max(0px,calc({at}px - clamp(0px,calc(({at}px + {size}px - {window}) * 1000),{size}px)))"
+        )
+    };
+    format!(
+        "left:{};top:{};max-height:calc(100vh - 8px)",
+        flip(x, width, "100vw"),
+        flip(y, height, "100vh")
+    )
+}
+
 type Pick = Rc<RefCell<Option<Box<dyn FnOnce(Option<String>)>>>>;
 
 fn open(
@@ -100,17 +130,7 @@ fn open(
     let mut menu = Element::tag("div")
         .attribute("class", text("rustx-menu"))
         .attribute("role", text("menu"))
-        // shortcut: placed at the point, not flipped at the window's edge
-        // (the page does not know its own size here); upgrade when it does.
-        .attribute(
-            "style",
-            text(&format!(
-                "left:{}px;top:{}px;max-height:calc(100vh - {}px)",
-                at.0.max(0.0),
-                at.1.max(0.0),
-                at.1.max(0.0) + 8.0
-            )),
-        );
+        .attribute("style", text(&place(items, at)));
     let mut first_taken = false;
     for item in items {
         if item.label.is_empty() {

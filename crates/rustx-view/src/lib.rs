@@ -2050,6 +2050,68 @@ fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
 mod tests {
     use super::*;
 
+    /// 200 × 100 pixels of black and white stripes 2 px wide, and over the
+    /// middle a card with `card` as its style; the pixels painted.
+    fn stripes_under(card: &str) -> Vec<u8> {
+        let mut ops = vec![
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "div"]),
+            json!(["sa", 2, "style", "display:flex;width:200px;height:100px"]),
+        ];
+        for i in 0..100 {
+            let id = 10 + i;
+            ops.push(json!(["el", id, "div"]));
+            let colour = if i % 2 == 0 { "#000" } else { "#fff" };
+            ops.push(json!([
+                "sa",
+                id,
+                "style",
+                format!("width:2px;height:100px;background:{colour}")
+            ]));
+            ops.push(json!(["ap", 2, id]));
+        }
+        ops.push(json!(["el", 3, "div"]));
+        ops.push(json!([
+            "sa",
+            3,
+            "style",
+            format!("position:absolute;left:50px;top:25px;width:100px;height:50px;{card}")
+        ]));
+        ops.push(json!(["ap", 1, 2]));
+        ops.push(json!(["ap", 1, 3]));
+        let mut tree = Tree::new(&["app".into()]);
+        tree.apply(&ops);
+        let mut view = View::new();
+        view.sheet.add("body{margin:0}");
+        view.layout(&tree, (200.0, 100.0));
+        let mut pixels = vec![0u8; 200 * 100 * 4];
+        let scene = damage::record(200, 100, |s| view.paint(&tree, s, kurbo::Affine::IDENTITY));
+        let _ = damage::Painter::new().paint(scene, 200, 100, 0, &mut pixels);
+        pixels
+    }
+
+    /// How much neighbouring pixels differ along row `y`, from `x0` to `x1`.
+    fn contrast(p: &[u8], y: usize, x0: usize, x1: usize) -> u32 {
+        (x0..x1)
+            .map(|x| {
+                let i = (y * 200 + x) * 4;
+                (p[i] as i32 - p[i + 4] as i32).unsigned_abs()
+            })
+            .sum()
+    }
+
+    #[test]
+    fn a_backdrop_filter_blurs_what_is_behind_the_card_only() {
+        let plain = stripes_under("");
+        let glass = stripes_under("backdrop-filter:blur(6px)");
+        assert!(contrast(&plain, 50, 60, 140) > 5000, "stripes to blur");
+        let (inside, outside) = (contrast(&glass, 50, 60, 140), contrast(&glass, 10, 60, 140));
+        assert!(inside * 10 < outside, "inside {inside}, outside {outside}");
+        assert_eq!(contrast(&glass, 10, 0, 199), contrast(&plain, 10, 0, 199));
+        // An unknown function drops the whole list, as a browser does.
+        assert_eq!(stripes_under("backdrop-filter:blur(6px) wobble(2)"), plain);
+    }
+
     #[test]
     fn the_loop_wakes_only_for_early_frames_and_the_caret() {
         let t = Instant::now();

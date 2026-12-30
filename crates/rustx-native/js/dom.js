@@ -4339,6 +4339,8 @@
       if (g.__rustx_audio_events) g.__rustx_audio_events();
       // Media elements: GStreamer's news, the newest frames.
       mediaTick(now);
+      // <video> showing a MediaStream: a camera's, a canvas's (js/streams.js).
+      if (g.__rustx_streams_tick) g.__rustx_streams_tick(now);
       // The window was resized: `resize` on the window, and the media
       // queries that changed hear `change`.
       // The system's theme changed: `prefers-color-scheme` queries hear it.

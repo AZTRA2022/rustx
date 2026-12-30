@@ -232,8 +232,9 @@ Each of these is read from the code (`crates/rustx-native`), not guessed.
   (`rustx = { …, features = ["media"] }`; on Debian the program then needs
   `libgstreamer1.0-0` and the plugins of the formats it plays, which
   `rustx package` declares). Without it a source fails with
-  `MEDIA_ERR_SRC_NOT_SUPPORTED`. `MediaRecorder`, `captureStream` and
-  `getUserMedia` are not written yet.
+  `MEDIA_ERR_SRC_NOT_SUPPORTED`. `getUserMedia` (a camera, a microphone), `getDisplayMedia` (the screen),
+  `captureStream()` (a canvas, a `<video>`) and `MediaRecorder` are written:
+  see [streams in the page](/docs/getting-started/media#streams-in-the-page).
 - **`Intl` is English only**, and small: `NumberFormat`, `DateTimeFormat`,
   `Collator`, `PluralRules`, `RelativeTimeFormat`, `ListFormat`, `Segmenter`.
 

@@ -318,13 +318,36 @@ pub fn start(drag: Drag) -> Result<Dragging, OsError> {
     let window = *WINDOW.lock().unwrap_or_else(|p| p.into_inner());
     match window {
         Some(Some(pane)) => start_from(pane, drag),
+        #[cfg(target_os = "linux")]
+        Some(None) if crate::platform::wayland_drag::attached() => {
+            crate::platform::wayland_drag::start(&drag.checked()?)
+        }
         Some(None) => Err(OsError::Unsupported(
-            "dragging out of a native Wayland window (winit does not expose its \
-             wl_data_device; unset WAYLAND_DISPLAY to run under XWayland, where it works)",
+            "dragging out of a native Wayland window whose connection the engine did not \
+             hand over (unset WAYLAND_DISPLAY to run under XWayland, where it works)",
         )),
         // No engine said which window: X11 needs none, the others refuse.
         None => start_from(Pane(0), drag),
     }
+}
+
+/// The engine's Wayland connection and its window's surface, for [`start`]
+/// to drag out of a native Wayland window: called by the engine when it makes
+/// its window, with raw-window-handle's pointers.
+///
+/// # Safety
+///
+/// `display` is a live `wl_display`, `surface` a live `wl_surface` made on
+/// it, and both outlive the program's use of this module (the application's
+/// window).
+#[cfg(target_os = "linux")]
+#[doc(hidden)]
+pub unsafe fn attach_wayland(
+    display: *mut std::ffi::c_void,
+    surface: *mut std::ffi::c_void,
+) -> Result<(), OsError> {
+    // SAFETY: the caller's promise.
+    unsafe { crate::platform::wayland_drag::attach(display, surface) }
 }
 
 /// [`start`], from a window named by its handle.

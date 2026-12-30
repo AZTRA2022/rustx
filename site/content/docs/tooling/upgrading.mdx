@@ -1,6 +1,6 @@
 ---
 title: "Upgrading"
-description: "What a version number promises before 1.0, how to move a project to a newer release, and where the history is."
+description: "What a version number promises, how to move a project to a newer release, and where the history is."
 ---
 
 ## What a version says
@@ -8,13 +8,13 @@ description: "What a version number promises before 1.0, how to move a project t
 The workspace is at `{{rustx_version}}`, in `[workspace.package]` of the repository's
 `Cargo.toml`, in one place for all eleven crates (and the eleven `rustx-taffy`,
 `rustx-blitz-*`, `rustx-vello-cpu`... forks the native engine is drawn with,
-which keep their own upstream versions). A `0.x` version says that
-the API may still move. `1.0.0` will say that it will not. What remains to be
-written (macOS, Linux, media, parts of async) will still touch signatures before
-then.
+which keep their own upstream versions). From 1.0.0 the number follows semantic versioning: a **patch** fixes, a
+**minor** adds, and only a **major** (2.0) may change what a program already
+uses. The forks keep upstream's numbers and are pinned exactly (`=0.3.0-beta.10`),
+so a rustx release is what moves them.
 
-<Highlight action="highlight">Cargo treats a change of the **minor** number before 1.0 as a breaking change.</Highlight>
-A dependency written `0.3` accepts `0.3.x` and does not select `0.4.0`.
+<Highlight action="highlight">A dependency written `1` accepts every `1.x.y` and never selects `2.0.0`.</Highlight>
+Before 1.0, Cargo treated each minor (`0.9`, `0.10`) as a breaking change.
 
 ## Moving a project
 
@@ -58,7 +58,35 @@ report.
   running. They hold the executable, and the build says which file is held.
 - The engine is compiled into your program: there is nothing to fetch at run
   time.
-- Rust 1.88 or later is required.
+- Rust 1.96 or later is required (the native engine; `rustx-dom`, `rustx-os`, the compiler and the tools alone build with 1.88).
+
+## To 1.0.0
+
+Change `version = "0.10"` to `version = "1"`. Nothing in your `.rsx` has to
+change. What is new: the page's media streams (`getUserMedia`,
+`getDisplayMedia`, `captureStream`, `MediaRecorder` for sound), the view
+engine's glass, a menu that stays inside the window, and dragging out of a
+native Wayland window. The native engine needs Rust 1.96. The rest is in the
+changelog.
+
+## To 0.10.0
+
+Change `version = "0.9"` to `version = "0.10"`. Nothing in your `.rsx` has to
+change. What may behave differently:
+
+- `backdrop-filter` is drawn. It was parsed and dropped, so a page that wrote
+  one for a browser and looked fine now shows the blur it asked for;
+- `rustx::data` used before `App::new` is refused with an error that says so,
+  instead of writing into the shared `rustx-app` folder;
+- a `contenteditable` takes typing when the `js` feature is on, and starts the
+  JavaScript engine the first time a page uses it;
+- `rustx::menu` is a module of its own: everything of `rustx::os::menu` is still
+  there, with `show`, `bar`, `below`, `close` and `styles` beside it;
+- the native engine's forks are `0.3.0-beta.10`; a project that names one of them
+  directly changes that number too.
+
+New and opt-in: the `devtools`, `sound`, `microphone` and `camera` features. The
+rest is in the changelog.
 
 ## To 0.9.0
 

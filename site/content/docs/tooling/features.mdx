@@ -41,6 +41,7 @@ shortcut-portal = ["rustx-os/shortcut-portal"]
 | `a11y` | off | screen readers: the AccessKit tree of a native window (`role`, `aria-*`, focus), built only while a reader listens. AT-SPI on Linux, UI Automation on Windows, NSAccessibility on macOS |
 | `devtools` | off | F12 opens the Chrome DevTools on the page of a native window (elements, styles, box model), through a CDP server on `127.0.0.1` with its frontend embedded. About 4 MB; leave it out of a release |
 | `shortcut-portal` | off | global shortcuts under Wayland, through the desktop portal (`zbus`). X11 needs nothing more; under Wayland without it, `Shortcut::listen` returns an error that names the feature |
+| `microphone`, `sound`, `camera` | off | devices: listening to a microphone (`devices::microphone::open`) and playing samples (`devices::sound::play`) through cpal (ALSA on Linux, which links `libasound`; WASAPI; CoreAudio), the camera's MJPEG frames as RGBA (zune-jpeg). Listing devices, the volume and opening a camera need none of them |
 
 Leaving `tray` and `shortcut-portal` out, measured on `apps/counter` (release,
 empty target directory, no compiler cache, 4-core Intel Haswell): 299 crates

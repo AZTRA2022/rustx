@@ -12,7 +12,7 @@ published under their own names, with upstream's library names and versions:
 | vello_cpu 0.5.0 | `rustx-vello-cpu` | yes (below) |
 | stylo_taffy, blitz-html, blitz-shell 0.3.0-beta.7 | `rustx-stylo-taffy`, `rustx-blitz-html`, `rustx-blitz-shell` | only their manifest: they depend on the forks above |
 | blitz-vibey-cdp-server 0.3.0-beta.7 | `rustx-blitz-cdp-server` | only its manifest: it depends on the blitz-dom fork; its tests (which pull upstream blitz) are left out. Behind blitz-shell's `devtools` |
-| anyrender_vello_cpu 0.20.0 | `rustx-anyrender-vello-cpu` | only its manifest |
+| anyrender_vello_cpu 0.20.0 | `rustx-anyrender-vello-cpu` (0.20.1) | its manifest, and `backdrop` (rustx's own: `backdrop-filter` resolved on a recording, which both engines paint through) |
 | wgpu_context 0.11.0 | `rustx-wgpu-context` | yes (below) |
 | anyrender_vello 0.17.0 | `rustx-anyrender-vello` | yes (below) |
 

@@ -150,7 +150,39 @@ pub(crate) fn place(window: &dyn Window, p: &Placement) {
     if p.plan.blur {
         blur(window);
     }
+    attach_drag(window);
     window.set_visible(true);
+}
+
+/// Which window `rustx::os::drag::start` drags out of, and on Wayland its
+/// connection and surface.
+fn attach_drag(window: &dyn Window) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(handle) = window.window_handle() else {
+        return;
+    };
+    let pane = match handle.as_raw() {
+        RawWindowHandle::Xlib(h) => Some(h.window as isize),
+        RawWindowHandle::Xcb(h) => Some(h.window.get() as isize),
+        RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+        RawWindowHandle::AppKit(h) => Some(h.ns_view.as_ptr() as isize),
+        _ => None,
+    };
+    rustx_os::drag::attach(pane.map(rustx_os::window::Pane));
+    #[cfg(target_os = "linux")]
+    if let (Ok(display), RawWindowHandle::Wayland(w)) = (
+        winit::raw_window_handle::HasDisplayHandle::display_handle(window),
+        handle.as_raw(),
+    ) && let winit::raw_window_handle::RawDisplayHandle::Wayland(d) = display.as_raw()
+    {
+        // SAFETY: winit's connection and the window's surface, which live as
+        // long as the window, the application's.
+        let attached =
+            unsafe { rustx_os::drag::attach_wayland(d.display.as_ptr(), w.surface.as_ptr()) };
+        if let Err(e) = attached {
+            eprintln!("rustx: dragging out of the window: {e}");
+        }
+    }
 }
 
 /// Frost what is behind the window: X11 and Windows through `rustx_os`,

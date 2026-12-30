@@ -223,8 +223,9 @@ Errors are `OsError`, except `dialog`, which has `DialogError` with
 | `shortcut` | `Shortcut::listen("Ctrl+Shift+R")`, `.pressed() -> u64`, `.keys() -> &str`, `supported()`. See [global shortcuts](/docs/the-system/global-shortcuts) |
 | `instance` | `Only::one(name)`, `.name()`, `hand_over(name, &[String])`, `handed_over()`, `BETWEEN`, `supported()`. See [a single instance](/docs/the-system/a-single-instance) |
 | `autostart` | `set(on, name)`, `is_on(name)`, `supported()`. See [start with the session](/docs/the-system/start-with-the-session) |
-| `devices` | `devices()`, `devices_of(kind)`, `device(id)`, `explain()`. See [devices](/docs/the-system/devices) |
-| `terminal` | `shell() -> Shell`, `run(script, at) -> Output`, `open(dir)`. See [the terminal](/docs/the-system/the-terminal) |
+| `devices` | `devices()`, `devices_of(kind)`, `device(id)`, `explain()`, and every device's module: `devices::camera`, `devices::microphone`, `devices::sound`, `devices::screen`, `devices::bluetooth`. See [devices](/docs/the-system/devices) |
+| `terminal` | `shell() -> Shell`, `run(script, at) -> Output`, `spawn(script, at) -> Running` (`.next_line()`, `.lines()`, `.wait()`, `.wait_for(d)`, `.kill()`), `open(dir)`. See [the terminal](/docs/the-system/the-terminal) |
+| `menu` | `show(&[Item], (x, y), on_pick)`, `close()`, `below(&event)`, `bar(menus, on_pick)`, `styles()` (drawn in the page); `popup(pane, &[Item], at)`, `application()`, `supported()` (the system's). See [menus](/docs/the-system/menus) |
 | `dropped` | `on_files(hook)`, `files()`, `WHAT`. From the engine, not `rustx-os`. See [dropped files](/docs/the-system/dropped-files) |
 | `drag` | `start(Drag::files([..]) / Drag::url(..) / Drag::text(..))` → `Dragging`, `.wait()`, `.outcome()`, `start_from(pane, drag)`, `supported()`. Out of the window, while a button is held. See [dragging out](/docs/the-system/dropped-files#dragging-out-of-the-window) |
 | `os::record` | `start(Request::screen().fps(30))` → `Recording`, `.frame(timeout)`, `.latest()`, `.stop()`. Under `rustx::os` only: `rustx::record([…])` is the `Value` builder |
@@ -243,7 +244,8 @@ window as the system knows it, so the two cannot share a name.
 | `os::bluetooth` | `paired() -> Vec<Paired>` |
 | `os::capture` | `desktop()`, `area(Area)`, `window(pane)` — each an `Image` |
 | `os::color` | `pick(Option<Rgb>) -> Option<Rgb>`, `Rgb::hex()`, `Rgb::from_hex(&str)` |
-| `os::net` | `network() -> Network`, `online() -> bool`, `Reach::connected()`, `Link::metered()` |
+| `os::net` | `network() -> Network`, `online() -> bool`, `Reach::connected()`, `Link::metered()`, `interfaces() -> Vec<Interface>` (kind, addresses, gateway, MTU, speed, counters, `wifi`), `wifi() -> Option<WiFi>` (SSID, BSSID, `band()`, channel, signal, security, rate). See [the machine](/docs/the-system/the-machine) |
+| `os::sound` | everything in `os::audio`, and `play(samples, rate, channels) -> Playing` (`.wait()`, `.stop()`, `.finished()`), `tone(hz, ms, rate)`, `fit(…)`; `sound` feature. See [sound](/docs/the-system/sound) |
 | `os::print` | `dialog(path)`, `silently(path)`, `printers() -> Vec<Printer>`. See [printing](/docs/the-system/printing) |
 | `os::screen` | `screens()`, `primary()`, `holding(x, y)`, `Area::between(…)`, `Area::holds(x, y)` |
 | `os::secret` | `store(service, account, secret)`, `fetch(…) -> Option<String>`, `forget(…)`. See [secrets](/docs/the-system/secrets) |
@@ -252,9 +254,9 @@ window as the system knows it, so the two cannot share a name.
 | `os::system` | `theme()`, `power()`, `idle()`, `locked()`, `locale()`, `timezone()`, `scale()`, `ThemeWatch::start()` / `::every(d)` / `.changed()`. See [the machine's state](/docs/the-system/the-machine) |
 | `os::window` | `Pane`, `Dressing`, `Spread`, `Switchable`, `switch`, `dress`, `spread`, `spread_of`, `on_top`, `drag`, `drag_out`, `close`, `pointer()`, `supported()` |
 
-Only the ten modules with a `supported()` above have one. The twelve in
-the second table other than `os::about` and `os::window` answer with a
-`Result`, and the refusal is the answer.
+Only the modules with a `supported()` above have one. The others in the
+second table, except `os::about` and `os::window`, answer with a `Result`,
+and the refusal is the answer.
 
 A platform that has not written a capability returns
 `OsError::Unsupported`, which names the capability and the platform — but

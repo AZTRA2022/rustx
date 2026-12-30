@@ -51,22 +51,31 @@ yet, each read from `crates/rustx-native` (the list with the reasons is on
   document by the engine from the first frame.
 - **`<video>` and `<audio>` need the `media` feature** (`rustx = { …,
   features = ["media"] }`), which links GStreamer: without it a source fails
-  with `MEDIA_ERR_SRC_NOT_SUPPORTED`. `MediaRecorder`, `captureStream` and
-  `getUserMedia` are not written yet. The Web Audio API is on by default.
+  with `MEDIA_ERR_SRC_NOT_SUPPORTED`. The Web Audio API is on by default.
+- **`MediaRecorder` records sound, as WAV, in one piece.** Pictures are not
+  recorded (rustx carries no video encoder: record the frames in Rust with a
+  codec crate), `start(timeslice)` hands everything over at `stop()`, and
+  `pause()` and `requestData()` refuse.
 - **The native engine is run by a person on Linux only.** CI runs it on
   Windows (the workspace's tests, and `apps/counter` in a real window) and on
   macOS (`apps/counter` packaged, signed, installed and driven through its
   scenarios); nobody has used it on a Mac.
 
-## What is not written
+## Written, not yet run
 
-These are not defects: they are things that no application has yet demanded hard enough to decide their shape.
-
-- **Dragging *out of* a native Wayland window.** [`drag::start`](/docs/the-system/dropped-files#dragging-out-of-the-window) works on X11 (and XWayland), Windows and macOS; under native Wayland it refuses, because the drag belongs to the seat and surface winit owns and does not expose. Running under XWayland (`WAYLAND_DISPLAY` unset) makes it work.
+- **Dragging *out of* a native Wayland window.** [`drag::start`](/docs/the-system/dropped-files#dragging-out-of-the-window) starts it on the connection winit opened, with its own seat and pointer (the press's serial). It was written where no Wayland compositor runs, so it has not been run against one yet; its unit tests and its refusals have. XWayland (`WAYLAND_DISPLAY` unset) is the tested path.
 
 ## What the logs have closed
 
 For those who want to know what the two nights of bug hunting changed.
+
+**Before 1.0** the page's media streams were written (`getUserMedia`,
+`getDisplayMedia`, `captureStream`, `MediaRecorder` for sound), the view
+engine draws `backdrop-filter` and the liquid glass with the native engine's
+code, a menu drawn in the page opens above or to the left of the point when it
+would leave the window, and the Web Audio API's news (a source that ended, a
+recorder's data) stays with the window it belongs to: a second window could
+take the first one's.
 
 **The router** was measured against Next's, and what it lacked was written: the *query string*, the catch-all `[...path]`, the route groups `(section)`, `forward` and `replace`, the parameters of a `Layout`, `loading.rsx` and `error.rsx` per segment, and a readable history stack.
 

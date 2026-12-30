@@ -3,7 +3,8 @@ name = "rustx-native"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-rust-version.workspace = true
+# Blitz and Stylo (the native engine) need 1.96; the crates without them, 1.88.
+rust-version = "1.96"
 repository.workspace = true
 authors.workspace = true
 description = "A rustx window drawn by rustx itself: Blitz (Stylo, Taffy, Parley) and Vello, no webview."
@@ -30,7 +31,7 @@ anyrender = "0.16"
 # cannot start (no GPU, a virtual machine, `RUSTX_RENDERER=cpu`).
 anyrender_vello = { package = "rustx-anyrender-vello", path = "../../vendor/anyrender_vello", version = "=0.17.1", optional = true }
 pollster = { version = "1", optional = true }
-anyrender_vello_cpu = { package = "rustx-anyrender-vello-cpu", path = "../../vendor/anyrender_vello_cpu", version = "=0.20.0" }
+anyrender_vello_cpu = { package = "rustx-anyrender-vello-cpu", path = "../../vendor/anyrender_vello_cpu", version = "=0.20.1" }
 # softbuffer 0.4.8 with `present_alpha` (vendor/softbuffer/README.rustx.md),
 # under its own name so that it travels with a published rustx-native.
 softbuffer = { package = "rustx-softbuffer", path = "../../vendor/softbuffer", version = "=0.4.9" }

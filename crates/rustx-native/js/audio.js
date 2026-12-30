@@ -552,6 +552,9 @@
           const now = c.state;
           if (now !== c._lastState) { c._lastState = now; try { c.dispatchEvent(new Event("statechange")); } catch (e) { reportError(e); } }
         }
+      } else if (g.__rustx_recorder_event) {
+        // `data:`, `stop:`, `error:` of a MediaRecorder (js/streams.js).
+        g.__rustx_recorder_event(kind, id);
       }
     }
   };

@@ -1069,8 +1069,15 @@ impl Painter {
 pub(crate) static SEE_THROUGH: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// A recording to paint into: the window's white, then the page.
+/// A recording to paint into: the window's white, then the page, with its
+/// `backdrop-filter`s resolved (for both painters, as rustx-native does).
 pub(crate) fn record(width: u32, height: u32, draw: impl FnOnce(&mut Scene)) -> Scene {
+    let mut scene = record_page(width, height, draw);
+    anyrender_vello_cpu::backdrop::resolve(&mut scene, width, height);
+    scene
+}
+
+fn record_page(width: u32, height: u32, draw: impl FnOnce(&mut Scene)) -> Scene {
     let mut scene = Scene::new();
     if SEE_THROUGH.load(std::sync::atomic::Ordering::Relaxed) {
         draw(&mut scene);

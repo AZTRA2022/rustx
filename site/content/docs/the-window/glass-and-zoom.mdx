@@ -210,7 +210,9 @@ so both draw it the same way.
 The cost: a 360 × 200 card is drawn again only when what is behind it, its
 place or its filters change; a still frame reuses the picture.
 
-Not done: the view engine (`rustx-view`) reads `backdrop-filter` and draws nothing for it yet.
+The view engine (`rustx-view`) draws it the same way, with the same code
+(`backdrop` in rustx's fork of the processor painter): its frame's
+recording is resolved before either painter sees it.
 
 ## `zoom(f32)`
 

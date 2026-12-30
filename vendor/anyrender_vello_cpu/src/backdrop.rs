@@ -1,5 +1,6 @@
-//! `backdrop-filter`: what the page drew behind a box, filtered, painted as
-//! the first thing inside the box.
+//! rustx: `backdrop-filter`, what the page drew behind a box, filtered,
+//! painted as the first thing inside the box. Shared by rustx's two engines
+//! (rustx-native on Blitz, rustx-view), which both paint through this crate.
 //!
 //! Neither painter does it (Vello on the processor draws the whole scene at
 //! the end, so what is behind a layer does not exist yet when it is pushed;
@@ -40,7 +41,7 @@ struct Kept {
 static KEPT: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
 
 /// Replace each box's `backdrop_filter` in `scene` by the picture it makes.
-pub(crate) fn resolve(scene: &mut Scene, width: u32, height: u32) {
+pub fn resolve(scene: &mut Scene, width: u32, height: u32) {
     let mut kept = KEPT.lock().unwrap_or_else(|p| p.into_inner());
     let wanted = scene
         .commands
@@ -205,7 +206,7 @@ fn raster(behind: &[RenderCommand], region: Rect) -> Pixels {
         commands,
     };
     let mut bytes = vec![0u8; w * h * 4];
-    let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w as u32, h as u32);
+    let mut renderer = crate::VelloCpuImageRenderer::new(w as u32, h as u32);
     renderer.render(
         |p| scene.replay(p, Affine::translate((-region.x0, -region.y0))),
         &mut bytes,
@@ -223,8 +224,7 @@ fn raster(behind: &[RenderCommand], region: Rect) -> Pixels {
 }
 
 /// [`blur`] on bare pixels (premultiplied RGBA, `w` × `h`), for the canvas's shadows.
-#[cfg_attr(not(feature = "js"), allow(dead_code))]
-pub(crate) fn blur_pixels(px: &mut Vec<[f32; 4]>, w: usize, h: usize, sx: f64, sy: f64) {
+pub fn blur_pixels(px: &mut Vec<[f32; 4]>, w: usize, h: usize, sx: f64, sy: f64) {
     let mut p = Pixels {
         w,
         h,
@@ -474,7 +474,7 @@ fn parabolas(f: &[f32]) -> Vec<f32> {
 /// How much of each pixel of `region` `shape` covers, as alpha only.
 fn coverage(shape: &BezPath, region: Rect, w: usize, h: usize) -> Vec<[f32; 4]> {
     let mut bytes = vec![0u8; w * h * 4];
-    let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w as u32, h as u32);
+    let mut renderer = crate::VelloCpuImageRenderer::new(w as u32, h as u32);
     renderer.render(
         |p| {
             p.fill(

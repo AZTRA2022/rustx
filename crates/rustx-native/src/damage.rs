@@ -1121,7 +1121,7 @@ fn record_with(
 ) -> Scene {
     let mut scene = record_page(width, height, see_through, scale, draw);
     // `backdrop-filter`: done on the recording, for both painters.
-    crate::backdrop::resolve(&mut scene, width, height);
+    anyrender_vello_cpu::backdrop::resolve(&mut scene, width, height);
     scene
 }
 

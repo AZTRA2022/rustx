@@ -18,7 +18,6 @@
 mod apply;
 #[cfg(feature = "audio")]
 mod audio;
-mod backdrop;
 #[cfg(feature = "js")]
 mod canvas;
 mod damage;
@@ -44,6 +43,8 @@ pub mod testing;
 #[cfg(feature = "js")]
 mod text;
 mod ua;
+#[cfg(feature = "js")]
+mod usermedia;
 /// `<Viewport3D>`: a wgpu texture the application draws, shown in the page.
 #[cfg(feature = "viewport3d")]
 pub mod viewport3d;

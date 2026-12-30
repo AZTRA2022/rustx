@@ -134,7 +134,7 @@ fn File(path: String) -> Element {
 | `Drag::files([..])` | files or folders, by path; each must exist |
 | `Drag::url("https://…")` | a link, with its scheme |
 | `Drag::text("…")` | plain text |
-| `drag::start(drag)` | `Result<Dragging, OsError>`: refused with no button held, a missing file, a URL without a scheme, or a native Wayland window |
+| `drag::start(drag)` | `Result<Dragging, OsError>`: refused with no button held, a missing file, a URL without a scheme, or a compositor without a data device |
 | `Dragging::wait()` | `Dropped` or `Cancelled` (released over nothing, refused, Escape). From a `task`, never from the page's own thread |
 
 The action offered is always **copy**: the files stay where they are.
@@ -142,7 +142,7 @@ The action offered is always **copy**: the files stay where they are.
 | | what it does | status |
 |---|---|---|
 | Linux X11 / XWayland | XDND v5 from its own connection: `text/uri-list` and `text/plain` | tested, against an XDND target window |
-| Linux Wayland (native) | refused with an error: winit does not expose its `wl_data_device` | — |
+| Linux Wayland (native) | `wl_data_device.start_drag` on the connection winit opened, with its own seat and pointer (the press's serial): `text/uri-list` and `text/plain` | written, not run (no compositor where it was written) |
 | Windows | `SHDoDragDrop`: `CF_HDROP` and `CF_UNICODETEXT` | type-checked |
 | macOS | `NSDraggingSession` with file `NSURL`s, an `NSURL` or an `NSString` | type-checked |
 

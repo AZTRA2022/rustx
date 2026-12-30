@@ -155,7 +155,8 @@ pub struct Computed {
     pub ellipsis: bool,
     pub list_marker: bool,
     pub no_pointer: bool,
-    pub backdrop_blur: bool,
+    /// `backdrop-filter`, as written (`blur(8px) saturate(1.4)`).
+    pub backdrop: Option<String>,
     pub fill: Option<String>,
     pub stroke: Option<String>,
 }
@@ -938,7 +939,7 @@ pub fn compute(
         ellipsis: false,
         list_marker: tag == "li",
         no_pointer: false,
-        backdrop_blur: false,
+        backdrop: None,
         fill: None,
         stroke: None,
     };
@@ -1686,7 +1687,9 @@ pub fn compute(
                         Some((w, col))
                     };
                 }
-                "backdrop-filter" => c.backdrop_blur = value.contains("blur"),
+                "backdrop-filter" => {
+                    c.backdrop = (value != "none" && !value.is_empty()).then(|| value.to_string())
+                }
                 "color" => {
                     if let Some(col) = color(value, parent.color) {
                         text.color = col;

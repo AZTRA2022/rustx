@@ -192,3 +192,32 @@ fn offsets_count_from_the_offset_parent() {
         .to_string();
     assert_eq!(said, "10,15,40,20,p");
 }
+
+/// `rustx::menu::show`'s placement: a menu that would cross the window's
+/// right or bottom edge opens to the left of the point and above it. Stylo
+/// resolves the `clamp` against the window's size.
+#[test]
+fn a_menu_near_the_edge_flips_to_stay_in_the_window() {
+    let flip = |at: f64, size: f64, window: &str| {
+        format!(
+            "max(0px,calc({at}px - clamp(0px,calc(({at}px + {size}px - {window}) * 1000),{size}px)))"
+        )
+    };
+    let at = |x: f64, y: f64| {
+        format!(
+            "position:fixed;width:200px;height:100px;left:{};top:{}",
+            flip(x, 200.0, "100vw"),
+            flip(y, 100.0, "100vh")
+        )
+    };
+    let got = parsed(&rects(
+        "",
+        &format!(
+            "<div data-p=fits style=\"{}\"></div><div data-p=corner style=\"{}\"></div>",
+            at(100.0, 50.0),
+            at(750.0, 550.0)
+        ),
+    ));
+    assert_eq!(got["fits"], [100, 50, 200, 100]);
+    assert_eq!(got["corner"], [550, 450, 200, 100]);
+}

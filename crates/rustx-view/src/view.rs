@@ -2372,6 +2372,57 @@ fn with_attr_size(mut layout: Style, n: &crate::tree::Node) -> Style {
     layout
 }
 
+/// `backdrop-filter`'s list as the painter's filter: `blur(px)`, the colour
+/// functions (a number or a percentage), `hue-rotate(deg)`, and
+/// `url(#liquid-glass)`, the thick glass rustx draws. Anything else is
+/// dropped, as a browser drops the whole declaration.
+fn backdrop_filter(value: &str, rect: Rect) -> Option<anyrender::filters::Filter> {
+    use anyrender::filters::{Filter, FilterEffect};
+    let mut effects = Vec::new();
+    let mut rest = value.trim();
+    while !rest.is_empty() {
+        let open = rest.find('(')?;
+        let close = open + rest[open..].find(')')?;
+        let name = rest[..open].trim();
+        let arg = rest[open + 1..close].trim();
+        rest = rest[close + 1..].trim_start();
+        let amount = || -> Option<f32> {
+            Some(match arg.strip_suffix('%') {
+                Some(p) => p.trim().parse::<f32>().ok()? / 100.0,
+                None if arg.is_empty() => 1.0,
+                None => arg.parse().ok()?,
+            })
+        };
+        effects.push(match name {
+            "blur" => FilterEffect::blur(arg.trim_end_matches("px").trim().parse().ok()?),
+            "brightness" => FilterEffect::brightness(amount()?),
+            "contrast" => FilterEffect::contrast(amount()?),
+            "grayscale" => FilterEffect::grayscale(amount()?),
+            "invert" => FilterEffect::invert(amount()?),
+            "opacity" => FilterEffect::opacity(amount()?),
+            "saturate" => FilterEffect::saturate(amount()?),
+            "sepia" => FilterEffect::sepia(amount()?),
+            "hue-rotate" => FilterEffect::hue_rotate(
+                arg.trim_end_matches("deg")
+                    .trim()
+                    .parse::<f32>()
+                    .ok()?
+                    .to_radians(),
+            ),
+            "url" if arg.trim_matches(['"', '\'']).ends_with("#liquid-glass") => {
+                use anyrender::filters::displacement::{ColorChannel, DisplacementMapFilter};
+                FilterEffect::DisplacementMap(DisplacementMapFilter {
+                    scale: 24.0,
+                    x_channel: ColorChannel::Red,
+                    y_channel: ColorChannel::Green,
+                })
+            }
+            _ => return None,
+        });
+    }
+    (!effects.is_empty()).then(|| Filter::linear_list(effects, rect))
+}
+
 fn paint_box(scene: &mut impl PaintScene, base: Affine, p: &Placed, s: &Computed, alpha: f32) {
     let fade = |c: Color| c.multiply_alpha(alpha);
     let rect = p.rect;
@@ -2409,6 +2460,20 @@ fn paint_box(scene: &mut impl PaintScene, base: Affine, p: &Placed, s: &Computed
             bottom_left: v(r[3]),
         }
     };
+    // `backdrop-filter`: an empty layer that carries it; `damage::record`
+    // fills it with what is behind, filtered (anyrender_vello_cpu::backdrop).
+    if let Some(filter) = s.backdrop.as_deref().and_then(|v| backdrop_filter(v, rect)) {
+        scene.push_layer(
+            Fill::NonZero,
+            peniko::BlendMode::default(),
+            1.0,
+            base,
+            &shape,
+            None,
+            Some(std::sync::Arc::new(filter)),
+        );
+        scene.pop_layer();
+    }
     for sh in s.shadows.iter().filter(|sh| !sh.inset) {
         let box_shape = NonUniformRoundedRect::new(rect, corners());
         scene.draw_box_shadow(
