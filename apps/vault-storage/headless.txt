@@ -2,9 +2,8 @@
 frames 3
 expect #screen-home 'COLD STORAGE'
 # 200 clicks on whatever a person could click, the same ones every run.
-# They come before a passphrase is typed: REMEMBER IT would then be
-# enabled, and rustx::secret::store is not refused by a headless run
-# (it would write to the machine's credential store).
+# A headless run keeps rustx::secret in memory: REMEMBER IT never writes
+# to the machine's credential store.
 monkey 200
 # The vault: a secret sealed with a passphrase, revealed, removed.
 click header nav button:nth-child(5)
