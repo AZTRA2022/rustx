@@ -1,0 +1,37 @@
+---
+title: "rustx 0.10.0"
+description: "Styles and fonts from Rust"
+date: "2026-12-30"
+---
+
+What changed in rustx 0.10.0. The [changelog](/changelog#0.10.0) lists every release.
+
+## Added
+
+- **Styles and fonts from Rust** (`rustx::style`): `Config::font`, `monospace_font`, `font_face`, `font_face_with(FontFace)`, `font_size`, `css_var` and `stylesheet` at start; `rustx::style::set_var`, `set_font`, `set_font_size`, `set`, `remove` and `remove_var` while the window is open. No `index.html` or `.css` to write; the engine puts the CSS last in `<head>` itself, with no JavaScript. Tested in `crates/rustx-native/tests/runtime_style.rs`, and on a project from `rustx new`: a variable set in `Config` then changed by a click repaints the element (`rgb(10, 200, 30)` then `rgb(200, 10, 30)`), and a `font_face` file changes the text (452 px wide in the shipped monospace font, 397 px in the system's).
+- **The keyboard with nothing focused** (asked by uniform): a key goes to the page's root element instead of `<html>`, Tab focuses the first focusable element and Shift+Tab the last; Enter clicks a focused button, link or `<summary>`, Space released clicks a button, checkbox or radio; `:focus-visible` matches after keyboard navigation and in text fields, not after a click. `crates/rustx-native/tests/keyboard.rs`.
+
+- **Glass inside the page**: `backdrop-filter` is drawn (it was parsed and dropped by both painters), with `blur`, `saturate`, `brightness`, `contrast`, `grayscale`, `sepia`, `hue-rotate`, `invert`, `opacity` in their order and the box's rounded corners; `url(#liquid-glass)` adds thick glass (what is behind bent outwards near the edge, the colours parted a little there, a lit rim). Done on the frame's recording, so the processor and GPU painters draw it alike; a picture is reused while what is behind, the box and the filters stay the same. `crates/rustx-native/tests/backdrop.rs`.
+- **Canvas 2D, what was missing**: `createPattern` (with `setTransform`, all four repetitions), `createConicGradient` (drawn as a sweep, was a linear gradient), `shadowColor`/`shadowBlur`/`shadowOffsetX`/`shadowOffsetY` (kept by `save`/`restore`), all 26 `globalCompositeOperation` values, `toDataURL`/`toBlob` as PNG (was `"data:,"` and `null`), and `isPointInPath`/`isPointInStroke` (answered `false`). `crates/rustx-native/tests/web_apis.rs`.
+- **Auto-update is all or nothing**: an archive without this program is refused before a file moves, and a file that cannot be put in place undoes every move already made.
+- **`terminal::spawn`**: a script's output line by line as it comes (`Line::Out`/`Line::Err`), `wait`, `wait_for`, `kill`.
+- **`contenteditable` in `.rsx` pages takes typing** (with the `js` feature): the engine starts for it, a click places the caret, keys type, as in pages with scripts.
+- **Menus drawn in the page** on every platform: `rustx::menu::show(items, at, on_pick)` (a context menu: Escape, Enter, Tab, a click outside), `menu::below`, `menu::bar` and `class="rustx-menubar"`, `menu::styles()`. Linux, which has no system menu, gets one this way, and Windows and Linux a menu bar.
+- **`.rsx`: a `move` closure inside a handler** (a callback handed to `menu::show`, a timer) gets its own clones of the page values it writes, instead of failing with "cannot move out of a captured variable".
+- **Developer tools** (`devtools` feature): F12 opens the Chrome DevTools on a native window's page (elements, styles, box model, picker), through Blitz's CDP server, vendored as `rustx-blitz-cdp-server`, with its frontend embedded.
+- **Liquid glass that bends**: the lens is a bevel on the Euclidean distance to the outline (about 53 px wide, up to 48 px of bend), with a thin rim and a soft glow; shapes crossing the edge curve into the glass instead of only blurring.
+- **`os::devices` holds every device**: `devices::camera`, `devices::microphone`, `devices::sound`, `devices::screen`, `devices::bluetooth` (the top-level paths stay). **`sound::play`** plays `f32` samples on the default output, converted to its rate and channels (`sound::fit`), with `sound::tone`; `sound` feature (cpal). `rustx` forwards `microphone`, `sound` and `camera`.
+- **`os::net::interfaces()`**: each network card with its kind (Ethernet, Wi-Fi, cellular), state, MAC, IPv4 and IPv6 addresses, gateway, MTU, speed and byte counters, and for Wi-Fi the SSID, BSSID, frequency, band (`Band`: 2.4, 5, 6, 60 GHz), channel, signal in dBm and as 0–100, security and rate; `net::wifi()` for the associated one. Linux (sysfs, `getifaddrs`, `nmcli`/`iw`), Windows (IP Helper, WLAN API), macOS (`ifconfig`, `system_profiler`). Run on Linux; type-checked for Windows and macOS. `cargo run -p rustx-os --example net`.
+- **`rustx::window::set_zoom(f32)`** while the window is open (native engine), clamped 0.25–4 (asked by uniform). `crates/rustx-native/tests/runtime_style.rs`.
+
+## Fixed
+
+- **`rustx::data` before `App::new` wrote into a folder the application never reads** (`rustx-app/`, before the title was known): it now returns an error that says so, in an application (`#[rustx::main]`); a program without it keeps `rustx-app`. The headless sandbox is put in place as `main`'s first step, so a file written before `App::run` no longer reaches the user's folders (asked by uniform).
+- **The `a11y` feature reached no screen reader on Linux**: Blitz's shell took AccessKit without its AT-SPI backend. It is on now, and `rustx-app` forwards `a11y`. `role` and `aria-label` reach the tree: `crates/rustx-native/tests/a11y.rs`.
+- **`RUSTX_INTER` drew text naming `Inter` in the serif fallback**: the framework's faces were inside its `@layer`, and Blitz loads fonts from top-level `@font-face` rules only. `crates/rustx-native/tests/default_font.rs` (226 px, the serif's width, before; Inter after).
+- **The docs said `backdrop-filter: blur()` worked on every platform**: it was drawn nowhere until this release.
+- **Tailwind did nothing in a project from `rustx new`**: the compiled stylesheet reached a native window only through a script, and a window made only of `.rsx` runs none. The engine now puts it in the document from the first frame (also `Config::without_scrollbars()`). Checked on a fresh `rustx new` project: `className="bg-violet-500"` paints `rgb(142, 81, 255)`.
+
+- **The docs said 0.7.1 under 0.9.0**: the version is compiled into each docs page, and the bundler's build cache, kept between deployments, kept pages whose `.mdx` had not changed. The root `Cargo.toml` is now a dependency of every page. Checked by building with the cache in place after changing the version: the page followed it (it said `0.7.1` before the change).
+- **`scripts/set-version.sh` left drifted copies behind without a word**: it rewrote only copies holding the previous version (`rustx-os`'s README still asked for `0.3`). It now rewrites any version, covers every crate README, and fails naming the file when a copy still lacks the new version. `one_version` checks crate READMEs and the site's dependency on `Cargo.toml`.
+- **Docs that no longer matched the code**: crate counts (eleven), the README's `main` (it did not compile) and `clipboard::set_text`, typed commands and the keyed diff in `docs/runtime-architecture.md`, JavaScript start-up and `RUSTX_THEME` in `.rsx`-only windows, `window::how_many_are_open` (never existed), Linux shortcuts and tray (written), the features of `rustx-app` and `rustx-native`, what CI runs on Windows and macOS, and "To 0.8.0" and "To 0.9.0" in the upgrading guide.
