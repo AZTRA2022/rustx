@@ -322,45 +322,58 @@ fn compare_keyed(
         }
     }
 
-    // `order` tracks the children as they now stand, so that every
-    // `from` below is where the node actually is at that moment.
-    let mut order: Vec<Option<usize>> = (0..old.len())
-        .filter(|index| taken[*index])
-        .map(Some)
-        .collect();
+    // The survivors, in the order they now stand. Each node carries an
+    // identity that outlives its moves: an old child its old index, a
+    // new one `old.len()` plus its target.
+    let mut order: Vec<usize> = (0..old.len()).filter(|index| taken[*index]).collect();
+    let mut position = vec![usize::MAX; old.len() + new.len()];
+    place(&order, &mut position);
 
-    // Where each surviving child now sits, so that finding one is not a
-    // second scan of the list. Rebuilt whenever the list is rearranged,
-    // which is once per move and once per insert — a reorder pays for
-    // itself, a list that only changed a row does not.
-    let mut at_position: std::collections::HashMap<usize, usize> = order
+    // The survivors that are already in the right order relative to
+    // each other stay where they are; only the others move. Moving every
+    // child that is not where it ends up would mean, for a row dragged
+    // from the top of a thousand to the bottom, nine hundred and
+    // ninety-nine moves where one does.
+    let held: Vec<usize> = partner
         .iter()
-        .enumerate()
-        .filter_map(|(position, held)| held.map(|held| (held, position)))
+        .filter_map(|slot| slot.map(|index| position[index]))
         .collect();
+    let mut stays = vec![false; old.len()];
+    for at in longest_increasing(&held) {
+        stays[order[held[at]]] = true;
+    }
 
-    for (target, slot) in partner.iter().enumerate() {
-        match slot.and_then(|old_index| at_position.get(&old_index).copied()) {
-            Some(from) if from == target => {}
-            Some(from) => {
-                patches.push(Patch::Move {
-                    parent: at.clone(),
-                    from,
-                    to: target,
-                });
-                let moved = order.remove(from);
-                order.insert(target.min(order.len()), moved);
-                reindex(&order, &mut at_position);
+    // From the end, each child goes just before the one that follows it,
+    // which is by then where it belongs.
+    for (target, slot) in partner.iter().enumerate().rev() {
+        let before = match partner.get(target + 1) {
+            Some(next) => position[next.unwrap_or(old.len() + target + 1)],
+            None => order.len(),
+        };
+        match slot {
+            Some(index) if stays[*index] => {}
+            Some(index) => {
+                let from = position[*index];
+                let to = if from < before { before - 1 } else { before };
+                if from != to {
+                    patches.push(Patch::Move {
+                        parent: at.clone(),
+                        from,
+                        to,
+                    });
+                    let moved = order.remove(from);
+                    order.insert(to, moved);
+                    place(&order, &mut position);
+                }
             }
             None => {
-                let index = target.min(order.len());
                 patches.push(Patch::Insert {
                     parent: at.clone(),
-                    index,
+                    index: before,
                     source: source.child(target),
                 });
-                order.insert(index, None);
-                reindex(&order, &mut at_position);
+                order.insert(before, old.len() + target);
+                place(&order, &mut position);
             }
         }
     }
@@ -380,13 +393,15 @@ fn compare_keyed(
 
 /// The children's keys, with every repeat of a key demoted to `None`.
 fn unique_keys(children: &[Element]) -> Vec<Option<Key>> {
-    let mut seen: Vec<Key> = Vec::new();
+    // A set, not a list: a thousand keyed rows would otherwise be half a
+    // million comparisons on every render.
+    let mut seen: std::collections::HashSet<Key> = std::collections::HashSet::new();
     children
         .iter()
         .map(|child| match key_of(child) {
             Some(key) if seen.contains(&key) => None,
             Some(key) => {
-                seen.push(key.clone());
+                seen.insert(key.clone());
                 Some(key)
             }
             None => None,
@@ -401,12 +416,37 @@ fn key_of(element: &Element) -> Option<Key> {
     }
 }
 
-/// Where every surviving child sits, after the list has been rearranged.
-fn reindex(order: &[Option<usize>], at_position: &mut std::collections::HashMap<usize, usize>) {
-    at_position.clear();
-    for (position, held) in order.iter().enumerate() {
-        if let Some(held) = held {
-            at_position.insert(*held, position);
+/// Where every node in `order` sits, by identity.
+fn place(order: &[usize], position: &mut [usize]) {
+    for (at, node) in order.iter().enumerate() {
+        position[*node] = at;
+    }
+}
+
+/// The indices into `values` of one longest strictly increasing
+/// subsequence, in O(n log n).
+fn longest_increasing(values: &[usize]) -> Vec<usize> {
+    // `tails[k]` is the index of the smallest value ending an increasing
+    // run of length k + 1; `back` links each index to its predecessor.
+    let mut tails: Vec<usize> = Vec::new();
+    let mut back = vec![usize::MAX; values.len()];
+    for (index, value) in values.iter().enumerate() {
+        let length = tails.partition_point(|tail| values[*tail] < *value);
+        if length > 0 {
+            back[index] = tails[length - 1];
+        }
+        if length == tails.len() {
+            tails.push(index);
+        } else {
+            tails[length] = index;
         }
     }
+    let mut run = Vec::with_capacity(tails.len());
+    let mut at = tails.last().copied().unwrap_or(usize::MAX);
+    while at != usize::MAX {
+        run.push(at);
+        at = back[at];
+    }
+    run.reverse();
+    run
 }

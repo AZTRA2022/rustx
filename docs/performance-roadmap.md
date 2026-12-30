@@ -245,7 +245,7 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 
 - **C6** memoised `pieces::expanded` (`emit.rs:499-566`). **C7** one `LineIndex`; CRLF-correct `as_written` (`transpile.rs:48-57`).
 - **L8** lazy trace formatting and no copy buffer (`downstream.rs:317-331`). **L9** `serde_json` + `lsp-types` with L2/L3.
-- **R13** `mark_dirty` set; remove the leftover frame callback (`crates/rustx/src/lib.rs:1378-1389`); cap tokio workers; bound the `Remote` mailbox; LIS in `compare_keyed`.
+- **R13** `mark_dirty` set; remove the leftover frame callback (`crates/rustx/src/lib.rs:1378-1389`); cap tokio workers; bound the `Remote` mailbox; LIS in `compare_keyed` (**done**: 1,000 rows, one dragged to the end, 999 → 1 patch, 49.6 → 2.7 ms).
 - **R14** audio test deadline 30 s or skip in CI (`crates/rustx-native/tests/audio.rs:24-40`).
 - Native small items: cache `RUSTX_JS_PROFILE`; no per-node `String` in `Collect::handle_event`; save placement on programmatic close; re-entrancy flag on `DOC`; measure `M_ARENA_MAX=1`.
 - **V6** GPU resize by dimensions. **V7** one panic-hook wrapper (both engines). **V9** `HostError` instead of `expect`. **V10** shared paint crate for `damage.rs`/`window.rs` **[needs owner validation]**. IME cursor area (`rustx-view/src/lib.rs:715-727`).
