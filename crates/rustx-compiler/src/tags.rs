@@ -148,8 +148,15 @@ pub fn svg() -> &'static [&'static str] {
 }
 
 /// Elements rustx's own engine draws, beyond HTML: `<rx-editor>`, a
-/// rich text editor (rustx-ui's document; `value` is its HTML).
-const RUSTX: &[&str] = &["rx-editor"];
+/// rich text editor (rustx-ui's document; `value` is its HTML), and
+/// `<rx-viewport3d>`, what `<Viewport3D>` is written as (a surface the
+/// application draws with wgpu, `rustx::viewport3d`).
+const RUSTX: &[&str] = &["rx-editor", VIEWPORT3D_ELEMENT];
+
+/// `<Viewport3D>`, a tag of the framework's own rather than a component.
+pub const VIEWPORT3D: &str = "Viewport3D";
+/// The element it becomes.
+pub const VIEWPORT3D_ELEMENT: &str = "rx-viewport3d";
 
 /// Is this a tag the framework knows how to build?
 pub fn is_known(name: &str) -> bool {
