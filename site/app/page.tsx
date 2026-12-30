@@ -1,28 +1,18 @@
 import Image from "next/image";
 import Link from "next/link";
-import {
-  AppWindowIcon,
-  GaugeIcon,
-  LayersIcon,
-  PackageIcon,
-  ArrowRight,
-} from "lucide-react";
+import { ArrowRight } from "lucide-react";
 
 import { siteConfig } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import { highlightCode } from "@/lib/highlight-code";
 import { RUSTX_VERSION } from "@/lib/rustx-version";
 import { CopyButton } from "@/components/copy-button";
-import { BorderBeam } from "@/components/magicui/border-beam";
-import { BentoCard, BentoGrid } from "@/components/magicui/bento-grid";
+import { SheetCell, SheetGrid, SheetSection } from "@/components/home/sheet-grid";
 import { LineShadowText } from "@/components/magicui/line-shadow-text";
-import { MagicCard } from "@/components/magicui/magic-card";
-import { NeonGradientCard } from "@/components/magicui/neon-gradient-card";
 import { ArchitectureBeam } from "@/components/home/architecture-beam";
 import { CommunityStrip } from "@/components/home/community-strip";
 import {
   CtaWarp,
-  MeasureGrid,
   RevealParticles,
   SystemsGlobe,
 } from "@/components/home/backdrops";
@@ -34,7 +24,7 @@ import {
   HoverLink,
   PulsatingLink,
 } from "@/components/home/link-buttons";
-import { FrameShare, Measure } from "@/components/home/measurements";
+import { Measure } from "@/components/home/measurements";
 import {
   FeatureVelocity,
   OneProcessHeading,
@@ -43,7 +33,6 @@ import {
   SystemsMorph,
   TypedWords,
 } from "@/components/home/motion-text";
-import { ShinyLink } from "@/components/home/shiny-link";
 import { SystemOrbit } from "@/components/home/system-orbit";
 import { TechCloud } from "@/components/home/tech-cloud";
 import windows_logo from "@/assets/windows.webp";
@@ -119,9 +108,6 @@ const OS = [
   },
 ];
 
-const CARD_GLOW =
-  "color-mix(in oklch, var(--color-foreground) 8%, transparent)";
-
 // Grid placement of the four arguments: the first holds the figure, the last
 // fills the row it would otherwise leave half empty.
 const ARGUMENT_LAYOUT = [
@@ -129,6 +115,69 @@ const ARGUMENT_LAYOUT = [
   "",
   "",
   "md:col-span-2",
+];
+
+// The small capitals over each argument.
+const ARGUMENT_KINDS = ["Architecture", "Tooling", "State", "Libraries"];
+
+// The lead row. bench/results/2026-12-29-lean-Intel-R-Core-TM-i3-4000M-CPU-2-40GHz
+// /summary.csv (counter, 10 runs, 300 frames), and the click from
+// content/docs/getting-started/performance.mdx, "Latency" (20 clicks).
+const LEAD_MEASURES = [
+  {
+    label: "Click to screen",
+    value: 1.9,
+    decimals: 1,
+    unit: "ms",
+    note: "Median of 20 clicks, p95 2.2 ms: the frame, the raster and the present. The screen's refresh comes on top, for every program alike.",
+  },
+  {
+    label: "A frame",
+    value: 1.0,
+    decimals: 2,
+    unit: "ms",
+    note: "Median of 300 frames of the counter; p95 1.46 ms, p99 1.96 ms, against 16.6 ms at 60 Hz.",
+  },
+  {
+    label: "Memory once shown",
+    value: 29.2,
+    decimals: 1,
+    unit: "MB",
+    note: "Resident (RSS), median of 10 runs; 8.2 MB of it private. native-core, no JavaScript engine.",
+  },
+  {
+    label: "Idle, 10 seconds",
+    value: 0,
+    decimals: 0,
+    unit: "frames",
+    note: "No frame drawn while nothing changes: 2.8 ms of CPU and 40 wake-ups in 10 s, median of 10 runs.",
+  },
+];
+
+// content/docs/getting-started/performance.mdx, "The numbers".
+const COMPARED = ["rustx native-core", "rustx native", "GPUI 0.3"];
+const COMPARISON = [
+  ["Program size", "15.4 MB", "20.6 MB", "16.9 MB"],
+  ["Memory (RSS) once shown", "26.9 MB", "28.8 MB", "116 MB"],
+  ["of which private", "8.1 MB", "8.3 MB", "33 MB"],
+  ["CPU to start and show the window", "70 ms", "70 ms", "300 ms"],
+  ["CPU over 10 s of doing nothing", "0 ms", "0 ms", "70 ms"],
+  ["CPU for 200 clicks, 30 ms apart", "540 ms", "520 ms", "960 ms"],
+  ["Threads", "3", "3", "18"],
+];
+
+// Each from the page or the changelog entry its source names.
+const BEFORE_AFTER = [
+  { what: "A click to the screen, median", before: 5.3, now: 1.9, beforeText: "5.3 ms", nowText: "1.9 ms", source: "0.7 · latency" },
+  { what: "Scroll a 900×700 list by 40 px", before: 2.21, now: 0.63, beforeText: "2.21 ms", nowText: "0.63 ms", source: "performance" },
+  { what: "A spinner over 1,500 cards: resolve per frame", before: 4.07, now: 0.45, beforeText: "4.07 ms", nowText: "0.45 ms", source: "performance" },
+  { what: "A theme switch over 9,000 elements: layout", before: 6600, now: 7, beforeText: "6.6 ms", nowText: "7 µs", source: "performance" },
+  { what: "A key typed in glass-notes, key to image", before: 9.8, now: 2.26, beforeText: "9.8 ms", nowText: "2.26 ms", source: "view engine" },
+  { what: "Scroll 10,000 lines by one notch", before: 1100, now: 3.2, beforeText: "1,100 ms", nowText: "3.2 ms", source: "view engine" },
+  { what: "A row of 1,000 dragged to the end", before: 49.6, now: 2.7, beforeText: "49.6 ms", nowText: "2.7 ms", source: "0.9 · keyed diff" },
+  { what: "10,000 rows mounted, render to applied", before: 79, now: 64, beforeText: "76–82 ms", nowText: "61–68 ms", source: "0.9 · typed ops" },
+  { what: "8,000 readers of a store unmounted", before: 41.3, now: 7.8, beforeText: "41.3 ms", nowText: "7.8 ms", source: "0.9 · stores" },
+  { what: "A release build from empty: native engine, then view", before: 582, now: 176, beforeText: "9 min 42 s", nowText: "2 min 56 s", source: "view engine" },
 ];
 
 // Real feature names, each a page of content/docs (getting-started,
@@ -172,18 +221,6 @@ const SYSTEM_PAGES = [
   "printing",
   "secrets",
 ];
-
-// The bento's icons, in the colour of the text around them on both themes
-// (BentoCard draws its icon in a fixed neutral-700, lost on dark).
-function tinted(Icon: typeof PackageIcon) {
-  function TintedIcon({ className }: { className?: string }) {
-    return <Icon aria-hidden="true" className={cn(className, "text-foreground/75")} />;
-  }
-  return TintedIcon;
-}
-
-// BentoCard's description is neutral-400, too faint on white: muted text instead.
-const BENTO_CARD = "[&_h3+p]:text-muted-foreground [&_h3+p]:text-sm";
 
 export default async function HomePage() {
   const example = await highlightCode(EXEMPLE, "rust");
@@ -253,48 +290,29 @@ export default async function HomePage() {
         <FeatureVelocity rows={FEATURES} />
       </section>
 
-      {/* The four arguments: magic cards, the beam diagram, one border beam. */}
-      <section className="border-t border-grid px-4 py-12 lg:py-16">
-        <FadeIn>
-          <OneProcessHeading className="mb-8 px-2" />
-        </FadeIn>
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+      {/* The four arguments, as cells of one sheet; the first holds the figure. */}
+      <SheetSection
+        index="01"
+        label="Why rustx"
+        aside="One process"
+        heading={<OneProcessHeading />}
+      >
+        <SheetGrid>
           {ARGUMENTS.map((argument, i) => (
-            <FadeIn
+            <SheetCell
               key={argument.titre}
-              delay={0.06 * i}
+              index={`0${i + 1}`}
+              kind={ARGUMENT_KINDS[i]}
+              title={argument.titre}
               className={ARGUMENT_LAYOUT[i]}
+              figure={i === 0 ? <ArchitectureBeam className="absolute inset-x-6 top-1/2 -translate-y-1/2" /> : undefined}
+              figureClassName={i === 0 ? "h-64 lg:h-80" : undefined}
             >
-              <div className="relative h-full rounded-2xl">
-                <MagicCard
-                  className="h-full rounded-2xl [&>div:last-child]:h-full"
-                  gradientColor={CARD_GLOW}
-                  gradientFrom="#f97316"
-                  gradientTo="#f59e0b"
-                >
-                  <div className="flex h-full flex-col gap-2 p-6">
-                    <h3 className="font-mono text-sm font-medium tracking-tight">
-                      {argument.titre}
-                    </h3>
-                    <p className="text-sm text-muted-foreground">
-                      {argument.texte}
-                    </p>
-                    {i === 0 && <ArchitectureBeam className="mt-auto pt-6" />}
-                  </div>
-                </MagicCard>
-                {i === 0 && (
-                  <BorderBeam
-                    size={80}
-                    duration={8}
-                    colorFrom="#f97316"
-                    colorTo="#f59e0b"
-                  />
-                )}
-              </div>
-            </FadeIn>
+              {argument.texte}
+            </SheetCell>
           ))}
-        </div>
-      </section>
+        </SheetGrid>
+      </SheetSection>
 
       {/* One sentence, revealed by the scroll, over a few sparks. */}
       <section className="relative isolate border-t border-grid">
@@ -302,177 +320,190 @@ export default async function HomePage() {
         <RevealSentence text={NO_WEBVIEW} />
       </section>
 
-      {/* What is in it: a bento of four, each with one moving background. */}
-      <section className="border-t border-grid px-4 py-12 lg:py-16">
-        <FadeIn className="mb-8 flex flex-col gap-2 px-2">
-          <h2 className="text-2xl font-semibold tracking-tight md:text-3xl">
-            What is in the box
-          </h2>
-          <TypedWords lead="From a .rsx page:" words={SYSTEM_PAGES} />
-        </FadeIn>
-        <BentoGrid className="auto-rows-[26rem] lg:auto-rows-[24rem]">
-          <BentoCard
-            name="npm libraries from tags"
-            description="A package.json, an npm install, and a capitalized tag is resolved at run time. These are the packages of the example applications, which run headless in the native engine in CI."
+      {/* What is in it: four cells, each with its moving figure. */}
+      <SheetSection
+        index="02"
+        label="What is in the box"
+        aside="Each one documented"
+        heading={
+          <div className="flex flex-col gap-3">
+            <h2 className="font-display text-3xl tracking-[-0.03em] md:text-5xl">
+              What is in the box
+            </h2>
+            <TypedWords lead="From a .rsx page:" words={SYSTEM_PAGES} />
+          </div>
+        }
+      >
+        <SheetGrid className="lg:grid-cols-3">
+          <SheetCell
+            index="01"
+            kind="Libraries"
+            title="npm libraries from tags"
             href="/docs/javascript-libraries/compatibility"
             cta="What is measured"
-            Icon={tinted(PackageIcon)}
-            className={cn("col-span-3 lg:col-span-2", BENTO_CARD)}
-            background={
-              <div className="absolute inset-x-0 top-6">
+            className="lg:col-span-2"
+            figure={
+              <div className="absolute inset-x-0 top-1/2 -translate-y-1/2">
                 <LibraryMarquee />
               </div>
             }
-          />
-          <BentoCard
-            name="Next to what you use"
-            description="Rust for the program; React, TypeScript and Tailwind for the libraries you choose; Linux, Windows and macOS as targets."
+          >
+            A package.json, an npm install, and a capitalized tag is resolved at run time. These are the packages of the example applications, which run headless in the native engine in CI.
+          </SheetCell>
+          <SheetCell
+            index="02"
+            kind="Stack"
+            title="Next to what you use"
             href="/docs/javascript-libraries"
             cta="JavaScript libraries"
-            Icon={tinted(LayersIcon)}
-            className={cn("col-span-3 lg:col-span-1", BENTO_CARD)}
-            background={
-              <div className="absolute inset-x-0 top-0 flex h-[15rem] justify-center pt-2 [mask-image:linear-gradient(to_bottom,black_70%,transparent)]">
+            figure={
+              <div className="absolute inset-0 flex justify-center pt-2">
                 <TechCloud />
               </div>
             }
-          />
-          <BentoCard
-            name="One frame, step by step"
-            description="Events, style, layout, raster, present: one thread, and no frame at all while nothing changes."
+          >
+            Rust for the program; React, TypeScript and Tailwind for the libraries you choose; Linux, Windows and macOS as targets.
+          </SheetCell>
+          <SheetCell
+            index="03"
+            kind="Performance"
+            title="One frame, step by step"
             href="/docs/getting-started/performance"
             cta="Performance"
-            Icon={tinted(GaugeIcon)}
-            className={cn("col-span-3 lg:col-span-1", BENTO_CARD)}
-            background={
-              <div className="absolute inset-x-4 top-4 h-[14rem] overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]">
+            figure={
+              <div className="absolute inset-x-4 top-4 bottom-0 overflow-hidden [mask-image:linear-gradient(to_bottom,black_70%,transparent)]">
                 <FrameList />
               </div>
             }
-          />
-          <BentoCard
-            name="What the web cannot do"
-            description="A page cannot read the clipboard when it wants to, nor open a dialog that returns a path, nor place an icon next to the clock. rustx-os does, and each module answers supported() before anything is asked of it."
+          >
+            Events, style, layout, raster, present: one thread, and no frame at all while nothing changes.
+          </SheetCell>
+          <SheetCell
+            index="04"
+            kind="The system"
+            title="What the web cannot do"
             href="/docs/the-system"
             cta="Clipboard, dialogs, tray, shortcuts"
-            Icon={tinted(AppWindowIcon)}
-            className={cn(
-              "col-span-3 lg:col-span-2 lg:[&>div:nth-child(2)]:pr-[50%]",
-              BENTO_CARD
-            )}
-            background={
-              <div className="absolute inset-x-0 top-0 h-[15rem] [mask-image:linear-gradient(to_bottom,black_75%,transparent)] lg:inset-y-0 lg:right-0 lg:left-auto lg:h-full lg:w-1/2 lg:[mask-image:none]">
-                <SystemOrbit className="h-full md:h-full" />
-              </div>
-            }
-          />
-        </BentoGrid>
-      </section>
-
-      {/* Measurements: the retro grid behind, one neon card for the lead number. */}
-      <section className="relative isolate overflow-hidden border-t border-grid px-4 py-12 lg:py-16">
-        <MeasureGrid />
-        <FadeIn className="mb-8 flex flex-col gap-2 px-2">
-          <h2 className="text-2xl font-semibold tracking-tight md:text-3xl">
-            Measured, not promised
-          </h2>
-          <p className="max-w-2xl text-sm text-muted-foreground">
-            Release builds on a 4-core Linux laptop, from the repository&apos;s
-            own benchmarks. One machine and one application each: the pages
-            linked below say how to measure them again.
-          </p>
-        </FadeIn>
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-          {/* content/docs/getting-started/performance.mdx, "Latency":
-              click to screen, median of 20 clicks on counter-rustx (0.7). */}
-          <FadeIn className="md:col-span-2 lg:col-span-1 lg:row-span-2">
-            <NeonGradientCard
-              borderRadius={16}
-              neonColors={{ firstColor: "#f97316", secondColor: "#f59e0b" }}
-              className="[&>div]:bg-card dark:[&>div]:bg-card"
-            >
-              <div className="flex h-full flex-col justify-between gap-6">
-                <p className="text-sm font-medium text-muted-foreground">
-                  From a click to the screen
-                </p>
-                <Measure
-                  value={1.9}
-                  decimalPlaces={1}
-                  unit="ms"
-                  className="text-6xl font-semibold"
-                />
-                <p className="text-xs text-muted-foreground">
-                  Median of 20 clicks: the frame, the raster and the present.
-                  The screen&apos;s own refresh comes on top, for every program
-                  alike.
-                </p>
-              </div>
-            </NeonGradientCard>
-          </FadeIn>
-          {/* content/docs/the-system/camera-and-microphone.mdx (59.6–60.2
-              pictures a second, 1280×720 at 60, a real window on a 60 Hz
-              screen) and getting-started/media.mdx ("60 pictures a second
-              from a 60 fps source"). */}
-          <FadeIn delay={0.05} className="rounded-2xl border border-border bg-background/90 p-6">
-            <Measure value={60} unit="pictures a second" className="text-4xl font-semibold" />
-            <p className="mt-2 text-xs text-muted-foreground">
-              A 1280×720 test pattern at 60 fps, shown in a window on a 60 Hz
-              screen through <code className="font-mono">rustx::frame</code>.
-            </p>
-          </FadeIn>
-          {/* content/docs/getting-started/rich-text.mdx, "How fast":
-              in 10,000 paragraphs, 1.1 to 1.4 ms from the key to the image. */}
-          <FadeIn delay={0.1} className="rounded-2xl border border-border bg-background/90 p-6">
-            <Measure
-              value={1.4}
-              decimalPlaces={1}
-              prefix="1.1–"
-              unit="ms"
-              className="text-4xl font-semibold"
-            />
-            <p className="mt-2 text-xs text-muted-foreground">
-              A key typed in a rich-text document of 10,000 paragraphs, to the
-              painted image.
-            </p>
-          </FadeIn>
-          {/* content/docs/getting-started/performance.mdx, "The numbers":
-              memory (RSS) once shown, the counter, native-core. */}
-          <FadeIn delay={0.15} className="rounded-2xl border border-border bg-background/90 p-6">
-            <Measure
-              value={26.9}
-              decimalPlaces={1}
-              unit="MB"
-              className="text-4xl font-semibold"
-            />
-            <p className="mt-2 text-xs text-muted-foreground">
-              Resident memory of the benchmark counter once its window is
-              shown, with no JavaScript engine compiled in.
-            </p>
-          </FadeIn>
-          {/* content/docs/getting-started/performance.mdx, "Scrolling and
-              animation" (now) and "Three more things keep a frame on time",
-              each against its 16.6 ms frame at 60 Hz. */}
-          <FadeIn
-            delay={0.2}
-            className="grid grid-cols-1 gap-6 rounded-2xl border border-border bg-background/90 p-6 sm:grid-cols-3 md:col-span-2 lg:col-span-3"
+            className="lg:col-span-2"
+            figure={<SystemOrbit className="h-full md:h-full" />}
           >
-            <FrameShare ms={0.63} label="Scrolling a list by 40 px" />
-            <FrameShare
-              ms={0.45}
-              label="A spinner over 1,500 cards: the resolve step"
-            />
-            <FrameShare
-              ms={6.9}
-              label="A theme switch over 9,000 elements: style, on 4 cores"
-            />
-          </FadeIn>
+            A page cannot read the clipboard when it wants to, nor open a dialog that returns a path, nor place an icon next to the clock. rustx-os does, and each module answers supported() before anything is asked of it.
+          </SheetCell>
+        </SheetGrid>
+      </SheetSection>
+
+      {/* Measurements: real runs only, each with the file it comes from. */}
+      <SheetSection
+        index="03"
+        label="Measured, not promised"
+        aside="Release builds, CPU painter, X11"
+        heading={
+          <div className="flex flex-col gap-3">
+            <h2 className="font-display text-3xl tracking-[-0.03em] md:text-5xl">
+              Measured, <span className="font-serif font-normal italic tracking-normal">not</span> promised
+            </h2>
+            <p className="max-w-2xl text-muted-foreground">
+              The repository&apos;s own benchmarks, on 4-core Haswell laptops with no
+              GPU in use. One machine and one application each; every number below
+              names where it comes from, and the performance page says how to run it again.
+            </p>
+          </div>
+        }
+      >
+        {/* bench/results/2026-12-29-lean-…-i3-4000M: `bench/run.sh --profile
+            lean --runs 10 --idle 10 --frames 300 counter`, summary.csv;
+            the click is content/docs/getting-started/performance.mdx, "Latency". */}
+        <SheetGrid className="md:grid-cols-2 lg:grid-cols-4">
+          {LEAD_MEASURES.map((m) => (
+            <div key={m.label} className="flex flex-col gap-4 bg-background px-6 py-6">
+              <p className="hud-label text-muted-foreground">{m.label}</p>
+              <Measure
+                value={m.value}
+                decimalPlaces={m.decimals}
+                unit={m.unit}
+                className="font-display text-5xl tracking-[-0.03em]"
+              />
+              <p className="mt-auto text-xs leading-relaxed text-muted-foreground">{m.note}</p>
+            </div>
+          ))}
+        </SheetGrid>
+
+        {/* content/docs/getting-started/performance.mdx, "The numbers". */}
+        <div className="border-t border-border">
+          <div className="flex items-center justify-between gap-4 border-b border-border px-6 py-2.5 md:px-10">
+            <p className="hud-label text-muted-foreground">The same counter, three ways</p>
+            <p className="hud-label hidden text-faint sm:block">i5 Haswell · 360×240 window</p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[36rem] text-sm">
+              <thead>
+                <tr className="border-b border-border">
+                  <th className="hud-label px-6 py-3 text-left font-medium text-faint md:px-10"> </th>
+                  {COMPARED.map((c) => (
+                    <th key={c} className="hud-label px-4 py-3 text-right font-medium text-faint">{c}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {COMPARISON.map((row) => (
+                  <tr key={row[0]} className="border-b border-border last:border-0">
+                    <td className="px-6 py-3 text-muted-foreground md:px-10">{row[0]}</td>
+                    {row.slice(1).map((cell, i) => (
+                      <td
+                        key={i}
+                        className={cn(
+                          "px-4 py-3 text-right font-mono tabular-nums",
+                          i === 0 ? "text-foreground" : "text-muted-foreground"
+                        )}
+                      >
+                        {cell}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
-        <FadeIn className="mt-8 flex justify-center">
-          <ShinyLink href="/docs/getting-started/performance">
-            How it was measured
-          </ShinyLink>
-        </FadeIn>
-      </section>
+
+        {/* Before and after, each from the page or changelog entry named. */}
+        <div className="border-t border-border">
+          <div className="flex items-center justify-between gap-4 border-b border-border px-6 py-2.5 md:px-10">
+            <p className="hud-label text-muted-foreground">Before and after</p>
+            <p className="hud-label hidden text-faint sm:block">the bar is the time left</p>
+          </div>
+          <ul className="grid gap-px bg-border md:grid-cols-2">
+            {BEFORE_AFTER.map((m) => (
+              <li key={m.what} className="flex flex-col gap-3 bg-background px-6 py-5 md:px-10">
+                <div className="flex items-baseline justify-between gap-4">
+                  <p className="text-sm">{m.what}</p>
+                  <p className="hud-label shrink-0 text-faint">{m.source}</p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="h-1.5 flex-1 bg-sunken">
+                    <div
+                      className="h-full bg-foreground"
+                      style={{ width: `${Math.max(1, (100 * m.now) / m.before)}%` }}
+                    />
+                  </div>
+                  <p className="shrink-0 font-mono text-xs tabular-nums">
+                    <span className="text-faint line-through">{m.beforeText}</span>{" "}
+                    <span className="text-foreground">{m.nowText}</span>
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <Link
+          href="/docs/getting-started/performance"
+          className="invert-block hud-label flex items-center justify-between gap-3 border-t border-border px-6 py-4 text-muted-foreground md:px-10"
+        >
+          How it was measured, and how to run it again
+          <ArrowRight aria-hidden className="size-3.5" />
+        </Link>
+      </SheetSection>
 
       <section className="border-t border-grid px-4 py-12 lg:py-16">
         <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
