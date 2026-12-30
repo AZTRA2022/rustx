@@ -10,7 +10,7 @@ routes.** An internal crate of
 > made of.
 >
 > ```toml
-> rustx = { package = "rustx-app", version = "0.7.2" }
+> rustx = { package = "rustx-app", version = "0.8.0" }
 > ```
 
 ## What it is

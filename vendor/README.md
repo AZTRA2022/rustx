@@ -21,8 +21,8 @@ blitz-shell, vello_cpu, anyrender_vello_cpu, wgpu_context, anyrender_vello.
 
 A fork changed after it was published goes out under the next version
 (crates.io never takes a version twice): blitz-dom, blitz-html, blitz-paint
-and blitz-shell are `0.3.0-beta.8` (blitz-html for its exact pin on
-blitz-dom), anyrender_vello `0.17.1`. softbuffer is `0.4.9`: x11rb 0.14,
+and blitz-shell are `0.3.0-beta.9` (blitz-html, blitz-paint and blitz-shell for their exact pin on
+blitz-dom; beta.9 for rustx 0.8.0: blitz-dom loads an `<img>` out of the document), anyrender_vello `0.17.1`. softbuffer is `0.4.9`: x11rb 0.14,
 winit's, so a build compiles one x11rb. Upstream's numbers in the table and
 the headings below are the ones the forks started from.
 
