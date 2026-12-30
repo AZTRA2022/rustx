@@ -82,7 +82,9 @@ Other memory-safety relevant items:
 | Headless app scripts (`scripts/headless.sh`, 2026-12-30) | 15 of 16 pass. video-editor does not build here: GStreamer's development files are not installed on this machine (CI installs them) |
 
 The two timing failures are deadlines measured with the machine at load
-9–11; both are to be rerun on a quiet machine before a release.
+9–11. Rerun on 2026-12-30 at load 2, after the audio crates were optimised
+in dev (`93f47a0`): both pass (`a_realtime_context_runs_its_clock`,
+`linux_x11_records_frames_of_the_screen`).
 
 ### Coverage gaps
 
@@ -120,10 +122,9 @@ Closed on this branch: R1 (`136cc4d`), R2 (`9f27d62`), R4 (`8bb86f0`, `a373012`)
 Still open, in order:
 
 1. **CI**: the new `linux-workspace` job (`1a8d70d`) has never run; app scenario tests still run on Windows only.
-2. **Timing tests** that fail under load (audio clock, X11 recording fps): rerun quiet, or widen their deadlines with a reason.
-3. A **release** soak and the benchmark scenarios still missing (resize, cold start, GPU, view).
-4. **macOS**: run the platform layer on a Mac, or document macOS as unsupported. Drag-out, glass, recording and the tray menu on macOS are type-checked only.
-5. **R3** (sub-root re-render, needs owner validation), **V4** (view restyle, needs a design), **R7** `prevent_default` and capture.
+2. A **release** soak and the benchmark scenarios still missing (resize, cold start, GPU, view).
+3. **macOS**: run the platform layer on a Mac, or document macOS as unsupported. Drag-out, glass, recording and the tray menu on macOS are type-checked only.
+4. **R3** (sub-root re-render, needs owner validation), **V4** (view restyle, needs a design), **R7** `prevent_default` and capture.
 
 ## 7. Verified vs not verified
 
