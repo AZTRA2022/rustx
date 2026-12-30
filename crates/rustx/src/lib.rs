@@ -22,6 +22,7 @@
 //! ordinary code that could have been written by hand, which is what
 //! lets an application that outgrows this reach for `rustx_engine`
 //! directly and keep going.
+#![warn(missing_docs)]
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};

@@ -58,9 +58,13 @@ impl Mode {
 /// ```
 #[derive(Debug, Clone)]
 pub struct Info {
+    /// What this run of the program was started to do.
     pub mode: Mode,
+    /// The application's name, as `Config::new` gave it.
     pub name: String,
+    /// The application's version (`CARGO_PKG_VERSION` of the app).
     pub version: String,
+    /// Who publishes it, as the installer shows.
     pub publisher: String,
     /// Where it installs.
     pub destination: String,

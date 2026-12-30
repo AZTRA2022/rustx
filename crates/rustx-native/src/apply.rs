@@ -25,6 +25,8 @@ pub(crate) fn next_dispatch() -> u64 {
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+/// A page in Blitz's document, driven by the runtime's commands (`apply`):
+/// the native engine's DOM, with the listeners and fields it keeps.
 pub struct NativeDoc {
     pub(crate) html: HtmlDocument,
     /// rustx node ids to Blitz node ids, and back.
@@ -135,6 +137,7 @@ fn attr_name(name: &str) -> QualName {
 }
 
 impl NativeDoc {
+    /// A document to drive, from a parsed HTML document.
     pub fn new(html: HtmlDocument) -> Self {
         Self {
             html,
@@ -323,6 +326,8 @@ impl NativeDoc {
         self.js = Some(js);
     }
 
+    /// Without the `js` feature there is no engine to run: a page that
+    /// needs one is reported on stderr and its React nodes stay empty.
     #[cfg(not(feature = "js"))]
     pub fn run_js(&mut self) {
         if !self.pending_js.is_empty() {

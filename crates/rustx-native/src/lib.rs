@@ -13,6 +13,7 @@
 //! Not here yet (docs/architecture/rendering-engine-evaluation.md, phases 3-5):
 //! nodes React owns (`fm`/`fu`) and the JavaScript they need, canvas, and a
 //! GPU renderer. A page that uses them stays on the webview (`RUSTX_ENGINE=webview`).
+#![warn(missing_docs)]
 
 mod apply;
 #[cfg(feature = "audio")]

@@ -65,6 +65,7 @@ pub fn failures() -> usize {
 
 /// One application, in a document with no window.
 pub struct Session {
+    /// The page, as the window would show it.
     pub doc: NativeDoc,
     on_tick: Box<dyn Fn()>,
     /// The clock of CSS animations and transitions: time since opening.
@@ -141,6 +142,7 @@ impl Session {
         changed
     }
 
+    /// Run `n` frames, one after the other, with no wait between them.
     pub fn frames(&mut self, n: usize) {
         for _ in 0..n {
             self.frame();
@@ -284,6 +286,8 @@ impl Session {
         Ok(())
     }
 
+    /// Press and release a key on the focused element: `Enter`, `a`,
+    /// `Ctrl+k`, `Shift+Tab`.
     pub fn key(&mut self, name: &str) {
         // `Ctrl+k`, `Shift+Tab`, `Ctrl+Shift+p`: the modifiers held during the key.
         let mut modifiers = Modifiers::empty();
