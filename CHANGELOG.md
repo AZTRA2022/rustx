@@ -65,6 +65,7 @@ Native engine: `onChange` on a checkbox or radio runs when it is toggled (Blitz 
 Headless runs keep `rustx::secret` in memory instead of the user's keyring.
 Native engine: three.js GLTF models with embedded textures load (`fetch` of `blob:` URLs, `createImageBitmap` of a Blob, `new Image()` out of the document).
 Native engine: a script bytecode cache written by another QuickJS build no longer fails the page ("invalid version"); it is compiled again.
+Debug builds: `new AudioContext()` no longer stalls the page for 15 s. web-audio-api builds its HRTF database when a context opens, and hrtf, rubato, rustfft, realfft and web-audio-api ran it at `opt-level = 0`; they are now built at `opt-level = 3` in the `dev` profile (opening a context: 6.9 s alone, 15–18 s in a page, now 0.24–0.53 s). In nemo-design a click on Play came back after the playhead had already run past the project's 10 s, so the button was "Play" again and a headless `count [aria-label=Pause] 1` failed at random; the selector matching was not at fault.
 
 ## 0.7.2
 

@@ -43,6 +43,23 @@ debug = "line-tables-only"
 [profile.dev.package.rustx-compiler]
 opt-level = 1
 
+# `new AudioContext()` builds web-audio-api's HRTF database: the sphere of
+# impulse responses resampled and turned into spectra by hrtf, rubato and
+# rustfft. At opt-level 0 that took 15 to 18 s of a debug build's page (a
+# headless click on Play came back after the playhead had run to its end);
+# optimised it takes well under a second. They are dependencies that never
+# change, so the optimisation costs one build.
+[profile.dev.package.hrtf]
+opt-level = 3
+[profile.dev.package.rubato]
+opt-level = 3
+[profile.dev.package.rustfft]
+opt-level = 3
+[profile.dev.package.realfft]
+opt-level = 3
+[profile.dev.package.web-audio-api]
+opt-level = 3
+
 # The smallest program: what a native window maps and touches is mostly its
 # own code (Stylo is large), so size is memory. `cargo build --profile lean`.
 # Unwinding stays: the runtime catches a panicking handler (panics.rs).

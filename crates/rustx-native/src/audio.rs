@@ -877,3 +877,28 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>, host: &Object<'js>) -> rquickjs::Resu
     host.set("audio", audio)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `new AudioContext()` builds web-audio-api's HRTF database. Unoptimised
+    /// (a debug build without the `profile.dev.package` lines of the
+    /// workspace's Cargo.toml) that took 15 s and more: a page's click on Play
+    /// came back after its playhead had already run to the end.
+    #[test]
+    fn an_audio_context_opens_in_well_under_the_long_task_limit() {
+        let started = std::time::Instant::now();
+        let context = AudioContext::try_new(AudioContextOptions {
+            sink_id: "none".to_string(),
+            ..Default::default()
+        })
+        .expect("a context rendered to no device");
+        let took = started.elapsed();
+        drop(context);
+        assert!(
+            took < std::time::Duration::from_secs(3),
+            "opening an AudioContext took {took:?}"
+        );
+    }
+}
