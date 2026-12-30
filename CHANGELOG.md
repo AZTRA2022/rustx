@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Pictures are decoded off the interface thread** (native engine, in a window): a `data:` URL or a page file that is a PNG, JPEG, WebP, GIF, BMP or ICO is decoded on worker threads and the window woken when it lands. A hundred thumbnails held the window for 3 s on an i3; the frame now only places them. Stylesheets, fonts and SVG stay synchronous, and the headless runner keeps every picture in its first frame.
+- **`rustx::files::url` on many files**: each file served resolved every grant on disk again; a grant is now resolved once, and a file under a folder already granted adds no grant.
+- **`name.with(|v| …)` in a page** on a value declared at the top of the file compiled to `name.get().with(…)`, which did not compile: a large list can now be looked into without copying it.
+
 ## 1.0.0
 
 The API is stable from here: a change that breaks a program waits for 2.0.

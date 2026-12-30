@@ -48,6 +48,16 @@ fn Header() -> Element {
   only the components that read the value are drawn again.
 - **It is not written during a render.** The write goes in a handler, an
   `effect` or a `task`; the compiler says which line when one is missed.
+- **A read is a copy.** `user` in an expression is `user.get()`, a clone:
+  fine for a number or a name, costly for a list of large strings read
+  once per row. `thumbs.with(|all| …)` borrows it instead and returns what
+  the closure computes:
+
+  ```rust
+  fn thumb_of(id: i64) -> String {
+      thumbs.with(|all| all.iter().find(|t| t.0 == id).map(|t| t.1.clone())).unwrap_or_default()
+  }
+  ```
 
 ## A typed store: one value per type
 

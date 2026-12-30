@@ -213,6 +213,12 @@ bound it:
   (`RUSTX_STYLE_THREADS=0` to keep it on the window's thread): a theme
   switch over 9,000 elements styles in 6.9 ms instead of 11 on 4 cores, for
   0.2 MB of memory.
+- **Pictures are decoded off the window's thread.** A PNG, JPEG, WebP,
+  GIF, BMP or ICO from a `data:` URL or a page file is decoded on worker
+  threads (one core left to the window), and the window is woken when it
+  lands. The frame only places it. A list of a hundred thumbnails cost 3 s
+  of frame on an i3 when the frame decoded them. The headless runner keeps
+  them in its first frame, so a screenshot never misses one.
 
 **Idle is idle.** A still window sleeps until an event, a write from a
 task, a window order or a network image wakes it, with a 1 s floor. A
