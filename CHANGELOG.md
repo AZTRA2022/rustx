@@ -59,6 +59,7 @@
 - **The rustx-view CSS report is printed only for rustx-view builds**: every build named the style rules rustx-view does not draw, whatever the engine. `apps/agenda` (native): 40 lines before, 0 after; `RUSTX_CSS_REPORT=1` brings them back for any engine.
 - **Headless `click` and `type` reach elements below the fold, and `click` works on a table row**: the pointer's page coordinates left out the viewport's scroll, so the click landed 411 px higher in `apps/hybrid`; a `<tr>` (no box of its own in Blitz) is clicked in the box around its cells. `hybrid` and `agent-manager` scripts now click `#add`, type in `#titre` and click the row itself.
 Headless scripts accept selectors with quoted attribute values, such as `input[placeholder='Name']`.
+Native engine: `onChange` on a checkbox or radio runs when it is toggled (Blitz reported only `input`).
 
 ## 0.7.2
 
