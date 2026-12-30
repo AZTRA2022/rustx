@@ -109,6 +109,18 @@ fn doc_lines_above(source: &str, at: usize) -> Vec<Span> {
     }
 }
 
+/// What a read of a promoted value becomes: `name.get()`, a copy, except in
+/// `name.with(|value| …)`, which borrows. A list of a hundred data URLs looked
+/// up once per row was copied whole a hundred times a render: `with` is how a
+/// page reads without that copy, and `name.get().with(…)` did not compile.
+fn read_text(source: &str, read: Span, name: &str) -> String {
+    if source[read.end..].trim_start().starts_with(".with(") {
+        name.to_string()
+    } else {
+        format!("{name}.get()")
+    }
+}
+
 fn edits_for(source: &str, component: &Component) -> Vec<Edit> {
     let mut edits = Vec::new();
 
@@ -277,7 +289,7 @@ fn edits_for(source: &str, component: &Component) -> Vec<Edit> {
                 promoted.name.as_str(),
                 Edit {
                     span: *read,
-                    text: format!("{}.get()", promoted.name),
+                    text: read_text(source, *read, &promoted.name),
                 },
             ));
         }
@@ -781,7 +793,7 @@ fn rewrite_handler(source: &str, component: &Component, handler: Span) -> Option
                     promoted.name.as_str(),
                     Edit {
                         span: *read,
-                        text: format!("{}.get()", promoted.name),
+                        text: read_text(source, *read, &promoted.name),
                     },
                 ));
             }

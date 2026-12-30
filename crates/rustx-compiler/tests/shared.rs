@@ -77,6 +77,25 @@ fn a_shared_read_in_the_page_becomes_a_get() {
 }
 
 #[test]
+fn a_shared_value_read_through_with_is_borrowed_not_copied() {
+    let source = "let mut urls: Vec<(i64, String)> = Vec::new();\n\n\
+         fn url_of(id: i64) -> String {\n    \
+         urls.with(|all| all.iter().find(|u| u.0 == id).map(|u| u.1.clone())).unwrap_or_default()\n\
+         }\n\n\
+         fn Page() -> Element {\n    return <p>{urls.len().to_string()}</p>;\n}\n";
+    let rust = rewrite_one(source);
+    assert!(has(&rust, "urls . with ("), "got {rust}");
+    assert!(
+        !has(&rust, "urls . get () . with"),
+        "with must not read a copy: {rust}"
+    );
+    assert!(
+        has(&rust, "urls . get () . len ()"),
+        "any other read still copies: {rust}"
+    );
+}
+
+#[test]
 fn the_file_keeps_its_line_count() {
     let rust = rewrite_one(PAGE);
     assert_eq!(rust.lines().count(), PAGE.lines().count(), "got {rust}");
