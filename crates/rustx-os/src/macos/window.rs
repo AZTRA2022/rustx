@@ -33,7 +33,7 @@ pub const AVAILABLE: bool = true;
 
 #[allow(unused_imports)]
 pub use real::{
-    blur_behind, close, drag, drag_out, dress, frame_of, on_top, pointer, spread, spread_of,
+    blur_behind, close, drag, dress, frame_of, on_top, pointer, spread, spread_of,
 };
 
 // ─────────────── What is computed without a window ───────────────
@@ -462,18 +462,6 @@ mod real {
         ))
     }
 
-    /// Refused: `beginDraggingSessionWithItems:event:source:` takes the
-    /// `NSEvent` of the mouse-down that began the drag, and a dragging
-    /// source object that answers for the session's whole life. The
-    /// event went to Chromium and is gone by the time this order
-    /// arrives — the same wall `drag` describes, and here there is
-    /// nothing to work around it with. See `window::drag_out`.
-    pub fn drag_out(_pane: Pane, _paths: &[std::path::PathBuf]) -> Result<(), OsError> {
-        Err(OsError::Unsupported(
-            "dragging files out of the window on macOS (beginDraggingSessionWithItems:event:source: needs the original NSEvent, which belongs to Chromium)",
-        ))
-    }
-
     pub fn close(pane: Pane) -> Result<(), OsError> {
         let window = window(pane)?;
         // `performClose:` and not `close`: the first is the close
@@ -576,9 +564,6 @@ mod real {
         unreachable!("{ELSEWHERE}")
     }
     pub fn drag(_pane: Pane) -> Result<(), OsError> {
-        unreachable!("{ELSEWHERE}")
-    }
-    pub fn drag_out(_pane: Pane, _paths: &[std::path::PathBuf]) -> Result<(), OsError> {
         unreachable!("{ELSEWHERE}")
     }
     pub fn close(_pane: Pane) -> Result<(), OsError> {

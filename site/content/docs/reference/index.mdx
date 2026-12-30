@@ -226,6 +226,7 @@ Errors are `OsError`, except `dialog`, which has `DialogError` with
 | `devices` | `devices()`, `devices_of(kind)`, `device(id)`, `explain()`. See [devices](/docs/the-system/devices) |
 | `terminal` | `shell() -> Shell`, `run(script, at) -> Output`, `open(dir)`. See [the terminal](/docs/the-system/the-terminal) |
 | `dropped` | `on_files(hook)`, `files()`, `WHAT`. From the engine, not `rustx-os`. See [dropped files](/docs/the-system/dropped-files) |
+| `drag` | `start(Drag::files([..]) / Drag::url(..) / Drag::text(..))` → `Dragging`, `.wait()`, `.outcome()`, `start_from(pane, drag)`, `supported()`. Out of the window, while a button is held. See [dragging out](/docs/the-system/dropped-files#dragging-out-of-the-window) |
 | `os::record` | `start(Request::screen().fps(30))` → `Recording`, `.frame(timeout)`, `.latest()`, `.stop()`. Under `rustx::os` only: `rustx::record([…])` is the `Value` builder |
 
 ### Through `rustx::os`

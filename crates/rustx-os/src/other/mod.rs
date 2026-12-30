@@ -212,6 +212,18 @@ pub mod devices {
     }
 }
 
+pub mod drag {
+    use crate::drag::{Drag, Dragging};
+    use crate::error::OsError;
+    use crate::window::Pane;
+
+    pub const AVAILABLE: bool = false;
+
+    pub fn start(_pane: Pane, _drag: &Drag) -> Result<Dragging, OsError> {
+        Err(OsError::Unsupported("dragging out of the window"))
+    }
+}
+
 pub mod window {
     //! La fenêtre, partout ailleurs.
     //!
@@ -237,9 +249,6 @@ pub mod window {
         Err(OsError::Unsupported(WHAT))
     }
     pub fn on_top(_pane: Pane, _above: bool) -> Result<(), OsError> {
-        Err(OsError::Unsupported(WHAT))
-    }
-    pub fn drag_out(_pane: Pane, _paths: &[std::path::PathBuf]) -> Result<(), OsError> {
         Err(OsError::Unsupported(WHAT))
     }
     pub fn drag(_pane: Pane) -> Result<(), OsError> {

@@ -76,7 +76,7 @@ yet, each read from `crates/rustx-native` (the list with the reasons is on
 
 These are not defects: they are things that no application has yet demanded hard enough to decide their shape.
 
-- **Dragging a file *out of* the application** to the explorer.
+- **Dragging *out of* a native Wayland window.** [`drag::start`](/docs/the-system/dropped-files#dragging-out-of-the-window) works on X11 (and XWayland), Windows and macOS; under native Wayland it refuses, because the drag belongs to the seat and surface winit owns and does not expose. Running under XWayland (`WAYLAND_DISPLAY` unset) makes it work.
 - **A context menu on Linux.** [`menu::popup`](/docs/the-system/menus) is written for Windows and macOS; on Linux it refuses, because there is no menu in X11 or Wayland and a toolkit draws one. This one is unlikely to change: linking GTK to draw a grey rectangle would cost the whole of GTK and a second event loop. Draw it in the page.
 - **A menu bar on Windows and Linux.** `menu::application()` installs the standard macOS one, and does nothing on the other two: a menu bar there belongs to a window, and rustx draws the window's whole content. Draw it in the page.
 

@@ -320,6 +320,11 @@ impl ApplicationHandler for Shell {
                 };
             }
         }
+        // Which window `rustx::os::drag::start` drags out of: `None` is a
+        // native Wayland window, which it cannot reach and says so.
+        if let Some(view) = self.app.windows.values().next() {
+            rustx_os::drag::attach(pane_of(view.window.as_ref()));
+        }
         if let Some(p) = self.placement.take() {
             for view in self.app.windows.values() {
                 place(view.window.as_ref(), &p);

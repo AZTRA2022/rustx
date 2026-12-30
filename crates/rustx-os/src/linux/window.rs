@@ -52,7 +52,7 @@ pub const AVAILABLE: bool = true;
 // `cfg(target_os = "linux")`.
 #[allow(unused_imports)]
 pub use real::{
-    blur_behind, close, demand_attention, drag, drag_out, dress, on_top, pointer, spread, spread_of,
+    blur_behind, close, demand_attention, drag, dress, on_top, pointer, spread, spread_of,
 };
 
 // ─────────────── Ce qui se calcule sans serveur ───────────────
@@ -747,20 +747,6 @@ mod real {
         }
     }
 
-    /// Refusé : XDND fait du client qui glisse le propriétaire de la
-    /// sélection `XdndSelection` et exige qu'il tienne la prise de
-    /// souris — celle que le serveur a donnée à la connexion de
-    /// Chromium au moment de l'appui, et qu'une autre connexion ne peut
-    /// ni emprunter ni rendre. C'est le même mur que `drag`, mais sans
-    /// contournement possible : on peut suivre la souris soi-même,
-    /// on ne peut pas tenir un dialogue XDND à la place de quelqu'un
-    /// d'autre. Voir `window::drag_out`.
-    pub fn drag_out(_pane: Pane, _paths: &[std::path::PathBuf]) -> Result<(), OsError> {
-        Err(OsError::Unsupported(
-            "dragging files out of the window on X11 (XDND requires owning XdndSelection and holding the pointer grab, which belongs to Chromium's connection)",
-        ))
-    }
-
     pub fn close(pane: Pane) -> Result<(), OsError> {
         let (display, window) = target(pane)?;
         let atoms = &display.atoms;
@@ -840,9 +826,6 @@ mod real {
         unreachable!("{ELSEWHERE}")
     }
     pub fn drag(_pane: Pane) -> Result<(), OsError> {
-        unreachable!("{ELSEWHERE}")
-    }
-    pub fn drag_out(_pane: Pane, _paths: &[std::path::PathBuf]) -> Result<(), OsError> {
         unreachable!("{ELSEWHERE}")
     }
     pub fn close(_pane: Pane) -> Result<(), OsError> {

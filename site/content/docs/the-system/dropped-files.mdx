@@ -98,13 +98,58 @@ fn Zone() -> Element {
 }
 ```
 
-## Dragging **from** the application
+## Dragging out of the window
 
-Taking a file out of the window to the explorer is not written: it is the other direction of drag and drop, and it requires an
-`IDataObject` that the window's process must hold for the whole duration of the gesture. This is noted in [what's left](/docs/whats-left).
+The other direction: the user grabs a file, a link or some text in the page and
+lets go of it in a file manager, an editor, a browser or on the desktop.
+`rustx::drag::start` hands the gesture to the system **while the mouse button is
+held**: call it from a press, or better from a move a few pixels after the
+press, the way other applications wait before a click becomes a drag.
 
-What works in the meantime: a button that writes the file into a folder chosen by
-[a save dialog](/docs/the-system/file-dialogs).
+```rust
+use rustx::drag::{self, Drag};
+
+let mut grab: (f64, f64, bool) = (0.0, 0.0, false);
+
+fn File(path: String) -> Element {
+    let p = path.clone();
+    return <div
+        onMouseDown={move |event| grab = (event.x, event.y, true)}
+        onMouseMove={move |event| {
+            if grab.2 && (event.x - grab.0).abs() + (event.y - grab.1).abs() > 6.0 {
+                grab.2 = false;
+                if let Err(problem) = drag::start(Drag::files([&p])) {
+                    eprintln!("{problem}");
+                }
+            }
+        }}
+        onMouseUp={move |_| grab.2 = false}
+        onMouseLeave={move |_| grab.2 = false}
+    >{path}</div>;
+}
+```
+
+| | |
+|---|---|
+| `Drag::files([..])` | files or folders, by path; each must exist |
+| `Drag::url("https://…")` | a link, with its scheme |
+| `Drag::text("…")` | plain text |
+| `drag::start(drag)` | `Result<Dragging, OsError>`: refused with no button held, a missing file, a URL without a scheme, or a native Wayland window |
+| `Dragging::wait()` | `Dropped` or `Cancelled` (released over nothing, refused, Escape). From a `task`, never from the page's own thread |
+
+The action offered is always **copy**: the files stay where they are.
+
+| | what it does | status |
+|---|---|---|
+| Linux X11 / XWayland | XDND v5 from its own connection: `text/uri-list` and `text/plain` | tested, against an XDND target window |
+| Linux Wayland (native) | refused with an error: winit does not expose its `wl_data_device` | — |
+| Windows | `SHDoDragDrop`: `CF_HDROP` and `CF_UNICODETEXT` | type-checked |
+| macOS | `NSDraggingSession` with file `NSURL`s, an `NSURL` or an `NSString` | type-checked |
+
+On X11 the pointer is followed by reading it rather than grabbing it (the window
+already holds the press), so the cursor does not change shape during the drag.
+HTML `draggable` and `dragstart` do not leave the window: the engine has no
+outgoing `DataTransfer`, use `drag::start` instead.
 
 ## The name under which it crosses
 
