@@ -223,6 +223,7 @@ fn raster(behind: &[RenderCommand], region: Rect) -> Pixels {
 }
 
 /// [`blur`] on bare pixels (premultiplied RGBA, `w` × `h`), for the canvas's shadows.
+#[cfg_attr(not(feature = "js"), allow(dead_code))]
 pub(crate) fn blur_pixels(px: &mut Vec<[f32; 4]>, w: usize, h: usize, sx: f64, sy: f64) {
     let mut p = Pixels {
         w,

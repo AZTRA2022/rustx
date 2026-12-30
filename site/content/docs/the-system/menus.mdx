@@ -1,7 +1,57 @@
 ---
 title: "Menus"
-description: "A context menu drawn by the system, the menu bar macOS needs, and why a menu drawn in the page is often the better answer."
+description: "Context menus and menu bars drawn in the page on every platform, the system's own context menu, and the menu bar macOS needs."
 ---
+
+## In the page: `show` and the bar
+
+```rust
+// app/page.rsx
+use rustx::menu::{self, Item};
+
+fn Page() -> Element {
+    let mut last = String::new();
+    return <main>
+        <div className="rustx-menubar" role="menubar">
+            <button onClick={move |event| menu::show(
+                &[Item::new("open", "Open…"), Item::separator(), Item::new("quit", "Quit")],
+                menu::below(&event),
+                move |id| last = id.unwrap_or_default(),
+            )}>File</button>
+        </div>
+        <div onContextMenu={move |event| {
+            event.prevent_default();
+            menu::show(
+                &[Item::new("copy", "Copy"), Item::new("wrap", "Wrap lines").checked(true)],
+                (event.x, event.y),
+                move |id| last = id.unwrap_or_else(|| "none".into()),
+            );
+        }}>{last}</div>
+    </main>;
+}
+```
+
+`menu::show(items, (x, y), on_pick)` draws a menu over the page at that
+point (page pixels, an event's `x` and `y`) and returns at once. `on_pick` is
+called once: with the chosen line's id, or `None` when the user clicks outside
+it or presses Escape. Its lines are buttons with `role="menuitem"`; the first
+has the focus, Tab moves, Enter and Space choose. It looks the same on Windows,
+macOS and Linux, follows the system's dark mode, and is the answer on Linux,
+where the system has no menu. A second `show` closes the first (which gets
+`None`); `menu::close()` closes it from code.
+
+The bar is a row of buttons with `class="rustx-menubar"`, each opening its
+menu under it with `menu::below(&event)`. Call `rustx::menu::styles()` once in
+`main` so the bar's style is there before the first menu opens. A view built
+in Rust rather than `.rsx` has `menu::bar(vec![("File", items), …], |id| …)`,
+which returns that row as an `Element`.
+
+They are drawn by the native engine, in `<div id="rustx-layer">` at the end of
+`<body>`. Tested headless on Linux: a click on a line, a click outside, Escape
+and Enter. Not done: a menu opened near the window's right or bottom edge is
+not moved back inside it.
+
+## The system's own: `popup`
 
 ```rust
 use rustx::menu::{self, Item};
@@ -18,8 +68,7 @@ if let Some(chosen) = menu::popup(pane, &items, None)? {
 }
 ```
 
-Two different things live here, and the documentation's migration table
-put them in one row:
+Two more things the system draws live here:
 
 | | |
 |---|---|
@@ -43,13 +92,11 @@ list: an id, a label, and `checked(true)` for a tick.
 is refused — choosing it could not be told apart from clicking away —
 and so is a menu that is nothing but separators.
 
-<Callout type="warn" title="A menu drawn in the page is often better">
+<Callout type="warn" title="`show` is often better">
 `popup` draws the *system's* menu. On Windows that is a grey Windows
-menu over whatever your page looks like, and it will not match it. A
-right-click handler that shows a positioned `<div>` matches the
-application, animates, works the same on all three platforms, and needs
-nothing from this module — and it is what this framework already does
-for the title bar. <Highlight action="highlight">Use `popup` when you want the system's menu
+menu over whatever your page looks like, and it will not match it.
+[`show`](#in-the-page-show-and-the-bar) matches the application and works the
+same on all three platforms. <Highlight action="highlight">Use `popup` when you want the system's menu
 **because** it is the system's.</Highlight>
 </Callout>
 
@@ -69,8 +116,8 @@ copied out of.
 
 On Windows and Linux it does nothing and returns `Ok`. There is no
 application-level menu on either: a menu bar belongs to a *window*, and
-rustx's windows draw everything inside their frame. Draw that bar in the
-page.
+rustx's windows draw everything inside their frame: the bar is
+[drawn in the page](#in-the-page-show-and-the-bar).
 
 ## Platforms
 
@@ -78,7 +125,7 @@ page.
 |---|---|
 | **Windows** | written. `TrackPopupMenu` with `TPM_RETURNCMD`, which returns the chosen line from the call instead of posting a message to a window we do not own |
 | **macOS** | written; compiled on a CI Mac, not driven on a desktop. `NSMenu`, with one registered Objective-C class as the target of every line |
-| **Linux** | **refused, and the refusal is the answer.** There is no menu in X11 and none in Wayland: a popup there is a window a toolkit draws, decorates and keeps the keyboard for. Linking GTK to draw one grey rectangle would add the whole of GTK, a second event loop beside the window's, and a look that matches neither the page nor a KDE desktop. Draw it in the page |
+| **Linux** | **refused, and the refusal is the answer.** There is no menu in X11 and none in Wayland: a popup there is a window a toolkit draws, decorates and keeps the keyboard for. Linking GTK to draw one grey rectangle would add the whole of GTK, a second event loop beside the window's, and a look that matches neither the page nor a KDE desktop. [`show`](#in-the-page-show-and-the-bar) draws it in the page |
 
 `menu::supported()` says which of those you are on without a `cfg`. See
 [platforms](/docs/the-system/platforms).

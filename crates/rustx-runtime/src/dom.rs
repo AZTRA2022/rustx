@@ -92,6 +92,20 @@ pub(crate) fn command(op: Op) {
     push(op);
 }
 
+/// The layer above the page where the framework draws what floats over it
+/// (`rustx::menu::show`): `<div id="rustx-layer">`, last in `<body>`, made by
+/// the engine the first time it is asked for.
+pub fn layer() -> Result<Node, DomError> {
+    let document = Document::current().ok_or(DomError::NoContext)?;
+    vouch(LAYER);
+    document
+        .get_element_by_id(LAYER)?
+        .ok_or_else(|| DomError::Failed("no layer above the page".to_string()))
+}
+
+/// The id of [`layer`]'s element.
+pub const LAYER: &str = "rustx-layer";
+
 /// The page has an element with this id, though it was not there when the
 /// page said it was ready.
 pub(crate) fn vouch(id: &str) {

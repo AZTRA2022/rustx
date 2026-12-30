@@ -24,8 +24,7 @@ pub fn supported() -> bool {
 pub fn popup(_pane: Pane, _items: &[Item], _at: (i32, i32)) -> Result<Option<String>, OsError> {
     Err(OsError::Unsupported(
         "a menu of the system's own on Linux (there is none: X11 and Wayland have no \
-         menu, a toolkit draws one. Draw it in the page -- a right-click handler and a \
-         positioned element)",
+         menu, a toolkit draws one. `rustx::menu::show` draws one in the page)",
     ))
 }
 

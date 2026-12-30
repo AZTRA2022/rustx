@@ -147,6 +147,28 @@ pub(crate) fn attr_name(name: &str) -> QualName {
 }
 
 impl NativeDoc {
+    /// `<div id="rustx-layer">` at the end of `<body>`: what floats over the
+    /// page (`rustx::menu::show`) is drawn in it.
+    fn make_layer(&mut self) -> Result<NodeId, String> {
+        let mut inner = self.html.inner_mut();
+        let body = inner
+            .query_selector("body")
+            .ok()
+            .flatten()
+            .or_else(|| inner.try_root_element().map(|e| e.id))
+            .ok_or("no <body> for the layer")?;
+        let mut m = inner.mutate();
+        let id = m.create_element(
+            qual("div", false),
+            vec![blitz_dom::Attribute {
+                name: attr_name("id"),
+                value: rustx_runtime::dom::LAYER.into(),
+            }],
+        );
+        m.append_children(body, &[id]);
+        Ok(id)
+    }
+
     /// The sheets the application set from Rust (`rustx::style`), when they
     /// changed: the text of `<style id="rustx-runtime-style">`, made on the
     /// first change. Returns whether the document changed.
@@ -717,11 +739,12 @@ impl NativeDoc {
                 node: id,
                 id: element,
             } => {
-                let found = self
-                    .html
-                    .inner()
-                    .get_element_by_id(element)
-                    .ok_or_else(|| format!("no element #{element}"))?;
+                let existing = self.html.inner().get_element_by_id(element);
+                let found = match existing {
+                    Some(found) => found,
+                    None if element == rustx_runtime::dom::LAYER => self.make_layer()?,
+                    None => return Err(format!("no element #{element}")),
+                };
                 self.bind(*id, found);
             }
             Op::SetText { node, text } => {

@@ -69,8 +69,7 @@ pub use rustx_os::OsError;
 /// rather than for a page.
 pub use rustx_os::{
     about, attention, audio, autostart, bluetooth, capture, clipboard, color, devices, dialog,
-    drag, instance, menu, net, notify, print, screen, secret, shell, shortcut, system, terminal,
-    tray,
+    drag, instance, net, notify, print, screen, secret, shell, shortcut, system, terminal, tray,
 };
 // Screen recording is `rustx::os::record`, not re-exported here:
 // `rustx::record(…)` is the `Value` builder, older and used by pages.
@@ -95,6 +94,7 @@ pub use crate::rustx_engine::{
 /// a picture: a camera preview, a decoded video (native engine).
 pub use crate::rustx_engine::pictures as frame;
 
+pub mod menu;
 pub mod setup;
 pub mod style;
 

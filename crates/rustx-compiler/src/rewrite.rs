@@ -849,6 +849,10 @@ fn rewrite_handler(source: &str, component: &Component, handler: Span) -> Option
     let body_start = inner.start + after_params;
     inner_edits.retain(|edit| edit.span.start >= body_start);
     body = apply_relative(&body, body_start, inner_edits);
+    // A `move` closure inside the handler (a callback handed to
+    // `menu::show`, a timer) would move the handler's own handle out of it,
+    // and a handler is called more than once: it gets clones of its own.
+    body = clone_into_nested_moves(&body, &captured);
 
     // A handler outlives the render that built it, so it owns clones of
     // the handles rather than borrowing the locals.
@@ -863,6 +867,92 @@ fn rewrite_handler(source: &str, component: &Component, handler: Span) -> Option
     Some(Edit {
         span: handler,
         text: format!("{{{{ {clones}move {params}{body} }}}}"),
+    })
+}
+
+/// Each `move |…|` closure in `body` that names one of `names` is given its
+/// own clones: `move |id| n.set(id)` → `{ let n = n.clone(); move |id| n.set(id) }`.
+/// shortcut: `move |` written inside a string literal is taken for a closure too;
+/// upgrade to a token scan if a page ever writes one.
+fn clone_into_nested_moves(body: &str, names: &[&str]) -> String {
+    let mut out = body.to_string();
+    let mut limit = out.len();
+    while let Some(start) = [out[..limit].rfind("move |"), out[..limit].rfind("move||")]
+        .into_iter()
+        .flatten()
+        .max()
+    {
+        limit = start;
+        let word_before = start > 0 && {
+            let b = out.as_bytes()[start - 1];
+            b.is_ascii_alphanumeric() || b == b'_'
+        };
+        if word_before {
+            continue;
+        }
+        let Some(end) = closure_end(&out, start + "move ".len()) else {
+            continue;
+        };
+        let text = &out[start..end];
+        let used: String = names
+            .iter()
+            .filter(|name| mentions(text, name))
+            .map(|name| format!("let {name} = {name}.clone(); "))
+            .collect();
+        if used.is_empty() {
+            continue;
+        }
+        let wrapped = format!("{{ {used}{text} }}");
+        out.replace_range(start..end, &wrapped);
+    }
+    out
+}
+
+/// Where the closure whose `|params|` start at `bars` ends: after its block,
+/// or at the `,` `)` `]` `}` `;` that ends its expression.
+fn closure_end(text: &str, bars: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut at = bars;
+    if text[at..].starts_with("||") {
+        at += 2;
+    } else {
+        at += 1 + text[at + 1..].find('|')? + 1;
+    }
+    let mut depth = 0i32;
+    let mut in_string = false;
+    while at < bytes.len() {
+        let b = bytes[at];
+        if in_string {
+            if b == b'\\' {
+                at += 1;
+            } else if b == b'"' {
+                in_string = false;
+            }
+        } else {
+            match b {
+                b'"' => in_string = true,
+                b'(' | b'[' | b'{' => depth += 1,
+                b')' | b']' | b'}' if depth == 0 => return Some(at),
+                b')' | b']' | b'}' => depth -= 1,
+                b',' | b';' if depth == 0 => return Some(at),
+                _ => {}
+            }
+        }
+        at += 1;
+    }
+    Some(bytes.len())
+}
+
+/// `name` as a whole word in `text`.
+fn mentions(text: &str, name: &str) -> bool {
+    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    text.match_indices(name).any(|(at, _)| {
+        let before = at == 0 || !word(text.as_bytes()[at - 1]);
+        let after = text
+            .as_bytes()
+            .get(at + name.len())
+            .is_none_or(|b| !word(*b));
+        before && after
     })
 }
 
@@ -1657,4 +1747,28 @@ fn patched_arguments(source: &str, component: &Component, call: &crate::promote:
     }
 
     apply_relative(text, call.arguments.start, edits)
+}
+
+#[cfg(test)]
+mod nested_move_tests {
+    use super::*;
+
+    #[test]
+    fn a_move_closure_inside_a_handler_gets_its_own_clones() {
+        let body = " show(&items, at, move |id| n.set(id)); m.set(1) ";
+        assert_eq!(
+            clone_into_nested_moves(body, &["n", "m"]),
+            " show(&items, at, { let n = n.clone(); move |id| n.set(id) }); m.set(1) "
+        );
+        // Nested twice, and a block body; a name it does not use is not cloned.
+        let body = "a(move || { b(move |x| n.set(x)) })";
+        assert_eq!(
+            clone_into_nested_moves(body, &["n", "nn"]),
+            "a({ let n = n.clone(); move || { b({ let n = n.clone(); move |x| n.set(x) }) } })"
+        );
+        assert_eq!(
+            clone_into_nested_moves("remove |x| n", &["n"]),
+            "remove |x| n"
+        );
+    }
 }
