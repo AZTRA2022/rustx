@@ -180,16 +180,20 @@ Tested on Linux X11 (XFCE's compositor): the corners are clipped, the rim and th
 
 A box with [`backdrop-filter`](https://developer.mozilla.org/en-US/docs/Web/CSS/backdrop-filter)
 shows what the page drew behind it, filtered, inside its rounded corners. Add
-`url(#liquid-glass)` to the list for thick glass: near the edge, what is behind
-bends outwards, red, green and blue part a little, and the rim catches the
-light from the top left.
+`url(#liquid-glass)` to the list for thick glass. It is a bevel measured from
+the box's own edge (a Euclidean distance to the outline, corners included): in a
+band of about 53 px, what is behind is drawn from further out, up to 48 px at the
+edge, so a line or a shape crossing the edge curves into the glass. Red and
+blue part a little, a thin rim and a soft glow catch the light from the top
+left. A small box keeps the band inside its middle. Keep the `blur` small
+(2 to 6 px): a large one smooths away what the lens bends.
 
 ```css
 .card {
   border-radius: 28px;
   background: rgba(255, 255, 255, .14);          /* the tint */
   border: 1px solid rgba(255, 255, 255, .45);
-  backdrop-filter: blur(10px) saturate(1.3) url(#liquid-glass);
+  backdrop-filter: blur(3px) saturate(1.25) url(#liquid-glass);
 }
 ```
 

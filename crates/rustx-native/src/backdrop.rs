@@ -130,7 +130,7 @@ fn picture(
         .iter()
         .map(|n| match &n.effect {
             FilterEffect::GaussianBlur(b) => 3.0 * b.std_deviation_x.max(b.std_deviation_y) as f64,
-            FilterEffect::DisplacementMap(d) => d.scale as f64 * 1.5,
+            FilterEffect::DisplacementMap(d) => d.scale as f64 * 2.5,
             _ => 0.0,
         })
         .sum::<f64>()
@@ -345,66 +345,129 @@ fn lens(p: &mut Pixels, region: Rect, shape: &BezPath, depth: f64) {
     if depth < 0.5 {
         return;
     }
-    // How far inside the shape each pixel is: its coverage, blurred, rises
-    // from 0 outside to 1 a band's width in.
-    let mut mask = Pixels {
-        w: p.w,
-        h: p.h,
-        px: coverage(shape, region, p.w, p.h),
-    };
-    // The bent band: as wide as the depth, as in thick glass.
-    let band = depth.max(2.0);
-    blur(&mut mask, band * 0.75, band * 0.75);
-    let height = |x: isize, y: isize| {
-        mask.px
-            [(y.clamp(0, p.h as isize - 1) as usize) * p.w + x.clamp(0, p.w as isize - 1) as usize]
-            [3]
+    let (w, h) = (p.w, p.h);
+    // How far inside the shape each pixel is, in pixels: 0 outside.
+    let inside: Vec<bool> = coverage(shape, region, w, h)
+        .iter()
+        .map(|c| c[3] >= 0.5)
+        .collect();
+    let d = distance_inside(&inside, w, h);
+    let deepest = d.iter().copied().fold(0.0f32, f32::max);
+    if deepest <= 0.0 {
+        return;
+    }
+    // The bevel: a band as wide as 2.2 depths (never past the middle of a
+    // small shape), bending up to 2 depths at the edge, as thick glass.
+    let band = (depth as f32 * 2.2).min(deepest * 0.9).max(1.0);
+    let most = depth as f32 * 2.0;
+    let at = |x: isize, y: isize| {
+        d[(y.clamp(0, h as isize - 1) as usize) * w + x.clamp(0, w as isize - 1) as usize]
     };
     let source = std::mem::take(&mut p.px);
-    let sample = |x: f64, y: f64, c: usize| bilinear(&source, p.w, p.h, x, y, c);
+    let sample = |x: f32, y: f32, c: usize| bilinear(&source, w, h, x as f64, y as f64, c);
     let mut out = source.clone();
-    let strength = (band * 1.2) as f32;
-    for y in 0..p.h {
-        for x in 0..p.w {
-            let h = height(x as isize, y as isize);
-            if h <= 0.0 || h >= 0.999 {
+    for y in 0..h {
+        for x in 0..w {
+            let here = d[y * w + x];
+            if here <= 0.0 || here >= band {
                 continue;
             }
+            let (xi, yi) = (x as isize, y as isize);
             // Uphill points inwards; what is seen comes from further out.
-            let gx =
-                (height(x as isize + 1, y as isize) - height(x as isize - 1, y as isize)) / 2.0;
-            let gy =
-                (height(x as isize, y as isize + 1) - height(x as isize, y as isize - 1)) / 2.0;
-            // 1 on the edge (where the blurred coverage is one half), 0 a
-            // band's width in.
-            let near = ((1.0 - h) * 2.0).clamp(0.0, 1.0);
-            let bend = near.powf(1.5) * depth as f32;
-            let (nx, ny) = (gx * strength, gy * strength);
-            let len = (nx * nx + ny * ny).sqrt().min(1.0);
-            let (dx, dy) = if len > 0.0 {
-                (nx / len, ny / len)
+            let (gx, gy) = (
+                (at(xi + 1, yi) - at(xi - 1, yi)) / 2.0,
+                (at(xi, yi + 1) - at(xi, yi - 1)) / 2.0,
+            );
+            let len = (gx * gx + gy * gy).sqrt();
+            let (nx, ny) = if len > 1e-4 {
+                (gx / len, gy / len)
             } else {
                 (0.0, 0.0)
             };
-            let px = &mut out[y * p.w + x];
-            for (c, spread) in [(0, 0.85f32), (1, 1.0), (2, 1.25)] {
-                let d = bend * len * spread;
-                px[c] = sample(x as f64 - (dx * d) as f64, y as f64 - (dy * d) as f64, c);
+            // 1 on the edge, 0 a band in; the bend grows fast near the edge.
+            let t = 1.0 - here / band;
+            let bend = most * t * t.sqrt();
+            let px = &mut out[y * w + x];
+            for (c, spread) in [(0, 0.93f32), (1, 1.0), (2, 1.08)] {
+                let k = bend * spread;
+                px[c] = sample(x as f32 - nx * k, y as f32 - ny * k, c);
             }
-            px[3] = sample(
-                x as f64 - (dx * bend * len) as f64,
-                y as f64 - (dy * bend * len) as f64,
-                3,
-            );
-            // The rim: light from the top left, and its echo on the far side.
-            let lit = ((-dx - dy) * std::f32::consts::FRAC_1_SQRT_2).abs();
-            let rim = near.powi(4) * len * (0.10 + 0.35 * lit);
+            px[3] = sample(x as f32 - nx * bend, y as f32 - ny * bend, 3);
+            // Light from the top left: a thin bright rim on the edge, and a
+            // soft glow along the band, both stronger where it faces the light.
+            let lit = (-(nx + ny) * std::f32::consts::FRAC_1_SQRT_2).max(0.0);
+            let far = ((nx + ny) * std::f32::consts::FRAC_1_SQRT_2).max(0.0);
+            let rim = (1.0 - (here - 0.5).max(0.0) / 1.5).clamp(0.0, 1.0)
+                * (0.35 + 0.5 * lit + 0.25 * far);
+            let glow = t.powi(3) * 0.12 * (0.5 + lit);
+            let light = (rim + glow).min(0.9);
             for c in 0..3 {
-                px[c] += (px[3] - px[c]) * rim;
+                px[c] += (px[3] - px[c]) * light;
             }
         }
     }
     p.px = out;
+}
+
+/// The Euclidean distance from each pixel to the nearest one outside, by
+/// Felzenszwalb and Huttenlocher's two passes of lower parabolas.
+fn distance_inside(inside: &[bool], w: usize, h: usize) -> Vec<f32> {
+    const FAR: f32 = 1e12;
+    let mut f: Vec<f32> = inside.iter().map(|&i| if i { FAR } else { 0.0 }).collect();
+    let mut line = Vec::new();
+    for x in 0..w {
+        line.clear();
+        line.extend((0..h).map(|y| f[y * w + x]));
+        for (y, v) in parabolas(&line).into_iter().enumerate() {
+            f[y * w + x] = v;
+        }
+    }
+    for y in 0..h {
+        let row = parabolas(&f[y * w..(y + 1) * w]);
+        f[y * w..(y + 1) * w].copy_from_slice(&row);
+    }
+    f.iter().map(|v| v.sqrt()).collect()
+}
+
+fn parabolas(f: &[f32]) -> Vec<f32> {
+    let n = f.len();
+    let mut out = vec![0.0; n];
+    let (mut v, mut z) = (vec![0usize; n], vec![0.0f32; n + 1]);
+    let mut k = 0;
+    z[0] = f32::NEG_INFINITY;
+    z[1] = f32::INFINITY;
+    for q in 1..n {
+        loop {
+            let p = v[k];
+            let s =
+                ((f[q] + (q * q) as f32) - (f[p] + (p * p) as f32)) / (2.0 * (q as f32 - p as f32));
+            if s <= z[k] && k > 0 {
+                k -= 1;
+                continue;
+            }
+            if s <= z[k] {
+                // k == 0 and the new parabola is lower everywhere.
+                v[0] = q;
+                z[1] = f32::INFINITY;
+                break;
+            }
+            k += 1;
+            v[k] = q;
+            z[k] = s;
+            z[k + 1] = f32::INFINITY;
+            break;
+        }
+    }
+    k = 0;
+    for (q, slot) in out.iter_mut().enumerate() {
+        while z[k + 1] < q as f32 {
+            k += 1;
+        }
+        let p = v[k];
+        let dq = q as f32 - p as f32;
+        *slot = dq * dq + f[p];
+    }
+    out
 }
 
 /// How much of each pixel of `region` `shape` covers, as alpha only.
@@ -447,6 +510,20 @@ fn bilinear(px: &[[f32; 4]], w: usize, h: usize, x: f64, y: f64, c: usize) -> f3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_distance_inside_is_euclidean() {
+        // A 9x9 square inside 11x11: the middle is 5 from the outside.
+        let (w, h) = (11, 11);
+        let inside: Vec<bool> = (0..w * h)
+            .map(|i| (1..10).contains(&(i % w)) && (1..10).contains(&(i / w)))
+            .collect();
+        let d = distance_inside(&inside, w, h);
+        assert_eq!(d[0], 0.0);
+        assert_eq!(d[w + 1], 1.0);
+        assert_eq!(d[5 * w + 5], 5.0);
+        assert_eq!(d[5 * w + 2], 2.0);
+    }
 
     #[test]
     fn three_boxes_blur_like_a_gaussian() {
