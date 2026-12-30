@@ -417,12 +417,21 @@ fn own_device() -> bool {
         }
         wgpu::Instance::new(descriptor)
     };
-    let first = pollster::block_on(DeviceHandle::new_from_compatible_surface(
-        instance(),
-        None,
-        features,
-        limits.clone(),
-    ));
+    // wgpu panics when `WGPU_ADAPTER_NAME` names no adapter: one more
+    // reason to try the fallback adapter, not to stop the program.
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let first = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        pollster::block_on(DeviceHandle::new_from_compatible_surface(
+            instance(),
+            None,
+            features,
+            limits.clone(),
+        ))
+        .map_err(|e| e.to_string())
+    }))
+    .unwrap_or_else(|_| Err("WGPU_ADAPTER_NAME names no adapter".to_string()));
+    std::panic::set_hook(before);
     let handle = match first {
         Ok(handle) => Ok(handle),
         Err(first) => {
