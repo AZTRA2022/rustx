@@ -300,22 +300,15 @@ impl Engine {
     fn frame(&mut self) {
         rustx_runtime::engine::frame_begun();
         (self.tick)();
-        let mut ops = rustx_runtime::engine::take_ops();
+        let mut ops = rustx_runtime::engine::take_typed_ops();
         // A value written back for a field, older than what was typed since.
-        ops.retain(|op| {
-            if op.get(0).and_then(Json::as_str) == Some("sp")
-                && op.get(2).and_then(Json::as_str) == Some("value")
-                && let (Some(node), Some(ack)) = (
-                    op.get(1).and_then(Json::as_u64),
-                    op.get(4).and_then(Json::as_u64),
-                )
-                && let Some(&sent) = self.typed.get(&node)
-            {
-                return ack >= sent;
-            }
-            true
+        ops.retain(|op| match op {
+            rustx_runtime::Op::SetProperty {
+                node, name, ack, ..
+            } if name == "value" => self.typed.get(node).is_none_or(|sent| *ack >= *sent),
+            _ => true,
         });
-        if self.tree.apply(&ops) > 0 {
+        if self.tree.apply_ops(&ops) > 0 {
             if let Some(t) = self.tree.title.take() {
                 rustx_runtime::window::set_title(&t);
             }

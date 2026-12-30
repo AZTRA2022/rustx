@@ -4,7 +4,7 @@
 //! reading it back cost a fifth to two fifths of mounting 10,000 rows on
 //! the native engine (`crates/rustx-native/tests/ops_cost.rs`). The JSON
 //! shape (`["el", id, tag]`) remains the wire format for the page's own
-//! JavaScript, for the view engine and for anything outside the process:
+//! JavaScript and for anything outside the process:
 //! [`Op::to_json`] and [`Op::from_json`] convert both ways.
 
 use serde_json::{Value as Json, json};

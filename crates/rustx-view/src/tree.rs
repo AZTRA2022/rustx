@@ -5,6 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use rustx_runtime::{Op, Property};
 use serde_json::Value as Json;
 
 pub type Id = usize;
@@ -214,8 +215,7 @@ impl Tree {
         self.version += 1;
     }
 
-    fn node(&self, op: &Json, at: usize) -> Result<Id, String> {
-        let runtime = op.get(at).and_then(Json::as_u64).ok_or("no node id")?;
+    fn node(&self, runtime: u64) -> Result<Id, String> {
         self.by_runtime
             .get(&runtime)
             .copied()
@@ -232,8 +232,25 @@ impl Tree {
         self.by_runtime.get(&runtime).copied()
     }
 
-    /// Apply the runtime's commands; returns how many changed the tree.
+    /// Apply commands written as JSON (a test, the wire format); returns
+    /// how many changed the tree.
     pub fn apply(&mut self, ops: &[Json]) -> usize {
+        let mut changed = 0;
+        for json in ops {
+            match Op::from_json(json).and_then(|op| self.apply_one(&op)) {
+                Ok(true) => {
+                    changed += 1;
+                    self.version += 1;
+                }
+                Ok(false) => {}
+                Err(why) => eprintln!("rustx-view: {why}: {json}"),
+            }
+        }
+        changed
+    }
+
+    /// Apply the runtime's commands; returns how many changed the tree.
+    pub fn apply_ops(&mut self, ops: &[Op]) -> usize {
         let mut changed = 0;
         for op in ops {
             match self.apply_one(op) {
@@ -248,106 +265,104 @@ impl Tree {
         changed
     }
 
-    fn apply_one(&mut self, op: &Json) -> Result<bool, String> {
-        let verb = op.get(0).and_then(Json::as_str).ok_or("not a command")?;
-        let runtime = op.get(1).and_then(Json::as_u64).unwrap_or(0);
-        let text = |at: usize| match op.get(at) {
-            Some(Json::String(s)) => s.clone(),
-            Some(Json::Null) | None => String::new(),
-            Some(other) => other.to_string(),
-        };
-        match verb {
-            "el" => {
-                let id = self.make(&text(2).to_ascii_lowercase(), "");
-                self.bind(runtime, id);
+    fn apply_one(&mut self, op: &Op) -> Result<bool, String> {
+        match op {
+            Op::Element { node, tag } => {
+                let id = self.make(&tag.to_ascii_lowercase(), "");
+                self.bind(*node, id);
             }
-            "tx" => {
-                let id = self.make("", &text(2));
-                self.bind(runtime, id);
+            Op::Text { node, text } => {
+                let id = self.make("", text);
+                self.bind(*node, id);
             }
-            "by" => {
+            Op::By { node, id: element } => {
                 let id = self
-                    .by_id(&text(2))
-                    .ok_or_else(|| format!("no element #{}", text(2)))?;
-                self.bind(runtime, id);
+                    .by_id(element)
+                    .ok_or_else(|| format!("no element #{element}"))?;
+                self.bind(*node, id);
             }
-            "st" | "td" => {
-                let id = self.node(op, 1)?;
+            Op::SetText { node, text } | Op::SetData { node, text } => {
+                let id = self.node(*node)?;
                 if self.get(id).is_text() {
-                    self.get_mut(id).text = text(2);
+                    self.get_mut(id).text = text.clone();
                 } else {
                     for c in self.get(id).children.clone() {
                         self.drop_subtree(c);
                     }
-                    let t = self.make("", &text(2));
+                    let t = self.make("", text);
                     self.append(id, t);
                 }
                 if self.get(id).tag == "title" {
-                    self.title = Some(text(2));
+                    self.title = Some(text.clone());
                 }
                 let parent_tag = self.get(id).parent.map(|p| self.get(p).tag.clone());
                 if self.get(id).tag == "style" || parent_tag.as_deref() == Some("style") {
                     self.styles_changed = true;
                 }
             }
-            "sa" | "sp" => {
-                let id = self.node(op, 1)?;
-                let (name, value) = (text(2), op.get(3));
+            Op::SetAttribute { node, name, value } => {
+                let id = self.node(*node)?;
                 let attrs = &mut self.get_mut(id).attrs;
-                attrs.retain(|(n, _)| *n != name);
+                attrs.retain(|(n, _)| n != name);
+                attrs.push((name.clone(), value.clone()));
+            }
+            Op::SetProperty {
+                node, name, value, ..
+            } => {
+                let id = self.node(*node)?;
+                let attrs = &mut self.get_mut(id).attrs;
+                attrs.retain(|(n, _)| n != name);
                 match value {
-                    Some(Json::Bool(false)) | Some(Json::Null) => {}
-                    Some(Json::Bool(true)) => attrs.push((name, String::new())),
-                    _ => attrs.push((name, text(3))),
+                    Property::Flag(false) => {}
+                    Property::Flag(true) => attrs.push((name.clone(), String::new())),
+                    Property::Text(text) => attrs.push((name.clone(), text.clone())),
                 }
             }
-            "ra" => {
-                let id = self.node(op, 1)?;
-                let name = text(2);
-                self.get_mut(id).attrs.retain(|(n, _)| *n != name);
+            Op::RemoveAttribute { node, name } => {
+                let id = self.node(*node)?;
+                self.get_mut(id).attrs.retain(|(n, _)| n != name);
             }
-            "ap" => {
-                let (parent, child) = (self.node(op, 1)?, self.node(op, 2)?);
+            Op::Append { parent, child } => {
+                let (parent, child) = (self.node(*parent)?, self.node(*child)?);
                 self.append(parent, child);
                 if self.get(child).tag == "style" || self.get(parent).tag == "style" {
                     self.styles_changed = true;
                 }
             }
-            "ib" => {
-                let (parent, child) = (self.node(op, 1)?, self.node(op, 2)?);
-                match op
-                    .get(3)
-                    .and_then(Json::as_u64)
-                    .and_then(|b| self.by_runtime.get(&b).copied())
-                {
+            Op::InsertBefore {
+                parent,
+                child,
+                before,
+            } => {
+                let (parent, child) = (self.node(*parent)?, self.node(*child)?);
+                match before.and_then(|b| self.by_runtime.get(&b).copied()) {
                     Some(before) => self.insert_before(parent, child, before),
                     None => self.append(parent, child),
                 }
             }
-            "rm" => {
-                let Ok(id) = self.node(op, 1) else {
+            Op::Remove { node } => {
+                let Ok(id) = self.node(*node) else {
                     return Ok(false);
                 };
                 self.drop_subtree(id);
             }
-            "dt" => {
-                let Ok(id) = self.node(op, 1) else {
+            Op::Detach { node } => {
+                let Ok(id) = self.node(*node) else {
                     return Ok(false);
                 };
                 self.detach(id);
             }
-            "on" => {
-                self.listening.insert((runtime, text(2)));
+            Op::Listen { node, kind } => {
+                self.listening.insert((*node, kind.clone()));
                 return Ok(false);
             }
             // npm components need a JavaScript engine: this one has none.
-            "fm" | "fu" => {
+            Op::Mount { .. } | Op::Unmount { .. } => {
                 eprintln!(
                     "rustx-view: an npm component was mounted, and this engine runs no JavaScript (build with the `js` feature and the Blitz engine)"
                 );
                 return Ok(false);
             }
-            other => return Err(format!("unknown command `{other}`")),
         }
         Ok(true)
     }
