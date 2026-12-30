@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.96.0"
 name = "rustx-blitz-cdp-server"
-version = "0.3.0-beta.9"
+version = "0.3.0-beta.10"
 build = false
 autolib = false
 autobins = false
@@ -43,7 +43,7 @@ optional = true
 [dependencies.blitz-dom]
 package = "rustx-blitz-dom"
 path = "../blitz-dom"
-version = "=0.3.0-beta.9"
+version = "=0.3.0-beta.10"
 features = ["devtools"]
 default-features = false
 

@@ -16,14 +16,14 @@ getrandom = { version = "0.4", optional = true }
 rustx-os.workspace = true
 # No ICU data, AccessKit tree, file input or custom widgets: each costs memory
 # a counter-sized window does not need (budget: a few MB). `a11y` brings AccessKit back.
-blitz-dom = { package = "rustx-blitz-dom", path = "../../vendor/blitz-dom", version = "=0.3.0-beta.9", default-features = false, features = ["svg", "woff", "system-fonts", "scrollbars", "autofocus"] }
+blitz-dom = { package = "rustx-blitz-dom", path = "../../vendor/blitz-dom", version = "=0.3.0-beta.10", default-features = false, features = ["svg", "woff", "system-fonts", "scrollbars", "autofocus"] }
 style_config = { version = "0.25.0", package = "stylo_static_prefs" }
 style = { version = "0.25.0", package = "stylo" }
 style_traits = { version = "0.25.0", package = "stylo_traits" }
 bytemuck = "1"
-blitz-html = { package = "rustx-blitz-html", path = "../../vendor/blitz-html", version = "=0.3.0-beta.9" }
-blitz-shell = { package = "rustx-blitz-shell", path = "../../vendor/blitz-shell", version = "=0.3.0-beta.9", default-features = false }
-blitz-paint = { package = "rustx-blitz-paint", path = "../../vendor/blitz-paint", version = "=0.3.0-beta.9", default-features = false, features = ["svg", "scrollbars"] }
+blitz-html = { package = "rustx-blitz-html", path = "../../vendor/blitz-html", version = "=0.3.0-beta.10" }
+blitz-shell = { package = "rustx-blitz-shell", path = "../../vendor/blitz-shell", version = "=0.3.0-beta.10", default-features = false }
+blitz-paint = { package = "rustx-blitz-paint", path = "../../vendor/blitz-paint", version = "=0.3.0-beta.10", default-features = false, features = ["svg", "scrollbars"] }
 blitz-traits = "=0.3.0-beta.7"
 anyrender = "0.16"
 # The GPU painter (`gpu`): Vello on wgpu, tried first, the processor's if it

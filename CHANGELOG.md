@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.10.0
+
 ### Added
 
 - **Styles and fonts from Rust** (`rustx::style`): `Config::font`, `monospace_font`, `font_face`, `font_face_with(FontFace)`, `font_size`, `css_var` and `stylesheet` at start; `rustx::style::set_var`, `set_font`, `set_font_size`, `set`, `remove` and `remove_var` while the window is open. No `index.html` or `.css` to write; the engine puts the CSS last in `<head>` itself, with no JavaScript. Tested in `crates/rustx-native/tests/runtime_style.rs`, and on a project from `rustx new`: a variable set in `Config` then changed by a click repaints the element (`rgb(10, 200, 30)` then `rgb(200, 10, 30)`), and a `font_face` file changes the text (452 px wide in the shipped monospace font, 397 px in the system's).
