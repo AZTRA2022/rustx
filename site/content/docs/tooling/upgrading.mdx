@@ -6,7 +6,7 @@ description: "What a version number promises before 1.0, how to move a project t
 ## What a version says
 
 The workspace is at `{{rustx_version}}`, in `[workspace.package]` of the repository's
-`Cargo.toml`, in one place for all nine crates (and the eight `rustx-taffy`,
+`Cargo.toml`, in one place for all eleven crates (and the eleven `rustx-taffy`,
 `rustx-blitz-*`, `rustx-vello-cpu`... forks the native engine is drawn with,
 which keep their own upstream versions). A `0.x` version says that
 the API may still move. `1.0.0` will say that it will not. What remains to be
@@ -59,6 +59,50 @@ report.
 - The engine is compiled into your program: there is nothing to fetch at run
   time.
 - Rust 1.88 or later is required.
+
+## To 0.9.0
+
+Change `version = "0.8"` to `version = "0.9"` for `rustx-app` (and any other
+rustx crate you name). Nothing in your `.rsx` has to change. What a native
+window does differently:
+
+- `.rsx` handlers run inside the window's dispatch, before its default
+  action, and before the page's JavaScript listeners for the same event.
+  They ran after both. A handler can now call `Event::prevent_default()`
+  (Enter to send in a textarea); events that come in a stream (`mousemove`,
+  `wheel`, `dragover`, `scroll`, `touchmove`) still arrive once a frame and
+  cannot be prevented;
+- `onClickCapture` (any `on…Capture`) hears the event from the outermost
+  element down, before the ordinary handlers;
+- a `<select>` written in `.rsx` shows its chosen option and opens its list.
+  It was an empty box.
+
+New: `attention::badge` and `attention::progress` on Linux with the `tray`
+feature (they refused before). The runtime hands its commands to the engines
+typed instead of as JSON; `engine::take_ops()` still returns JSON for code
+that read it. The rest is in the changelog.
+
+## To 0.8.0
+
+Change `version = "0.7"` to `version = "0.8"` for `rustx-app` (and any other
+rustx crate you name). Nothing in your `.rsx` has to change. What can:
+
+- a transparent window ignores a background set on `html` or `body`. A
+  template's `body` colour no longer hides the desktop. For a colour behind
+  the whole page, use `Config::tint(r, g, b, alpha)`;
+- `rustx dev` also rebuilds when a component, a file under `lib/` or
+  `Cargo.toml` changes;
+- the language server keeps its copies of the pages in
+  `target/rustx-editor/`, no longer in `target/rustx-pages/`, and
+  rust-analyzer behind it builds in one shared folder of the user cache
+  (`RUSTX_ANALYZER_TARGET` moves it). Install `rustx-lsp` again;
+- the JavaScript bytecode cache in `~/.cache/rustx/js` is compiled again
+  once.
+
+New: `Event::stop_propagation()`, `Config::glass()`, `Config::tint`,
+`Config::corner_radius`, `rustx::drag`, `rustx::os::record` (screen
+recording), `tasks::offer` (the icon's menu) and `<Viewport3D>` (feature
+`viewport3d`). The view engine applies the window settings of `Config`.
 
 ## To 0.7.0
 

@@ -14,10 +14,11 @@ An `onClick` runs your Rust closure, and props cross the boundary as
 values, and callbacks that call back into Rust.
 
 > **State of the work.** The workspace is `0.9.0` and on crates.io. The
-> API can still move. Windows is written and measured; macOS and Linux
-> compile, and each system call that is not written there refuses by
-> naming the platform and the file that would implement it, rather than
-> doing nothing quietly.
+> API can still move. Linux (X11) is where it is developed and where CI
+> runs the native engine; Windows is written and run in CI; macOS is
+> compiled in CI and its counter run there, never by a person. A system call that is not written for a
+> platform refuses in a sentence that names the capability and the
+> platform, rather than doing nothing quietly.
 
 ## Install
 
@@ -42,8 +43,8 @@ rustx dev
 
 ```rust
 #[rustx::main]
-fn main() -> rustx::Config {
-    rustx::Config::new("Counter").size(900, 600)
+fn main() -> Result<(), rustx::Error> {
+    rustx::App::new(rustx::Config::new("Counter").size(900, 600))?.run()
 }
 ```
 
@@ -177,7 +178,7 @@ And the system is a function call, not a plugin:
 
 ```rust
 fn Copy(text: String) -> Element {
-    return <button onClick={move |_| { rustx::clipboard::write(&text); }}>
+    return <button onClick={move |_| { let _ = rustx::clipboard::set_text(&text); }}>
         "copy"
     </button>;
 }
@@ -225,7 +226,7 @@ there, at length.
 
 ## The packages
 
-Eight crates, all published at `0.9.0`.
+Eleven crates, all published at `0.9.0`.
 
 | | |
 |---|---|
@@ -236,6 +237,8 @@ Eight crates, all published at `0.9.0`.
 | `rustx-dom` | the tree, the state, the diff, the routes |
 | `rustx-runtime` | the runtime every engine shares: the frame loop, the router, the tasks |
 | `rustx-native` | the native engine: Blitz, Stylo, Vello, and QuickJS with `js` |
+| `rustx-view` | the experimental engine of the `view` feature: its own tree, Taffy, Parley, Vello. No Blitz, no Stylo, no JavaScript |
+| `rustx-ui` | native components: the rich text editor's document and commands, drawn by `rustx-view` as `<rx-editor>` |
 | `rustx-os` | the clipboard, the dialogs, the tray, the rest of the system |
 | `rustx-macro` | `#[rustx::main]`, `#[derive(ToValue)]` |
 
@@ -265,7 +268,7 @@ closing that leaves `Vec<u32>` and `=>` alone; and inside a `{ }`,
 
 | | |
 |---|---|
-| [`crates/`](crates) | the eight packages, each with its own README |
+| [`crates/`](crates) | the eleven packages, each with its own README |
 | [`apps/`](apps) | eighteen applications, which are what the plans are proved against |
 | [`site/`](site) | the documentation, and the site that serves it |
 | [`editors/vscode`](editors/vscode) | the extension |

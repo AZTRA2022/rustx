@@ -32,9 +32,9 @@ processes.
 
 ## Opening the same name twice
 
-Brings the window to the front, instead of making a second one under a name that
-`close` could no longer designate. This is the behavior you expect from "open
-settings" clicked twice.
+While the window of that name is open, `open` answers with it and makes no
+second one under a name that `close` could no longer designate. It does not
+bring it to the front.
 
 ## Closing it
 
@@ -51,9 +51,10 @@ handler. A window that died with it would never be seen.
 
 ## How the route travels
 
-The second window loads the **same document**, with a fragment that says
-its route: `…/index.html#/settings`. This is what `at(…)` writes, and it
-can be read in the traces (`RUSTX_TRACE=1`).
+The second window is this executable started again, with what `at(…)`
+wrote in an argument (`--rustx-window=`). It loads the **same document** and
+starts its router on that route; once its JavaScript runs, the page also finds
+it in `location.hash`.
 
 ```rust
 // What the window reads before it starts its router.
@@ -62,27 +63,15 @@ rustx::window::page_asked_for()   // Some("/settings"), or None for the first
 
 ## Each window has its own state
 
-<Highlight action="highlight">Two windows are **two render processes**, so two states</Highlight>: the `let mut` at the top
+<Highlight action="highlight">Two windows are **two processes**, so two states</Highlight>: the `let mut` at the top
 of a `.rsx` file is not shared between them. What they share, they share through a
 message — a file, a database, a channel — and not through a variable.
 
-This is measured, not assumed: the plan announced the opposite, and two
-`RUSTX_TRACE=1` runs side by side showed two processes.
+Each window is a process of its own: `window::open` starts this executable
+again (`crates/rustx-runtime/src/window.rs`).
 
-## How many are open
+## In a headless run
 
-```rust
-rustx::window::how_many_are_open()
-```
-
-## `window::open` is called from the page
-
-A window can only be created by the process that owns them, and the request
-travels through the page's bridge. Called from `main` or from a thread, the call answers:
-
-```text
-a window can only be opened from a page
-```
-
-What an application wants to do at startup is therefore done from the
-opening page, or from `on_context_created`.
+A [headless run](/docs/tooling/headless) opens no second window: the second
+one would be this program again, running the same script. `open` prints
+`rustx headless: would open the window "settings"` and answers `Ok`.

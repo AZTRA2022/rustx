@@ -80,16 +80,17 @@ request" rather than the end of the session.
 
 ## What it does not do yet
 
-Completion, hovers and definitions for ordinary Rust inside a `.rsx`
-come from putting `rust-analyzer` behind this same server and
-translating its answers back through the position map. The shadow crate
-and the downstream plumbing are here; it is not finished, and it is not
-claimed to be. Diagnostics and `.rsx`-aware suggestion are what works
-today.
+Completion, hovers, definitions and the other questions about ordinary
+Rust inside a `.rsx` are forwarded to `rust-analyzer` behind this same
+server, and its answers, diagnostics included, are translated back through
+the position map. `rename`, code actions and formatting are refused on
+purpose: the first two would hand back edits at the generated file's
+columns, and the third would format a `.rsx` as Rust.
 
 ## Dependencies
 
-`rustx-compiler`, and nothing else. No `tower-lsp`, no `serde`: the
+`rustx-compiler`, and `toml` to read an application's manifest whole.
+No `tower-lsp`, no `serde`: the
 protocol is a content-length header and a JSON object, and the JSON this
 server exchanges is read by hand in `json.rs`. A language server that
 pulled a dependency tree behind it would be a language server a

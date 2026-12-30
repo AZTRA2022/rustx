@@ -53,9 +53,10 @@ references are at the audit baseline and may have moved by a few lines.
 - Every render allocates a complete new tree, strings included.
 - `rustx_dom::diff::diff(old, new)` returns `Patch`es addressed by
   `Path(Vec<usize>)` into the new tree.
-- Keyed children are matched through a hash index (`compare_keyed`), not a
-  longest-increasing-subsequence. Each Move or Insert reindexes the
-  position map.
+- Keyed children are matched through a hash index (`compare_keyed`). The
+  survivors that form one longest increasing subsequence of their old
+  positions stay; only the others move (`longest_increasing`, 0.9.0). Each
+  Move or Insert reindexes the position map.
 - `rustx_runtime::render::apply` (`crates/rustx-runtime/src/render.rs:352`)
   turns patches into DOM commands. Since `b55d314`, a new last item of a
   list is placed before the static sibling that follows the list
@@ -63,15 +64,17 @@ references are at the audit baseline and may have moved by a few lines.
 
 ## 4. DOM commands
 
-- Commands are `serde_json::Value` arrays with a string verb, for example
-  `["el", id, tag]` (`crates/rustx-runtime/src/dom.rs:158-170`).
-- They queue in a thread-local `OPS` and the engine drains them
-  (`engine::take_ops`).
-- The native engine parses them back (`crates/rustx-native/src/apply.rs:376-560`,
-  `match verb { "el" => …, "tx" => …, "sp" => … }`) and applies each through
-  a Blitz `DocumentMutator`.
-- This is the protocol of the former webview engine, kept in process (R9 in
-  the audit).
+- Commands are typed `rustx_runtime::Op` values, for example
+  `Op::Element { node, tag }` (`crates/rustx-runtime/src/op.rs`).
+- They queue in a thread-local `OPS` (`crates/rustx-runtime/src/dom.rs`) and
+  the engine drains them (`engine::take_typed_ops`).
+- The native engine applies each through a Blitz `DocumentMutator`
+  (`NativeDoc::apply_ops`, `crates/rustx-native/src/apply.rs`), with no
+  JSON in between.
+- The JSON shape of the former webview engine (`["el", id, tag]`) is kept
+  for the page's own JavaScript: `Op::to_json` and `Op::from_json` convert,
+  and `engine::take_ops` still returns JSON. Typed in process since 0.9.0
+  (R9 in the audit).
 
 ## 5. State model
 
@@ -94,7 +97,9 @@ references are at the audit baseline and may have moved by a few lines.
   `end_render` (`state.rs:697`) drops children no longer declared and keyed
   rows no longer reached. Effects hold a guard dropped before they re-run
   (`effect_at`, `state.rs:610`). Keyed rows are matched on their first
-  path segment (fixed in `136cc4d`, R1). Bookkeeping is still quadratic (R2).
+  path segment (fixed in `136cc4d`, R1). The bookkeeping uses sets and
+  reverse maps since `9f27d62` (R2); a store's readers and the dirty list
+  are sets since 0.9.0.
 - **Async.** A tokio multi-thread runtime is built lazily at the first
   future (`crates/rustx-runtime/src/runtime.rs:50,91`). Futures write state
   through `Remote<T>` into a per-thread `Mailbox`, drained by
@@ -109,8 +114,10 @@ references are at the audit baseline and may have moved by a few lines.
   reported and the loop goes on; three in a row run `shut_down` and exit 1.
 - **Events** go up the chain target-first; `Event::stop_propagation`
   (`90acf72`) ends a dispatch for the handlers above. A checkbox or radio
-  toggle fires `input` then `change` (`740534d`). `prevent_default` and
-  capture are not offered to `.rsx` handlers yet (R7).
+  toggle fires `input` then `change` (`740534d`). Since 0.9.0 the native
+  engine runs `.rsx` handlers inside the window's dispatch, before its
+  default action, so `Event::prevent_default` works, and `on…Capture`
+  handlers run from the root down before the others (R7).
 - **Shutdown.** `shut_down` unmounts roots on window close before stopping
   the async runtime (`crates/rustx-runtime/src/host.rs:70-77`).
 
@@ -121,7 +128,7 @@ references are at the audit baseline and may have moved by a few lines.
 1. input bursts collected since the last frame;
 2. `frame::tick`: remote writes (`apply_remote`) → posted jobs → frame
    callbacks, including `render_dirty`;
-3. `take_ops` → `doc.apply` (commands into Blitz);
+3. `take_typed_ops` → `doc.apply_ops` (commands into Blitz);
 4. pictures;
 5. `run_js` (React mount/unmount, JS events, timers) when the `js`
    feature is on and QuickJS has started.
@@ -148,15 +155,19 @@ Then Blitz renders:
 
 - Blitz's `EventDriver` builds the target chain.
 - `Collect::handle_event` (`crates/rustx-native/src/events.rs:29-77`)
-  records every `.rsx` listener on the chain, from target to root (bubbling
-  order), as JSON records, plus one record for the nearest JS-owned node.
+  records every `.rsx` listener on the chain (capture listeners from the
+  root down, then the others from target to root) as JSON records, plus one
+  record for the nearest JS-owned node.
   JS (`dom.js`) runs its own capture and bubble.
 - Delivery: `deliver` → `route` (pointer moves and wheel coalesced to one
   per frame) → `send` → `json_to_value` → `engine::event` →
   `mount::dispatch` → `Event::from_value` → handler.
-- Handlers run after Blitz has finished the default action. There is no
-  capture phase, `stopPropagation` or `preventDefault` for `.rsx` handlers
-  (R7).
+- Since 0.9.0, `.rsx` handlers run inside Blitz's dispatch, before the
+  default action: capture listeners (`onClickCapture`) from the root down,
+  then the others from the target up. `Event::stop_propagation` and
+  `Event::prevent_default` work. Events that come in a stream (`mousemove`,
+  `wheel`, `dragover`, `scroll`, `touchmove`) still reach the handlers
+  once a frame and cannot be prevented (R7).
 - Controlled inputs carry a per-field sequence number, so a stale `sp
   value` does not overwrite newer typing (`apply.rs:531-541`,
   `mount.rs:264`).
@@ -215,7 +226,8 @@ Then Blitz renders:
 Per frame (`crates/rustx-view/src/lib.rs:467-526`, `render_frame`):
 
 1. **Commands → own tree.** `Engine::frame` (`lib.rs:285-373`) applies the
-   runtime's JSON commands to a slot-indexed arena (`tree.rs`).
+   runtime's typed commands (`engine::take_typed_ops`) to a slot-indexed
+   arena (`tree.rs`).
 2. **Style.** A hand-written selector and cascade engine (`css.rs`, no
    Stylo), rules indexed by id, class and tag. `style.rs` turns declaration
    strings into a `Computed` (Taffy style plus paint properties) on every

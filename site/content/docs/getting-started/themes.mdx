@@ -96,9 +96,9 @@ By default, **the system**. The palette changes through the CSS media query
 
 | | native engine |
 |---|---|
-| `@media (prefers-color-scheme: dark)` in CSS | the window's theme as the system reports it to winit when the window opens, **light** if the system says nothing. A change while the window is open is followed |
-| a [headless run](/docs/tooling/headless) | always light |
-| `RUSTX_THEME=light` or `RUSTX_THEME=dark` | sets `data-rx-theme` on `<html>` through a page script, so it works only once a page script runs. In a window made only of `.rsx` it does nothing |
+| `@media (prefers-color-scheme: dark)` in CSS | the window's theme as the system reports it to winit when the window opens. When the system says nothing (X11), the desktop's setting: `RUSTX_THEME`, then the `color-scheme` of `gsettings`, then a GTK theme whose name ends in `dark`; light if none. A change while the window is open is followed |
+| a [headless run](/docs/tooling/headless) | light, unless `RUSTX_THEME=dark` |
+| `RUSTX_THEME=light` or `RUSTX_THEME=dark` | sets the window's colour scheme, so `prefers-color-scheme` and `matchMedia` answer it in every window, `.rsx` only included. Once a page script runs, it also sets `data-rx-theme` on `<html>` |
 
 `RUSTX_THEME` is for looking at both palettes without changing the system's
 setting. It is not a way to ship a theme: <Highlight>the user does not set environment

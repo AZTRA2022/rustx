@@ -57,7 +57,7 @@ A facade. It re-exports what an application names and nothing else:
 | From | What an application writes |
 | --- | --- |
 | `rustx-dom` | `Element`, `Value`, `store`, `shared`, the route table |
-| `rustx-engine` | `App`, `Config`, `task::spawn`, `time`, the window |
+| `rustx-runtime` | `task::spawn`, `time`, the window, the router (also as `rustx::rustx_engine`) |
 | `rustx-macro` | `#[rustx::main]`, `#[derive(ToValue)]` |
 | `rustx-os` | `clipboard`, `dialog`, `notify`, `tray`, `screen`, … |
 | `tokio` | `rustx::tokio`, so a page writes `rustx::time::sleep` |
@@ -89,20 +89,23 @@ of four lines, a page, and the `package.json`, `tsconfig.json` and
 | `rustx-compiler` | `.rsx` → Rust, and the JavaScript bundle |
 | `rustx-runtime` | the runtime every engine shares: the frame loop, the router |
 | `rustx-native` | the native engine: Blitz, Stylo, Vello; QuickJS for React with `js` |
+| `rustx-view` | the experimental engine of the `view` feature: no Blitz, no Stylo, no JavaScript |
+| `rustx-ui` | native components: the rich text editor's document, drawn by `rustx-view` |
 | `rustx-macro` | `#[rustx::main]` |
 | `rustx-os` | the clipboard, dialogs, the tray, devices |
 | `rustx-cli` | `rustx new`, `dev`, `build`, `run` |
 | `rustx-lsp` | the language server an editor starts |
 
-All eight share one version number. The internal dependencies are
+All eleven share one version number. The internal dependencies are
 pinned exactly, deliberately: a mixed set of these crates is not
 something anybody wants to debug.
 
 ## Platforms
 
-Windows is where every capability is implemented and tested. Linux and
-macOS build, and a documented subset of `rustx-os` is real on each —
-see that crate's readme for exactly which. Rust 1.88 or newer, edition
+Linux (X11) is where rustx is developed and where CI runs the native
+engine, headless, against every example application. Windows is verified
+by CI. macOS is written and has never been run on a Mac. What `rustx-os`
+does on each is in that crate's readme. Rust 1.88 or newer, edition
 2024.
 
 Licensed under MIT or Apache-2.0, at your option.

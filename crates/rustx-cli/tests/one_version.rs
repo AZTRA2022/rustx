@@ -188,9 +188,10 @@ fn the_readmes_name_the_workspace_version() {
         }
         // `rustx-os = "0.9"`: a crate asked for by major and minor.
         let minor = version.rsplit_once('.').expect("x.y.z").0;
-        for line in text.lines().filter(|l| {
-            l.starts_with("rustx-") && l.contains(" = \"")
-        }) {
+        for line in text
+            .lines()
+            .filter(|l| l.starts_with("rustx-") && l.contains(" = \""))
+        {
             assert_eq!(
                 line.split('"').nth(1),
                 Some(minor),

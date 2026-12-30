@@ -46,7 +46,7 @@ In the native [engine](/docs/getting-started/engines):
 | | |
 |---|---|
 | how the page reaches it | a direct call: QuickJS-NG runs on the window's thread and calls your closure |
-| when it is there | once the JavaScript engine has started, at the first library component a page mounts |
+| when it is there | once the JavaScript engine has started: at the first library component a page mounts, or at start when `assets/index.html` has a `<script>` |
 | `register_async_native` | a promise, settled when the future ends |
 
 ## Calling it

@@ -6,7 +6,9 @@ description: "The crates of the workspace, the one an application names, and the
 | crate | what it does |
 |---|---|
 | [`rustx-app`](https://crates.io/crates/rustx-app) | the facade: `App`, `Config`, `#[rustx::main]` — written `rustx::`. Its features choose the engine |
-| `rustx-native` | the engine: Blitz (Stylo, Taffy, Parley), Vello on the CPU, winit, QuickJS-NG and the JavaScript DOM, headless runs |
+| [`rustx-native`](https://crates.io/crates/rustx-native) | the engine: Blitz (Stylo, Taffy, Parley), Vello on the CPU, winit, QuickJS-NG and the JavaScript DOM, headless runs |
+| [`rustx-view`](https://crates.io/crates/rustx-view) | the experimental engine of the `view` feature: its own element tree, Taffy, Parley, Vello. No Blitz, no Stylo, no JavaScript |
+| [`rustx-ui`](https://crates.io/crates/rustx-ui) | native components: the rich text editor's document and commands, drawn by `rustx-view` as `<rx-editor>` |
 | [`rustx-runtime`](https://crates.io/crates/rustx-runtime) | the runtime the engines share (render, diff, router, state, tasks, the frame loop). Named `rustx-webview` up to 0.6, when it also held the system web view host, removed in 0.7. |
 | [`rustx-os`](https://crates.io/crates/rustx-os) | the clipboard, the dialogs, the system tray and the rest of [the system](/docs/the-system), one folder per operating system |
 | [`rustx-dom`](https://crates.io/crates/rustx-dom) | the tree, the state, the diff, the routes |
@@ -19,11 +21,6 @@ description: "The crates of the workspace, the one an application names, and the
 engine is compiled in is a feature of `rustx-app`: see
 [Cargo features](/docs/tooling/features) and
 [engines](/docs/getting-started/engines).
-
-`rustx-native` is a workspace crate that `rustx-app` depends on by version. The
-repository's `PUBLISHING.md` does not list it in the publishing order yet, so
-check crates.io before you depend on a released `rustx-app` with its default
-features.
 
 An application that goes beyond the facade can call `rustx_engine` (the
 facade's name for `rustx-runtime`) directly: <Highlight>nothing is hidden</Highlight>, and every line

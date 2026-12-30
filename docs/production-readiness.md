@@ -1,6 +1,6 @@
 # Production readiness
 
-Branch `upgrade/phase1-audit`, workspace version 0.7.2, December 2026.
+Branch `upgrade/phase1-audit`, workspace version 0.9.0, December 2026.
 An honest status per area, from the phase-1 audit
 (`docs/architecture-audit.md`), updated on 2026-12-30 after phases 3–4. "Verified" means a test, probe or run
 showed it. "Read" means deduced from the code only.
@@ -18,7 +18,7 @@ The remaining blockers are in §6.
 
 | Area | Status | Evidence |
 |---|---|---|
-| Compile errors | Good: `.rsx` coordinates, readable messages (non-UTF-8 files name the byte and the encoding). Only one error per compile (C3). | `error.rs`, `BUG.md` |
+| Compile errors | Good: `.rsx` coordinates, readable messages (non-UTF-8 files name the byte and the encoding). A build reports the first error; the language server underlines one per markup region (`transpile_all`, `de3fa9e`, C3). | `error.rs`, `BUG.md` |
 | Panics in app code | Caught at handlers, jobs, frame callbacks, remote writes, forget hooks. A caught panic during render leaves the page silently un-updated. | `frame.rs:203,219`, `state.rs:1020`, `mount.rs:276`, `panics.rs:16` |
 | Panics in the engine | Caught around each frame and window event since `54f0c7b` (R11): reported, the loop goes on; three in a row run `shut_down` and exit 1. Tested (`guard_tests`). | `rustx-native/src/host.rs` `guarded` |
 | JS errors | Reported (`console.error`, rejected promises, a failed promise job with its message and stack since `eddc78d`) and caught by headless runs. A task over 10 s (60 s in a debug build) is interrupted. No JS memory limit. | `js.rs` `long_task_ms` |
@@ -124,7 +124,7 @@ Still open, in order:
 1. **CI**: the new `linux-workspace` job (`1a8d70d`) has never run; app scenario tests still run on Windows only.
 2. A **release** soak and the benchmark scenarios still missing (resize, cold start, GPU, view).
 3. **macOS**: run the platform layer on a Mac, or document macOS as unsupported. Drag-out, glass, recording and the tray menu on macOS are type-checked only.
-4. **R3** (sub-root re-render, needs owner validation), **V4** (view restyle, needs a design), **R7** `prevent_default` and capture.
+4. **V4** (view restyle, needs a design). R3 (sub-root re-render) was rejected by the owner on 2026-12-30 (`docs/performance-roadmap.md`); R7 (`prevent_default` and capture) shipped in 0.9.0.
 
 ## 7. Verified vs not verified
 

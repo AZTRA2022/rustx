@@ -36,7 +36,7 @@ notify::show("Done", "The export finished.")?;
 | `autostart` | starting with the session |
 | `blocking` | keeping the machine awake |
 | `bluetooth` | the paired devices |
-| `capture` | recording the screen |
+| `capture` | an image of the screen, an area or a window |
 | `clipboard` | text, images, and a custom format |
 | `color` | picking a colour off the screen |
 | `devices` | the cameras and the microphones |
@@ -46,6 +46,7 @@ notify::show("Done", "The export finished.")?;
 | `notify` | a notification the desktop draws |
 | `patience` | a progress indicator on the taskbar or the dock |
 | `print` | the printers, and printing |
+| `record` | recording the screen as raw frames |
 | `screen` | the monitors, their size and their scale |
 | `secret` | the operating system's own credential store |
 | `shell` | opening a file or a URL with whatever owns it |
@@ -83,11 +84,10 @@ file dialogs and the camera list are real, each through a program or a
 file every desktop distribution already has (`xclip`/`wl-copy`,
 `notify-send`, a `.desktop` file, a Unix socket, `zenity`/`kdialog`,
 `/sys/class/video4linux`) rather than through a library this crate would
-have to add. Window control is real on X11, through `x11rb` —
-compile-checked and never run, which the file says at its top. Global
-shortcuts and the tray **refuse**: each needs a desktop portal or a
-`StatusNotifierItem` over D-Bus, which is a larger piece of work than a
-file at a time.
+have to add. Window control is real on X11, through `x11rb`. Global
+shortcuts use `XGrabKey` on X11 and the `GlobalShortcuts` portal on
+Wayland (feature `shortcut-portal`); the tray is a `StatusNotifierItem`
+over D-Bus (feature `tray`). Both features bring `zbus`.
 
 **macOS** — the same six as Linux, by the same idea applied to what
 macOS itself ships (`pbcopy`/`pbpaste`, `osascript`, a `LaunchAgent`
@@ -101,9 +101,10 @@ both the platform and the capability. A program that builds everywhere
 and silently does nothing on two of the three is worse than one that
 says where it stands.
 
-**Compiled is not run, and the two are not the same claim.** Only the
-Windows half has ever been *executed*. `linux/`, `macos/` and `other/`
-are *compile-checked* on whatever machine the tests run on — `lib.rs`
+**Compiled is not run, and the two are not the same claim.** The
+Windows and Linux halves are *executed* by tests (Linux in CI, under
+Xvfb); `macos/` never has been. `linux/`, `macos/` and `other/`
+are also *compile-checked* on whatever machine the tests run on — `lib.rs`
 includes each of them under `#[cfg(test)]` as `linux_also_compiles`,
 `macos_also_compiles` and `elsewhere_also_compiles` — so a rename or a
 changed signature in the API above breaks here rather than on somebody
@@ -111,17 +112,20 @@ else's machine three weeks later. That proves the code still
 type-checks against the API it implements. It proves nothing about
 whether `osascript` was handed the right script.
 
-So: **portable by construction, verified on Windows.** Not
+So: **portable by construction, verified on Windows and Linux.** Not
 "cross-platform" without that sentence after it.
 
 ## Dependencies
 
-One per platform, and nothing cross-platform:
+One cross-platform, `flate2` (for `unzip`), and the rest per platform or
+behind a feature:
 
 - Windows: `windows`, Microsoft's own bindings.
 - Linux: `x11rb`, whose default connection links neither `libX11` nor
-  `libxcb`, so this crate asks the system for nothing but a `$DISPLAY`.
-- macOS: `objc2` alone.
+  `libxcb`, so this crate asks the system for nothing but a `$DISPLAY`;
+  `libc`; `zbus` and `png` with `tray`, `zbus` with `shortcut-portal`.
+- macOS: `objc2` and `block2`.
+- `camera` brings `zune-jpeg`, `microphone` brings `cpal`.
 
 Nothing above this crate hears about any of them.
 

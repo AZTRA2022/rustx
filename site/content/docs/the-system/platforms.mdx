@@ -32,8 +32,8 @@ what the file does, not that anyone has seen it do it.
 | `dialog` | written — `zenity`/`kdialog` | written — `osascript`'s `choose file` |
 | `devices` | written — `/sys/class/video4linux` | written — `system_profiler` |
 | `window` | written — X11 through `x11rb`, and Wayland through XWayland | written — `NSWindow`, compiled on a CI Mac |
-| `shortcut` | **refuses.** Needs a desktop portal over D-Bus | written — Carbon's `RegisterEventHotKey`, compiled on a CI Mac |
-| `tray` | **refuses.** Needs a `StatusNotifierItem` over D-Bus | written — `NSStatusItem`, compiled on a CI Mac |
+| `shortcut` | written — `XGrabKey` on X11; on Wayland the `GlobalShortcuts` portal over D-Bus, with the `shortcut-portal` feature | written — Carbon's `RegisterEventHotKey`, compiled on a CI Mac |
+| `tray` | written — a `StatusNotifierItem` over D-Bus, with the `tray` feature; refuses without it | written — `NSStatusItem`, compiled on a CI Mac |
 | `about` | **refuses.** Linux has no system About panel: `GtkAboutDialog` is GTK's, and no desktop protocol defines one | written — the standard panel |
 | `menu` | **refuses.** X11 and Wayland have no menu; a toolkit draws one, and linking GTK for it would cost the whole of GTK and a second event loop. Draw it in the page | written — `NSMenu`, compiled on a CI Mac |
 | `data` | written — the XDG base directories | written — `~/Library/{Application Support,Caches,Logs}` |
@@ -57,11 +57,12 @@ own security updates, and costs one process per request. A machine with
 neither is told to install either.
 
 <Highlight>The rows that say **refuses** are not oversights.</Highlight> A `.desktop` file
-or a call to `notify-send` is a file or a command, which is why the rows
-above them were cheap; a global shortcut and a tray icon each need a
-live D-Bus attachment that the process has to hold open, which is a
-larger piece of work than one file. They refuse by name rather than
-doing nothing.
+or a call to `notify-send` is a file or a command, which is why most rows
+were cheap; the tray icon and the Wayland shortcut each need a live D-Bus
+attachment that the process has to hold open, which is why they sit
+behind a feature (`tray`, `shortcut-portal`) that brings `zbus`. A
+capability that cannot be done refuses by name rather than doing
+nothing.
 
 ## What a refusal says
 
@@ -104,14 +105,15 @@ answered per [engine](/docs/getting-started/engines):
 
 | | Windows | Linux | macOS |
 |---|---|---|---|
-| native engine | type-checked by the Windows CI job (`cargo check --workspace`); **never run** | run in CI on `ubuntu-latest`, headless, against every example application; measured on an X11 desktop | not compiled in CI; **never run** |
+| native engine | run in CI on `windows-latest`: the workspace's tests (`scripts/gates.ps1`), and `apps/counter` packaged, installed and driven through its scenarios in a real window | run in CI on `ubuntu-latest`, headless, against every example application; measured on an X11 desktop | compiled in CI on `macos-latest`; `apps/counter` packaged, signed, installed and driven through its scenarios there; never run by a person |
 
 ## The window
 
 Everything [the window](/docs/the-window) commands — frameless, the
 toggles, full screen, moving — is written for Windows and for Linux
-(X11), and for macOS (compiled on a CI Mac). Windows is the only one
-that has been seen to work. This is the part most tied to the system in
+(X11), and for macOS. On macOS only CI has run it, through the counter's
+scenarios (a frameless window, its install and update screens); no person
+has seen it work there. This is the part most tied to the system in
 the whole framework: a window frame, a `WM_NCCALCSIZE` and Aero Snap
 have no portable equivalent.
 

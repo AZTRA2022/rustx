@@ -1,6 +1,9 @@
 # RustX architecture audit (phase 1)
 
-Branch `upgrade/phase1-audit`, workspace version 0.7.2, December 2026.
+Branch `upgrade/phase1-audit`, workspace version 0.7.2 when the audit was
+made, December 2026 (the workspace is now 0.9.0). Findings fixed since are
+tracked in `docs/performance-roadmap.md` and `docs/production-readiness.md`,
+not here: R3 was rejected by the owner, R9 is done (typed `Op`, 0.9.0).
 This is the phase-1 report that `UPGRADE.md` §16 asks for. It merges four
 audit reports (compiler and editor tooling; DOM, runtime and native engine;
 view engine and OS layer; apps, benchmarks, docs and CI). Every finding

@@ -14,7 +14,7 @@ Read by your application at run time.
 | | |
 |---|---|
 | `RUSTX_START` | a route to open first (`/__system/about`, `/settings`), instead of the application's start route. For looking at one screen |
-| `RUSTX_THEME` | `light` or `dark`: forces the default palette, to look at both without changing the system's. Applied once a page has mounted a library component. See [themes](/docs/getting-started/themes) |
+| `RUSTX_THEME` | `light` or `dark`: forces the default palette, to look at both without changing the system's. It sets the window's colour scheme, so it applies to a window made only of `.rsx` too. See [themes](/docs/getting-started/themes) |
 | `RUSTX_FORCE_INSTALL` | a debug build never shows the install screens; this makes it, to try them |
 | `RUSTX_UPDATE_API` | the base address of the release page the updater asks, instead of `https://api.github.com` (a test over loopback, a GitHub Enterprise host) |
 | `RUSTX_CARRIED` | set by `rustx dev` on the process it launches, to hand over state. Do not set it yourself |

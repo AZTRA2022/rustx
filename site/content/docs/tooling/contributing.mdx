@@ -1,11 +1,11 @@
 ---
 title: "Contributing"
-description: "The eight crates, the two logs, the test suites, and what a machine must know before running them."
+description: "The eleven crates, the two logs, the test suites, and what a machine must know before running them."
 ---
 
 The repository is a cargo workspace, and each part has a boundary that can be held in one's head.
 
-## The nine crates
+## The eleven crates
 
 |                  |                                                                                              |
 | ---------------- | -------------------------------------------------------------------------------------------- |
@@ -15,6 +15,8 @@ The repository is a cargo workspace, and each part has a boundary that can be he
 | `rustx-dom`      | `Element`, `Event`, `Value`, the state, the routes — what depends on no system               |
 | `rustx-runtime`  | the runtime the engines share (the frames, the router, the tasks). Named `rustx-webview` up to 0.6, with the system web view host removed in 0.7 |
 | `rustx-native`   | the native engine, the default: Blitz, Vello, winit, QuickJS-NG and `js/dom.js`, headless runs |
+| `rustx-view`     | the experimental engine of the `view` feature: its own tree, Taffy, Parley, Vello            |
+| `rustx-ui`       | native components: the rich text editor's document and commands, drawn by `rustx-view`       |
 | `rustx-os`       | what speaks to the system: window, clipboard, dialogs, tray, shortcuts, devices              |
 | `rustx-cli`      | `rustx new`, `rustx dev`, `rustx build`, `rustx run`, `rustx package`                        |
 | `rustx-lsp`      | the language server                                                                          |
@@ -27,7 +29,7 @@ headless in CI by `scripts/headless.sh` (see [headless testing](/docs/tooling/he
 
 ## The version
 
-One version for the nine crates, the command line and the editor extension:
+One version for the eleven crates, the command line and the editor extension:
 `version` in `[workspace.package]` of the root `Cargo.toml`. The crates read
 it (`version.workspace = true`, siblings through `[workspace.dependencies]`),
 `rustx new` writes it into new projects, and this site reads it at build time:
@@ -80,7 +82,8 @@ In the page, `rustx_scenario()` says which scenario is running, and
 RUSTX_TRACE=1 cargo run -p counter
 ```
 
-The two ends of the bridge: what leaves, what arrives, and what nobody is listening to. This is the tool for anything that crosses between the window's process and the render process.
+Prints each order a second window receives from the first (`rustx: order
+obeyed: …`), and nothing else. For a frame, `RUSTX_FRAME_LOG=1` times it.
 
 ## Writing a platform, and running one
 

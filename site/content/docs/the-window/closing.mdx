@@ -23,13 +23,10 @@ tool.close();
 
 ## What stops the application
 
-<Highlight action="highlight">The **last** window closed stops the message loop</Highlight>, and the application
-goes away. Closing a window when another one remains stops nothing: this is the only
-place that knows it, and that is why the framework counts the open windows.
-
-```rust
-rustx::window::how_many_are_open()   // 2 before, 1 after
-```
+A window opened with `window::open` is this executable started again: a
+process of its own, whose input is a pipe from the first. Closing it stops only
+that process. <Highlight action="highlight">Closing the **first** window ends the application</Highlight>, and the windows it
+opened go with it, because their pipe closes.
 
 ## What a running task becomes
 
@@ -52,7 +49,9 @@ task(move |alive| {
 
 ## Save before leaving
 
-There is no "before closing" hook: <Highlight>what must survive is written when it changes,
+`window::confirm_close` can keep the window when the user closes it (see
+[controlling the window](/docs/the-window/controlling-the-window)), but it is not
+asked for `shut()` or when the system shuts down: <Highlight>what must survive is written when it changes,
 not at the moment of leaving.</Highlight> An `async` block that saves periodically is the form that holds,
 because it also survives a power cut.
 
@@ -91,4 +90,4 @@ the tray" behavior, you must therefore **not close**:
 ```
 
 A true "close to the system tray" requires keeping a hidden window; this is not
-written yet, and it is noted in [what's left](/docs/whats-left).
+written yet.

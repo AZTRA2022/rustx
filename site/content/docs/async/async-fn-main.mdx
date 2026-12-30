@@ -63,14 +63,13 @@ exits with status 0: no window ever appears.
 
 ## What does not belong there
 
-Opening a window. <Highlight>`window::open` can only be called from a page</Highlight>: the request
-travels through the bridge, and `main` runs in the process that does not yet have a page.
-What an application wants to do at startup is done from the opening page, or from
-`on_context_created`.
+Opening a window. `main` runs before the first window exists, and a second window
+belongs with a page: what an application wants to do at startup is done from the
+opening page, or from `on_context_created`.
 
 ```rust
 rustx::on_context_created(|| {
-    // the render process is ready, the page is about to be drawn
+    // the page's JavaScript context is ready, the page is about to be drawn
 });
 ```
 

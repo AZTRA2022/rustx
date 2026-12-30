@@ -198,12 +198,13 @@ Each of these is read from the code (`crates/rustx-native`), not guessed.
 
 **JavaScript and the page**
 
-- **A page's `<script>` runs only once the JavaScript engine has started**, and
-  it starts the first time a page mounts a component of an npm library. A
-  window made only of `.rsx` never runs the scripts of `assets/index.html`
-  (checked: a script that writes into a `<div>` leaves it untouched). The
-  same goes for what the framework adds through scripts: the compiled
-  Tailwind stylesheet, `Config::without_scrollbars()`, and `RUSTX_THEME`.
+- **A page's `<script>` runs only once the JavaScript engine has started**
+  (the `js` feature; `native-core` has none). It starts the first time a page
+  mounts a component of an npm library, or at start when `assets/index.html`
+  carries a `<script>` of its own, which then runs as in a browser. A window
+  made only of `.rsx`, with no `<script>` in `assets/index.html`, never starts
+  it, and so never gets what the framework adds through scripts: the
+  compiled Tailwind stylesheet and `Config::without_scrollbars()`.
 - **No network from JavaScript.** `fetch` answers `GET` and `HEAD` for the
   application's own files (`/data.json`, `rustx://app/…`) and `data:` URLs;
   an `http://` or `https://` URL is rejected with "no network in the native

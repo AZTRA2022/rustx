@@ -20,9 +20,12 @@ audio = ["js", "rustx-native?/audio"]
 media = ["native", "rustx-native/media"]
 parallel-paint = ["native-core", "rustx-native/parallel-paint"]
 gpu = ["native-core", "rustx-native/gpu"]
+viewport3d = ["gpu", "rustx-native/viewport3d"]
+view = ["dep:rustx-view", "rustx-macros/view"]
+view-gpu = ["view", "rustx-view/gpu"]
+compat = ["view", "native"]
 tray = ["rustx-os/tray"]
 shortcut-portal = ["rustx-os/shortcut-portal"]
-view = ["dep:rustx-view"]
 ```
 
 | feature | default | what it compiles in |
@@ -33,6 +36,7 @@ view = ["dep:rustx-view"]
 | `native` | off | `native-core` with `js`, `webgl` and `audio`: everything a page of npm components can ask for |
 | `media` | off | `<video>` and `<audio>`, played by GStreamer (which must be installed). Turns `native` on |
 | `gpu` | off | Vello on wgpu where there is a GPU, the processor's painter otherwise |
+| `viewport3d` | off | `<Viewport3D>`, a surface the application draws with wgpu (`rustx::viewport3d`). Turns `gpu` on. See [Viewport3D](/docs/viewport3d) |
 | `tray` | off | the system tray icon on Linux, a D-Bus StatusNotifierItem through `zbus` (67 crates). Windows and macOS have it either way. Without it, `tray::Icon::new` returns an error that names the feature |
 | `shortcut-portal` | off | global shortcuts under Wayland, through the desktop portal (`zbus`). X11 needs nothing more; under Wayland without it, `Shortcut::listen` returns an error that names the feature |
 
@@ -45,6 +49,8 @@ program instead of 36.1.
 |---|---|---|
 | `parallel-paint` | off | turns `native-core` on, and lets Vello paint on every core but one. For large windows at full frame rate; each worker thread costs a few hundred KB |
 | `view` | off | rustx's own experimental engine (`rustx-view`: its element tree, Taffy, Parley, Vello on the CPU), without Blitz, Stylo or JavaScript: a subset of CSS (see [styling](/docs/getting-started/styling)), fields, `<rx-editor>`. Used with `default-features = false` |
+| `view-gpu` | off | `view`, painting on the GPU (Vello on wgpu) where there is one |
+| `compat` | off | `view` and `native` together: an application with an npm bundle opens in the native engine, one without in `rustx-view`. `RUSTX_ENGINE=view` or `native` forces one |
 
 There is no `webview` feature since 0.7: the system web view engine was
 removed (see [upgrading](/docs/tooling/upgrading)). See
@@ -71,19 +77,28 @@ rustx = { package = "rustx-app", version = "{{rustx_version}}", default-features
 
 ```toml
 [features]
-default = ["js"]
-js = ["dep:rquickjs"]
+default = ["js", "webgl", "audio"]
+js = ["dep:rquickjs", "dep:getrandom"]
+webgl = ["js", "dep:glow", "dep:khronos-egl"]
+audio = ["js", "dep:web-audio-api"]
+media = ["js", "dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video"]
 a11y = ["blitz-shell/accessibility"]
 mem-trace = []
 parallel-paint = ["anyrender_vello_cpu/multithreading"]
+gpu = ["dep:anyrender_vello", "dep:pollster"]
+viewport3d = ["gpu", "blitz-dom/custom-widget", "blitz-paint/custom-widget", "blitz-shell/custom-widget"]
 ```
+
+`rustx-app` depends on it without its defaults and turns on what its own
+features ask for.
 
 | feature | default | what it compiles in |
 |---|---|---|
-| `js` | **on** | QuickJS-NG and the JavaScript DOM (`js/dom.js`), canvas 2D included. Without it, a node handed to React stays empty and the program says once, on stderr: "this program was built without JavaScript (feature `js`): React nodes stay empty" |
+| `js`, `webgl`, `audio` | **on** | QuickJS-NG and the JavaScript DOM (`js/dom.js`), canvas 2D included; WebGL 1 and 2; the Web Audio API. Without it, a node handed to React stays empty and the program says once, on stderr: "this program was built without JavaScript (feature `js`): React nodes stay empty" |
 | `a11y` | off | Blitz's AccessKit tree, so screen readers can read the window. Off because it costs memory a counter-sized window does not need |
 | `mem-trace` | off | the live heap at each start-up step, printed on stderr. For measuring, not for shipping |
 | `parallel-paint` | off | Vello's worker threads. `rustx-app`'s `parallel-paint` turns this on |
+| `media`, `gpu`, `viewport3d` | off | GStreamer for `<video>` and `<audio>`; Vello on wgpu; `<Viewport3D>`. `rustx-app`'s features of the same names turn them on |
 
 `rustx-app` does not forward `a11y` or `mem-trace`. Cargo merges the features
 every dependent asks for, so an application turns them on by naming the crate
@@ -92,8 +107,11 @@ itself, beside `rustx`:
 ```toml
 [dependencies]
 rustx = { package = "rustx-app", version = "{{rustx_version}}" }
-rustx-native = { version = "{{rustx_version}}", features = ["a11y"] }
+rustx-native = { version = "{{rustx_version}}", default-features = false, features = ["a11y"] }
 ```
+
+`default-features = false` there, or the crate's defaults (`js`, `webgl`,
+`audio`) come in with it.
 
 Blitz itself is compiled with `svg`, `woff`, `system-fonts`, `scrollbars` and
 `autofocus`, and without its ICU data, its file input and its custom widgets.
@@ -123,7 +141,8 @@ system web view host (wry, tao), removed in 0.7.
 ## The other crates
 
 `rustx-os` has `tray` and `shortcut-portal`, which `rustx-app` forwards
-(above), and `camera` and `microphone` (see [devices](/docs/the-system/devices)). `rustx-dom`, `rustx-compiler`, `rustx-macro`, `rustx-cli` and
+(above), and `camera` and `microphone` (see [devices](/docs/the-system/devices)). `rustx-macro` has `view`, which `rustx-app`'s `view` turns on.
+`rustx-dom`, `rustx-compiler`, `rustx-ui`, `rustx-cli` and
 `rustx-lsp` have no features. `rustx-os` picks its platform with
 `#[cfg(target_os = …)]`, not with a feature: see [platforms](/docs/the-system/platforms).
 

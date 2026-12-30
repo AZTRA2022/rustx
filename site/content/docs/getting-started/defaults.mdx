@@ -12,7 +12,7 @@ They are the native engine's: see [engines](/docs/getting-started/engines).
 |---|---|---|
 | the engine | **native** (Blitz, Vello on the CPU) | `default = ["native-core"]` in `crates/rustx/Cargo.toml` |
 | `RUSTX_ENGINE` | unset: the native engine draws; `view` picks the experimental view engine when it is compiled in | `crates/rustx/src/lib.rs` (`App::run`) |
-| JavaScript in the native engine | none by default; with `js`, QuickJS-NG, started at the first library component a page mounts | `rustx-app`'s `js` feature, off by default (`rustx new` turns it on) |
+| JavaScript in the native engine | none by default; with `js`, QuickJS-NG, started at the first library component a page mounts, or at start when `assets/index.html` has a `<script>` | `rustx-app`'s `js` feature, off by default (`rustx new` turns it on) |
 | painting threads | one: the window's | `parallel-paint` is off |
 | accessibility tree (native) | off | `rustx-native`'s `a11y` feature is off |
 

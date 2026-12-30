@@ -127,7 +127,8 @@ The native engine reads `assets/index.html` itself, before the window opens:
 <Callout type="warn" title="Tailwind in the native engine, today">
 The **compiled** Tailwind stylesheet is put in the page by a script, and the
 native engine runs scripts only once a page has mounted a component of an npm
-library (React, shadcn…). <Highlight>In a window made only of `.rsx`, the utility classes
+library (React, shadcn…), or at start when `assets/index.html` has a `<script>`
+of its own. <Highlight>In a window made only of `.rsx`, with no such script, the utility classes
 are therefore missing</Highlight>: checked on 2026-12-15 with a page whose only content was
 `<div className="bg-red-500 p-8">` (the compiled sheet had the rule; the window
 did not). What the native engine inlines instead is your **source**
