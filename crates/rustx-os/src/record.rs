@@ -536,7 +536,10 @@ mod tests {
         // never more than one per 120 ms of what really elapsed. A loaded
         // runner (macOS CI) may give fewer, which is not a failure.
         let most = (started.elapsed().as_millis() / 120) as u64 + 1;
-        assert!((1..=most).contains(&n), "{n} frames from a 120 ms capture, at most {most}");
+        assert!(
+            (1..=most).contains(&n),
+            "{n} frames from a 120 ms capture, at most {most}"
+        );
     }
 
     #[test]
