@@ -96,3 +96,14 @@ painter's context, so a texture registered while painting reaches Vello.
   never submitted. A texture made with a separate `wgpu::Instance` cannot always be told
   apart, because wgpu names resources by per-instance ids. Never make one.
 - Run on Linux; Windows and macOS are built from the same code but not tried.
+- Keep wgpu objects in the `on_frame` closure (rustx keeps it alive until the process
+  ends), not in a `thread_local!` of your own: dropped when the thread ends, they reach
+  wgpu's own thread-locals, already gone, and the program panics on the way out
+  ("cannot access a Thread Local Storage value during or after destruction"). If one must
+  live in a thread-local, `std::mem::forget` it in its `Drop`.
+- Some GPUs are not usable by wgpu. An Intel HD 4600 (Haswell) on Mesa: its Vulkan
+  driver is not offered by wgpu, and Vello's compute shaders crash Mesa's OpenGL driver
+  (`WGPU_BACKEND=gl`, seen on Mesa 25.2). The window then paints on the processor and
+  says so on stderr, naming the adapters wgpu saw; the viewport reads its texture back.
+- SVG presentation attributes do not read CSS variables (`stroke="var(--line)"` draws
+  nothing), as in browsers: write `style="stroke: var(--line)"`.

@@ -39,7 +39,19 @@ pub(crate) fn waker() -> Option<&'static (dyn Fn() + Send + Sync)> {
 
 /// The commands written since the last frame, in order (see `dom.rs` for
 /// their shapes: `["el", id, tag]`, `["sa", id, name, value]`…).
+///
+/// As JSON, the wire format, for an engine outside this process or a test.
+/// The native and view engines read [`take_typed_ops`] and skip building a
+/// JSON value per command.
 pub fn take_ops() -> Vec<serde_json::Value> {
+    crate::dom::take_op_list()
+        .iter()
+        .map(crate::op::Op::to_json)
+        .collect()
+}
+
+/// The commands written since the last frame, in order, typed.
+pub fn take_typed_ops() -> Vec<crate::op::Op> {
     crate::dom::take_op_list()
 }
 
@@ -67,6 +79,17 @@ pub fn deliver(node: u64, name: &str, event: &crate::Value, seq: u64) -> bool {
     let delivered = crate::mount::dispatch(node, name, event, seq);
     crate::host::wake();
     delivered && rustx_dom::take_stopped()
+}
+
+/// Whether a handler prevented the default action of the event delivered
+/// last, and forget it (`Event::prevent_default`).
+pub fn take_prevented() -> bool {
+    rustx_dom::take_prevented()
+}
+
+/// The event a listener of this kind hears: `clickcapture` hears `click`.
+pub fn heard_as(kind: &str) -> &str {
+    crate::mount::heard_as(kind)
 }
 
 /// The window is closing for good: take off what is mounted (so `Drop`s

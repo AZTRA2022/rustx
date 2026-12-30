@@ -16,13 +16,12 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use serde_json::{Value as Json, json};
-
+use crate::op::{Op, Property};
 use crate::value::NativeError;
 
 thread_local! {
     /// The commands written since the last frame was sent.
-    static OPS: RefCell<Vec<Json>> = const { RefCell::new(Vec::new()) };
+    static OPS: RefCell<Vec<Op>> = const { RefCell::new(Vec::new()) };
     static NEXT: Cell<u64> = const { Cell::new(1) };
     /// Whether the page has said it is there. Until then there is no
     /// document, and `Document::current()` says so.
@@ -83,14 +82,13 @@ pub(crate) fn acknowledge(node: u64, seq: u64) {
     });
 }
 
-/// Everything written since the last call, as the text of a JSON list, or
-/// `None` when nothing was written.
-pub(crate) fn take_op_list() -> Vec<Json> {
+/// Everything written since the last call, in order.
+pub(crate) fn take_op_list() -> Vec<Op> {
     OPS.with(|ops| std::mem::take(&mut *ops.borrow_mut()))
 }
 
 /// Append a command the module that wrote it knows the page to understand.
-pub(crate) fn command(op: Json) {
+pub(crate) fn command(op: Op) {
     push(op);
 }
 
@@ -100,7 +98,7 @@ pub(crate) fn vouch(id: &str) {
     PAGE_IDS.with(|held| held.borrow_mut().insert(id.to_string()));
 }
 
-fn push(op: Json) {
+fn push(op: Op) {
     OPS.with(|ops| ops.borrow_mut().push(op));
 }
 
@@ -150,20 +148,29 @@ impl Document {
             return Ok(None);
         }
         let node = self.fresh(None);
-        push(json!(["by", node.id, id]));
+        push(Op::By {
+            node: node.id,
+            id: id.to_string(),
+        });
         Ok(Some(node))
     }
 
     /// A new, unattached element.
     pub fn create_element(&self, tag: &str) -> Result<Node, DomError> {
         let node = self.fresh(Some(tag.to_ascii_uppercase()));
-        push(json!(["el", node.id, tag]));
+        push(Op::Element {
+            node: node.id,
+            tag: tag.to_string(),
+        });
         Ok(node)
     }
 
     pub fn create_text_node(&self, text: &str) -> Result<Node, DomError> {
         let node = self.fresh(Some("#text".to_string()));
-        push(json!(["tx", node.id, text]));
+        push(Op::Text {
+            node: node.id,
+            text: text.to_string(),
+        });
         Ok(node)
     }
 
@@ -199,7 +206,10 @@ impl Node {
 
     pub fn set_text(&self, text: &str) -> Result<(), DomError> {
         self.alive()?;
-        push(json!(["st", self.id, text]));
+        push(Op::SetText {
+            node: self.id,
+            text: text.to_string(),
+        });
         Ok(())
     }
 
@@ -217,13 +227,20 @@ impl Node {
             PAGE_IDS.with(|held| held.borrow_mut().insert(value.to_string()));
         }
         crate::files::grant_attribute(name, value);
-        push(json!(["sa", self.id, name, value]));
+        push(Op::SetAttribute {
+            node: self.id,
+            name: name.to_string(),
+            value: value.to_string(),
+        });
         Ok(())
     }
 
     pub fn remove_attribute(&self, name: &str) -> Result<(), DomError> {
         self.alive()?;
-        push(json!(["ra", self.id, name]));
+        push(Op::RemoveAttribute {
+            node: self.id,
+            name: name.to_string(),
+        });
         Ok(())
     }
 
@@ -242,25 +259,42 @@ impl Node {
     pub fn set_text_property(&self, name: &str, text: &str) -> Result<(), DomError> {
         self.alive()?;
         let ack = ACKS.with(|held| held.borrow().get(&self.id).copied().unwrap_or(0));
-        push(json!(["sp", self.id, name, text, ack]));
+        push(Op::SetProperty {
+            node: self.id,
+            name: name.to_string(),
+            value: Property::Text(text.to_string()),
+            ack,
+        });
         Ok(())
     }
 
     pub fn set_flag_property(&self, name: &str, whether: bool) -> Result<(), DomError> {
         self.alive()?;
-        push(json!(["sp", self.id, name, whether, 0]));
+        push(Op::SetProperty {
+            node: self.id,
+            name: name.to_string(),
+            value: Property::Flag(whether),
+            ack: 0,
+        });
         Ok(())
     }
 
     pub fn append_child(&self, child: &Node) -> Result<(), DomError> {
         self.alive()?;
-        push(json!(["ap", self.id, child.id]));
+        push(Op::Append {
+            parent: self.id,
+            child: child.id,
+        });
         Ok(())
     }
 
     pub fn insert_before(&self, child: &Node, before: Option<&Node>) -> Result<(), DomError> {
         self.alive()?;
-        push(json!(["ib", self.id, child.id, before.map(|node| node.id)]));
+        push(Op::InsertBefore {
+            parent: self.id,
+            child: child.id,
+            before: before.map(|node| node.id),
+        });
         Ok(())
     }
 
@@ -268,7 +302,7 @@ impl Node {
     /// ids of everything below it.
     pub fn remove(&self) -> Result<(), DomError> {
         self.alive()?;
-        push(json!(["rm", self.id]));
+        push(Op::Remove { node: self.id });
         Ok(())
     }
 
@@ -276,7 +310,10 @@ impl Node {
     /// `kind`.
     pub(crate) fn listen(&self, kind: &str) -> Result<(), DomError> {
         self.alive()?;
-        push(json!(["on", self.id, kind]));
+        push(Op::Listen {
+            node: self.id,
+            kind: kind.to_string(),
+        });
         Ok(())
     }
 }

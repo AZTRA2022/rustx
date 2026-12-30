@@ -52,6 +52,17 @@ fn paint(doc: &mut rustx_native::NativeDoc) -> Vec<u8> {
     pixels
 }
 
+/// A test that needs a wgpu adapter and has none: skipped, unless
+/// `RUSTX_REQUIRE_GPU` is set (CI sets it, with Lavapipe installed), where a
+/// skip would hide a viewport that no longer works.
+fn skipped(why: &str) {
+    assert!(
+        std::env::var_os("RUSTX_REQUIRE_GPU").is_none(),
+        "RUSTX_REQUIRE_GPU is set: {why}"
+    );
+    eprintln!("{why}: skipped");
+}
+
 fn pixel(pixels: &[u8], x: u32, y: u32) -> [u8; 4] {
     let at = ((y * W + x) * 4) as usize;
     pixels[at..at + 4].try_into().unwrap()
@@ -128,12 +139,12 @@ fn a_cleared_texture_is_read_back_into_the_element_s_box() {
 fn read_back_returns_rows_without_padding() {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
-        eprintln!("no wgpu adapter on this machine: skipped");
+        skipped("no wgpu adapter on this machine");
         return;
     };
     let Ok((device, queue)) = pollster::block_on(adapter.request_device(&Default::default()))
     else {
-        eprintln!("no wgpu device on this machine: skipped");
+        skipped("no wgpu device on this machine");
         return;
     };
     let gpu = viewport3d::Gpu {
@@ -156,9 +167,9 @@ fn read_back_returns_rows_without_padding() {
     );
     let pixels = viewport3d::read_back(&gpu.device, &gpu.queue, &texture).unwrap();
     assert_eq!(pixels.len(), 3 * 2 * 4);
-    for px in pixels.chunks_exact(4) {
+    for px in pixels.as_chunks::<4>().0 {
         // Unpremultiplied, as the contract says: blue stays 255 under alpha 128.
-        assert_eq!(px, [0, 0, 255, 128]);
+        assert_eq!(*px, [0, 0, 255, 128]);
     }
 }
 
@@ -357,7 +368,7 @@ fn a_texture_of_another_device_is_refused() {
     });
     paint(&mut doc);
     if viewport3d::gpu().is_none() {
-        eprintln!("no wgpu adapter on this machine: skipped");
+        skipped("no wgpu adapter on this machine");
         return;
     }
     assert_eq!(
@@ -370,7 +381,7 @@ fn a_texture_of_another_device_is_refused() {
 #[test]
 fn a_texture_before_any_device_is_refused() {
     let Some((device, queue)) = another_device() else {
-        eprintln!("no wgpu adapter on this machine: skipped");
+        skipped("no wgpu adapter on this machine");
         return;
     };
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());

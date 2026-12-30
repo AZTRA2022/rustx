@@ -51,6 +51,13 @@ absence is a refusal that says so rather than a silent nothing.
 one yourself. `badge` is a Dock habit, which Windows only knows as a
 small overlay icon an application draws for itself.
 
+On Linux, with the `tray` feature, both go through
+`com.canonical.Unity.LauncherEntry`, the D-Bus convention Ubuntu's dock,
+KDE Plasma, Plank and Latte draw. Stock GNOME Shell without the Dash to
+Dock extension draws neither and says nothing. The dock finds the icon by
+the application's installed `.desktop` entry, so a copy run from a build
+folder is refused. Without `tray`, both refuse and name the feature.
+
 A `Pane` that is not a window any more is refused, not ignored:
 `flash(Pane(0))` fails.
 
@@ -170,7 +177,7 @@ read the file, not the program: the menu is static until the next
 | Platform | State |
 |---|---|
 | Windows | the jump list (`ICustomDestinationList`), `app_id` (`SetCurrentProcessExplicitAppUserModelID`), and COM already entered as multithreaded (`RPC_E_CHANGED_MODE`) tolerated. **Type-checked** for `x86_64-pc-windows-gnu`, never run |
-| Linux | `[Desktop Action]` groups in the per-user `.desktop` entry. **Tested**: the generated text, the rewrite of an installed entry, and `desktop-file-validate` on the output. Not seen in a desktop's launcher. The dynamic quicklist (`com.canonical.Unity.LauncherEntry`) is **not done** |
+| Linux | `[Desktop Action]` groups in the per-user `.desktop` entry. **Tested**: the generated text, the rewrite of an installed entry, and `desktop-file-validate` on the output. Not seen in a desktop's launcher. The dynamic quicklist of `com.canonical.Unity.LauncherEntry` is **not published**: docks that read both would list each action twice. Badge and progress go through that object (tested against a private D-Bus daemon, not seen on a dock) |
 | macOS | the Dock menu, by adding `applicationDockMenu:` to winit's app delegate at run time. **Type-checked** for `x86_64-apple-darwin`, never run on a Mac. `offer` must come after the event loop started (the delegate exists then) |
 
 A task with an empty label is refused: it would be a blank line in the menu.

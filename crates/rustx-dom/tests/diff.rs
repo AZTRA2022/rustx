@@ -259,3 +259,83 @@ fn applying_the_patches_always_reproduces_the_new_list() {
         }
     }
 }
+
+/// What a child of `after` at `target` looks like once simulated: its
+/// own label when it was kept, the source path when it was inserted.
+fn lands_in_order(before: &[&str], after: &[&str], patches: &[Patch]) -> bool {
+    let simulated = simulate(before, patches);
+    simulated.len() == after.len()
+        && simulated
+            .iter()
+            .enumerate()
+            .all(|(target, got)| *got == after[target] || *got == format!("#{:?}", vec![target]))
+}
+
+#[test]
+fn applying_the_patches_puts_every_child_in_its_place() {
+    // The length check above, made strict: the order is what the eye sees.
+    // Lists with a repeated key are left to it: a repeat is diffed as an
+    // unkeyed child, its text rewritten in place, which this label
+    // simulation does not model.
+    let alphabet = ["a", "b", "c", "d"];
+    let mut cases = vec![Vec::new()];
+    for _ in 0..4 {
+        let mut grown = Vec::new();
+        for case in &cases {
+            for letter in alphabet {
+                let mut longer: Vec<&str> = case.clone();
+                longer.push(letter);
+                grown.push(longer);
+            }
+        }
+        cases.extend(grown);
+    }
+    let distinct = |case: &&Vec<&str>| {
+        case.iter()
+            .enumerate()
+            .all(|(at, key)| !case[..at].contains(key))
+    };
+    let cases: Vec<&Vec<&str>> = cases.iter().filter(distinct).collect();
+    for before in &cases {
+        for after in &cases {
+            let old: Vec<(&str, bool)> = before.iter().map(|k| (*k, true)).collect();
+            let new: Vec<(&str, bool)> = after.iter().map(|k| (*k, true)).collect();
+            let patches = diff(&labelled(&old), &labelled(&new));
+            assert!(
+                lands_in_order(before, after, &patches),
+                "{before:?} -> {after:?} gave {:?} with {patches:?}",
+                simulate(before, &patches)
+            );
+        }
+    }
+}
+
+fn rows(count: usize) -> Vec<String> {
+    (0..count).map(|n| format!("r{n}")).collect()
+}
+
+#[test]
+fn a_row_dragged_to_the_end_is_one_move() {
+    let before = rows(1000);
+    let mut after = before.clone();
+    let first = after.remove(0);
+    after.push(first);
+    let before: Vec<&str> = before.iter().map(String::as_str).collect();
+    let after: Vec<&str> = after.iter().map(String::as_str).collect();
+
+    let patches = diff(&list(&before), &list(&after));
+    assert_eq!(patches.len(), 1, "got {} patches", patches.len());
+    assert!(lands_in_order(&before, &after, &patches));
+}
+
+#[test]
+fn a_thousand_rows_reversed_land_in_order() {
+    let before = rows(1000);
+    let after: Vec<String> = before.iter().rev().cloned().collect();
+    let before: Vec<&str> = before.iter().map(String::as_str).collect();
+    let after: Vec<&str> = after.iter().map(String::as_str).collect();
+
+    let patches = diff(&list(&before), &list(&after));
+    assert_eq!(patches.len(), 999, "one row stays, every other moves");
+    assert!(lands_in_order(&before, &after, &patches));
+}

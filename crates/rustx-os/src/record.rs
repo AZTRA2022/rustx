@@ -578,9 +578,10 @@ mod tests {
         assert_eq!(Request::screen().fps(1000).fps, 240);
     }
 
-    /// The real thing, on this machine's X server: one second at 10 fps
-    /// gives at least five frames of the screen's size. Skipped without
-    /// an X11 `$DISPLAY`.
+    /// The real thing, on this machine's X server: at 10 fps, five frames
+    /// of the screen's size keep coming. Skipped without an X11
+    /// `$DISPLAY`. Not a rate: with the other tests running, one second
+    /// gave fewer than five (1 run in 5 here), so the wait is generous.
     #[cfg(target_os = "linux")]
     #[test]
     fn linux_x11_records_frames_of_the_screen() {
@@ -592,13 +593,13 @@ mod tests {
         let recording = start(Request::screen().fps(10)).expect("recording starts");
         let started = Instant::now();
         let mut frames = Vec::new();
-        while started.elapsed() < Duration::from_secs(1) {
+        while frames.len() < 5 && started.elapsed() < Duration::from_secs(10) {
             if let Ok(frame) = recording.frame(Duration::from_millis(500)) {
                 frames.push(frame);
             }
         }
         recording.stop();
-        assert!(frames.len() >= 5, "{} frames in a second", frames.len());
+        assert!(frames.len() >= 5, "{} frames in ten seconds", frames.len());
         let first = &frames[0];
         assert!(first.width > 0 && first.height > 0);
         assert_eq!(
@@ -611,10 +612,11 @@ mod tests {
                 .all(|f| (f.width, f.height) == (first.width, first.height))
         );
         eprintln!(
-            "X11 recording: {} frames of {}×{} in 1 s, shared memory: {}",
+            "X11 recording: {} frames of {}×{} in {:?}, shared memory: {}",
             frames.len(),
             first.width,
             first.height,
+            started.elapsed(),
             crate::capture::shared_memory()
         );
     }

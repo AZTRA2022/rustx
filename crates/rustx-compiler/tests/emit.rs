@@ -187,3 +187,18 @@ fn handlers_with_blocks_closures_matches_strings_and_comments_stay_one_expressio
             .unwrap_or_else(|error| panic!("{error} in the Rust of {source}:\n{rust}"));
     }
 }
+
+#[test]
+fn a_line_comment_naming_a_tag_between_children_is_only_a_comment() {
+    // uniform_app: "unclosed tag <div>" for a `//` line that names a tag.
+    let source = "<div>\n    <p>a</p>\n    // Blitz draws <select> without its options: buttons instead.\n    <p>b</p>\n</div>";
+    let rust = emit_one(source);
+    assert!(
+        !rust.contains("select"),
+        "the comment reached the page: {rust}"
+    );
+    assert!(
+        rust.contains("\"a\"") && rust.contains("\"b\""),
+        "got {rust}"
+    );
+}

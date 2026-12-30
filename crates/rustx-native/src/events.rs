@@ -23,6 +23,15 @@ struct Collect<'a> {
     last_seq: &'a mut u64,
     listening: &'a HashSet<(u64, String)>,
     out: &'a mut Vec<Fired>,
+    /// The bursts waiting for the frame, sent before anything that
+    /// happened after them.
+    bursts: &'a mut Vec<Fired>,
+    /// Whether the handlers run inside the dispatch, before the window's
+    /// default action, so that one may prevent it. Off in tests that read
+    /// what was collected.
+    run: bool,
+    /// Presses, clicks and Escape, for the list of a runtime `<select>`.
+    gestures: &'a mut Vec<crate::select::Gesture>,
 }
 
 impl EventHandler for Collect<'_> {
@@ -31,9 +40,19 @@ impl EventHandler for Collect<'_> {
         chain: &[NodeId],
         event: &mut DomEvent,
         doc: &mut dyn Document,
-        _state: &mut EventState,
+        state: &mut EventState,
     ) {
         let name = event.name();
+        let gesture = match &event.data {
+            DomEventData::MouseDown(_) => Some(crate::select::Gesture::Press(event.target)),
+            DomEventData::Click(_) => Some(crate::select::Gesture::Click(event.target)),
+            DomEventData::KeyDown(key)
+                if key.key == keyboard_types::Key::Named(keyboard_types::NamedKey::Escape) =>
+            {
+                Some(crate::select::Gesture::Escape)
+            }
+            _ => None,
+        };
         // The page's JavaScript: the nearest node it knows gets the event,
         // and its DOM runs capture and bubbling itself.
         if self.js_types.contains(name) {
@@ -53,16 +72,27 @@ impl EventHandler for Collect<'_> {
         } else {
             &[name]
         };
-        let wanted: Vec<(NodeId, u64, &str)> = names
-            .iter()
-            .flat_map(|kind| {
-                chain
-                    .iter()
-                    .filter_map(|n| self.rids.get(n).map(|id| (*n, *id, *kind)))
-            })
-            .filter(|(_, id, kind)| self.listening.contains(&(*id, kind.to_string())))
-            .collect();
+        // Per kind: the capture listeners from the root down
+        // (`onClickCapture`), then the others from the target up.
+        let (rids, listening) = (self.rids, self.listening);
+        let mut wanted: Vec<(NodeId, u64, String)> = Vec::new();
+        for kind in names {
+            let capture = format!("{kind}capture");
+            for (n, kind) in chain
+                .iter()
+                .rev()
+                .map(|n| (n, capture.as_str()))
+                .chain(chain.iter().map(|n| (n, *kind)))
+            {
+                if let Some(id) = rids.get(n)
+                    && listening.contains(&(*id, kind.to_string()))
+                {
+                    wanted.push((*n, *id, kind.to_string()));
+                }
+            }
+        }
         if wanted.is_empty() {
+            self.gestures.extend(gesture);
             return;
         }
         // A field's input gets the next number; what the page writes back
@@ -81,17 +111,31 @@ impl EventHandler for Collect<'_> {
             .map(|_| crate::apply::next_dispatch())
             .collect();
         for (node, id, kind) in wanted {
-            let at = names.iter().position(|n| *n == kind).unwrap_or(0);
-            let (seq, dispatch) = (if kind == "input" { seq } else { 0 }, dispatches[at]);
+            let heard = rustx_runtime::engine::heard_as(&kind);
+            let at = names.iter().position(|n| *n == heard).unwrap_or(0);
+            let (seq, dispatch) = (if heard == "input" { seq } else { 0 }, dispatches[at]);
             let mut record = record(&doc, event, node);
-            record["kind"] = json!(kind);
+            record["kind"] = json!(heard);
             self.out.push(Fired {
                 node: id,
-                name: kind.to_string(),
+                name: kind,
                 record,
                 seq,
                 dispatch,
             });
+        }
+        drop(doc);
+        // The handlers run now, before Blitz acts on the event, so that one
+        // of them can stop it acting. A burst waits for the frame, as it
+        // always has: it has nothing left to prevent by then.
+        if self.run && !BURSTS.contains(&name) {
+            let now = route_into(self.bursts, std::mem::take(self.out));
+            if send(now) && event.cancelable {
+                state.prevent_default();
+            }
+        }
+        if !state.is_cancelled() {
+            self.gestures.extend(gesture);
         }
     }
 }
@@ -313,6 +357,8 @@ pub(crate) fn handle(doc: &mut NativeDoc, event: UiEvent) {
         js_types,
         adopted,
         js_fired,
+        bursts,
+        gestures,
         ..
     } = doc;
     {
@@ -326,11 +372,18 @@ pub(crate) fn handle(doc: &mut NativeDoc, event: UiEvent) {
             last_seq,
             listening,
             out: fired,
+            bursts,
+            run: true,
+            gestures,
         };
         EventDriver::new(&mut *inner, collect).handle_ui_event(event);
     }
     if !dropped.is_empty() {
         rustx_runtime::dropped::landed(dropped);
+    }
+    let gestures = std::mem::take(&mut doc.gestures);
+    if !gestures.is_empty() {
+        doc.select_gestures(gestures);
     }
     deliver(doc);
 }
@@ -372,11 +425,14 @@ const BURSTS: [&str; 7] = [
 /// (`take_bursts`), and anything else first sends the bursts waiting, since
 /// they happened before it.
 pub(crate) fn route(doc: &mut NativeDoc, fired: Vec<Fired>) -> Vec<Fired> {
+    route_into(&mut doc.bursts, fired)
+}
+
+fn route_into(bursts: &mut Vec<Fired>, fired: Vec<Fired>) -> Vec<Fired> {
     let mut now = Vec::new();
     for mut f in fired {
         if BURSTS.contains(&f.name.as_str()) {
-            if let Some(before) = doc
-                .bursts
+            if let Some(before) = bursts
                 .iter_mut()
                 .find(|b| b.node == f.node && b.name == f.name)
             {
@@ -389,12 +445,12 @@ pub(crate) fn route(doc: &mut NativeDoc, fired: Vec<Fired>) -> Vec<Fired> {
                 }
                 *before = f;
             } else {
-                doc.bursts.push(f);
+                bursts.push(f);
             }
             rustx_runtime::host::wake();
             continue;
         }
-        now.append(&mut doc.bursts);
+        now.append(bursts);
         now.push(f);
     }
     now
@@ -406,10 +462,15 @@ pub(crate) fn take_bursts(doc: &mut NativeDoc) -> Vec<Fired> {
 }
 
 /// Hand events to the runtime: their handlers run now, on this thread.
-/// A handler that stopped its event: the same event's handlers further up
-/// (later in the list, which is target first) do not run.
-pub(crate) fn send(fired: Vec<Fired>) {
+/// A handler that stopped its event: the same event's handlers further on
+/// (capture listeners root first, then the others target first) do not run.
+///
+/// Returns whether a handler of an event that is not a burst prevented its
+/// default action.
+pub(crate) fn send(fired: Vec<Fired>) -> bool {
     let mut stopped = None;
+    let mut prevented = false;
+    let _ = rustx_runtime::engine::take_prevented();
     for f in fired {
         if stopped == Some(f.dispatch) {
             continue;
@@ -420,7 +481,10 @@ pub(crate) fn send(fired: Vec<Fired>) {
         if rustx_runtime::engine::deliver(f.node, &f.name, &value, f.seq) {
             stopped = Some(f.dispatch);
         }
+        let burst = BURSTS.contains(&rustx_runtime::engine::heard_as(&f.name));
+        prevented |= rustx_runtime::engine::take_prevented() && !burst;
     }
+    prevented
 }
 
 fn is_move(kind: &str) -> bool {
@@ -497,6 +561,8 @@ mod tests {
                 js_types,
                 adopted,
                 js_fired,
+                bursts,
+                gestures,
                 ..
             } = &mut doc;
             let mut inner = html.inner_mut();
@@ -511,6 +577,9 @@ mod tests {
                     last_seq,
                     listening,
                     out: fired,
+                    bursts,
+                    run: false,
+                    gestures,
                 },
             )
             .handle_dom_event(event);
@@ -606,6 +675,8 @@ mod tests {
                 js_types,
                 adopted,
                 js_fired,
+                bursts,
+                gestures,
                 ..
             } = &mut doc;
             let mut inner = html.inner_mut();
@@ -620,6 +691,9 @@ mod tests {
                     last_seq,
                     listening,
                     out: fired,
+                    bursts,
+                    run: false,
+                    gestures,
                 },
             )
             .handle_dom_event(event);

@@ -6,6 +6,7 @@ use blitz_dom::{
     DocGuard, DocGuardMut, Document, DocumentMutator, LocalName, Namespace, NodeId, QualName, ns,
 };
 use blitz_html::HtmlDocument;
+use rustx_runtime::{Op, Property};
 use serde_json::Value as Json;
 
 pub(crate) struct Fired {
@@ -48,6 +49,13 @@ pub struct NativeDoc {
     pub(crate) js_types: HashSet<String>,
     /// Containers React got and page nodes JS names (ids it knows).
     pub(crate) adopted: HashSet<u64>,
+    /// The runtime's `<select>`s whose option on show may have changed
+    /// in this batch of commands (`mark_selects`).
+    selects: HashSet<NodeId>,
+    /// The list a runtime `<select>` opened (`select.rs`).
+    pub(crate) open_list: Option<crate::select::OpenList>,
+    /// Presses, clicks and Escape seen during a dispatch, for that list.
+    pub(crate) gestures: Vec<crate::select::Gesture>,
     next_adopted: u64,
     /// `fm`/`fu` of this frame, run once its commands are applied.
     pending_js: Vec<JsTask>,
@@ -127,12 +135,12 @@ const SVG_TAGS: &[&str] = &[
     "feOffset",
 ];
 
-fn qual(name: &str, svg: bool) -> QualName {
+pub(crate) fn qual(name: &str, svg: bool) -> QualName {
     let ns: Namespace = if svg { ns!(svg) } else { ns!(html) };
     QualName::new(None, ns, LocalName::from(name))
 }
 
-fn attr_name(name: &str) -> QualName {
+pub(crate) fn attr_name(name: &str) -> QualName {
     QualName::new(None, ns!(), LocalName::from(name))
 }
 
@@ -175,6 +183,9 @@ impl NativeDoc {
             title: None,
             js_types: HashSet::new(),
             adopted: HashSet::new(),
+            selects: HashSet::new(),
+            open_list: None,
+            gestures: Vec::new(),
             next_adopted: 0,
             pending_js: Vec::new(),
             js_fired: Vec::new(),
@@ -415,28 +426,165 @@ impl NativeDoc {
         self.rids.insert(node, id);
     }
 
-    /// Apply one frame's commands. Returns how many were applied.
+    /// Apply commands written as JSON (the page's script, a test).
+    /// Returns how many were applied.
     pub fn apply(&mut self, ops: &[Json]) -> usize {
         let mut applied = 0;
-        for op in ops {
-            match self.apply_one(op) {
-                Ok(()) => {
-                    applied += 1;
-                    self.applied += 1;
-                }
-                // A node JavaScript made that went with a container rustx
-                // removed (a route left, a React island unmounted): Blitz
-                // freed it, the page may still hold it and change it, as a
-                // browser lets it change a detached node. Nothing to show.
-                Err(why) if why.starts_with(GONE) => {}
-                Err(why) => crate::headless::failed(format_args!("{why}: {op}")),
-            }
+        for json in ops {
+            let done = Op::from_json(json).and_then(|op| self.apply_one(&op));
+            applied += self.count(done, json);
         }
         applied
     }
 
-    fn node(&self, op: &Json, at: usize) -> Result<NodeId, String> {
-        let id = op.get(at).and_then(Json::as_u64).ok_or("no node id")?;
+    /// Apply one frame's commands, as the runtime wrote them. Returns how
+    /// many were applied.
+    pub fn apply_ops(&mut self, ops: &[Op]) -> usize {
+        let mut applied = 0;
+        for op in ops {
+            self.note_select(op);
+            let done = self.apply_one(op);
+            applied += self.count(done, op);
+        }
+        self.mark_selects();
+        applied
+    }
+
+    /// The `<select>` this command of the runtime may change the option on
+    /// show of: its own value, an option's, an option added or taken away.
+    /// Before the command, while a removed option still has its parent.
+    fn note_select(&mut self, op: &Op) {
+        let node = match op {
+            Op::SetAttribute { node, .. }
+            | Op::SetProperty { node, .. }
+            | Op::RemoveAttribute { node, .. }
+            | Op::Remove { node } => *node,
+            Op::Append { parent, .. } | Op::InsertBefore { parent, .. } => *parent,
+            _ => return,
+        };
+        let Some(&at) = self.ids.get(&node) else {
+            return;
+        };
+        let doc = self.html.inner();
+        let mut walk = Some(at);
+        for _ in 0..3 {
+            let Some(n) = walk.and_then(|n| doc.get_node(n)) else {
+                return;
+            };
+            if n.data
+                .is_element_with_tag_name(&blitz_dom::local_name!("select"))
+            {
+                self.selects.insert(n.id);
+                return;
+            }
+            walk = n.parent;
+        }
+    }
+
+    /// Blitz draws no `<select>`: the user-agent sheet shows the option
+    /// marked `data-rustx-shown` and hides the others. `js/dom.js` marks
+    /// those of the page's script; this marks the runtime's, which the
+    /// script never sees. The chosen option: the last marked `selected`,
+    /// else the one whose value is the select's `value`, else the first
+    /// that is not disabled.
+    fn mark_selects(&mut self) {
+        for select in std::mem::take(&mut self.selects) {
+            self.mark_select(select);
+        }
+    }
+
+    pub(crate) fn mark_select(&mut self, select: NodeId) {
+        {
+            let (options, chosen) = {
+                let doc = self.html.inner();
+                let Some(node) = doc.get_node(select) else {
+                    return;
+                };
+                if node.attr(blitz_dom::local_name!("multiple")).is_some() {
+                    return;
+                }
+                let mut options = Vec::new();
+                for child in &node.children {
+                    let Some(c) = doc.get_node(*child) else {
+                        continue;
+                    };
+                    if c.data
+                        .is_element_with_tag_name(&blitz_dom::local_name!("option"))
+                    {
+                        options.push(*child);
+                    } else if c
+                        .data
+                        .is_element_with_tag_name(&blitz_dom::local_name!("optgroup"))
+                    {
+                        options.extend(c.children.iter().copied().filter(|g| {
+                            doc.get_node(*g).is_some_and(|g| {
+                                g.data
+                                    .is_element_with_tag_name(&blitz_dom::local_name!("option"))
+                            })
+                        }));
+                    }
+                }
+                let attr = |n: NodeId, name: blitz_dom::LocalName| {
+                    doc.get_node(n)
+                        .and_then(|n| n.attr(name))
+                        .map(str::to_string)
+                };
+                let value_of = |n: NodeId| {
+                    attr(n, blitz_dom::local_name!("value")).unwrap_or_else(|| {
+                        doc.get_node(n)
+                            .map(|n| n.text_content())
+                            .unwrap_or_default()
+                    })
+                };
+                let wanted = attr(select, blitz_dom::local_name!("value"));
+                let chosen = options
+                    .iter()
+                    .rev()
+                    .find(|o| attr(**o, blitz_dom::local_name!("selected")).is_some())
+                    .or_else(|| {
+                        wanted
+                            .as_ref()
+                            .and_then(|v| options.iter().find(|o| value_of(**o) == *v))
+                    })
+                    .or_else(|| {
+                        options
+                            .iter()
+                            .find(|o| attr(**o, blitz_dom::local_name!("disabled")).is_none())
+                    })
+                    .copied();
+                (options, chosen)
+            };
+            let mut doc = self.html.inner_mut();
+            let mut m = DocumentMutator::new(&mut doc);
+            for option in options {
+                if Some(option) == chosen {
+                    m.set_attribute(option, attr_name("data-rustx-shown"), "");
+                } else {
+                    m.clear_attribute(option, attr_name("data-rustx-shown"));
+                }
+            }
+        }
+    }
+
+    fn count(&mut self, done: Result<(), String>, op: &dyn std::fmt::Display) -> usize {
+        match done {
+            Ok(()) => {
+                self.applied += 1;
+                1
+            }
+            // A node JavaScript made that went with a container rustx
+            // removed (a route left, a React island unmounted): Blitz
+            // freed it, the page may still hold it and change it, as a
+            // browser lets it change a detached node. Nothing to show.
+            Err(why) if why.starts_with(GONE) => 0,
+            Err(why) => {
+                crate::headless::failed(format_args!("{why}: {op}"));
+                0
+            }
+        }
+    }
+
+    fn node(&self, id: u64) -> Result<NodeId, String> {
         self.ids.get(&id).copied().ok_or_else(|| {
             if id >= JS_BASE {
                 format!("{GONE} {id}")
@@ -485,13 +633,10 @@ impl NativeDoc {
         Ok(())
     }
 
-    fn apply_one(&mut self, op: &Json) -> Result<(), String> {
-        let verb = op.get(0).and_then(Json::as_str).ok_or("not a command")?;
-        let id = op.get(1).and_then(Json::as_u64).unwrap_or(0);
-        let text = |at: usize| op.get(at).and_then(Json::as_str).unwrap_or("").to_string();
-        match verb {
-            "el" => {
-                let tag = text(2);
+    fn apply_one(&mut self, op: &Op) -> Result<(), String> {
+        match op {
+            Op::Element { node: id, tag } => {
+                let (id, tag) = (*id, tag.clone());
                 let svg = SVG_TAGS.contains(&tag.as_str());
                 let node = DocumentMutator::new(&mut self.html.inner_mut())
                     .create_element(qual(&tag, svg), Vec::new());
@@ -503,21 +648,23 @@ impl NativeDoc {
                 }
                 self.bind(id, node);
             }
-            "tx" => {
-                let node =
-                    DocumentMutator::new(&mut self.html.inner_mut()).create_text_node(&text(2));
-                self.bind(id, node);
+            Op::Text { node: id, text } => {
+                let node = DocumentMutator::new(&mut self.html.inner_mut()).create_text_node(text);
+                self.bind(*id, node);
             }
-            "by" => {
+            Op::By {
+                node: id,
+                id: element,
+            } => {
                 let found = self
                     .html
                     .inner()
-                    .get_element_by_id(&text(2))
-                    .ok_or_else(|| format!("no element #{}", text(2)))?;
-                self.bind(id, found);
+                    .get_element_by_id(element)
+                    .ok_or_else(|| format!("no element #{element}"))?;
+                self.bind(*id, found);
             }
-            "st" => {
-                let node = self.node(op, 1)?;
+            Op::SetText { node, text } => {
+                let node = self.node(*node)?;
                 // `textContent` of a text node is its data: no child to add
                 // (Blitz panics on children under a text node).
                 if self
@@ -526,7 +673,7 @@ impl NativeDoc {
                     .get_node(node)
                     .is_some_and(|n| n.is_text_node())
                 {
-                    DocumentMutator::new(&mut self.html.inner_mut()).set_node_text(node, &text(2));
+                    DocumentMutator::new(&mut self.html.inner_mut()).set_node_text(node, text);
                     return Ok(());
                 }
                 let children: Vec<NodeId> = self
@@ -542,73 +689,77 @@ impl NativeDoc {
                     for c in children {
                         m.remove_and_drop_node_with(c, &mut |n| dropped.push(n));
                     }
-                    let t = m.create_text_node(&text(2));
+                    let t = m.create_text_node(text);
                     m.append_children(node, &[t]);
                 }
                 for n in dropped {
                     self.forget_one(n);
                 }
             }
-            "sa" => {
-                let node = self.node(op, 1)?;
-                let value = match op.get(3) {
-                    Some(Json::String(s)) => s.clone(),
-                    Some(other) => other.to_string(),
-                    None => String::new(),
-                };
-                let mut name = attr_name(&text(2));
-                if text(2) == "src"
-                    && let Some(instead) = crate::pictures::src_set(self, node, &value)
+            Op::SetAttribute {
+                node,
+                name: written,
+                value,
+            } => {
+                let node = self.node(*node)?;
+                let mut name = attr_name(written);
+                if written == "src"
+                    && let Some(instead) = crate::pictures::src_set(self, node, value)
                 {
                     DocumentMutator::new(&mut self.html.inner_mut()).clear_attribute(node, name);
                     name = instead;
                 }
-                DocumentMutator::new(&mut self.html.inner_mut()).set_attribute(node, name, &value);
+                DocumentMutator::new(&mut self.html.inner_mut()).set_attribute(node, name, value);
             }
-            "ra" => {
-                let node = self.node(op, 1)?;
-                if text(2) == "src" {
+            Op::RemoveAttribute { node, name } => {
+                let node = self.node(*node)?;
+                if name == "src" {
                     self.pictures.remove(&node);
                 }
                 DocumentMutator::new(&mut self.html.inner_mut())
-                    .clear_attribute(node, attr_name(&text(2)));
+                    .clear_attribute(node, attr_name(name));
             }
-            "sp" => {
+            Op::SetProperty {
+                node,
+                name,
+                value,
+                ack,
+            } => {
                 // A live property: value and checked are the ones a page writes.
-                let node = self.node(op, 1)?;
-                let name = text(2);
+                let node = self.node(*node)?;
                 if name == "value"
-                    && let Some(Json::String(v)) = op.get(3)
+                    && let Property::Text(v) = value
                 {
                     // As the interpreter: an answer to an older keystroke, or the
                     // value already there, would only move the caret.
-                    let ack = op.get(4).and_then(Json::as_u64).unwrap_or(0);
-                    if ack < self.seqs.get(&node).copied().unwrap_or(0)
-                        || field_value(&self.html.inner(), node).as_deref() == Some(v)
+                    if *ack < self.seqs.get(&node).copied().unwrap_or(0)
+                        || field_value(&self.html.inner(), node).as_deref() == Some(v.as_str())
                     {
                         return Ok(());
                     }
                 }
                 let mut doc = self.html.inner_mut();
                 let mut m = DocumentMutator::new(&mut doc);
-                match op.get(3) {
-                    Some(Json::Bool(true)) => m.set_attribute(node, attr_name(&name), ""),
-                    Some(Json::Bool(false)) => m.clear_attribute(node, attr_name(&name)),
-                    Some(Json::String(s)) => m.set_attribute(node, attr_name(&name), s),
-                    Some(other) => m.set_attribute(node, attr_name(&name), &other.to_string()),
-                    None => {}
+                match value {
+                    Property::Flag(true) => m.set_attribute(node, attr_name(name), ""),
+                    Property::Flag(false) => m.clear_attribute(node, attr_name(name)),
+                    Property::Text(s) => m.set_attribute(node, attr_name(name), s),
                 }
             }
-            "ap" => {
-                let (parent, child) = (self.node(op, 1)?, self.node(op, 2)?);
+            Op::Append { parent, child } => {
+                let (parent, child) = (self.node(*parent)?, self.node(*child)?);
                 self.check_insert(parent, child, None)?;
                 DocumentMutator::new(&mut self.html.inner_mut()).append_children(parent, &[child]);
             }
-            "ib" => {
-                let (parent, child) = (self.node(op, 1)?, self.node(op, 2)?);
-                let before = match op.get(3) {
-                    Some(Json::Null) | None => None,
-                    Some(_) => Some(self.node(op, 3)?),
+            Op::InsertBefore {
+                parent,
+                child,
+                before,
+            } => {
+                let (parent, child) = (self.node(*parent)?, self.node(*child)?);
+                let before = match before {
+                    None => None,
+                    Some(anchor) => Some(self.node(*anchor)?),
                 };
                 self.check_insert(parent, child, before)?;
                 let mut doc = self.html.inner_mut();
@@ -618,9 +769,9 @@ impl NativeDoc {
                     None => m.append_children(parent, &[child]),
                 }
             }
-            "rm" => {
+            Op::Remove { node } => {
                 // Gone for good: the Blitz nodes are freed with their ids.
-                let Ok(node) = self.node(op, 1) else {
+                let Ok(node) = self.node(*node) else {
                     return Ok(());
                 };
                 let mut dropped = Vec::new();
@@ -630,34 +781,38 @@ impl NativeDoc {
                     self.forget_one(n);
                 }
             }
-            "dt" => {
+            Op::Detach { node } => {
                 // Out of the tree, kept: the page's DOM may put it back.
                 // Unknown: an ancestor was removed for good first (the
                 // runtime's `rm` runs before React's unmount), so it is out
                 // of the tree already, which is all a detach asks.
-                let Ok(node) = self.node(op, 1) else {
+                let Ok(node) = self.node(*node) else {
                     return Ok(());
                 };
                 DocumentMutator::new(&mut self.html.inner_mut()).remove_node(node);
             }
-            "td" => {
-                let node = self.node(op, 1)?;
-                DocumentMutator::new(&mut self.html.inner_mut()).set_node_text(node, &text(2));
+            Op::SetData { node, text } => {
+                let node = self.node(*node)?;
+                DocumentMutator::new(&mut self.html.inner_mut()).set_node_text(node, text);
             }
-            "on" => {
-                self.listening.insert((id, text(2)));
+            Op::Listen { node, kind } => {
+                self.listening.insert((*node, kind.clone()));
             }
-            "fm" => {
-                self.adopted.insert(id);
+            Op::Mount {
+                node,
+                component,
+                props,
+                children,
+            } => {
+                self.adopted.insert(*node);
                 self.pending_js.push(JsTask::Mount {
-                    id,
-                    name: text(2),
-                    props: op.get(3).cloned().unwrap_or(Json::Null),
-                    children: op.get(4).cloned().unwrap_or(Json::Null),
+                    id: *node,
+                    name: component.clone(),
+                    props: props.clone(),
+                    children: children.clone(),
                 });
             }
-            "fu" => self.pending_js.push(JsTask::Unmount(id)),
-            other => return Err(format!("unknown command `{other}`")),
+            Op::Unmount { node } => self.pending_js.push(JsTask::Unmount(*node)),
         }
         Ok(())
     }

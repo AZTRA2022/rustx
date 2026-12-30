@@ -214,6 +214,17 @@ fn event_kind(name: &str) -> String {
     }
 }
 
+/// The event a listener hears: `clickcapture` (`onClickCapture`) is a
+/// `click` heard on its way down to the target. `gotpointercapture` and
+/// `lostpointercapture` are events of their own, whose capture listeners
+/// are `gotpointercapturecapture` and `lostpointercapturecapture`.
+pub(crate) fn heard_as(kind: &str) -> &str {
+    match kind {
+        "gotpointercapture" | "lostpointercapture" => kind,
+        _ => kind.strip_suffix("capture").unwrap_or(kind),
+    }
+}
+
 /// `onClick` → one `click` listener on the node, reading `slot`.
 fn listen(node: &Node, name: &str, slot: HandlerSlot) -> Result<(), DomError> {
     let kind = event_kind(name);
@@ -276,7 +287,7 @@ pub(crate) fn dispatch(node: u64, kind: &str, event: &Value, seq: u64) -> bool {
         return false;
     };
     let event = Event {
-        kind: kind.to_string(),
+        kind: heard_as(kind).to_string(),
         ..Event::from_value(event)
     };
     let _ = rustx_dom::take_stopped();
@@ -293,5 +304,15 @@ mod tests {
         assert_eq!(event_kind("onClick"), "click");
         assert_eq!(event_kind("onMouseEnter"), "mouseenter");
         assert_eq!(event_kind("onDoubleClick"), "dblclick");
+    }
+
+    #[test]
+    fn a_capture_listener_hears_the_event_it_captures() {
+        use super::heard_as;
+        assert_eq!(event_kind("onClickCapture"), "clickcapture");
+        assert_eq!(heard_as("clickcapture"), "click");
+        assert_eq!(heard_as("click"), "click");
+        assert_eq!(heard_as("lostpointercapture"), "lostpointercapture");
+        assert_eq!(heard_as("lostpointercapturecapture"), "lostpointercapture");
     }
 }

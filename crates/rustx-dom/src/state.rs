@@ -50,7 +50,12 @@ thread_local! {
     /// inside its parent's render.
     static RENDERING: RefCell<Vec<InstanceId>> = const { RefCell::new(Vec::new()) };
     /// Instances whose state changed since the last frame.
-    static DIRTY: RefCell<Vec<InstanceId>> = const { RefCell::new(Vec::new()) };
+    /// The instances that changed, in the order they first changed, and
+    /// the same ids as a set: one write read by eight thousand rows marks
+    /// eight thousand instances, and a list searched for each would be
+    /// thirty-two million comparisons.
+    static DIRTY: RefCell<(Vec<InstanceId>, std::collections::HashSet<InstanceId>)> =
+        RefCell::new((Vec::new(), std::collections::HashSet::new()));
     /// The keys of the rows being rendered, outermost first.
     static KEYS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
@@ -408,10 +413,10 @@ impl<T> State<T> {
 /// A cell marks its own owner; a store marks everyone who read it.
 pub(crate) fn mark_dirty(id: InstanceId) {
     let first = DIRTY.with(|dirty| {
-        let mut dirty = dirty.borrow_mut();
-        let empty = dirty.is_empty();
-        if !dirty.contains(&id) {
-            dirty.push(id);
+        let (order, seen) = &mut *dirty.borrow_mut();
+        let empty = order.is_empty();
+        if seen.insert(id) {
+            order.push(id);
         }
         empty
     });
@@ -506,7 +511,11 @@ pub fn cell<T: 'static>(slot: Slot, initial: impl FnOnce() -> T) -> State<T> {
 /// The instances that changed since the last call, in the order they
 /// first changed. Taking them clears them.
 pub fn take_dirty() -> Vec<InstanceId> {
-    DIRTY.with(|dirty| std::mem::take(&mut *dirty.borrow_mut()))
+    DIRTY.with(|dirty| {
+        let (order, seen) = &mut *dirty.borrow_mut();
+        seen.clear();
+        std::mem::take(order)
+    })
 }
 
 /// Release everything an instance held.
@@ -556,7 +565,12 @@ pub fn drop_instance(id: InstanceId) {
     REACHED_BEFORE.with(|before| before.borrow_mut().remove(&id));
     let held = CELLS.with(|cells| cells.borrow_mut().remove(&id));
     drop(held);
-    DIRTY.with(|dirty| dirty.borrow_mut().retain(|dirty| *dirty != id));
+    DIRTY.with(|dirty| {
+        let (order, seen) = &mut *dirty.borrow_mut();
+        if seen.remove(&id) {
+            order.retain(|dirty| *dirty != id);
+        }
+    });
 
     // Anything else holding this instance's id has to let go of it, or
     // the id would be the one thing a component leaves behind.

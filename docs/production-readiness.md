@@ -91,7 +91,7 @@ in dev (`93f47a0`): both pass (`a_realtime_context_runs_its_clock`,
 - Headless scripts now assert what the pages show (`a52023b`, `8feb7b3`) for every app but video-editor.
 - App scenario tests (8 apps) run only on Windows.
 - No Linux or macOS `cargo test --workspace`.
-- rustx-view `gpu` never built in CI. GPU and WebGL paths never render in CI.
+- rustx-native's GPU painter now runs in CI on Lavapipe (Mesa's Vulkan on the processor): `tests/gpu_paint.rs` paints a page with Vello on wgpu and compares it with the processor's painter (mean difference 0.28/255 here), the `viewport3d` tests run with `RUSTX_REQUIRE_GPU` (a skip fails), and the `viewport3d` example's window draws its frames with `RUSTX_RENDERER=gpu`. The code is the same on a hardware GPU; the driver and the surface are not, and no CI runner has a GPU, so a hardware run stays manual. Known bad hardware: an Intel HD 4600 (wgpu offers no Vulkan adapter; Mesa's GL crashes on Vello's shaders), which falls back to the processor and says so. rustx-view's `gpu` and WebGL still never render in CI.
 - No performance or regression benchmark job; `bench/run.sh` covers 6 of 13 scenarios (`ed1abf0`). The soak is a manual script.
 - `native-core` clippy is clean (`44074a1`) and has a CI job (`1a8d70d`), which has not run yet.
 - Site `.mdx` examples are not compile-checked.

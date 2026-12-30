@@ -19,6 +19,7 @@ pub mod foreign;
 pub mod frame;
 pub mod host;
 pub mod mount;
+pub mod op;
 mod panics;
 pub mod pictures;
 pub mod protocol;
@@ -37,6 +38,7 @@ pub use dom::{Document, DomError, Node};
 pub use error::EngineError;
 pub use frame::{PostError, Poster, on_frame, poster};
 pub use mount::{mount, mount_at_id};
+pub use op::{Op, Property};
 pub use renderer::{
     NativeFuture, inject, natives_script, on_context_created, register_async_native,
     register_native, restrict_natives,

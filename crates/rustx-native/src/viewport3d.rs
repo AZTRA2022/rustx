@@ -51,8 +51,11 @@ pub const USAGES: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT
 /// The wgpu device the viewports share, and its queue.
 #[derive(Clone, Debug)]
 pub struct Gpu {
+    /// The device: make textures, buffers and pipelines on it.
     pub device: wgpu::Device,
+    /// Its queue: submit the frame's commands here.
     pub queue: wgpu::Queue,
+    /// The adapter the device came from (`get_info()` names the GPU).
     pub adapter: wgpu::Adapter,
     /// Whether the window paints on this device (the texture is shown from
     /// GPU memory) or on the processor (it is read back each frame).
@@ -63,16 +66,22 @@ pub struct Gpu {
 /// pixels, and the window's scale factor (physical pixels per CSS pixel).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
+    /// Width in physical pixels.
     pub width: u32,
+    /// Height in physical pixels.
     pub height: u32,
+    /// Physical pixels per CSS pixel.
     pub scale: f64,
 }
 
 /// Which of the pointer's events.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PointerKind {
+    /// The pointer moved.
     Move,
+    /// A button went down.
     Down,
+    /// A button came up.
     Up,
     /// The pointer left the window or a press was cancelled.
     Leave,
@@ -81,9 +90,13 @@ pub enum PointerKind {
 /// The modifier keys held.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Keys {
+    /// Shift.
     pub shift: bool,
+    /// Control.
     pub ctrl: bool,
+    /// Alt (Option on a Mac).
     pub alt: bool,
+    /// The Windows key, or Cmd on a Mac.
     pub meta: bool,
 }
 
@@ -102,22 +115,32 @@ impl From<Modifiers> for Keys {
 /// element's top left corner (times [`Frame::scale`] for the texture's).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Input {
+    /// The pointer moved, pressed, lifted or left.
     Pointer {
+        /// Which of these.
         kind: PointerKind,
+        /// Across, from the element's left edge.
         x: f32,
+        /// Down, from the element's top edge.
         y: f32,
         /// The button that changed: 0 main, 1 middle, 2 secondary, as the DOM's `button`.
         button: u8,
         /// The buttons held, as the DOM's `buttons` (1 main, 2 secondary, 4 middle).
         buttons: u8,
+        /// The modifiers held.
         keys: Keys,
     },
     /// A wheel or touchpad turn, in pixels.
     Wheel {
+        /// Where the pointer is, across.
         x: f32,
+        /// Where the pointer is, down.
         y: f32,
+        /// The turn across.
         dx: f64,
+        /// The turn down.
         dy: f64,
+        /// The modifiers held.
         keys: Keys,
     },
     /// A key, while the viewport has the focus (a click gives it).
@@ -126,8 +149,11 @@ pub enum Input {
         key: String,
         /// The physical key, as the DOM's `code` (`"KeyA"`).
         code: String,
+        /// Pressed (`true`) or released.
         down: bool,
+        /// Held down and repeating.
         repeat: bool,
+        /// The modifiers held.
         keys: Keys,
     },
 }
@@ -173,7 +199,9 @@ impl std::error::Error for TextureError {}
 /// Pixels a viewport cannot show ([`set_pixels`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PixelsError {
+    /// The bytes `width × height × 4` needs.
     pub expected: usize,
+    /// The bytes given.
     pub got: usize,
 }
 

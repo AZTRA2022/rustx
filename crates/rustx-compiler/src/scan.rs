@@ -285,6 +285,16 @@ fn region(source: &str, start: usize, ceiling: usize) -> Result<Span, CompileErr
                 }
             }
             b'{' => index = skip_braces(source, index)?,
+            // A comment in the text, by the parser's rule (`text` in
+            // parse.rs): `//` that begins a line, `/* */` anywhere. What it
+            // says is not markup: `// draws <select> badly` opened a tag
+            // here that nothing closed.
+            b'/' if (bytes.get(index + 1) == Some(&b'*')
+                || (bytes.get(index + 1) == Some(&b'/') && begins_a_line(bytes, index)))
+                && let Some(after) = skip_comment(&bytes[..ceiling], index) =>
+            {
+                index = after;
+            }
             _ => index += 1,
         }
     }
@@ -298,6 +308,15 @@ fn region(source: &str, start: usize, ceiling: usize) -> Result<Span, CompileErr
         at,
         format!("unclosed tag <{name}>"),
     ))
+}
+
+/// Whether only spaces stand between the start of its line and `index`.
+fn begins_a_line(bytes: &[u8], index: usize) -> bool {
+    bytes[..index]
+        .iter()
+        .rev()
+        .take_while(|byte| **byte != b'\n')
+        .all(u8::is_ascii_whitespace)
 }
 
 /// The one sentence a tree too deep to descend is answered with.

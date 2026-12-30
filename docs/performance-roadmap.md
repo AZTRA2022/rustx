@@ -35,7 +35,7 @@ requests of the project owner.
 | P1 | R4 | Wake on remote writes; remove the 10 Hz floor | **partly done** `8bb86f0` (wake added; floor stays) |
 | P1 | R5 | Atomic, validated QuickJS bytecode cache | **done** `e193535` |
 | P2 | — | `HashMap::get` and match-arm guards read as writes (mnemo, `BUG.md`) | **done** `2a29cda` |
-| P1 | R3 | Sub-root re-render and memoisation | **deferred, measured**: 1.7 ms of an 18.4 ms frame on agent-manager (see §R3) |
+| P1 | R3 | Sub-root re-render and memoisation | **rejected** by the owner 2026-12-30: at most 1.7 ms of an 18.4 ms frame, high risk, props `Clone + 'static` (see §R3) |
 | P1 | L2–L7, D1 | LSP bridge and dev watcher | **done** L2+L3 `7fb2739`, L4 `2cff9b8`, L5+L6 `01f6550`, L7 `bc3f45c`, D1 `11897f5` (D1 list not shared through `rustx-compiler`: a test reads the macro's list instead; L4–L6 not tried against a live rust-analyzer) |
 | P1 | V1, V11 | View window plan; view `gpu` in CI | **done** V1 `3efe003` (zoom, background, tint, corner radius still not applied; GPU path opaque), V11 `d4eb2b3` (local `cargo clippy -p rustx-view --features gpu --all-targets -- -D warnings` clean) |
 | P2 | V2, V3, V5, V8 | View engine: editor state, image cache, undo memory, idle wake | **done** `ff52105`, `5eda341`, `70c5c0f`, `79a8c31` |
@@ -47,7 +47,7 @@ requests of the project owner.
 | P3 | many | See §P3 | open |
 | P2 | — | Window tint and rounded corners from `Config` | **done** `60f937b` |
 | feature | F-REC | Screen recording (raw frames) | **done** `6e7e137`: Linux X11 tested; Windows, macOS type-checked; Wayland refused |
-| feature | F-MENU | Taskbar/dock icon menu | steps 1–4 **done** `962eb79`, `8d9b55c`, `ad5fd3a`, `8406723`; step 5 open |
+| feature | F-MENU | Taskbar/dock icon menu | steps 1–4 **done** `962eb79`, `8d9b55c`, `ad5fd3a`, `8406723`; step 5: badge and progress **done** through LauncherEntry, quicklist **not published** (duplicates the static actions) |
 | feature | F-DOC | API documentation with usage | **done** for the facade and its most used items: `51f57c5` (script), `7244881`, `7eaf00e`, `fce699e`, `5eaa16e`, `403f4d4`, `7e9ac13`. Items with an example (`scripts/doc-coverage.py`): rustx 5 → 79, rustx-dom 1 → 54, rustx-runtime 0 → 83, rustx-os 2 → 118 (`///` share: rustx 88 → 91 %, dom 81 → 85 %, runtime 73 → 79 %, os 41 → 42 %). Doctests pass; `cargo doc -D warnings` clean on the four crates. Open: the rest of rustx-os, `#![warn(missing_docs)]`, the `docs` gate |
 | feature | F-LSP | Single language server | recommendation |
 | feature | F-3D | Native wgpu `<Viewport3D>` | design, needs owner validation |
@@ -161,7 +161,7 @@ requests of the project owner.
 - **Measurement:** start time with a warm cache, before/after.
 - **Tests:** truncated and flipped cache files are rejected and rebuilt.
 
-### R3 — Sub-root re-render and memoisation [needs owner validation]
+### R3 — Sub-root re-render and memoisation [rejected by the owner, 2026-12-30]
 - **Problem:** every state change re-renders and diffs the whole root.
 - **Cause:** `render_dirty` maps each dirty instance to its root (`crates/rustx-runtime/src/render.rs:262-266`).
 - **Files:** `crates/rustx-runtime/src/render.rs`, `crates/rustx-dom/src/state.rs`, `diff.rs`, `crates/rustx-compiler/src/emit.rs` (memo).
@@ -217,9 +217,9 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 | ID | Problem | Files | Solution | Diff. | Risk | Gain | Measurement / tests |
 |---|---|---|---|---|---|---|---|
 | R6 | a thread per JS timer deadline | `crates/rustx-native/src/js.rs:135-150` | one timer thread or `ControlFlow::WaitUntil` | S | low | **done** `5e79590`: 720 → 7 thread creations in ~11 s | `perf trace -e clone` on an rAF page; `tests/js.rs` |
-| R7 | no stop/prevent/capture for `.rsx` — **stop done** `90acf72`; prevent/capture open | `events.rs:49-76`, `element.rs:345-385`, `mount.rs:254-279` | run handlers in chain order with stop/prevent flags; capture names | M | medium | enables common UI patterns | nested listeners, stop, prevent Enter in textarea |
+| R7 | no stop/prevent/capture for `.rsx` — **done**: stop `90acf72`; prevent and capture (handlers run inside Blitz's dispatch, before the default action; bursts cannot be prevented) | `events.rs:49-76`, `element.rs:345-385`, `mount.rs:254-279` | run handlers in chain order with stop/prevent flags; capture names | M | medium | enables common UI patterns | nested listeners, stop, prevent Enter in textarea |
 | R8 | re-entrancy panics | `crates/rustx-dom/src/state.rs:376-391,577-583,293-310` | release borrow before building | S | low | **done** `63c827e` | the two probe cases as tests |
-| R9 | JSON as in-process ABI — **deferred**: gain unmeasured (agent-manager debug: 850 ops applied in 9.46 ms, JSON share not isolated); protocol shared by native, view, headless and webview | `rustx-runtime/src/dom.rs`, `rustx-native/src/apply.rs`, `events.rs`, `js.rs` | typed `Op` enum; JSON only for headless/view | M–L | medium | not measured | 10 000-row mount bench with `mem-trace`; JSON round-trip test |
+| R9 | JSON as in-process ABI — **done**: typed `rustx_runtime::Op` read by the native and view engines, JSON kept for the page's script | `rustx-runtime/src/op.rs`, `dom.rs`, `rustx-native/src/apply.rs`, `host.rs` | typed `Op` enum; JSON only for the script | M–L | medium | 10,000 rows mounted, release, 3 runs: 76–82 → 61–68 ms (a JSON-only probe had bounded the JSON share at 23–44 %) | `tests/ops_cost.rs` (ignored, by hand); `op.rs` round-trip test |
 | R10 | `localStorage` writes per `setItem` | `js/dom.js:492-495`, `js.rs:1342-1346` | debounced flush, flush on close | S | low | **done** `f2e8716`: 2003 → 3 syscalls for 1000 `setItem` | one write per window; reopen test |
 | R11 | panics in frame/paint end the app | `crates/rustx-native/src/host.rs:279-297,342-450` | `catch_unwind`, `shut_down` after N failures | S | low | **done** `54f0c7b` | clean exit | headless panicking host function |
 | R12 | JS colour scheme stale; blocking `gsettings` | `js.rs:57-88,1357-1359` | read Blitz viewport scheme; notify `matchMedia` | S | low | **done** `495ce8f` | consistent theme | headless scheme toggle |
@@ -245,13 +245,13 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 
 - **C6** memoised `pieces::expanded` (`emit.rs:499-566`). **C7** one `LineIndex`; CRLF-correct `as_written` (`transpile.rs:48-57`).
 - **L8** lazy trace formatting and no copy buffer (`downstream.rs:317-331`). **L9** `serde_json` + `lsp-types` with L2/L3.
-- **R13** `mark_dirty` set; remove the leftover frame callback (`crates/rustx/src/lib.rs:1378-1389`); cap tokio workers; bound the `Remote` mailbox; LIS in `compare_keyed`.
+- **R13** `mark_dirty` set (**done**, with the store's readers: 8,000 readers, write + `take_dirty` 26.9 → 7.5 ms, unmount 41.3 → 7.8 ms); remove the leftover frame callback (`crates/rustx/src/lib.rs` `mount_when_ready`; **kept**: one `Cell` read per frame, and removing it needs a new public `on_frame` variant); cap tokio workers (**kept**: worker stacks are virtual memory, and a cap slows applications that do real async work; not measured); bound the `Remote` mailbox (**kept**: jobs are closures that cannot be merged, so a bound means losing or blocking writes, and `frame.rs` documents that every write lands); LIS in `compare_keyed` (**done**: 1,000 rows, one dragged to the end, 999 → 1 patch, 49.6 → 2.7 ms).
 - **R14** audio test deadline 30 s or skip in CI (`crates/rustx-native/tests/audio.rs:24-40`).
 - Native small items: cache `RUSTX_JS_PROFILE`; no per-node `String` in `Collect::handle_event`; save placement on programmatic close; re-entrancy flag on `DOC`; measure `M_ARENA_MAX=1`.
 - **V6** GPU resize by dimensions. **V7** one panic-hook wrapper (both engines). **V9** `HostError` instead of `expect`. **V10** shared paint crate for `damage.rs`/`window.rs` **[needs owner validation]**. IME cursor area (`rustx-view/src/lib.rs:715-727`).
 - **O5** Center/SkipTaskbar/Print. **O6** `SetWindowSubclass`. **O7** one `.desktop` writer (needed by F-MENU) — done in `rustx-os` `8d9b55c`; the two `rustx-cli` writers (`resources.rs`, `installer.rs`) are not migrated. **O8** MF guard.
 - `clippy::undocumented_unsafe_blocks` in `rustx-os` (313 unsafe blocks, 224 `SAFETY` comments).
-- Docs: `compatibility.mdx` re-measured on the native engine; Convex comment in `crates/rustx-cli/src/new.rs:271`; move `docs/superpowers/`; stale `hybrid` copy ("V8").
+- Docs: `compatibility.mdx` re-measured on the native engine; Convex comment in `crates/rustx-cli/src/new.rs:271`; move `docs/superpowers/`; stale `hybrid` copy ("V8"; **done**: now "QuickJS").
 
 ---
 

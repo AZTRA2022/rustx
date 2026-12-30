@@ -89,13 +89,12 @@ pub(crate) fn hand_over(node: &ForeignNode, container: &Node) {
         return;
     }
     SENT.with(|held| held.borrow_mut().insert(container.id(), sent));
-    crate::dom::command(json!([
-        "fm",
-        container.id(),
-        node.component,
+    crate::dom::command(crate::op::Op::Mount {
+        node: container.id(),
+        component: node.component.to_string(),
         props,
-        children
-    ]));
+        children,
+    });
     HANDED_OVER.with(|count| count.set(count.get() + 1));
 }
 
@@ -111,7 +110,9 @@ pub(crate) fn give_back(container: &Node) {
         }
     });
     SENT.with(|held| held.borrow_mut().remove(&container.id()));
-    crate::dom::command(json!(["fu", container.id()]));
+    crate::dom::command(crate::op::Op::Unmount {
+        node: container.id(),
+    });
     GIVEN_BACK.with(|count| count.set(count.get() + 1));
 }
 
