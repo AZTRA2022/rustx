@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`<Viewport3D>`: a surface the application draws with wgpu** (feature `viewport3d`, native engine). `rustx::viewport3d` gives the wgpu device and queue the window paints with, a per-frame callback with the size and scale factor, texture registration (`Rgba8Unorm`, `COPY_SRC`, unpremultiplied alpha), continuous redraw, and pointer, wheel and key input. `Config::wgpu_features` and `Config::wgpu_limits` ask the device for more before the window opens. With the processor's painter the texture is read back each frame. Example: `cargo run -p rustx-app --example viewport3d --features viewport3d`.
+
+### Changed
+
+- The GPU painter draws a frame identical to the last one again when a texture is registered with it (its pixels change with no change to the scene).
+
 ## 0.7.2
 
 ### Added

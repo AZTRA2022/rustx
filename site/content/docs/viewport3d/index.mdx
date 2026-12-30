@@ -1,0 +1,95 @@
+---
+title: "Viewport3D"
+description: "A surface in the page that the application draws with wgpu: a 3D model, a simulation, a plot."
+---
+
+`<Viewport3D>` is a box in the page whose pixels the application draws itself, with
+[wgpu](https://wgpu.rs). The page lays it out and styles it like any element; the
+application gets its size each frame, draws into a texture and hands the texture over.
+Native engine only, behind a feature:
+
+```toml
+rustx = { package = "rustx-app", version = "…", features = ["viewport3d"] }
+```
+
+The feature brings the GPU painter (`gpu`) and turns Blitz's custom widgets on. The
+application and the window then share **one wgpu device** (wgpu 30, the version the
+painter is built on: no second wgpu in the program).
+
+## In the page
+
+```rust
+<Viewport3D id="model" class="w-full h-96 rounded-lg" />
+```
+
+The `id` is required: it is the name the application draws the surface by. The tag holds
+nothing (close it with `/>`). A page that declares its own `Viewport3D` component keeps
+it. It is written to the document as `<rx-viewport3d>`, a block.
+
+## In Rust
+
+```rust
+use rustx::viewport3d::{self, FORMAT, USAGES, wgpu};
+
+viewport3d::on_frame("model", move |frame| {
+    // frame.width, frame.height: physical pixels. frame.scale: the window's scale factor.
+    let gpu = viewport3d::gpu().unwrap();
+    // When the size changed: a new texture, registered once.
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        size: wgpu::Extent3d { width: frame.width, height: frame.height, depth_or_array_layers: 1 },
+        format: FORMAT,  // Rgba8Unorm
+        usage: USAGES,   // RENDER_ATTACHMENT | TEXTURE_BINDING | COPY_SRC
+        /* … */
+    });
+    viewport3d::register_texture("model", texture.clone())?;
+    // Then, each frame: a render pass into the texture, `gpu.queue.submit(…)`.
+});
+viewport3d::set_continuous("model", true); // an animation: a frame every refresh
+```
+
+| Function | What it does |
+| --- | --- |
+| `Config::wgpu_features(f)`, `Config::wgpu_limits(l)` | What the device must offer, asked **before the window opens**. A feature the adapter lacks is left out (check `gpu().device.features()`); limits replace wgpu's defaults, which the painter needs at least. |
+| `gpu()` | The shared `Device`, `Queue` and `Adapter`; `shared_with_window` says which path is in use. Known from the first frame a viewport paints (always inside `on_frame`). |
+| `on_frame(id, f)` | Called each time the viewport paints, before its texture is shown, with `Frame { width, height, scale }`. |
+| `register_texture(id, t)` / `unregister_texture(id)` | The texture to show, stretched to the box. Refused unless `Rgba8Unorm` with `COPY_SRC`. Its alpha is **unpremultiplied**. |
+| `set_continuous(id, on)` | Paint every frame (`true`) or only when the page changes. |
+| `request_redraw()` | One more frame, from any thread: the picture changed. |
+| `on_input(id, f)` | Pointer (`Move`, `Down`, `Up`, `Leave`), wheel and key input, in CSS pixels from the box's corner. A click gives the viewport the focus, and keys then reach it. |
+
+Callbacks run on the window's thread (the one `App::run` was called on).
+
+A complete program, a rotating cube: `crates/rustx/examples/viewport3d.rs`
+(`cargo run -p rustx-app --example viewport3d --features viewport3d`).
+
+## How the texture reaches the screen
+
+- **GPU painter** (a hardware GPU, `RUSTX_RENDERER` unset or `gpu`): the texture is
+  registered with Vello and copied from GPU memory into the frame. No pixel goes through
+  the processor. A window with a registered texture is drawn every frame it is asked to,
+  even when the page did not change.
+- **Processor's painter** (`RUSTX_RENDERER=cpu`, no GPU, a virtual machine, a
+  transparent window, headless runs): the viewport makes a wgpu device of its own and
+  reads the texture back each frame (`read_back`, public too). The device is the adapter
+  wgpu picks (`WGPU_ADAPTER_NAME=llvmpipe` chooses one by name), else wgpu's fallback
+  adapter, a software one: llvmpipe or Lavapipe on Linux, WARP on Windows. The
+  application's drawing code is the same; it is slower.
+- **No adapter at all** (a macOS virtual machine without Metal, say): the reason is
+  printed on stderr and kept for `viewport3d::gpu_error()`, and the viewport paints a grey
+  box crossed in red rather than nothing. The application can then draw on the processor
+  itself and hand the pixels over with `viewport3d::set_pixels(id, width, height, rgba)`
+  (RGBA, unpremultiplied, rows top to bottom), at a much lower frame rate.
+
+Under the hood: anyrender's recorded `Scene` keeps a texture brush (`Paint::Resource`,
+an id) through the two replays between the widget and Vello — checked by a test in
+`crates/rustx-native/src/render.rs` — and the window's renderer hands widgets the GPU
+painter's context, so a texture registered while painting reaches Vello.
+
+## Limits
+
+- Native engine only (not rustx's own engine, not a webview).
+- Created from `.rsx` (or `Element::tag("rx-viewport3d")`); an `<rx-viewport3d>` written
+  in `index.html` is not wired up.
+- The texture must be made on `gpu()`'s device: one made on another device is not
+  shown by the GPU painter (Vello panics on it).
+- Run on Linux; Windows and macOS are built from the same code but not tried.
