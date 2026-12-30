@@ -1,0 +1,11 @@
+[package]
+name = "liquid-glass"
+publish = false
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A window of liquid glass, after iOS's Control Center: the desktop behind it seen through, bent at the edges of every glass control."
+
+[dependencies]
+# Glass over a live desktop: painted on every core.
+rustx = { package = "rustx-app", path = "../../crates/rustx", default-features = false, features = ["native-core", "parallel-paint"] }
