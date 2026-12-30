@@ -30,7 +30,7 @@ summary is `docs/testing-headless.md`.
 
 Steps are separated by `;` or by new lines. Blank steps are ignored. A
 selector is a CSS selector, matched against the document as it is at that
-moment; when several elements match, the first one is used.
+moment; when several elements match, the first one is used. A selector may hold quotes of its own (`input[placeholder='Name']`): the text of `type` and `expect` is the first quoted part outside `[…]`.
 
 | step | what it does | fails when |
 |---|---|---|
@@ -117,6 +117,7 @@ monkey 200
 | file dialogs (`dialog::open`, `save`, `folder`) | answer `Cancelled` at once, and print `rustx headless: would ask with a file dialog (cancelled)` |
 | notifications | `notify::show` shows nothing and succeeds; `notify::ask` answers `None` |
 | the clipboard | is the process's own: `set_text` then `text` round-trips, and the person's clipboard is untouched |
+| secrets (`rustx::secret`) | kept in memory for the run: `store` then `fetch` round-trips, `forget` removes; the person's keyring is never read nor written |
 | `shell::open_url` | prints the link instead of starting a browser |
 | `window::open` | opens no second window |
 | install, uninstall, applying an update, restarting, launching the installed copy | refused with `not in a headless run: …` |

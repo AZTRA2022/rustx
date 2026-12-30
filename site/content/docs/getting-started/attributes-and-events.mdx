@@ -216,6 +216,10 @@ React's events, in their spelling: `onClick`, `onDoubleClick`,
 `onAnimationIteration`, `onTransitionEnd`, `onLoad`, `onError`,
 `onEnded`.
 
+A checkbox or a radio button fires `onInput` then `onChange` when it is
+clicked, as in a browser; `event.checked` is its new state. A text field
+fires `onInput` on every key.
+
 `onDoubleClick` becomes `dblclick` for the DOM; the others are the name
 without its `on`, in lowercase.
 
