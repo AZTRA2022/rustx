@@ -17,7 +17,6 @@ count [aria-label=Pause] 1
 click [aria-label=Pause]
 frames 2
 absent [aria-label=Pause]
-# No `monkey` yet: its first click opens the fox project, and the native
-# engine cannot load the texture GLTFLoader hands it as a `blob:` URL
-# ("THREE.GLTFLoader: Couldn't load texture blob:rustx://app/..." is a
-# console.error, which fails the run). A framework gap, not the page's.
+# 200 clicks on whatever a person could click, the same ones every run
+# (the first opens the fox project: GLTFLoader's blob: textures).
+monkey 200

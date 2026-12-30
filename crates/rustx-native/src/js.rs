@@ -190,7 +190,9 @@ const TIMER_BUDGET_MS: f64 = 8.0;
 
 /// How long an event handler or a timer may run without returning to the
 /// window before it is stopped (10 s, as browsers wait before calling a
-/// page unresponsive; `RUSTX_LONG_TASK_MS` to change it). Stopping one
+/// page unresponsive; 60 s in a debug build, whose JavaScript engine runs
+/// several times slower: nemo-design's first model takes 8.5 s there on a
+/// loaded machine; `RUSTX_LONG_TASK_MS` to change it). Stopping one
 /// can leave the page's state half-updated, so the limit is for scripts
 /// that would otherwise freeze the window for good, not for slow ones.
 fn long_task_ms() -> f64 {
@@ -199,7 +201,7 @@ fn long_task_ms() -> f64 {
         std::env::var("RUSTX_LONG_TASK_MS")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(10_000.0)
+            .unwrap_or(if cfg!(debug_assertions) { 60_000.0 } else { 10_000.0 })
     })
 }
 

@@ -73,7 +73,8 @@ Three more things keep a frame on time:
   one runs); the rest run in the next frame, so a burst of them never holds
   the paint.
 - **Endless scripts are stopped.** An event handler or timer that runs 10 s
-  without returning to the window (`RUSTX_LONG_TASK_MS` to change it) is
+  (60 s in a debug build) without returning to the window
+  (`RUSTX_LONG_TASK_MS` to change it) is
   interrupted and reported; the page carries on. Start-up scripts and first
   renders are not limited.
 - **Style is computed in parallel** on machines with more than two cores
