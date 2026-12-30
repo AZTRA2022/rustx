@@ -64,6 +64,7 @@ Headless scripts accept selectors with quoted attribute values, such as `input[p
 Native engine: `onChange` on a checkbox or radio runs when it is toggled (Blitz reported only `input`).
 Headless runs keep `rustx::secret` in memory instead of the user's keyring.
 Native engine: three.js GLTF models with embedded textures load (`fetch` of `blob:` URLs, `createImageBitmap` of a Blob, `new Image()` out of the document).
+Native engine: a script bytecode cache written by another QuickJS build no longer fails the page ("invalid version"); it is compiled again.
 
 ## 0.7.2
 
