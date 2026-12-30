@@ -14,6 +14,7 @@
 - **`Event::stop_propagation()`**: a handler stops its event from reaching the handlers on the elements around it (a delete button inside a clickable row). Native and view engines; checked headless on both with a button inside a clickable row. `prevent_default` and capture handlers are still missing (handlers run after the window has handled the event).
 - **Every markup mistake of a page at once**: `rustx_compiler::transpile::transpile_all` reports one mistake per markup region instead of stopping at the first, and the language server underlines them all. `transpile` is unchanged (it gives the first). A mistake in the Rust around the markup, or one that stops the scan, is still the only one reported.
 - **Usage examples in the rustdoc**: every item the facade defines (`Config`'s builder methods, `App`, `data`, `update`, `screens`, `setup`), and the most used items behind it (`window`, `task`, `router`, `files`, `frame`, natives; `Element`, `Event`, `State`, `store`, `Value`; `clipboard`, `notify`, `shell`, `data`, `dialog`, `system`, `tasks`, `record`, `tray`, `secret`, `screen`), now shows a short example, compiled by `cargo test --doc` (`no_run` where it would open a window or touch the machine). Items with an example: facade 5 → 79, `rustx-dom` 1 → 54, `rustx-runtime` 0 → 83, `rustx-os` 2 → 118 (`python3 scripts/doc-coverage.py`). The site's API reference links the rustdoc, and `rustx-app` declares `documentation = "https://docs.rs/rustx-app"`.
+- **Drag out of the window** (`rustx::drag`): `drag::start(Drag::files([..]) | Drag::url(..) | Drag::text(..))`, called while the mouse button is held, hands files, a link or text to a file manager, editor or browser. X11/XWayland speaks XDND v5 (`text/uri-list`, `text/plain`), tested against an in-process XDND target; Windows (`SHDoDragDrop`, `CF_HDROP` + `CF_UNICODETEXT`) and macOS (`NSDraggingSession`) are type-checked only; native Wayland refuses with an error. `os::window::drag_out`, which refused everywhere, now drags. remote-files: a file of this machine drags out of the list.
 
 ### Changed
 
@@ -60,6 +61,7 @@
 - **Headless `click` and `type` reach elements below the fold, and `click` works on a table row**: the pointer's page coordinates left out the viewport's scroll, so the click landed 411 px higher in `apps/hybrid`; a `<tr>` (no box of its own in Blitz) is clicked in the box around its cells. `hybrid` and `agent-manager` scripts now click `#add`, type in `#titre` and click the row itself.
 Headless scripts accept selectors with quoted attribute values, such as `input[placeholder='Name']`.
 Native engine: `onChange` on a checkbox or radio runs when it is toggled (Blitz reported only `input`).
+Headless runs keep `rustx::secret` in memory instead of the user's keyring.
 
 ## 0.7.2
 
