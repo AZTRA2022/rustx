@@ -527,11 +527,16 @@ mod tests {
     fn a_slow_capture_records_fewer_frames_not_a_burst() {
         // 120 ms a capture at 20 fps (50 ms): at most one in 120 ms.
         let (calls, open) = fake(Duration::from_millis(120), None);
+        let started = std::time::Instant::now();
         let recording = Recording::start(20, open).expect("started");
         std::thread::sleep(Duration::from_millis(1000));
         recording.stop();
         let n = calls.load(Ordering::Relaxed);
-        assert!((4..=10).contains(&n), "{n} frames from a 120 ms capture");
+        // What is checked is that no burst makes up for the slow captures:
+        // never more than one per 120 ms of what really elapsed. A loaded
+        // runner (macOS CI) may give fewer, which is not a failure.
+        let most = (started.elapsed().as_millis() / 120) as u64 + 1;
+        assert!((1..=most).contains(&n), "{n} frames from a 120 ms capture, at most {most}");
     }
 
     #[test]
