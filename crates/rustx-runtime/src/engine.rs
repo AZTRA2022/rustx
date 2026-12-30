@@ -39,7 +39,19 @@ pub(crate) fn waker() -> Option<&'static (dyn Fn() + Send + Sync)> {
 
 /// The commands written since the last frame, in order (see `dom.rs` for
 /// their shapes: `["el", id, tag]`, `["sa", id, name, value]`…).
+///
+/// As JSON, for an engine that reads the wire format (the view engine).
+/// An engine in this process reads [`take_typed_ops`] and skips building
+/// a JSON value per command.
 pub fn take_ops() -> Vec<serde_json::Value> {
+    crate::dom::take_op_list()
+        .iter()
+        .map(crate::op::Op::to_json)
+        .collect()
+}
+
+/// The commands written since the last frame, in order, typed.
+pub fn take_typed_ops() -> Vec<crate::op::Op> {
     crate::dom::take_op_list()
 }
 

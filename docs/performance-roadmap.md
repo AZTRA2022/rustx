@@ -35,7 +35,7 @@ requests of the project owner.
 | P1 | R4 | Wake on remote writes; remove the 10 Hz floor | **partly done** `8bb86f0` (wake added; floor stays) |
 | P1 | R5 | Atomic, validated QuickJS bytecode cache | **done** `e193535` |
 | P2 | — | `HashMap::get` and match-arm guards read as writes (mnemo, `BUG.md`) | **done** `2a29cda` |
-| P1 | R3 | Sub-root re-render and memoisation | **deferred, measured**: 1.7 ms of an 18.4 ms frame on agent-manager (see §R3) |
+| P1 | R3 | Sub-root re-render and memoisation | **rejected** by the owner 2026-12-30: at most 1.7 ms of an 18.4 ms frame, high risk, props `Clone + 'static` (see §R3) |
 | P1 | L2–L7, D1 | LSP bridge and dev watcher | **done** L2+L3 `7fb2739`, L4 `2cff9b8`, L5+L6 `01f6550`, L7 `bc3f45c`, D1 `11897f5` (D1 list not shared through `rustx-compiler`: a test reads the macro's list instead; L4–L6 not tried against a live rust-analyzer) |
 | P1 | V1, V11 | View window plan; view `gpu` in CI | **done** V1 `3efe003` (zoom, background, tint, corner radius still not applied; GPU path opaque), V11 `d4eb2b3` (local `cargo clippy -p rustx-view --features gpu --all-targets -- -D warnings` clean) |
 | P2 | V2, V3, V5, V8 | View engine: editor state, image cache, undo memory, idle wake | **done** `ff52105`, `5eda341`, `70c5c0f`, `79a8c31` |
@@ -161,7 +161,7 @@ requests of the project owner.
 - **Measurement:** start time with a warm cache, before/after.
 - **Tests:** truncated and flipped cache files are rejected and rebuilt.
 
-### R3 — Sub-root re-render and memoisation [needs owner validation]
+### R3 — Sub-root re-render and memoisation [rejected by the owner, 2026-12-30]
 - **Problem:** every state change re-renders and diffs the whole root.
 - **Cause:** `render_dirty` maps each dirty instance to its root (`crates/rustx-runtime/src/render.rs:262-266`).
 - **Files:** `crates/rustx-runtime/src/render.rs`, `crates/rustx-dom/src/state.rs`, `diff.rs`, `crates/rustx-compiler/src/emit.rs` (memo).
@@ -219,7 +219,7 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 | R6 | a thread per JS timer deadline | `crates/rustx-native/src/js.rs:135-150` | one timer thread or `ControlFlow::WaitUntil` | S | low | **done** `5e79590`: 720 → 7 thread creations in ~11 s | `perf trace -e clone` on an rAF page; `tests/js.rs` |
 | R7 | no stop/prevent/capture for `.rsx` — **done**: stop `90acf72`; prevent and capture (handlers run inside Blitz's dispatch, before the default action; bursts cannot be prevented) | `events.rs:49-76`, `element.rs:345-385`, `mount.rs:254-279` | run handlers in chain order with stop/prevent flags; capture names | M | medium | enables common UI patterns | nested listeners, stop, prevent Enter in textarea |
 | R8 | re-entrancy panics | `crates/rustx-dom/src/state.rs:376-391,577-583,293-310` | release borrow before building | S | low | **done** `63c827e` | the two probe cases as tests |
-| R9 | JSON as in-process ABI — **deferred**: gain unmeasured (agent-manager debug: 850 ops applied in 9.46 ms, JSON share not isolated); protocol shared by native, view, headless and webview | `rustx-runtime/src/dom.rs`, `rustx-native/src/apply.rs`, `events.rs`, `js.rs` | typed `Op` enum; JSON only for headless/view | M–L | medium | not measured | 10 000-row mount bench with `mem-trace`; JSON round-trip test |
+| R9 | JSON as in-process ABI — **done** for the native engine: typed `rustx_runtime::Op`, JSON kept for the page's script and the view engine | `rustx-runtime/src/op.rs`, `dom.rs`, `rustx-native/src/apply.rs`, `host.rs` | typed `Op` enum; JSON only for the script and view | M–L | medium | 10,000 rows mounted, release, 3 runs: 76–82 → 61–68 ms (a JSON-only probe had bounded the JSON share at 23–44 %) | `tests/ops_cost.rs` (ignored, by hand); `op.rs` round-trip test |
 | R10 | `localStorage` writes per `setItem` | `js/dom.js:492-495`, `js.rs:1342-1346` | debounced flush, flush on close | S | low | **done** `f2e8716`: 2003 → 3 syscalls for 1000 `setItem` | one write per window; reopen test |
 | R11 | panics in frame/paint end the app | `crates/rustx-native/src/host.rs:279-297,342-450` | `catch_unwind`, `shut_down` after N failures | S | low | **done** `54f0c7b` | clean exit | headless panicking host function |
 | R12 | JS colour scheme stale; blocking `gsettings` | `js.rs:57-88,1357-1359` | read Blitz viewport scheme; notify `matchMedia` | S | low | **done** `495ce8f` | consistent theme | headless scheme toggle |
