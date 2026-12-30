@@ -43,6 +43,7 @@ requests of the project owner.
 | P1 | O1 | Orphan jump list wired as `rustx::os::tasks` (Windows) | **done** `962eb79` |
 | P1 | B1, B2, B5 | Reproducible benchmark suite | **partly done** `ed1abf0` (6 of 13 scenarios scripted; see `docs/benchmark-methodology.md` §6) |
 | P1 | CI | Linux workspace tests, `native-core` clippy | **job added** `1a8d70d`, not run yet |
+| P1 | F1 | First frame of a large page: about 1.3 ms of CPU per row (`bench/results/2026-12-30-lean-…`: list1k 1.60 s, list10k 13.2 s, theme 3.03 s, text 3.50 s to the first frame, against 61–68 ms to mount 10k rows in the runtime and 89 ms per later update) | **open**, not profiled yet; found 2026-12-30 |
 | P2 | many | See §P2 | open |
 | P3 | many | See §P3 | open |
 | P2 | — | Window tint and rounded corners from `Config` | **done** `60f937b` |

@@ -1,7 +1,51 @@
 ---
-title: "Performance: rustx and GPUI"
-description: "The same counter written with rustx and with GPUI, Zed's UI framework: program size, memory, start-up and CPU, measured on one machine, and how to measure them again."
+title: "Performance and measurements"
+description: "What rustx costs, measured: program size, memory, start-up, idle, a frame, a click to the screen, lists, stores, scrolling, the compiler. The machines, the method, the raw files, and the commands that measure it again."
 ---
+
+Every number on this page comes from a run on a named machine, with a file
+or a command you can run again. A number with no source is not on the page.
+Where a number was measured on a loaded machine, or once, the page says so.
+
+## How to read the numbers
+
+**Two machines.** Both are 2013 laptops with an Intel HD Graphics 4600 and
+no usable GPU for rustx, so everything below is painted on the processor.
+
+| | Machine A | Machine B |
+|---|---|---|
+| Model | HP ProBook 450 G1 | Intel Core i3-4000M laptop |
+| Processor | Core i5 (Haswell), 4 threads | Core i3-4000M, 2.4 GHz, 2 cores, 4 threads, no turbo |
+| Memory | 7 GB | 7.2 GB |
+| System | Debian-based Linux, X11, Xfwm4 | Linux Mint 22.3, kernel 6.14, X11, Xfwm4, 60 Hz, `schedutil` |
+| Graphics | HD 4600; GPUI drew through OpenGL | HD 4600, Mesa 25.2; wgpu offers no Vulkan adapter, OpenGL crashes in Vello's shaders |
+| Used for | rustx against GPUI, latency, scrolling, the view engine | `bench/run.sh`, the list, store and diff costs |
+
+**How rustx was built.** `release`, or `lean` where said: `opt-level = "s"`,
+fat LTO, one codegen unit, stripped (`[profile.lean]` in the root
+`Cargo.toml`). The CPU painter is Vello CPU, presented through softbuffer.
+
+**What the words mean.**
+
+- *RSS* is resident memory: the process's own pages and the pages of shared
+  libraries and code it has read from disk. *Private* (USS, or `RssAnon`
+  where said) is what the process alone holds. *PSS* splits shared pages
+  between the processes that map them. The honest cost of one window is
+  between USS and PSS.
+- *CPU* is user plus system time from `/proc/<pid>/stat` or `schedstat`.
+  `/proc/<pid>/stat` counts in 10 ms ticks: "0 ms over 10 s" means under one
+  tick, not nothing.
+- *A frame* is one update: the handlers, style, layout and paint into the
+  buffer. The present and the compositor come after it, then the screen's
+  own refresh (up to 16.7 ms at 60 Hz) for every program alike.
+- *Median*, *p95* and *p99* are over all samples; *q1* and *q3* are the
+  quartiles. A table that gives one number per cell is one run.
+
+**What is not measured.** A hardware GPU (no machine here has one rustx
+can use); macOS and Windows; cold start with the disk cache dropped; the X
+server's and compositor's own CPU; energy.
+
+## rustx and GPUI
 
 The repository's `bench/` folder holds the same window twice: a title, a
 number, and a button that adds one. `counter-rustx` is a `.rsx` page on the
@@ -10,13 +54,10 @@ Zed is written with. Both are built with the same release profile
 (`opt-level = "s"`, fat LTO, one codegen unit, stripped), so what differs is
 the framework.
 
-## The numbers
-
-Measured on an HP ProBook 450 G1 (Intel Core i5 Haswell, HD Graphics 4600,
-7 GB of memory), Debian-based Linux under X11 with Xfwm4, a 360×240 window.
-rustx paints on the CPU (Vello CPU); GPUI on this machine draws through
-OpenGL (wgpu picked it; the chip's Vulkan driver is incomplete), so its CPU
-time leaves out what the graphics chip does.
+Machine A, a 360×240 window, one run per cell. rustx paints on the CPU
+(Vello CPU); GPUI on this machine draws through OpenGL (wgpu picked it; the
+chip's Vulkan driver is incomplete), so its CPU time leaves out what the
+graphics chip does.
 
 | | rustx (`native-core`) | rustx (`native`) | GPUI 0.3 |
 |---|---|---|---|
@@ -36,6 +77,10 @@ time leaves out what the graphics chip does.
   the program's own code, read from disk as it runs.
 - **Idle.** <Highlight action="highlight">rustx draws only when something changed: no timer runs while
   the window is still.</Highlight> GPUI refreshes every 16 ms.
+- **What this does not say.** The two paint differently (CPU raster against
+  an OpenGL driver), use different fonts and shaping, and a counter
+  measures fixed overhead, not how either scales. Read it as one machine,
+  one trivial scene.
 
 <Mermaid chart={`
 xychart-beta
@@ -45,7 +90,81 @@ xychart-beta
   bar [26.9, 28.8, 116]
 `} caption="The same counter, same machine: resident memory after the window is shown." />
 
-## Latency: from a click to the screen
+## The scripted suite
+
+`bench/run.sh` builds `bench/scenarios` (one program, one route per
+scenario, `native-core`, no JavaScript), starts it in a real window
+`--runs` times, discards the first run, and samples `/proc` itself. It
+writes everything it saw to `bench/results/<date>-<profile>-<cpu>/`:
+`env.txt` (machine, load, commit, binary), `runs.csv` (one line per
+run), `frames.csv` (every frame sample) and `summary.csv`.
+
+| Scenario | What one update is |
+|---|---|
+| `empty` | an empty window; no update |
+| `counter` | a click on `+` |
+| `list1k` | 1,000 keyed rows; the first row's text changes |
+| `list10k` | 10,000 keyed rows; the first row's text changes |
+| `theme` | 1,000 cards (3,000 elements); the class all their colours depend on flips |
+| `text` | 2,000 paragraphs of about 300 characters; the first changes |
+
+Machine B, `lean`, 10 runs each after a discarded one, 10 s idle, 300
+headless frames at 800×600, the window at 867×650. The machine was loaded:
+another project was compiling during the whole run (load average 7 on 4
+threads before it started), so read the times as upper bounds. Files:
+`bench/results/2026-12-30-lean-Intel-R-Core-TM-i3-4000M-CPU-2-40GHz/`,
+built from commit `0ef85bd`, binary 15.6 MB.
+
+**Memory and idle** (medians of 10 runs):
+
+| Scenario | RSS | PSS | USS (private) | anonymous | threads | CPU over 10 s idle | wake-ups in 10 s | frames in 10 s idle |
+|---|---|---|---|---|---|---|---|---|
+| `empty` | 23.1 MB | 18.6 MB | 17.2 MB | 3.8 MB | 5 | 2.0 ms | 40 | 0 |
+| `counter` | 29.3 MB | 24.7 MB | 23.3 MB | 8.2 MB | 5 | 2.4 ms | 44 | 0 |
+| `list1k` | 36.7 MB | 32.1 MB | 30.7 MB | 15.8 MB | 5 | 2.4 ms | 40 | 0 |
+| `list10k` | 102.1 MB | 97.4 MB | 96.0 MB | 81.1 MB | 5 | 1.9 ms | 40 | 0 |
+| `theme` | 47.6 MB | 43.0 MB | 41.6 MB | 26.6 MB | 5 | 2.0 ms | 40 | 0 |
+| `text` | 76.3 MB | 71.6 MB | 70.2 MB | 55.3 MB | 5 | 1.9 ms | 40 | 0 |
+
+Each row costs 8 to 12 kB of private memory once
+shown (its node, its style, its laid-out and shaped text). Idle is the same
+whatever the page holds: about 4 wake-ups a second, the 1 s floor and the
+window system's own events, and no frame.
+
+**One update** (300 headless frames, each a click on the scenario's button
+and the frame it causes: handlers, style, layout and paint):
+
+| Scenario | median | p95 | p99 | worst |
+|---|---|---|---|---|
+| `empty` | 0.02 ms | 0.02 ms | 0.04 ms | 2.97 ms |
+| `counter` | 1.85 ms | 2.46 ms | 4.34 ms | 10.6 ms |
+| `list1k` | 11.4 ms | 15.5 ms | 17.9 ms | 21.7 ms |
+| `list10k` | 88.5 ms | 96.8 ms | 101.7 ms | 103.8 ms |
+| `theme` | 18.7 ms | 32.0 ms | 36.3 ms | 40.5 ms |
+| `text` | 14.5 ms | 25.9 ms | 27.7 ms | 34.8 ms |
+
+**Start**, from the process's spawn to its first painted frame (medians,
+with the CPU spent by then):
+
+| Scenario | first frame | CPU by then |
+|---|---|---|
+| `empty` | 180 ms | 120 ms |
+| `counter` | 220 ms | 150 ms |
+| `list1k` | 1.60 s | 1.48 s |
+| `list10k` | 13.2 s | 12.9 s |
+| `theme` | 3.03 s | 2.85 s |
+| `text` | 3.50 s | 3.32 s |
+
+<Callout title="What this run found">
+The first frame of a large page is slow: about 1.3 ms of CPU per row, so
+13 s before 10,000 rows appear, where an update of the same page takes
+89 ms and mounting its rows in the runtime takes 61 to 68 ms
+(`ops_cost.rs`). The cost is in the first frame's engine work, not in the
+runtime, and it is on the roadmap (`docs/performance-roadmap.md`). Until then, a page that shows thousands of
+rows at once should show the first screenful and add the rest after.
+</Callout>
+
+## A click to the screen
 
 `RUSTX_LATENCY_LOG=1` prints, for each click, key or wheel turn, where its
 milliseconds went until the paint that showed its effect was presented: the
@@ -57,18 +176,31 @@ acts; a key from its press.
 rustx-native latency: click 1.9 ms to the screen: frame 0.3 ms, held 0.0 ms, paint taken 0.9 ms, raster 1.0 ms, present 0.0 ms
 ```
 
-20 clicks on `counter-rustx`, same machine:
+| Field | What it is |
+|---|---|
+| `frame` | the frame that ran the handlers, restyled and laid out |
+| `held` | how long the frame pacing kept the paint back (0 for input) |
+| `paint taken` | building the scene from the laid-out tree |
+| `raster` | Vello CPU turning the scene into pixels |
+| `present` | handing the pixels to the window system |
+
+20 clicks on `counter-rustx`, Machine A:
 
 | | median | p95 | worst |
 |---|---|---|---|
 | 0.6 (a paint waits until 16.6 ms after the last one) | 5.3 ms | 6.1 ms | 18.4 ms |
-| 0.7 (a person's input is never held by the pacing) | **1.9 ms** | **2.2 ms** | **2.2 ms** |
+| 0.7 and later (a person's input is never held by the pacing) | **1.9 ms** | **2.2 ms** | **2.2 ms** |
 
-The screen then adds its own refresh, up to 16.7 ms at 60 Hz, for every
-program alike. GPUI has no equivalent log, so it is not in this table.
+GPUI has no equivalent log, so it is not in this table.
 
-Three more things keep a frame on time:
+## What keeps a frame on time
 
+A frame runs in this order: events and timers, the page's scripts, style
+(Stylo), layout (Taffy), the scene, raster (Vello CPU), present. Four rules
+bound it:
+
+- **Input is never held.** The pacing that keeps animations at the screen's
+  rate (30 to 240 Hz) never delays a frame that answers a person.
 - **Timers have a budget.** Due timers stop after 8 ms in a frame (at least
   one runs); the rest run in the next frame, so a burst of them never holds
   the paint.
@@ -82,9 +214,19 @@ Three more things keep a frame on time:
   switch over 9,000 elements styles in 6.9 ms instead of 11 on 4 cores, for
   0.2 MB of memory.
 
+**Idle is idle.** A still window sleeps until an event, a write from a
+task, a window order or a network image wakes it, with a 1 s floor. A
+running caret or animation wakes it only while it runs. `apps/counter`,
+debug, a real X11 window, 20 s idle after 5 s, two runs each:
+
+| Engine | before | now |
+|---|---|---|
+| native (floor tick 100 ms → 1 s) | about 200 voluntary context switches, 80–150 ms of CPU | 20–34 switches, 10 ms |
+| view (a wake every 16 ms → events and a 1 s floor) | 2,502 and 2,547 switches | 94 and 80 |
+
 ## Scrolling and animation
 
-Measured on the same machine, release build, `crates/rustx-native/tests/compositing.rs`
+Machine A, release build, `crates/rustx-native/tests/compositing.rs`
 (`--ignored --nocapture`) and `tests/style_bench.rs`:
 
 | | before | now |
@@ -110,11 +252,76 @@ animated subtrees as layers (textures). Recording the scene is 1 to 2 ms a
 frame, of a 16.6 ms budget; the GPU path has no hardware adapter here to
 measure on (see `docs/roadmap/0.7/compositor-layers/`).
 
+## Lists, stores and the hand-over to the engine
+
+What happens between a write and the frame: the components that read the
+value are marked, rendered again, their new tree compared with the old
+(the diff), and the changes handed to the engine as commands.
+
+**The keyed diff** keeps the longest run of rows already in order and
+moves only the others; repeated keys are found through a set.
+`crates/rustx-dom/tests/costs.rs`, 1,000 keyed rows (a key, a class, two
+children each), release, mean of 20 diffs, Machine B, load 3 to 7. "Before"
+is the same file run at the commit before the change (`a47ae34^`):
+
+| | before (0.8) | 0.9 | patches before → after |
+|---|---|---|---|
+| a row dragged to the end | 48.0 ms | **4.7 ms** | 999 → 1 |
+| the list reversed | 44.1 ms | **6.1 ms** | 999 → 999 |
+| one row replaced | 6.7 ms | **4.8 ms** | 2 → 2 |
+| nothing changed | 8.2 ms | **4.7 ms** | 0 → 0 |
+
+**A store read by thousands of rows**: its readers and the dirty list are
+sets. Same file, same conditions, 8,000 readers of one store, one run:
+
+| | before (0.8) | 0.9 |
+|---|---|---|
+| enrolling the readers (each render reads the store) | 21.7 ms | **3.6 ms** |
+| a write and `take_dirty` | 16.3 ms | **1.6 ms** |
+| unmounting the readers | 27.7 ms | **4.9 ms** |
+
+**Commands handed over typed.** The runtime writes `rustx_runtime::Op`
+values and the native and view engines apply them as they are; JSON stays
+the format of the page's own JavaScript. Mounting 10,000 keyed rows,
+render, hand-over and apply, release, three runs each
+(`crates/rustx-native/tests/ops_cost.rs`): 76–82 ms as JSON, 61–68 ms
+typed.
+
+**Big keyed lists stay within a frame.** The end of each render and the
+release of a component no longer scan their lists for every entry. One
+run each, the state bookkeeping alone (no layout or paint):
+
+| | before (0.7) | 0.8 and later |
+|---|---|---|
+| Re-render 8,000 keyed rows, one value each | 709 ms | 7.6 ms |
+| Re-render 1,000 keyed rows | 12 ms | 0.8 ms |
+| Remove 8,000 row components | 219 ms | 12 ms |
+
+## Threads, timers and storage
+
+| | before | now | how it was counted |
+|---|---|---|---|
+| Threads created by a 16 ms `setInterval`, about 11 s | 720 | 7 in the whole run | `strace -f -e clone,clone3`, `apps/counter`, debug |
+| File operations for 1,000 `localStorage.setItem` | 2,003 | 3 | `strace -e openat,rename*`; a burst is written once, about 100 ms later, by its own thread |
+| `<rx-editor>` undo history, 1,000 one-key edits in an 882,000-byte document | about 441 MB (computed) | 828,000 bytes | each step keeps only what it changed; capped at 500 steps and 64 MiB |
+| View engine image cache | unbounded | 256 MiB of decoded pixels | images the last layout did not use go first |
+
+## The compiler and the editor
+
+| | before | now | conditions |
+|---|---|---|---|
+| Translate `remote-files` (1,741 lines) | 1.77 s | 0.21 s | release, mean of 20; the Rust produced is byte-identical on all 89 pages of `apps/` |
+| Translate `agenda` (1,329 lines) | 439 ms | 114 ms | same |
+| Translate `ops-monitor/layout` (287 lines) | 13.6 ms | 6.6 ms | same |
+| Language server: open and change `remote-files` | 5.9 s | 3.1 s | debug server, no rust-analyzer (`crates/rustx-lsp/tests/timing.rs`) |
+| A completion sent during that compile | 2.9 s | 16 ms | the compile runs on a worker; the latest text wins |
+| rust-analyzer's build directory | about 0.9 GB per application | one shared directory | `RUSTX_ANALYZER_TARGET` to move it; not measured again since |
+
 ## The view engine
 
 The experimental [view engine](/docs/getting-started/engines) (`rustx-view`:
-no Blitz, no Stylo, no JavaScript), measured on the same machine, loaded,
-release build, `apps/counter` unless said:
+no Blitz, no Stylo, no JavaScript), Machine A, loaded, release build,
+`apps/counter` unless said:
 
 | | `view` (CPU) | `view-gpu` |
 |---|---|---|
@@ -130,15 +337,58 @@ release build, `apps/counter` unless said:
 | A page changed, dev | — | 1.6 s |
 | A key typed in a 300-key run (`glass-notes`, a `<textarea>`), key to painted image | 9.8 ms | 2.26 ms median |
 | Scroll 10,000 lines by one notch | 1,100 ms | 3.2 ms |
-| Idle window, 20 s (`apps/counter`, dev build, X11): voluntary context switches | 2,500 (a wake every 16 ms) | 80 to 94 (a 1 s floor; the caret wakes it only while a field is edited) |
 
 Not reached yet: 10,000 lines take 135 MB, because each line keeps its
 shaped text (only the visible lines should); a cold build is still nearly
 three minutes, of which `serde_json`, `vello_cpu` and `winit`'s X11 and
-Wayland backends take the most. A GPU frame time needs a machine with a
-hardware GPU to be measured.
+Wayland backends take the most.
+
+## The GPU painter
+
+No machine here has a GPU rustx can use, so there are no GPU frame times on
+this page. What is checked is that the GPU path paints what the CPU path
+paints: `crates/rustx-native/tests/gpu_paint.rs` draws one page (boxes,
+rounded corners, a gradient, a border, text) with Vello on wgpu and with
+Vello CPU and compares the pixels. On Mesa's software Vulkan (llvmpipe
+here, Lavapipe in CI, on every push to `main` and every pull request) the mean difference is
+0.28 of 255 per channel, and 0.19% of channels differ by more than 24.
+`RUSTX_RENDERER=gpu` forces that path; a CI step opens a real window with
+it and requires three painted frames.
+
+## Turning it on and off
+
+| Variable | What it does |
+|---|---|
+| `RUSTX_FRAME_LOG=1` | one line per frame on stderr: what was painted, scrolled by copy, or painted on the GPU |
+| `RUSTX_LATENCY_LOG=1` | one line per input, split as above |
+| `RUSTX_HEADLESS="…"` | the window without a window, driven by a script; `bench <n> [selector]` prints the median and worst frame, `play <ms>` the frames a second |
+| `RUSTX_HEADLESS_SIZE=1920x1080` | the size of that window |
+| `RUSTX_STYLE_THREADS=0` | style on the window's thread only |
+| `RUSTX_SCROLL_COPY=0` | always repaint a scroll |
+| `RUSTX_LONG_TASK_MS` | when a handler that does not return is stopped |
+| `RUSTX_RENDERER=cpu` or `gpu` | the painter; unset, the GPU unless wgpu only offers a software adapter |
+| `WGPU_BACKEND=gl` | let wgpu try OpenGL when it finds no Vulkan driver |
 
 ## Measuring again
+
+The scripted suite, then its files:
+
+```sh
+bench/run.sh --profile lean --runs 10 --idle 10 --frames 300   # every scenario
+bench/run.sh --profile lean --no-build list1k                  # one, already built
+ls bench/results/
+```
+
+The measurements kept in the tests, each printed with `--nocapture`:
+
+```sh
+cargo test --release -p rustx-dom    --test costs       -- --ignored --nocapture --test-threads 1
+cargo test --release -p rustx-native --test ops_cost    -- --ignored --nocapture --test-threads 1
+cargo test --release -p rustx-native --test compositing -- --ignored --nocapture
+cargo test --release -p rustx-native --test style_bench -- --ignored --nocapture
+```
+
+rustx against GPUI:
 
 ```sh
 cd bench/counter-rustx && cargo build --release
@@ -148,7 +398,9 @@ cd bench/counter-gpui  && cargo build --release   # needs libxkbcommon-x11-dev
 Start each, then read `/proc/<pid>/status` (`VmRSS`, `RssAnon`) and the
 CPU time in `/proc/<pid>/stat` (fields 14 and 15, in clock ticks) before and
 after what you measure. The clicks above were sent with XTest, 200 at the
-button's centre, and both windows read 200 at the end.
+button's centre, and both windows read 200 at the end. `bench/README.md`
+and `docs/benchmark-methodology.md` give the rest of the protocol and its
+known weaknesses.
 
 ## What was found on the way
 

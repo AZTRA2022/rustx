@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **The docs said 0.7.1 under 0.9.0**: the version is compiled into each docs page, and the bundler's build cache, kept between deployments, kept pages whose `.mdx` had not changed. The root `Cargo.toml` is now a dependency of every page. Checked by building with the cache in place after changing the version: the page followed it (it said `0.7.1` before the change).
+- **`scripts/set-version.sh` left drifted copies behind without a word**: it rewrote only copies holding the previous version (`rustx-os`'s README still asked for `0.3`). It now rewrites any version, covers every crate README, and fails naming the file when a copy still lacks the new version. `one_version` checks crate READMEs and the site's dependency on `Cargo.toml`.
+- **Docs that no longer matched the code**: crate counts (eleven), the README's `main` (it did not compile) and `clipboard::set_text`, typed commands and the keyed diff in `docs/runtime-architecture.md`, JavaScript start-up and `RUSTX_THEME` in `.rsx`-only windows, `window::how_many_are_open` (never existed), Linux shortcuts and tray (written), the features of `rustx-app` and `rustx-native`, what CI runs on Windows and macOS, and "To 0.8.0" and "To 0.9.0" in the upgrading guide.
+
 ## 0.9.0
 
 ### Added

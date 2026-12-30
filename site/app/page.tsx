@@ -120,9 +120,9 @@ const ARGUMENT_LAYOUT = [
 // The small capitals over each argument.
 const ARGUMENT_KINDS = ["Architecture", "Tooling", "State", "Libraries"];
 
-// The lead row. bench/results/2026-12-29-lean-Intel-R-Core-TM-i3-4000M-CPU-2-40GHz
+// The lead row. bench/results/2026-12-30-lean-Intel-R-Core-TM-i3-4000M-CPU-2-40GHz
 // /summary.csv (counter, 10 runs, 300 frames), and the click from
-// content/docs/getting-started/performance.mdx, "Latency" (20 clicks).
+// content/docs/getting-started/performance.mdx, "A click to the screen" (20 clicks).
 const LEAD_MEASURES = [
   {
     label: "Click to screen",
@@ -133,28 +133,28 @@ const LEAD_MEASURES = [
   },
   {
     label: "A frame",
-    value: 1.0,
+    value: 1.85,
     decimals: 2,
     unit: "ms",
-    note: "Median of 300 frames of the counter; p95 1.46 ms, p99 1.96 ms, against 16.6 ms at 60 Hz.",
+    note: "Median of 300 frames of the counter, a click each; p95 2.46 ms, p99 4.34 ms, against 16.6 ms at 60 Hz.",
   },
   {
     label: "Memory once shown",
-    value: 29.2,
+    value: 29.3,
     decimals: 1,
     unit: "MB",
-    note: "Resident (RSS), median of 10 runs; 8.2 MB of it private. native-core, no JavaScript engine.",
+    note: "Resident (RSS), median of 10 runs; 8.2 MB of it anonymous, 24.7 MB PSS. native-core, no JavaScript engine.",
   },
   {
     label: "Idle, 10 seconds",
     value: 0,
     decimals: 0,
     unit: "frames",
-    note: "No frame drawn while nothing changes: 2.8 ms of CPU and 40 wake-ups in 10 s, median of 10 runs.",
+    note: "No frame drawn while nothing changes: 2.4 ms of CPU and 44 wake-ups in 10 s, median of 10 runs.",
   },
 ];
 
-// content/docs/getting-started/performance.mdx, "The numbers".
+// content/docs/getting-started/performance.mdx, "rustx and GPUI".
 const COMPARED = ["rustx native-core", "rustx native", "GPUI 0.3"];
 const COMPARISON = [
   ["Program size", "15.4 MB", "20.6 MB", "16.9 MB"],
@@ -174,9 +174,9 @@ const BEFORE_AFTER = [
   { what: "A theme switch over 9,000 elements: layout", before: 6600, now: 7, beforeText: "6.6 ms", nowText: "7 µs", source: "performance" },
   { what: "A key typed in glass-notes, key to image", before: 9.8, now: 2.26, beforeText: "9.8 ms", nowText: "2.26 ms", source: "view engine" },
   { what: "Scroll 10,000 lines by one notch", before: 1100, now: 3.2, beforeText: "1,100 ms", nowText: "3.2 ms", source: "view engine" },
-  { what: "A row of 1,000 dragged to the end", before: 49.6, now: 2.7, beforeText: "49.6 ms", nowText: "2.7 ms", source: "0.9 · keyed diff" },
+  { what: "A row of 1,000 dragged to the end", before: 48.0, now: 4.7, beforeText: "48.0 ms", nowText: "4.7 ms", source: "0.9 · keyed diff" },
   { what: "10,000 rows mounted, render to applied", before: 79, now: 64, beforeText: "76–82 ms", nowText: "61–68 ms", source: "0.9 · typed ops" },
-  { what: "8,000 readers of a store unmounted", before: 41.3, now: 7.8, beforeText: "41.3 ms", nowText: "7.8 ms", source: "0.9 · stores" },
+  { what: "8,000 readers of a store unmounted", before: 27.7, now: 4.9, beforeText: "27.7 ms", nowText: "4.9 ms", source: "0.9 · stores" },
   { what: "A release build from empty: native engine, then view", before: 582, now: 176, beforeText: "9 min 42 s", nowText: "2 min 56 s", source: "view engine" },
 ];
 
@@ -395,24 +395,25 @@ export default async function HomePage() {
       {/* Measurements: real runs only, each with the file it comes from. */}
       <SheetSection
         index="03"
-        label="Measured, not promised"
+        label="Promised, because measured"
         aside="Release builds, CPU painter, X11"
         heading={
           <div className="flex flex-col gap-3">
             <h2 className="font-display text-3xl tracking-[-0.03em] md:text-5xl">
-              Measured, <span className="font-serif font-normal italic tracking-normal">not</span> promised
+              Promised, <span className="font-serif font-normal italic tracking-normal">because</span> measured
             </h2>
             <p className="max-w-2xl text-muted-foreground">
               The repository&apos;s own benchmarks, on 4-core Haswell laptops with no
-              GPU in use. One machine and one application each; every number below
-              names where it comes from, and the performance page says how to run it again.
+              GPU in use, while other builds ran: read them as upper bounds. Every number
+              below names where it comes from, and the performance page says how to run it
+              again, with the scenarios where rustx is still slow.
             </p>
           </div>
         }
       >
-        {/* bench/results/2026-12-29-lean-…-i3-4000M: `bench/run.sh --profile
-            lean --runs 10 --idle 10 --frames 300 counter`, summary.csv;
-            the click is content/docs/getting-started/performance.mdx, "Latency". */}
+        {/* bench/results/2026-12-30-lean-…-i3-4000M: `bench/run.sh --profile
+            lean --runs 10 --idle 10 --frames 300`, summary.csv, counter;
+            the click is content/docs/getting-started/performance.mdx, "A click to the screen". */}
         <SheetGrid className="md:grid-cols-2 lg:grid-cols-4">
           {LEAD_MEASURES.map((m) => (
             <div key={m.label} className="flex flex-col gap-4 bg-background px-6 py-6">
@@ -428,7 +429,7 @@ export default async function HomePage() {
           ))}
         </SheetGrid>
 
-        {/* content/docs/getting-started/performance.mdx, "The numbers". */}
+        {/* content/docs/getting-started/performance.mdx, "rustx and GPUI". */}
         <div className="border-t border-border">
           <div className="flex items-center justify-between gap-4 border-b border-border px-6 py-2.5 md:px-10">
             <p className="hud-label text-muted-foreground">The same counter, three ways</p>
