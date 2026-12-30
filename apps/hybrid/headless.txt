@@ -10,7 +10,7 @@ frames 3
 expect [role=dialog] 'One DOM, two owners'
 # Radix keeps it until its closing animation ends.
 click #close-dialog
-frames 30
+wait 500
 absent [role=dialog]
 # Below the fold of the 900x640 window: brought into view, then clicked.
 click #add

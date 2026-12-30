@@ -359,7 +359,9 @@ fn dev_watches_everything_the_macro_reads() {
     let macros = fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../rustx-macros/src/lib.rs"),
     )
-    .expect("the macros' source");
+    .expect("the macros' source")
+    // A Windows checkout has CRLF line ends.
+    .replace("\r\n", "\n");
     let body = &macros[macros.find("fn bundle_inputs").expect("bundle_inputs")..];
     let body = &body[..body.find("\n}\n").expect("its end")];
     let quoted = |list: &str| -> Vec<String> {

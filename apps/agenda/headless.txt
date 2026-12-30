@@ -6,7 +6,8 @@ expect body 'Nothing planned from this day on.'
 expect [role=dialog] 'Who are you?'
 type [role=dialog] input 'Ada Lovelace'
 click [role=dialog] button.w-full
-frames 10
+# Radix keeps it until its closing animation ends: wall time, not frames.
+wait 500
 absent [role=dialog]
 # Create opens the form; a title and Save make an event.
 click button.mt-5.h-11
@@ -14,7 +15,7 @@ frames 10
 expect [role=dialog] 'Saved on this computer as soon as you press Save.'
 type [role=dialog] input 'Standup'
 click [role=dialog] button[type=submit]
-frames 30
+wait 500
 absent [role=dialog]
 expect body 'Event created.'
 expect body 'Standup'
