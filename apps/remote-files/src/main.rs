@@ -240,6 +240,16 @@ pub fn open_local(me: &Me, e: &Entry) -> Result<(), String> {
     rustx::os::shell::open_url(&path.to_string_lossy()).map_err(|err| err.to_string())
 }
 
+/// Drag a file of this machine out of the window, into a file manager
+/// or another application. Called while the button is held.
+pub fn drag_local(me: &Me, e: &Entry) -> Result<(), String> {
+    let path =
+        net::resolve(std::path::Path::new(&me.root), &e.path).ok_or("Fichier introuvable.")?;
+    rustx::drag::start(rustx::drag::Drag::files([path]))
+        .map(drop)
+        .map_err(|err| err.to_string())
+}
+
 /// Who a sent file says it is from: the owner's address, else the machine.
 pub fn sender(me: &Me) -> String {
     if me.email.trim().is_empty() {

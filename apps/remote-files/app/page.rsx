@@ -56,6 +56,9 @@ let mut path_menu: bool = false;
 let mut loading_files: Vec<String> = Vec::new();
 let mut toast: String = String::new();
 let mut toast_tick: u32 = 0;
+// A press on a file of this machine: where, and which, until it moves far
+// enough to become a drag out of the window, or is released.
+let mut grab: (f64, f64, String) = (0.0, 0.0, String::new());
 
 fn Page() -> Element {
     effect((), || {
@@ -751,7 +754,22 @@ fn Row(e: Entry) -> Element {
     let from2 = here.clone();
     let me_now = me.clone();
     let me_now2 = me.clone();
-    return <div className={format!("group px-[20px] {}", if on { "bg-[#1f1f1f]" } else { "hover:bg-[#1a1a1a]" })} onClick={move |_| { selected = at.clone(); }} onDoubleClick={move |_| {
+    let me_now3 = me.clone();
+    let pressed = e.path.clone();
+    let dragged = e.clone();
+    return <div className={format!("group px-[20px] {}", if on { "bg-[#1f1f1f]" } else { "hover:bg-[#1a1a1a]" })} onClick={move |_| { selected = at.clone(); }} onMouseDown={move |event| {
+        if local && event.button == 0 {
+            grab = (event.x, event.y, pressed.clone());
+        }
+    }} onMouseMove={move |event| {
+        if grab.2 == dragged.path && (event.x - grab.0).abs() + (event.y - grab.1).abs() > 6.0 {
+            grab.2 = String::new();
+            if let Err(problem) = drag_local(&me_now3, &dragged) {
+                toast = problem;
+                toast_tick = 0;
+            }
+        }
+    }} onMouseUp={move |_| grab.2 = String::new()} onMouseLeave={move |_| grab.2 = String::new()} onDoubleClick={move |_| {
         if local {
             if let Err(problem) = open_local(&me_now, &got) {
                 toast = problem;
