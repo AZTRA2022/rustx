@@ -79,7 +79,7 @@ Other memory-safety relevant items:
 | `rustx-ui` | 19 passed |
 | `rustx-os` | 397 passed, 1 failed, 7 ignored. The failure is `linux_x11_records_frames_of_the_screen` (needs ≥ 5 frames a second; got 3) under load. |
 | `rustx-os --test drag_x11` | passed 6 times (real XDND drag between two X windows) |
-| Headless app scripts (`scripts/headless.sh`) | see `target/phase4/headless-all.txt`; summary in §7 |
+| Headless app scripts (`scripts/headless.sh`, 2026-12-30) | 15 of 16 pass. video-editor does not build here: GStreamer's development files are not installed on this machine (CI installs them) |
 
 The two timing failures are deadlines measured with the machine at load
 9–11; both are to be rerun on a quiet machine before a release.
@@ -124,7 +124,6 @@ Still open, in order:
 3. A **release** soak and the benchmark scenarios still missing (resize, cold start, GPU, view).
 4. **macOS**: run the platform layer on a Mac, or document macOS as unsupported. Drag-out, glass, recording and the tray menu on macOS are type-checked only.
 5. **R3** (sub-root re-render, needs owner validation), **V4** (view restyle, needs a design), **R7** `prevent_default` and capture.
-6. A Blitz selector bug: `[aria-label=Pause]` misses a matching element after a React re-render (BUG.md; being fixed).
 
 ## 7. Verified vs not verified
 
