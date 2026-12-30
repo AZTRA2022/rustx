@@ -183,6 +183,26 @@ jobs:
         run: xvfb-run -a cargo test --workspace --exclude video-editor
       - name: rustx-native as native-core builds it, no clippy warning
         run: cargo clippy -p rustx-native --no-default-features --all-targets -- -D warnings
+      # The GPU painter, run and not only compiled. The runner has no GPU:
+      # Lavapipe (Mesa's Vulkan on the processor) runs the same wgpu and
+      # Vello code a machine with a GPU runs; only the adapter differs.
+      # RUSTX_REQUIRE_GPU turns "no adapter: skipped" into a failure.
+      - name: The GPU painter on Lavapipe, a page and a <Viewport3D>
+        env:
+          RUSTX_REQUIRE_GPU: "1"
+        run: |
+          sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
+          xvfb-run -a cargo test -p rustx-native --features viewport3d --test gpu_paint --test viewport3d -- --nocapture
+      - name: A window painted by the GPU painter draws its frames
+        shell: bash
+        run: |
+          set -u
+          cargo build -p rustx-app --example viewport3d --features viewport3d
+          RUSTX_RENDERER=gpu RUSTX_FRAME_LOG=1 timeout 120 xvfb-run -a target/debug/examples/viewport3d > gpu-window.log 2>&1 || true
+          grep -v "^rustx-native frame" gpu-window.log | head -20
+          grep -m3 "frame (gpu)" gpu-window.log
+          test "$(grep -c 'frame (gpu)' gpu-window.log)" -ge 3 || { echo "the GPU painter drew fewer than three frames"; exit 1; }
+          ! grep -q "panicked" gpu-window.log || { echo "the window panicked"; exit 1; }
 
   # What compiles away from Windows. See the note at the top: this is a
   # narrower claim than "rustx works on Linux", and it is the only one
