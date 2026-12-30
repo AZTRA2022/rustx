@@ -46,10 +46,21 @@ impl EventHandler for Collect<'_> {
                 self.js_out.push((id, name.to_string(), rec));
             }
         }
-        let wanted: Vec<(NodeId, u64)> = chain
+        // Blitz toggles a checkbox or radio and reports only `input`; the
+        // browser also fires `change` then, which `onChange` listens for.
+        let names: &[&str] = if name == "input" && toggles(&doc.inner(), event.target) {
+            &["input", "change"]
+        } else {
+            &[name]
+        };
+        let wanted: Vec<(NodeId, u64, &str)> = names
             .iter()
-            .filter_map(|n| self.rids.get(n).map(|id| (*n, *id)))
-            .filter(|(_, id)| self.listening.contains(&(*id, name.to_string())))
+            .flat_map(|kind| {
+                chain
+                    .iter()
+                    .filter_map(|n| self.rids.get(n).map(|id| (*n, *id, *kind)))
+            })
+            .filter(|(_, id, kind)| self.listening.contains(&(*id, kind.to_string())))
             .collect();
         if wanted.is_empty() {
             return;
@@ -64,18 +75,35 @@ impl EventHandler for Collect<'_> {
             0
         };
         let doc = doc.inner();
-        let dispatch = crate::apply::next_dispatch();
-        for (node, id) in wanted {
-            let record = record(&doc, event, node);
+        // Each kind is its own dispatch: stopping `input` leaves `change`.
+        let dispatches: Vec<u64> = names.iter().map(|_| crate::apply::next_dispatch()).collect();
+        for (node, id, kind) in wanted {
+            let at = names.iter().position(|n| *n == kind).unwrap_or(0);
+            let (seq, dispatch) = (if kind == "input" { seq } else { 0 }, dispatches[at]);
+            let mut record = record(&doc, event, node);
+            record["kind"] = json!(kind);
             self.out.push(Fired {
                 node: id,
-                name: name.to_string(),
+                name: kind.to_string(),
                 record,
                 seq,
                 dispatch,
             });
         }
     }
+}
+
+/// Whether `node` is a checkbox or radio, whose click is also a `change`.
+fn toggles(doc: &blitz_dom::BaseDocument, node: NodeId) -> bool {
+    doc.get_node(node)
+        .and_then(|n| n.element_data())
+        .is_some_and(|el| {
+            el.name.local == blitz_dom::local_name!("input")
+                && matches!(
+                    el.attr(blitz_dom::local_name!("type")),
+                    Some("checkbox" | "radio")
+                )
+        })
 }
 
 fn mods_json(m: Modifiers) -> (bool, bool, bool, bool) {
@@ -539,6 +567,64 @@ mod tests {
         );
         assert_eq!(now[0].record["delta_y"], -300.0);
         assert!(take_bursts(&mut doc).is_empty());
+    }
+
+    #[test]
+    fn toggling_a_checkbox_also_fires_change() {
+        let html = blitz_html::HtmlDocument::from_html(
+            "<html><body><div id=app></div></body></html>",
+            Default::default(),
+        );
+        let mut doc = NativeDoc::new(html);
+        doc.apply(&[
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "input"]),
+            json!(["sa", 2, "type", "checkbox"]),
+            json!(["ap", 1, 2]),
+            json!(["on", 2, "change"]),
+        ]);
+        let field = doc.ids[&2];
+        let event = DomEvent::new(
+            field,
+            DomEventData::Input(blitz_traits::events::BlitzInputEvent {
+                value: "true".into(),
+            }),
+            EventDispatchSource::UserAgent,
+            Timestamp::ZERO,
+        );
+        {
+            let NativeDoc {
+                html,
+                rids,
+                listening,
+                fired,
+                seqs,
+                last_seq,
+                js_types,
+                adopted,
+                js_fired,
+                ..
+            } = &mut doc;
+            let mut inner = html.inner_mut();
+            EventDriver::new(
+                &mut *inner,
+                Collect {
+                    rids,
+                    js_types,
+                    adopted,
+                    js_out: js_fired,
+                    seqs,
+                    last_seq,
+                    listening,
+                    out: fired,
+                },
+            )
+            .handle_dom_event(event);
+        }
+        let names: Vec<_> = doc.fired.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["change"]);
+        assert_eq!(doc.fired[0].record["kind"], "change");
+        assert_eq!(doc.fired[0].seq, 0, "only an input is numbered");
     }
 
     #[test]

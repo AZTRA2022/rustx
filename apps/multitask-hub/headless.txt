@@ -10,8 +10,11 @@ key Enter
 frames 2
 count #tasks li 4
 expect #tasks 'ship the docs'
-# Ticking a task is left out: a headless `click` on the checkbox does not
-# reach its `onChange` (the "done" count stays at 2), a framework gap.
+# Ticking a task: its checkbox's `onChange` updates the project's count.
+expect #tabs '1/4'
+click #tasks li:nth-child(3) input
+frames 2
+expect #tabs '2/4'
 # Blocking a task.
 click #tasks li:nth-child(1) button
 frames 2
