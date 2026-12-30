@@ -111,11 +111,30 @@ the row does not open as the item is deleted:
 </div>
 ```
 
-`stop_propagation()` is honoured by the native and view engines. There is
-no `prevent_default()` yet: handlers run once the window has handled the
-event, so the default action (a newline in a textarea, a link followed)
-has already happened. Capture-phase handlers (`onClickCapture`) are not
-supported either.
+`stop_propagation()` is honoured by the native and view engines.
+
+`prevent_default()` keeps the window from doing what it would have done with
+the event: the key is not typed, the box is not ticked. A chat box sends on
+Enter and keeps Shift+Enter for a new line:
+
+```rust
+<textarea onKeyDown={move |e: Event| {
+    if e.key == "Enter" && !e.shift {
+        e.prevent_default();
+        send();
+    }
+}} />
+```
+
+On the native engine it works for the events that happen once (keys, clicks,
+presses), because their handlers run before the window acts. Events that
+arrive in a stream (`mousemove`, `wheel`, `dragover`, `scroll`, `touchmove`)
+reach the handlers once a frame and cannot be prevented, nor can `input` or
+`focus`. The view engine honours it for keys only.
+
+`onClickCapture` (any `on…Capture`) hears the event on its way down, from the
+outermost element to the target, before the ordinary handlers. Native and view
+engines.
 
 ## `value` and `checked` are properties
 

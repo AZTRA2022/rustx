@@ -217,6 +217,8 @@ struct Engine {
     modifiers: ModifiersState,
     last_click: Option<(Instant, Id, u32)>,
     seq: u64,
+    /// A handler of the last event sent called `prevent_default`.
+    prevented: bool,
     /// The last input event sent for a field, by runtime id: an older value
     /// the runtime writes back must not undo what was typed since.
     typed: HashMap<u64, u64>,
@@ -265,6 +267,7 @@ impl Engine {
             modifiers: ModifiersState::empty(),
             last_click: None,
             seq: 0,
+            prevented: false,
             typed: HashMap::new(),
             dirty: Dirty {
                 layout: true,
@@ -429,35 +432,54 @@ impl Engine {
         r
     }
 
-    /// Send `name` to every element at or above `node` that listens for it,
-    /// nearest first, as the DOM bubbles. Returns whether any listened.
+    /// Send `name` to every element at or above `node` that listens for it:
+    /// the capture listeners (`onClickCapture`) from the root down, then the
+    /// others nearest first, as the DOM does. Returns whether any listened;
+    /// `self.prevented` says whether a handler called `prevent_default`.
     fn send(&mut self, node: Id, name: &str, extra: Json) -> bool {
-        let mut at = Some(node);
         let mut any = false;
+        let _ = rustx_runtime::engine::take_prevented();
+        self.prevented = false;
         let target_id = self.tree.get(node).attr("id").unwrap_or("").to_string();
         let target_value = self.tree.get(node).attr("value").unwrap_or("").to_string();
+        let mut up = Vec::new();
+        let mut at = Some(node);
         while let Some(n) = at {
-            let runtime = self.tree.get(n).runtime;
-            if runtime != 0 && self.tree.listening.contains(&(runtime, name.to_string())) {
-                let mut record = self.record(name, n, &extra);
-                record["current_id"] = Json::from(self.tree.get(n).attr("id").unwrap_or(""));
-                record["id"] = Json::from(target_id.clone());
-                if extra.get("value").is_none() {
-                    record["value"] = Json::from(target_value.clone());
-                }
-                self.seq += 1;
-                if matches!(name, "input" | "change") {
-                    self.typed.insert(runtime, self.seq);
-                }
-                any = true;
-                if let Ok(value) = rustx_runtime::protocol::json_to_value(&record, 0)
-                    && rustx_runtime::engine::deliver(runtime, name, &value, self.seq)
-                {
-                    // `stop_propagation()`: no element further up hears it.
-                    break;
-                }
-            }
+            up.push(n);
             at = self.tree.parent_of(n);
+        }
+        let capture = format!("{name}capture");
+        let order: Vec<(Id, &str)> = up
+            .iter()
+            .rev()
+            .map(|n| (*n, capture.as_str()))
+            .chain(up.iter().map(|n| (*n, name)))
+            .collect();
+        for (n, kind) in order {
+            let runtime = self.tree.get(n).runtime;
+            if runtime == 0 || !self.tree.listening.contains(&(runtime, kind.to_string())) {
+                continue;
+            }
+            let mut record = self.record(name, n, &extra);
+            record["current_id"] = Json::from(self.tree.get(n).attr("id").unwrap_or(""));
+            record["id"] = Json::from(target_id.clone());
+            if extra.get("value").is_none() {
+                record["value"] = Json::from(target_value.clone());
+            }
+            self.seq += 1;
+            if matches!(name, "input" | "change") {
+                self.typed.insert(runtime, self.seq);
+            }
+            any = true;
+            let stopped = match rustx_runtime::protocol::json_to_value(&record, 0) {
+                Ok(value) => rustx_runtime::engine::deliver(runtime, kind, &value, self.seq),
+                Err(_) => false,
+            };
+            self.prevented |= rustx_runtime::engine::take_prevented();
+            // `stop_propagation()`: no element further on hears it.
+            if stopped {
+                break;
+            }
         }
         any
     }
@@ -1332,6 +1354,10 @@ impl Engine {
             return;
         }
         self.send(target, "keydown", json!({ "key": name }));
+        // `prevent_default()` on the key: it is not typed, and it moves nothing.
+        if self.prevented {
+            return;
+        }
         if self.menu_key(&key) {
             return;
         }

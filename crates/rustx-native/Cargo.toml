@@ -94,3 +94,6 @@ gpu = ["dep:anyrender_vello", "dep:pollster"]
 # wgpu device the application shares. With the processor's painter the
 # texture is read back each frame.
 viewport3d = ["gpu", "blitz-dom/custom-widget", "blitz-paint/custom-widget", "blitz-shell/custom-widget"]
+
+[dev-dependencies]
+rustx-dom.workspace = true

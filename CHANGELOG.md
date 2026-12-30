@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **`Event::prevent_default()` and capture handlers**: the native engine now runs `.rsx` handlers inside the window's dispatch, before its default action, so a handler can keep a key from being typed or a box from being ticked (Enter to send in a textarea). Events that come in a stream (`mousemove`, `wheel`, `dragover`, `scroll`, `touchmove`) still reach the handlers once a frame and cannot be prevented. `onClickCapture` (any `on…Capture`) hears the event from the outermost element down before the ordinary handlers. Tested in `crates/rustx-native/tests/prevent.rs` (the Enter test fails without the change). The view engine gets the capture phase and `prevent_default` on keys; no committed test there. `.rsx` handlers now run before the page's JavaScript listeners for the same event.
+
 ### Performance
 
 - **Keyed lists move only what moved**: the keyed diff keeps the longest run of rows already in order and moves the rest, and finds repeated keys through a set. 1,000 keyed rows, release, mean of 20 diffs: a row dragged to the end 999 patches and 49.6 ms → 1 patch and 2.7 ms; a reversed list 50.0 → 5.4 ms (999 moves, as before); one row replaced 6.7 → 2.5 ms; an unchanged list 7.2 → 3.7 ms.

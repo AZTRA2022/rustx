@@ -69,6 +69,17 @@ pub fn deliver(node: u64, name: &str, event: &crate::Value, seq: u64) -> bool {
     delivered && rustx_dom::take_stopped()
 }
 
+/// Whether a handler prevented the default action of the event delivered
+/// last, and forget it (`Event::prevent_default`).
+pub fn take_prevented() -> bool {
+    rustx_dom::take_prevented()
+}
+
+/// The event a listener of this kind hears: `clickcapture` hears `click`.
+pub fn heard_as(kind: &str) -> &str {
+    crate::mount::heard_as(kind)
+}
+
 /// The window is closing for good: take off what is mounted (so `Drop`s
 /// run) and stop the async runtime. Once only.
 pub fn shut_down() {

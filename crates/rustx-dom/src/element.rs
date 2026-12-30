@@ -426,6 +426,8 @@ pub struct Event {
 thread_local! {
     /// A handler asked that the event go no further up the tree.
     static STOPPED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// A handler asked that the window not do what it does with the event.
+    static PREVENTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Whether the handler that just ran stopped the event, and forget it.
@@ -435,13 +437,21 @@ pub fn take_stopped() -> bool {
     STOPPED.with(|s| s.replace(false))
 }
 
+/// Whether a handler prevented the default action since the last call,
+/// and forget it. For the engine, which decides whether the window still
+/// acts on the event.
+#[doc(hidden)]
+pub fn take_prevented() -> bool {
+    PREVENTED.with(|s| s.replace(false))
+}
+
 impl Event {
     /// `event.stopPropagation()`: the handlers on the elements around this
     /// one do not hear this event. A delete button inside a clickable row
     /// calls it, so the row does not open as the item goes.
     ///
-    /// The default action (a newline typed, a link followed) still
-    /// happens: handlers run after the window has handled the event.
+    /// The default action (a newline typed, a box ticked) still happens:
+    /// that is [`Event::prevent_default`].
     ///
     /// ```
     /// use rustx_dom::Event;
@@ -454,6 +464,33 @@ impl Event {
     /// ```
     pub fn stop_propagation(&self) {
         STOPPED.with(|s| s.set(true));
+    }
+
+    /// `event.preventDefault()`: the window does not do what it would have
+    /// done with this event: the key is not typed, the box is not ticked,
+    /// the field does not take the focus. A chat box sends on Enter and
+    /// keeps Shift+Enter for a new line.
+    ///
+    /// Native engine, for the events that happen once (keys, clicks,
+    /// presses). The ones that arrive in a stream (`mousemove`, `wheel`,
+    /// `dragover`, `scroll`, `touchmove`) reach the handlers once a frame,
+    /// after the window has moved on, and cannot be prevented. Nor can an
+    /// event the browser itself does not let a page cancel (`input`,
+    /// `focus`).
+    ///
+    /// ```
+    /// use rustx_dom::Event;
+    /// // <textarea onKeyDown={|event| if event.key == "Enter" && !event.shift { … }}>
+    /// let on_key = |event: Event| {
+    ///     if event.key == "Enter" && !event.shift {
+    ///         event.prevent_default();
+    ///     }
+    /// };
+    /// on_key(Event { key: "Enter".into(), ..Event::of("keydown") });
+    /// # assert!(rustx_dom::take_prevented());
+    /// ```
+    pub fn prevent_default(&self) {
+        PREVENTED.with(|s| s.set(true));
     }
 
     /// An event of this kind and nothing else — what a test writes, and
