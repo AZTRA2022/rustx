@@ -52,7 +52,7 @@ viewport3d::set_continuous("model", true); // an animation: a frame every refres
 | `Config::wgpu_features(f)`, `Config::wgpu_limits(l)` | What the device must offer, asked **before the window opens**. A feature the adapter lacks is left out (check `gpu().device.features()`); limits replace wgpu's defaults, which the painter needs at least. |
 | `gpu()` | The shared `Device`, `Queue` and `Adapter`; `shared_with_window` says which path is in use. Known from the first frame a viewport paints (always inside `on_frame`). |
 | `on_frame(id, f)` | Called each time the viewport paints, before its texture is shown, with `Frame { width, height, scale }`. |
-| `register_texture(id, t)` / `unregister_texture(id)` | The texture to show, stretched to the box. Refused unless `Rgba8Unorm` with `COPY_SRC`. Its alpha is **unpremultiplied**. |
+| `register_texture(id, t)` / `unregister_texture(id)` | The texture to show, stretched to the box. Refused unless `Rgba8Unorm` with `COPY_SRC`, and unless it was made on `gpu()`'s device (`TextureError::Device`; `NoDevice` before any viewport has painted). Its alpha is **unpremultiplied**. |
 | `set_continuous(id, on)` | Paint every frame (`true`) or only when the page changes. |
 | `request_redraw()` | One more frame, from any thread: the picture changed. |
 | `on_input(id, f)` | Pointer (`Move`, `Down`, `Up`, `Leave`), wheel and key input, in CSS pixels from the box's corner. A click gives the viewport the focus, and keys then reach it. |
@@ -88,8 +88,11 @@ painter's context, so a texture registered while painting reaches Vello.
 ## Limits
 
 - Native engine only (not rustx's own engine, not a webview).
-- Created from `.rsx` (or `Element::tag("rx-viewport3d")`); an `<rx-viewport3d>` written
-  in `index.html` is not wired up.
-- The texture must be made on `gpu()`'s device: one made on another device is not
-  shown by the GPU painter (Vello panics on it).
+- `<rx-viewport3d id="…">` works written in `.rsx` (as `<Viewport3D>`), in the page's
+  `index.html`, or built by a page script.
+- Only textures made on `gpu()`'s device are shown. `register_texture` refuses a texture
+  of another device made from the same adapter (`gpu().adapter`) with
+  `TextureError::Device`: it checks with a one-pixel copy that wgpu validates and that is
+  never submitted. A texture made with a separate `wgpu::Instance` cannot always be told
+  apart, because wgpu names resources by per-instance ids. Never make one.
 - Run on Linux; Windows and macOS are built from the same code but not tried.

@@ -287,3 +287,95 @@ fn fallback_frames_per_second() {
         n as f64 / seconds
     );
 }
+
+/// A second device on the machine's adapter, for the tests that need one
+/// the viewports do not use.
+fn another_device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
+    pollster::block_on(adapter.request_device(&Default::default())).ok()
+}
+
+#[test]
+fn a_texture_of_another_device_is_refused() {
+    let mut doc = page("foreign");
+    let outcome = Rc::new(RefCell::new(Vec::new()));
+    let seen = outcome.clone();
+    viewport3d::on_frame("foreign", move |frame| {
+        let gpu = viewport3d::gpu().expect("a device in the callback");
+        // A second device on the same adapter (the same wgpu instance).
+        let (device, queue) =
+            pollster::block_on(gpu.adapter.request_device(&Default::default())).unwrap();
+        let other = viewport3d::Gpu {
+            device,
+            queue,
+            adapter: gpu.adapter.clone(),
+            shared_with_window: false,
+        };
+        let foreign = cleared(&other, 4, 4, wgpu::Color::RED);
+        let own = cleared(&gpu, frame.width, frame.height, wgpu::Color::GREEN);
+        seen.borrow_mut()
+            .push(viewport3d::register_texture("foreign", foreign));
+        seen.borrow_mut().push(viewport3d::register_texture("foreign", own));
+    });
+    paint(&mut doc);
+    if viewport3d::gpu().is_none() {
+        eprintln!("no wgpu adapter on this machine: skipped");
+        return;
+    }
+    assert_eq!(
+        *outcome.borrow(),
+        [Err(viewport3d::TextureError::Device), Ok(())],
+        "the other device's texture refused, the viewport's own taken"
+    );
+}
+
+#[test]
+fn a_texture_before_any_device_is_refused() {
+    let Some((device, queue)) = another_device() else {
+        eprintln!("no wgpu adapter on this machine: skipped");
+        return;
+    };
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let gpu = viewport3d::Gpu {
+        device,
+        queue,
+        adapter,
+        shared_with_window: false,
+    };
+    // A fresh test thread: no viewport has painted, so no device is known.
+    assert!(viewport3d::gpu().is_none());
+    let texture = cleared(&gpu, 4, 4, wgpu::Color::RED);
+    assert_eq!(
+        viewport3d::register_texture("early", texture),
+        Err(viewport3d::TextureError::NoDevice)
+    );
+}
+
+#[test]
+fn a_viewport_written_in_the_page_s_html_is_drawn() {
+    viewport3d::on_frame("parsed", |frame| {
+        let rgba = [0u8, 0, 200, 255].repeat((frame.width * frame.height) as usize);
+        viewport3d::set_pixels("parsed", frame.width, frame.height, rgba).unwrap();
+    });
+    let html = blitz_html::HtmlDocument::from_html(
+        "<html><head><style>body { margin: 0; background: #fff }</style></head><body>\
+         <rx-viewport3d id=parsed style='width: 40px; height: 20px'></rx-viewport3d></body></html>",
+        blitz_dom::DocumentConfig {
+            ua_stylesheets: rustx_native::user_agent_sheets(),
+            ..Default::default()
+        },
+    );
+    let mut doc = rustx_native::NativeDoc::new(html);
+    doc.inner_mut().set_viewport(blitz_traits::shell::Viewport {
+        window_size: (W, H),
+        ..Default::default()
+    });
+    doc.inner_mut()
+        .resolve_frame(blitz_traits::time::Timestamp::ZERO);
+    let pixels = paint(&mut doc);
+    assert_eq!(pixel(&pixels, 10, 10), [0, 0, 200, 255], "inside the box");
+    assert_eq!(pixel(&pixels, 50, 25), [255, 255, 255, 255], "outside it");
+}
+

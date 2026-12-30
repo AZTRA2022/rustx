@@ -126,6 +126,30 @@ fn attr_name(name: &str) -> QualName {
 
 impl NativeDoc {
     pub fn new(html: HtmlDocument) -> Self {
+        #[allow(unused_mut)]
+        let mut doc = Self::bare(html);
+        // `<rx-viewport3d>` written in the page's HTML, as the `.rsx` path's
+        // (the `el` command below; a page script's elements come that way too).
+        #[cfg(feature = "viewport3d")]
+        doc.attach_viewports();
+        doc
+    }
+
+    /// Each `<rx-viewport3d>` of the parsed document gets its widget; the
+    /// attributes it already has (`id`) are replayed to it by Blitz.
+    #[cfg(feature = "viewport3d")]
+    fn attach_viewports(&mut self) {
+        let mut inner = self.html.inner_mut();
+        let found: Vec<NodeId> = inner
+            .query_selector_all(crate::viewport3d::TAG)
+            .map(|found| found.to_vec())
+            .unwrap_or_default();
+        for node in found {
+            inner.set_custom_widget(node, Box::new(crate::viewport3d::Viewport3D::new()));
+        }
+    }
+
+    fn bare(html: HtmlDocument) -> Self {
         Self {
             html,
             ids: HashMap::new(),

@@ -139,6 +139,12 @@ pub enum TextureError {
     Format(wgpu::TextureFormat),
     /// It was not made with `COPY_SRC`.
     Usage(wgpu::TextureUsages),
+    /// It was made on another device than [`gpu`]'s: only that device's
+    /// textures can be shown.
+    Device,
+    /// There is no device yet ([`gpu`] is `None`): no texture can have been
+    /// made on it. Register from [`on_frame`]'s callback.
+    NoDevice,
 }
 
 impl std::fmt::Display for TextureError {
@@ -150,6 +156,13 @@ impl std::fmt::Display for TextureError {
             TextureError::Usage(usage) => write!(
                 f,
                 "a viewport's texture needs COPY_SRC among its usages ({usage:?})"
+            ),
+            TextureError::Device => f.write_str(
+                "a viewport's texture is made on viewport3d::gpu()'s device, not another one",
+            ),
+            TextureError::NoDevice => f.write_str(
+                "no viewport device yet: register a texture from on_frame's callback, \
+                 made on viewport3d::gpu()'s device",
             ),
         }
     }
@@ -258,7 +271,8 @@ pub fn on_input(id: &str, callback: impl FnMut(&Input) + 'static) {
 }
 
 /// Show `texture` in the viewport `id`, in place of the one before. It is
-/// made on [`gpu`]'s device, `Rgba8Unorm` with `COPY_SRC` ([`USAGES`]).
+/// made on [`gpu`]'s device, `Rgba8Unorm` with `COPY_SRC` ([`USAGES`]);
+/// a texture of another device is refused ([`TextureError::Device`]).
 pub fn register_texture(id: &str, texture: wgpu::Texture) -> Result<(), TextureError> {
     if texture.format() != FORMAT {
         return Err(TextureError::Format(texture.format()));
@@ -266,9 +280,63 @@ pub fn register_texture(id: &str, texture: wgpu::Texture) -> Result<(), TextureE
     if !texture.usage().contains(wgpu::TextureUsages::COPY_SRC) {
         return Err(TextureError::Usage(texture.usage()));
     }
+    let Some(gpu) = gpu() else {
+        return Err(TextureError::NoDevice);
+    };
+    if !made_on(&gpu.device, &texture) {
+        return Err(TextureError::Device);
+    }
     let number = TEXTURES.fetch_add(1, Ordering::Relaxed);
     with_entry(id, |e| e.texture = Some((texture, number)));
     Ok(())
+}
+
+/// Whether `texture` belongs to `device`. wgpu names no texture's device, but
+/// refuses, as a validation error, a copy of a texture of another device: one
+/// pixel copied in a command buffer that is never submitted, the error
+/// caught in a scope.
+///
+/// That holds for devices of one wgpu `Instance` (every device made from
+/// [`gpu`]'s adapter). A texture of another instance is named by an id that
+/// instance gave it: wgpu panics when this instance has no such id (caught:
+/// refused too), and takes it for this instance's resource of the same
+/// number when there is one, which no check here can see.
+fn made_on(device: &wgpu::Device, texture: &wgpu::Texture) -> bool {
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let same = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| copy_is_valid(device, texture)))
+        .unwrap_or(false);
+    std::panic::set_hook(before);
+    same
+}
+
+fn copy_is_valid(device: &wgpu::Device, texture: &wgpu::Texture) -> bool {
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("rustx viewport3d device check"),
+        size: 4,
+        usage: wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    encoder.copy_texture_to_buffer(
+        texture.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &buffer,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: None,
+                rows_per_image: None,
+            },
+        },
+        wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+    );
+    drop(encoder.finish());
+    pollster::block_on(scope.pop()).is_none()
 }
 
 /// The last resort, for a machine with no wgpu adapter at all (not even a
