@@ -251,7 +251,7 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 - **V6** GPU resize by dimensions. **V7** one panic-hook wrapper (both engines). **V9** `HostError` instead of `expect`. **V10** shared paint crate for `damage.rs`/`window.rs` **[needs owner validation]**. IME cursor area (`rustx-view/src/lib.rs:715-727`).
 - **O5** Center/SkipTaskbar/Print. **O6** `SetWindowSubclass`. **O7** one `.desktop` writer (needed by F-MENU) — done in `rustx-os` `8d9b55c`; the two `rustx-cli` writers (`resources.rs`, `installer.rs`) are not migrated. **O8** MF guard.
 - `clippy::undocumented_unsafe_blocks` in `rustx-os` (313 unsafe blocks, 224 `SAFETY` comments).
-- Docs: `compatibility.mdx` re-measured on the native engine; Convex comment in `crates/rustx-cli/src/new.rs:271`; move `docs/superpowers/`; stale `hybrid` copy ("V8").
+- Docs: `compatibility.mdx` re-measured on the native engine; Convex comment in `crates/rustx-cli/src/new.rs:271`; move `docs/superpowers/`; stale `hybrid` copy ("V8"; **done**: now "QuickJS").
 
 ---
 

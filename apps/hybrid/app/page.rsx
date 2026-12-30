@@ -102,7 +102,7 @@ fn Page() -> Element {
                         <TabsTrigger value="npm">L'écosystème</TabsTrigger>
                     </TabsList>
                     <TabsContent value="pont" className="mt-4 text-sm leading-relaxed text-zinc-400">
-                        Les props traversent comme valeurs V8, dans le processus de rendu.
+                        Les props traversent comme valeurs JavaScript (QuickJS), dans le processus de la fenêtre.
                         Rien n'est encodé en texte.
                     </TabsContent>
                     <TabsContent value="dom" className="mt-4 text-sm leading-relaxed text-zinc-400">
@@ -119,7 +119,7 @@ fn Page() -> Element {
                 <div  className="mt-6 grid gap-6 md:grid-cols-3">
                     {Feature(
                         "Pas de pont sérialisé".to_string(),
-                        "Les props traversent comme valeurs V8, dans le processus de rendu.".to_string(),
+                        "Les props traversent comme valeurs JavaScript (QuickJS), dans le processus de la fenêtre.".to_string(),
                     )}
                     {Feature(
                         "Deux propriétaires, un DOM".to_string(),
