@@ -412,6 +412,140 @@ pub fn area(area: Option<Area>) -> Result<Image, OsError> {
     grab(area, None)
 }
 
+/// `area` as it is under this program's windows: the windows below them,
+/// each read from its own pixels and laid in their order, bottom first.
+///
+/// A window's pixels are whole only while a compositor keeps them (it
+/// redirects every window off screen): without one, the part another
+/// window covers is whatever the server has, often black.
+#[cfg(target_os = "linux")]
+pub fn under(area: Area) -> Result<Image, OsError> {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::composite::ConnectionExt as _;
+    use x11rb::protocol::xproto::{
+        AtomEnum, ConnectionExt as _, ImageFormat, MapState, WindowClass,
+    };
+
+    x11_only()?;
+    let fail =
+        |what: &str, error: &dyn std::fmt::Display| OsError::Platform(format!("{what}: {error}"));
+    let (link, number) =
+        x11rb::connect(None).map_err(|e| fail("the X server could not be reached", &e))?;
+    let root = link.setup().roots[number].root;
+    let (width, height) = (
+        u32::try_from(area.width).unwrap_or(0),
+        u32::try_from(area.height).unwrap_or(0),
+    );
+    crate::capture::bytes_for(width, height)?;
+    let pid_atom = link
+        .intern_atom(false, b"_NET_WM_PID")
+        .map_err(|e| fail("an atom could not be named", &e))?
+        .reply()
+        .map_err(|e| fail("an atom could not be named", &e))?
+        .atom;
+    let ours = std::process::id();
+    // This program's window, or the frame a window manager put it in.
+    let is_ours = |window: u32, depth: u8| -> bool {
+        let mut look = vec![(window, depth)];
+        while let Some((w, d)) = look.pop() {
+            let pid = link
+                .get_property(false, w, pid_atom, AtomEnum::CARDINAL, 0, 1)
+                .ok()
+                .and_then(|c| c.reply().ok())
+                .and_then(|r| r.value32().and_then(|mut v| v.next()));
+            if pid == Some(ours) {
+                return true;
+            }
+            if d < 2
+                && let Some(tree) = link.query_tree(w).ok().and_then(|c| c.reply().ok())
+            {
+                look.extend(tree.children.into_iter().map(|c| (c, d + 1)));
+            }
+        }
+        false
+    };
+    let tree = link
+        .query_tree(root)
+        .map_err(|e| fail("the windows could not be listed", &e))?
+        .reply()
+        .map_err(|e| fail("the windows could not be listed", &e))?;
+    // Where no window is (off the screen): transparent.
+    let mut bgra = vec![0u8; width as usize * height as usize * 4];
+    // Bottom first; stop at this program's own window.
+    for window in tree.children {
+        let Some(seen) = link
+            .get_window_attributes(window)
+            .ok()
+            .and_then(|c| c.reply().ok())
+        else {
+            continue;
+        };
+        if seen.map_state != MapState::VIEWABLE || seen.class != WindowClass::INPUT_OUTPUT {
+            continue;
+        }
+        let Some(at) = link.get_geometry(window).ok().and_then(|c| c.reply().ok()) else {
+            continue;
+        };
+        if is_ours(window, 0) {
+            break;
+        }
+        // Where the window and the area meet, in the area's coordinates.
+        let (wx, wy) = (i64::from(at.x), i64::from(at.y));
+        let x0 = wx.max(i64::from(area.x));
+        let y0 = wy.max(i64::from(area.y));
+        let x1 = (wx + i64::from(at.width)).min(i64::from(area.x) + i64::from(area.width));
+        let y1 = (wy + i64::from(at.height)).min(i64::from(area.y) + i64::from(area.height));
+        if x1 <= x0 || y1 <= y0 {
+            continue;
+        }
+        let (w, h) = ((x1 - x0) as u16, (y1 - y0) as u16);
+        // The compositor's copy of the window, its frame and title bar
+        // included; the window itself where there is no compositor.
+        let (sx, sy) = ((x0 - wx) as i16, (y0 - wy) as i16);
+        let pixmap = link.generate_id().ok().filter(|&p| {
+            link.composite_name_window_pixmap(window, p)
+                .ok()
+                .is_some_and(|c| c.check().is_ok())
+        });
+        let border = at.border_width as i16;
+        let image = match pixmap {
+            Some(p) => {
+                let got = link
+                    .get_image(ImageFormat::Z_PIXMAP, p, sx + border, sy + border, w, h, !0)
+                    .ok()
+                    .and_then(|c| c.reply().ok());
+                let _ = link.free_pixmap(p);
+                got
+            }
+            None => None,
+        };
+        let Some(image) = image.or_else(|| {
+            link.get_image(ImageFormat::Z_PIXMAP, window, sx, sy, w, h, !0)
+                .ok()
+                .and_then(|c| c.reply().ok())
+        }) else {
+            continue;
+        };
+        let Ok(part) = to_bgra(&image.data, u32::from(w), u32::from(h), image.depth) else {
+            continue;
+        };
+        let (ox, oy) = (
+            (x0 - i64::from(area.x)) as usize,
+            (y0 - i64::from(area.y)) as usize,
+        );
+        let row = usize::from(w) * 4;
+        for line in 0..usize::from(h) {
+            let to = ((oy + line) * width as usize + ox) * 4;
+            bgra[to..to + row].copy_from_slice(&part[line * row..(line + 1) * row]);
+        }
+    }
+    Ok(Image {
+        width,
+        height,
+        bgra,
+    })
+}
+
 #[cfg(target_os = "linux")]
 pub fn window(pane: Pane) -> Result<Image, OsError> {
     let xid = super::window::xid(pane)?;

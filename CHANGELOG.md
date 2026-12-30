@@ -2,10 +2,19 @@
 
 ## Unreleased
 
+### Added
+
+- **`apps/liquid-glass`**: a window of liquid glass, after iOS's Control Center, with the desktop seen through it, live.
+- **`capture::under(area)`**: a rectangle of the desktop under this program's windows (X11 through the compositor's copies of the windows; Windows with `WDA_EXCLUDEFROMCAPTURE`, not run; refused on macOS and Wayland).
+
 ### Fixed
 
 - **Pictures are decoded off the interface thread** (native engine, in a window): a `data:` URL or a page file that is a PNG, JPEG, WebP, GIF, BMP or ICO is decoded on worker threads and the window woken when it lands. A hundred thumbnails held the window for 3 s on an i3; the frame now only places them. Stylesheets, fonts and SVG stay synchronous, and the headless runner keeps every picture in its first frame.
 - **`rustx::files::url` on many files**: each file served resolved every grant on disk again; a grant is now resolved once, and a file under a folder already granted adds no grant.
+- **A picture decoded off the interface thread** could wait for the next input to be shown: the frame now takes it in as soon as it lands.
+- **`window::state()` and `window::on_event` in the native engine** stayed at nothing: the window's place, size, scale and focus are now set when it shows, and `Moved`, `Resized` and `Focused` are heard.
+- **`backdrop-filter` is faster**: the blur and the lens run on every core, and a box's distance to its edge is kept while its shape stays (a full-window glass pane: 140 ms of filters before, about 60 ms now, on an i3). The lens reads past the window's edge where the page draws there, and never from where nothing is drawn.
+- **`backdrop-filter` with many boxes**: a box's picture is drawn again only when what can show through it changed, or when the pixels behind it did; toggling one glass button no longer draws every glass box after it again. The painters are optimised in debug builds too (a dozen glass boxes: 4 to 7 s a frame before, about 0.3 s now).
 - **`name.with(|v| …)` in a page** on a value declared at the top of the file compiled to `name.get().with(…)`, which did not compile: a large list can now be looked into without copying it.
 
 ## 1.0.0

@@ -58,6 +58,11 @@ pub(crate) fn frame_with(doc: &mut NativeDoc, tick: &dyn Fn()) -> bool {
         blitz_dom::Document::inner_mut(doc).zoom_to(zoom);
         changed = true;
     }
+    // Pictures decoded off this thread (`net::deliver`): taken in and drawn.
+    if crate::net::take_landed() {
+        blitz_dom::Document::inner_mut(doc).handle_messages();
+        changed = true;
+    }
     // Pictures a task published (`rustx::frame`): no command, a new image.
     changed |= crate::pictures::present(doc).pictures > 0;
     // A `<Viewport3D>` whose picture changed (`viewport3d::request_redraw`).
@@ -224,6 +229,27 @@ fn blur(window: &dyn Window, plan: &rustx_runtime::window::Plan) {
     }
 }
 
+/// The window as it is now, for `rustx::window::state()`.
+fn publish_state(window: &dyn Window) {
+    let at = window.outer_position().unwrap_or_default();
+    let size = window.surface_size();
+    let outer = window.outer_size();
+    rustx_runtime::window::publish(rustx_runtime::window::State {
+        x: at.x,
+        y: at.y,
+        width: size.width,
+        height: size.height,
+        outer_width: outer.width,
+        outer_height: outer.height,
+        scale: window.scale_factor(),
+        maximized: window.is_maximized(),
+        minimized: window.is_minimized() == Some(true),
+        fullscreen: window.fullscreen().is_some(),
+        focused: window.has_focus(),
+        visible: window.is_visible() != Some(false),
+    });
+}
+
 /// Put the new window where it was asked to be, never larger than its
 /// screen: a size that does not fit is shrunk and the window centred, as a
 /// person would do. Then show it.
@@ -279,6 +305,7 @@ fn place(window: &dyn Window, p: &Placement) {
         window.set_maximized(true);
     }
     window.set_visible(true);
+    publish_state(window);
 }
 
 /// The shortest time between two paints of one window, when the screen's
@@ -451,6 +478,25 @@ impl ApplicationHandler for Shell {
                 crate::latency::input(kind);
                 self.unpaced = 2;
             }
+        }
+        // What `rustx::window::state()` answers and `on_event` hears: the
+        // native window never said it, so both stayed at nothing.
+        let said = match &event {
+            WindowEvent::Moved(at) => {
+                Some(rustx_runtime::window::Event::Moved { x: at.x, y: at.y })
+            }
+            WindowEvent::SurfaceResized(size) => Some(rustx_runtime::window::Event::Resized {
+                width: size.width,
+                height: size.height,
+            }),
+            WindowEvent::Focused(on) => Some(rustx_runtime::window::Event::Focused(*on)),
+            _ => None,
+        };
+        if let Some(said) = said {
+            if let Some(view) = self.app.windows.get(&window_id) {
+                publish_state(view.window.as_ref());
+            }
+            rustx_runtime::window::told(said);
         }
         if self.remember
             && matches!(

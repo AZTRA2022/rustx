@@ -59,8 +59,9 @@ let now = window::state();           // x, y, width, height, scale, maximized, m
 `state()` is kept up to date by the loop and is read from any thread.
 
 In the native engine the setters above work, except `center()` and
-`skip_taskbar()`, which do nothing yet; `state()` is not reported by the native
-host and stays at its default (zeros and `false`).
+`skip_taskbar()`, which do nothing yet. `state()` is set when the window
+first shows and again each time it moves, is resized, or gains or loses
+focus.
 
 ## A title per route
 

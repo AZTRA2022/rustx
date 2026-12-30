@@ -32,6 +32,10 @@ use peniko::{ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality, I
 
 struct Kept {
     behind: Vec<RenderCommand>,
+    /// What `behind` drew in the box's region, hashed: the same pixels from
+    /// other commands (a box whose picture changed only where this one does
+    /// not look) still give the same picture.
+    drawn: u64,
     shape: BezPath,
     filter: Arc<Filter>,
     image: ImageBrush,
@@ -81,15 +85,31 @@ pub fn resolve(scene: &mut Scene, width: u32, height: u32) {
         }
         let scale = transform.determinant().abs().sqrt().max(f64::EPSILON);
         let behind = &scene.commands[..i];
-        let image = match old
+        // What can show through the box: a change elsewhere on the page
+        // (another glass box toggled) keeps this one's picture.
+        let region = region_of(at, window, &filter, scale);
+        let seen: Vec<RenderCommand> = behind
             .iter()
-            .find(|k| k.shape == shape && *k.filter == *filter && k.behind.as_slice() == behind)
-        {
-            Some(k) => k.image.clone(),
-            None => picture(behind, at, window, &shape, &filter, scale),
+            .filter(|c| reaches(c, region))
+            .cloned()
+            .collect();
+        let same = |k: &&Kept| k.shape == shape && *k.filter == *filter;
+        let (image, drawn) = match old.iter().filter(same).find(|k| k.behind == seen) {
+            Some(k) => (k.image.clone(), k.drawn),
+            None => {
+                // What does not reach the region paints nothing in it: not drawn.
+                let mut pixels = raster(&seen, region);
+                beyond(&mut pixels, region, window);
+                let drawn = hash(&pixels);
+                match old.iter().filter(same).find(|k| k.drawn == drawn) {
+                    Some(k) => (k.image.clone(), drawn),
+                    None => (picture(pixels, at, region, &shape, &filter, scale), drawn),
+                }
+            }
         };
         kept.push(Kept {
-            behind: behind.to_vec(),
+            behind: seen,
+            drawn,
             shape: shape.clone(),
             filter,
             image: image.clone(),
@@ -117,15 +137,26 @@ struct Pixels {
     px: Vec<[f32; 4]>,
 }
 
-/// What is behind `at`, filtered: a picture of `at`'s size (whole pixels).
-fn picture(
-    behind: &[RenderCommand],
-    at: Rect,
-    window: Rect,
-    shape: &BezPath,
-    filter: &Filter,
-    scale: f64,
-) -> ImageBrush {
+/// Whether `command` may paint inside `region`. Only fills and strokes are
+/// told apart; a layer, a glyph run or a shadow counts as reaching it.
+fn reaches(command: &RenderCommand, region: Rect) -> bool {
+    let bounds = match command {
+        RenderCommand::Fill(f) => f.transform.transform_rect_bbox(f.shape.bounding_box()),
+        RenderCommand::Stroke(s) => {
+            let half = s.style.width * s.transform.determinant().abs().sqrt();
+            s.transform
+                .transform_rect_bbox(s.shape.bounding_box())
+                .inflate(half, half)
+        }
+        _ => return true,
+    };
+    let common = bounds.intersect(region);
+    common.width() > 0.0 && common.height() > 0.0
+}
+
+/// The part of the window `at`'s filters read: `at`, and around it as far
+/// as a blur spreads or the lens bends.
+fn region_of(at: Rect, window: Rect, filter: &Filter, scale: f64) -> Rect {
     let margin = filter
         .nodes()
         .iter()
@@ -136,12 +167,41 @@ fn picture(
         })
         .sum::<f64>()
         * scale;
+    // Past the window's edge too: a page that draws there (a picture of
+    // the desktop larger than the window) is bent in from beyond the edge,
+    // as a pane of glass would; where it draws nothing, see `beyond`.
+    let _ = window;
+    at.expand().inflate(margin.ceil(), margin.ceil()).expand()
+}
+
+/// Pixels of `p` (drawn into `region`) outside `window` where nothing was
+/// drawn take the nearest pixel inside: the edge goes on, as when the
+/// region stopped at the window.
+fn beyond(p: &mut Pixels, region: Rect, window: Rect) {
+    let inside = |v: f64, lo: f64, hi: f64| (v - lo).clamp(0.0, (hi - lo - 1.0).max(0.0)) as usize;
+    let (x0, x1) = (inside(window.x0, region.x0, region.x1), inside(window.x1 - 1.0, region.x0, region.x1));
+    let (y0, y1) = (inside(window.y0, region.y0, region.y1), inside(window.y1 - 1.0, region.y0, region.y1));
+    for y in 0..p.h {
+        for x in 0..p.w {
+            let out = x < x0 || x > x1 || y < y0 || y > y1;
+            if out && p.px[y * p.w + x][3] == 0.0 {
+                p.px[y * p.w + x] = p.px[y.clamp(y0, y1) * p.w + x.clamp(x0, x1)];
+            }
+        }
+    }
+}
+
+/// What is behind `at`, filtered: a picture of `at`'s size (whole pixels),
+/// read from `region` ([`region_of`]).
+fn picture(
+    mut pixels: Pixels,
+    at: Rect,
+    region: Rect,
+    shape: &BezPath,
+    filter: &Filter,
+    scale: f64,
+) -> ImageBrush {
     let at = at.expand();
-    let region = at
-        .inflate(margin.ceil(), margin.ceil())
-        .intersect(window)
-        .expand();
-    let mut pixels = raster(behind, region);
     for node in filter.nodes() {
         match &node.effect {
             FilterEffect::GaussianBlur(b) => blur(
@@ -183,6 +243,17 @@ fn picture(
             alpha: 1.0,
         },
     }
+}
+
+/// The pixels of `p` and their size, hashed.
+fn hash(p: &Pixels) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (p.w, p.h).hash(&mut h);
+    for px in &p.px {
+        px.map(f32::to_bits).hash(&mut h);
+    }
+    h.finish()
 }
 
 /// `behind` drawn into `region` (the layers it leaves open are closed).
@@ -242,7 +313,11 @@ fn blur(p: &mut Pixels, sx: f64, sy: f64) {
             continue;
         }
         for r in boxes(sigma) {
-            box_pass(p, r, horizontal);
+            if horizontal {
+                box_pass(p, r, true);
+            } else {
+                box_pass_down(p, r);
+            }
         }
     }
 }
@@ -264,38 +339,124 @@ fn box_pass(p: &mut Pixels, r: usize, horizontal: bool) {
         return;
     }
     let (len, lines) = if horizontal { (p.w, p.h) } else { (p.h, p.w) };
-    let at = |line: usize, i: usize| {
-        if horizontal {
-            line * p.w + i
-        } else {
-            i * p.w + line
-        }
+    let w = p.w;
+    let at = move |line: usize, i: usize| {
+        if horizontal { line * w + i } else { i * w + line }
     };
     let n = (2 * r + 1) as f32;
-    let mut line_px = vec![[0f32; 4]; len];
-    for line in 0..lines {
-        for (i, slot) in line_px.iter_mut().enumerate() {
-            *slot = p.px[at(line, i)];
+    // Lines blurred on every core, each into its own rows of `done`.
+    let mut done = vec![[0f32; 4]; lines * len];
+    let source = &p.px;
+    let per = lines.div_ceil(cores()).max(1);
+    std::thread::scope(|scope| {
+        for (part, rows) in done.chunks_mut(per * len).enumerate() {
+            scope.spawn(move || {
+                let mut line_px = vec![[0f32; 4]; len];
+                for (k, row) in rows.chunks_mut(len).enumerate() {
+                    let line = part * per + k;
+                    for (i, slot) in line_px.iter_mut().enumerate() {
+                        *slot = source[at(line, i)];
+                    }
+                    let get = |i: isize| line_px[i.clamp(0, len as isize - 1) as usize];
+                    let mut sum = [0f32; 4];
+                    for i in -(r as isize)..=(r as isize) {
+                        let v = get(i);
+                        for c in 0..4 {
+                            sum[c] += v[c];
+                        }
+                    }
+                    for (i, out) in row.iter_mut().enumerate() {
+                        *out = sum.map(|s| s / n);
+                        let (add, sub) = (
+                            get(i as isize + r as isize + 1),
+                            get(i as isize - r as isize),
+                        );
+                        for c in 0..4 {
+                            sum[c] += add[c] - sub[c];
+                        }
+                    }
+                }
+            });
         }
-        let get = |i: isize| line_px[i.clamp(0, len as isize - 1) as usize];
-        let mut sum = [0f32; 4];
-        for i in -(r as isize)..=(r as isize) {
-            let v = get(i);
-            for c in 0..4 {
-                sum[c] += v[c];
-            }
-        }
-        for i in 0..len {
-            p.px[at(line, i)] = sum.map(|s| s / n);
-            let (add, sub) = (
-                get(i as isize + r as isize + 1),
-                get(i as isize - r as isize),
-            );
-            for c in 0..4 {
-                sum[c] += add[c] - sub[c];
-            }
+    });
+    p.px = done;
+}
+
+/// The vertical pass, row after row (a column at a time walks the memory
+/// with a stride): a running sum per column, columns split over the cores.
+fn box_pass_down(p: &mut Pixels, r: usize) {
+    if r == 0 {
+        return;
+    }
+    let (w, h) = (p.w, p.h);
+    let n = (2 * r + 1) as f32;
+    let source = &p.px;
+    let per = w.div_ceil(cores()).max(1);
+    let parts: Vec<(usize, Vec<[f32; 4]>)> = std::thread::scope(|scope| {
+        let jobs: Vec<_> = (0..w)
+            .step_by(per)
+            .map(|x0| {
+                scope.spawn(move || {
+                    let bw = per.min(w - x0);
+                    let row = |y: isize| (y.clamp(0, h as isize - 1) as usize) * w + x0;
+                    let mut sum = vec![[0f32; 4]; bw];
+                    for y in -(r as isize)..=(r as isize) {
+                        let at = row(y);
+                        for (x, s) in sum.iter_mut().enumerate() {
+                            for c in 0..4 {
+                                s[c] += source[at + x][c];
+                            }
+                        }
+                    }
+                    let mut out = vec![[0f32; 4]; bw * h];
+                    for y in 0..h {
+                        let (add, sub) = (row(y as isize + r as isize + 1), row(y as isize - r as isize));
+                        for x in 0..bw {
+                            out[y * bw + x] = sum[x].map(|v| v / n);
+                            for c in 0..4 {
+                                sum[x][c] += source[add + x][c] - source[sub + x][c];
+                            }
+                        }
+                    }
+                    (x0, out)
+                })
+            })
+            .collect();
+        jobs.into_iter().filter_map(|j| j.join().ok()).collect()
+    });
+    for (x0, out) in parts {
+        let bw = out.len() / h.max(1);
+        for y in 0..h {
+            p.px[y * w + x0..y * w + x0 + bw].copy_from_slice(&out[y * bw..(y + 1) * bw]);
         }
     }
+}
+
+/// The threads a filter is split over: every core.
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get())
+}
+
+/// How far inside `shape` each pixel of `region` is: kept for the shapes
+/// of the last frames, since a box that stays where it is keeps its shape.
+fn distances(shape: &BezPath, region: Rect, w: usize, h: usize) -> Arc<Vec<f32>> {
+    /// A shape, its region, and the distances.
+    type Known = (BezPath, Rect, Arc<Vec<f32>>);
+    static KNOWN: Mutex<Vec<Known>> = Mutex::new(Vec::new());
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(k) = known.iter().find(|k| k.1 == region && k.0 == *shape) {
+        return k.2.clone();
+    }
+    let inside: Vec<bool> = coverage(shape, region, w, h)
+        .iter()
+        .map(|c| c[3] >= 0.5)
+        .collect();
+    let d = Arc::new(distance_inside(&inside, w, h));
+    if known.len() >= 64 {
+        known.remove(0);
+    }
+    known.push((shape.clone(), region, d.clone()));
+    d
 }
 
 /// `saturate`, `grayscale`, `sepia`, `hue-rotate`, `contrast`, `opacity`.
@@ -348,11 +509,8 @@ fn lens(p: &mut Pixels, region: Rect, shape: &BezPath, depth: f64) {
     }
     let (w, h) = (p.w, p.h);
     // How far inside the shape each pixel is, in pixels: 0 outside.
-    let inside: Vec<bool> = coverage(shape, region, w, h)
-        .iter()
-        .map(|c| c[3] >= 0.5)
-        .collect();
-    let d = distance_inside(&inside, w, h);
+    let known = distances(shape, region, w, h);
+    let d: &[f32] = &known;
     let deepest = d.iter().copied().fold(0.0f32, f32::max);
     if deepest <= 0.0 {
         return;
@@ -367,7 +525,20 @@ fn lens(p: &mut Pixels, region: Rect, shape: &BezPath, depth: f64) {
     let source = std::mem::take(&mut p.px);
     let sample = |x: f32, y: f32, c: usize| bilinear(&source, w, h, x as f64, y as f64, c);
     let mut out = source.clone();
-    for y in 0..h {
+    // Rows on every core, dealt in turn (the bevel is mostly at the top and
+    // the bottom): each reads `source` and `d`, writes its own rows.
+    let n = cores();
+    /// A row's number and its pixels.
+    type Row<'a> = (usize, &'a mut [[f32; 4]]);
+    let mut dealt: Vec<Vec<Row>> = (0..n).map(|_| Vec::new()).collect();
+    for (y, row) in out.chunks_mut(w).enumerate() {
+        dealt[y % n].push((y, row));
+    }
+    std::thread::scope(|scope| {
+    for rows in dealt {
+    let (source, at, sample) = (&source, &at, &sample);
+    scope.spawn(move || {
+    for (y, row) in rows {
         for x in 0..w {
             let here = d[y * w + x];
             if here <= 0.0 || here >= band {
@@ -387,8 +558,14 @@ fn lens(p: &mut Pixels, region: Rect, shape: &BezPath, depth: f64) {
             };
             // 1 on the edge, 0 a band in; the bend grows fast near the edge.
             let t = 1.0 - here / band;
-            let bend = most * t * t.sqrt();
-            let px = &mut out[y * w + x];
+            let mut bend = most * t * t.sqrt();
+            // Never from where nothing was drawn (the window's own rounded
+            // corners): the bend shortens until what it reads is as solid.
+            let solid = source[y * w + x][3] - 0.01;
+            while bend > 0.5 && sample(x as f32 - nx * bend, y as f32 - ny * bend, 3) < solid {
+                bend *= 0.5;
+            }
+            let px = &mut row[x];
             for (c, spread) in [(0, 0.93f32), (1, 1.0), (2, 1.08)] {
                 let k = bend * spread;
                 px[c] = sample(x as f32 - nx * k, y as f32 - ny * k, c);
@@ -407,6 +584,9 @@ fn lens(p: &mut Pixels, region: Rect, shape: &BezPath, depth: f64) {
             }
         }
     }
+    });
+    }
+    });
     p.px = out;
 }
 

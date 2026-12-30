@@ -766,6 +766,13 @@ pub fn confirm_close(guard: impl Fn() -> bool + 'static) {
     GUARD.with(|held| *held.borrow_mut() = Some(Box::new(guard)));
 }
 
+/// Said by the engine when the window moved, was resized or gained or lost
+/// focus: what [`on_event`] hears.
+#[doc(hidden)]
+pub fn told(event: Event) {
+    announce(event);
+}
+
 pub(crate) fn announce(event: Event) {
     LISTENERS.with(|held| held.borrow().iter().for_each(|f| f(&event)));
 }

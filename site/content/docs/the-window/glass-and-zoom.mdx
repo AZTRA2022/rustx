@@ -208,7 +208,27 @@ done on the frame's recording, before the painter (processor or GPU) sees it,
 so both draw it the same way.
 
 The cost: a 360 × 200 card is drawn again only when what is behind it, its
-place or its filters change; a still frame reuses the picture.
+place or its filters change; a still frame reuses the picture. Only what can
+show through the card counts as behind it: a change elsewhere on the page,
+or one that leaves the pixels under the card as they were, keeps its
+picture. Each card is a few milliseconds on an i3 when it is drawn again, so
+put the lens on the blocks and leave the buttons inside them plain
+(translucent, no `backdrop-filter`), as iOS does.
+
+`apps/liquid-glass` in the repository is a whole window of it, after iOS's
+Control Center: what is under the window is read live without the window
+itself ([`capture::under`](/docs/the-system/screens-and-capture#what-is-under-the-window)),
+60 px past each edge, and laid under the page, so the window is see-through.
+The window is one pane of the same glass as its blocks, so its own edges
+bend what is beyond them. A box's lens reads past the window's edge where
+the page draws there, and never from where nothing is drawn (the window's
+rounded corners).
+
+The cost, measured on an i3 (4 threads) with that window (433 × 725, a
+pane and ten glass blocks): the blur and the lens are split over every
+core, and a block's distance to its edge is kept while its shape stays,
+so a new desktop picture is drawn in 120 to 280 ms; with nothing changing
+behind, a frame is 2 ms.
 
 The view engine (`rustx-view`) draws it the same way, with the same code
 (`backdrop` in rustx's fork of the processor painter): its frame's

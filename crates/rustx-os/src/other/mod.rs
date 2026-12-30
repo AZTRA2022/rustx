@@ -436,6 +436,9 @@ pub mod capture {
     pub fn window(_pane: Pane) -> Result<Image, OsError> {
         Err(OsError::Unsupported(WHAT))
     }
+    pub fn under(_area: Area) -> Result<Image, OsError> {
+        Err(OsError::Unsupported(WHAT))
+    }
 }
 
 pub mod bluetooth {

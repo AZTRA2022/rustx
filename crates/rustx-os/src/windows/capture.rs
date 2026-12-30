@@ -191,6 +191,37 @@ pub fn area(area: Option<Area>) -> Result<Image, OsError> {
     canvas.image()
 }
 
+/// Each top-level window of this process, left out of every capture.
+unsafe extern "system" fn hide_ours(
+    handle: HWND,
+    _: windows::Win32::Foundation::LPARAM,
+) -> windows::core::BOOL {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowThreadProcessId, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE,
+    };
+    let mut pid = 0u32;
+    // SAFETY: a handle EnumWindows gave, and a place for the answer.
+    unsafe { GetWindowThreadProcessId(handle, Some(&mut pid)) };
+    if pid == std::process::id() {
+        // Refused before Windows 10 2004: the window is then captured too.
+        // SAFETY: a window of this process.
+        let _ = unsafe { SetWindowDisplayAffinity(handle, WDA_EXCLUDEFROMCAPTURE) };
+    }
+    windows::Win32::Foundation::TRUE
+}
+
+pub fn under(area: Area) -> Result<Image, OsError> {
+    // SAFETY: the callback only reads and sets an affinity.
+    unsafe {
+        windows::Win32::UI::WindowsAndMessaging::EnumWindows(
+            Some(hide_ours),
+            windows::Win32::Foundation::LPARAM(0),
+        )
+    }
+    .map_err(|error| OsError::Platform(format!("the windows could not be listed: {error}")))?;
+    self::area(Some(area))
+}
+
 pub fn window(pane: Pane) -> Result<Image, OsError> {
     let handle = HWND(pane.0 as *mut std::ffi::c_void);
     // SAFETY: lecture seule ; c'est la question posée.

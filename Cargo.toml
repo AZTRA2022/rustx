@@ -60,6 +60,19 @@ opt-level = 3
 [profile.dev.package.web-audio-api]
 opt-level = 3
 
+# The processor's painter and `backdrop-filter`: each glass box draws what
+# is behind it again and filters it, pixel by pixel. At opt-level 0 a page of
+# a dozen glass boxes took 4 to 7 s a frame; optimised, about a quarter of a
+# second. Vendored, so they change rarely and the optimisation costs one build.
+[profile.dev.package.rustx-vello-cpu]
+opt-level = 3
+[profile.dev.package.rustx-anyrender-vello-cpu]
+opt-level = 3
+[profile.dev.package.vello_common]
+opt-level = 3
+[profile.dev.package.fearless_simd]
+opt-level = 3
+
 # The smallest program: what a native window maps and touches is mostly its
 # own code (Stylo is large), so size is memory. `cargo build --profile lean`.
 # Unwinding stays: the runtime catches a panicking handler (panics.rs).

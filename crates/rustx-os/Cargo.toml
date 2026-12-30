@@ -110,7 +110,7 @@ features = [
 # Trois extensions X11, chacune derrière sa feature : `screensaver` pour
 # l'inactivité (`system::idle`), `randr` pour la liste des écrans, `shm`
 # pour la capture d'écran sans copie par le serveur (`linux/capture.rs`).
-x11rb = { version = "0.14", features = ["screensaver", "randr", "shm"] }
+x11rb = { version = "0.14", features = ["screensaver", "randr", "shm", "composite"] }
 # Dragging out of a native Wayland window (`linux/wayland_drag.rs`), on the
 # connection winit opened: the crates winit already brings, libwayland
 # loaded at run time as winit loads it.

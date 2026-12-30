@@ -54,6 +54,27 @@ pub fn area(area: Area) -> Result<Image, OsError> {
     crate::platform::capture::area(Some(area))
 }
 
+/// Ce rectangle du bureau tel qu'il est sous les fenêtres de ce
+/// programme : ce qu'une fenêtre de verre montre à travers elle.
+///
+/// X11 : les fenêtres du dessous, lues chacune dans ses propres pixels,
+/// entières tant qu'un compositeur les garde (sans lui, une partie
+/// couverte vaut ce que le serveur en a, souvent du noir). Windows : les
+/// fenêtres de ce programme sont exclues des captures
+/// (`WDA_EXCLUDEFROMCAPTURE`, Windows 10 2004 et après), puis le
+/// rectangle est copié. macOS et Wayland : refusé (`screencapture` ne
+/// sait pas exclure une fenêtre ; Wayland ne laisse pas lire l'écran).
+pub fn under(area: Area) -> Result<Image, OsError> {
+    if area.width <= 0 || area.height <= 0 {
+        return Err(OsError::Platform(format!(
+            "a capture of {}×{} is not an image",
+            area.width, area.height
+        )));
+    }
+    crate::blocking::waiting("a capture of the screen");
+    crate::platform::capture::under(area)
+}
+
 /// Cette fenêtre, telle qu'elle est à l'écran.
 pub fn window(pane: Pane) -> Result<Image, OsError> {
     crate::blocking::waiting("a capture of a window");

@@ -118,6 +118,36 @@ which is `rustx::os::window`'s type. There is no call that hands a page
 its own `Pane`, so in practice this one is for an application that is
 already holding `rustx::os::window` itself.
 
+### What is under the window
+
+```rust
+let now = rustx::window::state();
+let behind = capture::under(screen::Area {
+    x: now.x, y: now.y,
+    width: now.outer_width as i32, height: now.outer_height as i32,
+})?;
+```
+
+`capture::under` is a rectangle of the desktop as it is under this
+program's windows: what a window of glass shows through it. Handed to the
+page as pixels (`rustx::frame::publish_rgba`, then
+`<img src={rustx::frame::url("desk")}>`), it makes the window see-through,
+live. `apps/liquid-glass` reads it in a loop and publishes it only when it
+changed.
+
+- X11: the windows below this program's, each read from the compositor's
+  copy of it (the Composite extension), title bar included, laid bottom
+  first. Without a compositor, the parts another window covers are
+  whatever the server has, often black. Off the screen: transparent.
+  40 to 80 ms for a 550 × 850 rectangle on an i3.
+- Windows: this program's windows are left out of captures
+  (`WDA_EXCLUDEFROMCAPTURE`, Windows 10 2004 and later; before, they are
+  captured too), then the rectangle is copied. Written, cross-compiled, not
+  run.
+- macOS: refused. `screencapture` cannot leave a window out, and
+  `CGWindowListCreateImage` is gone from macOS 15.
+- Wayland: refused, as every capture.
+
 ### Why not `getDisplayMedia`
 
 A page script can call `getDisplayMedia` (it is written, over

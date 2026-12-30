@@ -66,6 +66,16 @@ impl NetProvider for Files {
 /// already hold every picture.
 static OFF_THREAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Pictures decoded on a worker since the last frame: their answers wait in
+/// the document's queue, which nothing else drains while the page is still.
+static LANDED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Whether pictures landed since the last call (the frame asks, then takes
+/// them in and draws).
+pub(crate) fn take_landed() -> bool {
+    LANDED.swap(0, std::sync::atomic::Ordering::AcqRel) > 0
+}
+
 /// Decode pictures on worker threads from now on (the window calls this).
 pub(crate) fn decode_off_thread() {
     OFF_THREAD.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -111,6 +121,7 @@ fn deliver(handler: Box<dyn NetHandler>, href: String, bytes: Vec<u8>) {
                         };
                         // A picture that panics its decoder is one picture missing.
                         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                        LANDED.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
                         rustx_runtime::host::wake();
                     }
                 });

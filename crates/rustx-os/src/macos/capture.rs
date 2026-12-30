@@ -154,6 +154,14 @@ pub fn area(area: Option<Area>) -> Result<Image, OsError> {
     }
 }
 
+/// `screencapture` cannot leave a window out, and the API that can
+/// (`CGWindowListCreateImage` with a window below) is gone from macOS 15.
+pub fn under(_area: Area) -> Result<Image, OsError> {
+    Err(OsError::Unsupported(
+        "capturing the screen without this program's windows on macOS",
+    ))
+}
+
 pub fn window(pane: Pane) -> Result<Image, OsError> {
     if !pane.exists() {
         return Err(OsError::Platform(
