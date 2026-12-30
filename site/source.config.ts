@@ -5,10 +5,11 @@ import {
   frontmatterSchema,
 } from "fumadocs-mdx/config"
 import rehypePrettyCode from "rehype-pretty-code"
+import type { VFile } from "vfile"
 import { z } from "zod"
 
 import { transformers } from "@/lib/highlight-code"
-import { withVersion } from "@/lib/rustx-version"
+import { RUSTX_MANIFEST, withVersion } from "@/lib/rustx-version"
 
 type MdNode = { type: string; value?: unknown; children?: MdNode[] }
 
@@ -16,6 +17,11 @@ type MdNode = { type: string; value?: unknown; children?: MdNode[] }
  * `{{rustx_version}}` (and `{{rustx_minor}}`) in a docs page become the
  * version of the root Cargo.toml, so no page writes it out. Only in code,
  * fenced or inline: in MDX prose, braces open an expression.
+ *
+ * The version is written into the compiled page, so the root Cargo.toml is
+ * a dependency of every page: without it, the bundler's build cache (kept
+ * between deployments) served pages compiled under an older version,
+ * whose .mdx had not changed since.
  */
 function remarkRustxVersion() {
   const walk = (node: MdNode) => {
@@ -27,7 +33,13 @@ function remarkRustxVersion() {
     }
     node.children?.forEach(walk)
   }
-  return (tree: MdNode) => walk(tree)
+  return (tree: MdNode, file: VFile) => {
+    const compiler = file.data._compiler as
+      | { addDependency(path: string): void }
+      | undefined
+    compiler?.addDependency(RUSTX_MANIFEST)
+    walk(tree)
+  }
 }
 
 export default defineConfig({

@@ -186,6 +186,18 @@ fn the_readmes_name_the_workspace_version() {
                 path.display()
             );
         }
+        // `rustx-os = "0.9"`: a crate asked for by major and minor.
+        let minor = version.rsplit_once('.').expect("x.y.z").0;
+        for line in text.lines().filter(|l| {
+            l.starts_with("rustx-") && l.contains(" = \"")
+        }) {
+            assert_eq!(
+                line.split('"').nth(1),
+                Some(minor),
+                "{}: {line}",
+                path.display()
+            );
+        }
     }
 }
 
@@ -223,6 +235,14 @@ fn the_site_writes_no_version_of_its_own() {
             "{page} writes a version out: {literals:?}"
         );
     }
+    // The version is compiled into every docs page, so the bundler must
+    // compile them again when it changes: with no dependency on Cargo.toml,
+    // its cache kept serving pages that said 0.7.1 under 0.9.0.
+    let config = read("site/source.config.ts");
+    assert!(
+        config.contains("addDependency(RUSTX_MANIFEST)"),
+        "site/source.config.ts makes the root Cargo.toml a dependency of the pages"
+    );
     let changelog = read("site/app/changelog/page.tsx");
     assert!(
         changelog.contains("readChangelog()"),

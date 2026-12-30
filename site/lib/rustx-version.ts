@@ -1,13 +1,15 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
+/** The root Cargo.toml. The site runs from `site/`, one directory down. */
+export const RUSTX_MANIFEST = join(process.cwd(), "..", "Cargo.toml")
+
 /**
  * rustx's version, read at build time from `[workspace.package]` in the
- * repository's root Cargo.toml: the one place it is written. The site runs
- * from `site/`, so the manifest is one directory up.
+ * repository's root Cargo.toml: the one place it is written.
  */
-export function readRustxVersion(root = join(process.cwd(), "..")): string {
-  const manifest = readFileSync(join(root, "Cargo.toml"), "utf8")
+export function readRustxVersion(manifestPath = RUSTX_MANIFEST): string {
+  const manifest = readFileSync(manifestPath, "utf8")
   const section = manifest.split(/^\[workspace\.package\]\s*$/m)[1]
   const version = section
     ?.split(/^\[/m)[0]

@@ -1,8 +1,15 @@
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
+
 import { createMDX } from "fumadocs-mdx/next"
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   devIndicators: false,
+  // The repository, not site/: every docs page depends on the root
+  // Cargo.toml (its version, see source.config.ts), and Turbopack refuses a
+  // dependency outside its root.
+  turbopack: { root: join(dirname(fileURLToPath(import.meta.url)), "..") },
   redirects() {
     return [{ source: "/documentation", destination: "/docs", permanent: true }]
   },
