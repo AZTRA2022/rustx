@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Badge and progress on the launcher icon under Linux** (`tray` feature): `attention::badge` and `attention::progress` publish a `com.canonical.Unity.LauncherEntry` object on the session bus, which Ubuntu's dock, KDE Plasma, Plank and Latte draw. They refused before. The application needs its installed `.desktop` entry. Tested against a private `dbus-daemon` (signal and `Query`); not seen on a dock.
 - **`Event::prevent_default()` and capture handlers**: the native engine now runs `.rsx` handlers inside the window's dispatch, before its default action, so a handler can keep a key from being typed or a box from being ticked (Enter to send in a textarea). Events that come in a stream (`mousemove`, `wheel`, `dragover`, `scroll`, `touchmove`) still reach the handlers once a frame and cannot be prevented. `onClickCapture` (any `on…Capture`) hears the event from the outermost element down before the ordinary handlers. Tested in `crates/rustx-native/tests/prevent.rs` (the Enter test fails without the change). The view engine gets the capture phase and `prevent_default` on keys; no committed test there. `.rsx` handlers now run before the page's JavaScript listeners for the same event.
 
 ### Performance

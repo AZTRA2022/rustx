@@ -13,8 +13,9 @@
 //! such file of its own, and [`offer`] refuses in a sentence rather than
 //! write one the user never installed.
 //!
-//! The dynamic way (`com.canonical.Unity.LauncherEntry` with a dbusmenu
-//! quicklist) is not done.
+//! The dynamic way (a dbusmenu quicklist on `com.canonical.Unity.LauncherEntry`)
+//! is not published: docks that read both would list each action twice. The
+//! same object carries the badge and the progress (`launcher.rs`).
 
 use std::path::{Path, PathBuf};
 
@@ -25,7 +26,7 @@ use crate::tasks::{Task, own_program};
 pub const AVAILABLE: bool = true;
 
 /// The per-user `.desktop` file in `applications` that starts `program`.
-fn find(applications: &Path, program: &Path) -> Option<PathBuf> {
+pub(crate) fn find(applications: &Path, program: &Path) -> Option<PathBuf> {
     let mut found: Vec<PathBuf> = std::fs::read_dir(applications)
         .ok()?
         .flatten()
@@ -62,7 +63,7 @@ pub(crate) fn offer_in(applications: &Path, program: &Path, tasks: &[Task]) -> R
     Ok(())
 }
 
-fn applications() -> Result<PathBuf, OsError> {
+pub(crate) fn applications() -> Result<PathBuf, OsError> {
     Ok(crate::install::data_home()?.join("applications"))
 }
 

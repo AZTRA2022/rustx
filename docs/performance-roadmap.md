@@ -47,7 +47,7 @@ requests of the project owner.
 | P3 | many | See §P3 | open |
 | P2 | — | Window tint and rounded corners from `Config` | **done** `60f937b` |
 | feature | F-REC | Screen recording (raw frames) | **done** `6e7e137`: Linux X11 tested; Windows, macOS type-checked; Wayland refused |
-| feature | F-MENU | Taskbar/dock icon menu | steps 1–4 **done** `962eb79`, `8d9b55c`, `ad5fd3a`, `8406723`; step 5 open |
+| feature | F-MENU | Taskbar/dock icon menu | steps 1–4 **done** `962eb79`, `8d9b55c`, `ad5fd3a`, `8406723`; step 5: badge and progress **done** through LauncherEntry, quicklist **not published** (duplicates the static actions) |
 | feature | F-DOC | API documentation with usage | **done** for the facade and its most used items: `51f57c5` (script), `7244881`, `7eaf00e`, `fce699e`, `5eaa16e`, `403f4d4`, `7e9ac13`. Items with an example (`scripts/doc-coverage.py`): rustx 5 → 79, rustx-dom 1 → 54, rustx-runtime 0 → 83, rustx-os 2 → 118 (`///` share: rustx 88 → 91 %, dom 81 → 85 %, runtime 73 → 79 %, os 41 → 42 %). Doctests pass; `cargo doc -D warnings` clean on the four crates. Open: the rest of rustx-os, `#![warn(missing_docs)]`, the `docs` gate |
 | feature | F-LSP | Single language server | recommendation |
 | feature | F-3D | Native wgpu `<Viewport3D>` | design, needs owner validation |

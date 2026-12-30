@@ -70,6 +70,9 @@ pub mod terminal;
 // se compile pas ailleurs, même en vérification croisée.
 #[cfg(all(target_os = "linux", feature = "tray"))]
 pub mod tray;
+// The badge and progress on the launcher icon: a D-Bus object too.
+#[cfg(all(target_os = "linux", feature = "tray"))]
+pub(crate) mod launcher;
 // Built without `tray`: the icon is a D-Bus StatusNotifierItem, and zbus is
 // 67 crates an application that shows none should not compile.
 #[cfg(all(target_os = "linux", not(feature = "tray")))]
