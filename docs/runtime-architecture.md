@@ -104,7 +104,13 @@ references are at the audit baseline and may have moved by a few lines.
   cancels its future; stale writes are refused.
 - **Panics** in handlers, jobs, frame callbacks and remote writes are
   caught (`frame.rs:203,219`, `state.rs:1020`, `mount.rs:276`,
-  `panics.rs:16`). Panics in the engine's frame and paint are not (R11).
+  `panics.rs:16`). Since `54f0c7b` (R11) the engine's frame and window
+  events run in `guarded` (`rustx-native/src/host.rs`): a panic is
+  reported and the loop goes on; three in a row run `shut_down` and exit 1.
+- **Events** go up the chain target-first; `Event::stop_propagation`
+  (`90acf72`) ends a dispatch for the handlers above. A checkbox or radio
+  toggle fires `input` then `change` (`740534d`). `prevent_default` and
+  capture are not offered to `.rsx` handlers yet (R7).
 - **Shutdown.** `shut_down` unmounts roots on window close before stopping
   the async runtime (`crates/rustx-runtime/src/host.rs:70-77`).
 
@@ -179,9 +185,13 @@ Then Blitz renders:
 - **GC.** `collect_when_quiet` runs when no timer is due within 50 ms and
   Blitz holds 500 more nodes than last time, or after 30 s
   (`js.rs:388-422`). An interrupt handler stops a task that runs more than
-  10 s (`js.rs:203-212`). No memory limit is set.
-- **Timers.** `wake_in` spawns a short-lived thread per new deadline
-  (`js.rs:135-150`, R6).
+  10 s, 60 s in a debug build (`long_task_ms`). No memory limit is set.
+- **Timers.** One thread, `rustx-js-timer`, sleeps until the earliest
+  deadline `wake_in` set and wakes the loop (`5e79590`, R6; it used to be a
+  thread per deadline: 720 thread creations in 11 s of a 16 ms interval,
+  now 7 for the whole run).
+- **Storage.** `localStorage` writes are debounced 100 ms on a
+  `rustx-storage` thread and flushed at exit (`f2e8716`, R10).
 
 ## 9. Frame pacing and idle
 
@@ -191,13 +201,12 @@ Then Blitz renders:
 - **Pacing.** Redraws are held to one screen period (`frame_for`, `hold`,
   `host.rs:248-275`). Animations whose pixels do not change are throttled to
   250 ms (`STILL_GAP`). Input frames skip pacing (`unpaced`).
-- **Idle floor.** A thread wakes the loop every `FLOOR.max(16 ms)` for the
-  life of the window (`crates/rustx-native/src/host.rs:588-593`), with
-  `FLOOR = 100 ms` (`crates/rustx-runtime/src/host.rs:31`): 10 wakeups per
-  second, each running a frame tick. It exists for "work nothing announces".
-  `Remote` writes no longer need it (`8bb86f0`); it stays until every other
-  unannounced writer is audited (R4). The effect on idle CPU was not
-  measured.
+- **Idle floor.** A thread wakes the loop every `FLOOR` for the life of
+  the window, with `FLOOR = 1 s` since `a373012` (it was 100 ms). It is a
+  safety net for "work nothing announces"; `Remote` writes (`8bb86f0`) and
+  remote fetches (`net.rs`) call `host::wake` themselves. Measured on the
+  counter, real X11 window, 20 s idle: about 200 voluntary context switches
+  and 80–150 ms CPU before, 20–34 switches and 10 ms after.
 - **Memory tuning.** On glibc the engine sets `M_ARENA_MAX=1` and calls
   `malloc_trim` (`host.rs:514,524`).
 
@@ -229,9 +238,10 @@ Per frame (`crates/rustx-view/src/lib.rs:467-526`, `render_frame`):
 Differences from the native engine that affect the frame:
 
 - no JS, no Blitz, no Stylo;
-- the idle floor is 16 ms, about 60 wakeups per second
-  (`lib.rs:1946-1951`), each running `frame()`;
-- only title, size and decorations of the window plan are applied (V1);
+- the loop is deadline-driven since `79a8c31` (V8): 2 502 → 94 voluntary
+  context switches in 20 s idle (counter, debug, X11);
+- the window plan is applied by `placement.rs` (`3efe003`, V1), except
+  zoom, background, tint, corner radius and the glass rim;
 - the CPU path drops alpha, so transparent windows are impossible.
 
 Measured (release, one run, loaded machine): 10 000 rows lay out in
@@ -242,10 +252,12 @@ Measured (release, one run, loaded machine): 10 000 rows lay out in
 From the code, not counted at run time:
 
 - the UI thread (winit event loop, runtime, engine, QuickJS);
-- the idle-floor thread;
+- the idle-floor thread (one wake a second);
 - Stylo worker threads when parallel styling is on;
 - tokio workers, one per core, created at the first future;
-- short-lived JS timer threads (`native` with JS running);
+- `rustx-js-timer` and, once `localStorage` is written, `rustx-storage`
+  (`native` with JS);
+- an XDND thread while a drag out of the window is in progress (X11);
 - platform threads from `rustx-os` (tray, shortcuts) when used.
 
 The published benchmark counted 3 threads for the counter

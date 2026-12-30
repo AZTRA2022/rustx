@@ -2,14 +2,17 @@
 
 Branch `upgrade/phase1-audit`, workspace version 0.7.2, December 2026.
 An honest status per area, from the phase-1 audit
-(`docs/architecture-audit.md`). "Verified" means a test, probe or run
+(`docs/architecture-audit.md`), updated on 2026-12-30 after phases 3–4. "Verified" means a test, probe or run
 showed it. "Read" means deduced from the code only.
 
 ## Verdict
 
-rustx is **not production-ready** today for apps with large lists or
-large pages, or for macOS users. It is usable for small and medium apps on Linux
-and Windows with the native engine, with the known defects below.
+rustx is usable for small and medium apps on Linux and Windows with the
+native engine. Since the audit, the large-list blocker (R2), engine panics
+(R11), idle wakeups (R4, V8) and the LSP read loop (L1) are fixed and
+measured; a 30-minute soak shows no leak. It is **not production-ready for
+macOS users** (never run on a Mac), and Windows is verified by CI only.
+The remaining blockers are in §6.
 
 ## 1. Error handling
 
@@ -17,10 +20,10 @@ and Windows with the native engine, with the known defects below.
 |---|---|---|
 | Compile errors | Good: `.rsx` coordinates, readable messages (non-UTF-8 files name the byte and the encoding). Only one error per compile (C3). | `error.rs`, `BUG.md` |
 | Panics in app code | Caught at handlers, jobs, frame callbacks, remote writes, forget hooks. A caught panic during render leaves the page silently un-updated. | `frame.rs:203,219`, `state.rs:1020`, `mount.rs:276`, `panics.rs:16` |
-| Panics in the engine | Not caught in `run_frame`, paint or `window_event`; the app exits without `shut_down` (R11). Read. | `rustx-native/src/host.rs:279-297,342-450` |
-| JS errors | Reported (`console.error`, rejected promises) and caught by headless runs. A task over 10 s is interrupted. No JS memory limit. | `js.rs:203-212` |
-| Async errors | Tasks are cancelled with their component; stale writes refused. Since `8bb86f0` a remote write wakes the engine instead of waiting for the 100 ms floor (R4). | `state.rs:1145-1160` |
-| Missing resources | rustx-os refuses unsupported cases with a sentence. rustx-view panics without a display server (V9). Linux clipboard can block forever (O2). | `rustx-view/src/lib.rs:1770,1787-1789`; `linux/clipboard.rs:106-120` |
+| Panics in the engine | Caught around each frame and window event since `54f0c7b` (R11): reported, the loop goes on; three in a row run `shut_down` and exit 1. Tested (`guard_tests`). | `rustx-native/src/host.rs` `guarded` |
+| JS errors | Reported (`console.error`, rejected promises, a failed promise job with its message and stack since `eddc78d`) and caught by headless runs. A task over 10 s (60 s in a debug build) is interrupted. No JS memory limit. | `js.rs` `long_task_ms` |
+| Async errors | Tasks are cancelled with their component; stale writes refused. A remote write wakes the engine (`8bb86f0`); the idle floor is 1 s (`a373012`). | `state.rs`, `host.rs` `FLOOR` |
+| Missing resources | rustx-os refuses unsupported cases with a sentence. rustx-view panics without a display server (V9). The Linux clipboard has a timeout since `4ade2de` (O2). Headless runs keep `rustx::secret` in memory (`cc3ac27`). | `rustx-view/src/lib.rs`; `linux/clipboard.rs` |
 | Logging | `eprintln!` throughout; no structured logging to route or silence. | audit §4 |
 
 ## 2. Memory safety
@@ -36,7 +39,7 @@ and Windows with the native engine, with the known defects below.
 
 Other memory-safety relevant items:
 
-- `RefCell` re-entrancy panics in `cell`, `keep_at`, `State::update` (R8). Verified.
+- `RefCell` re-entrancy panics in `cell`, `keep_at` (R8): fixed in `63c827e`; reading a state inside its own update now panics with the slot's file:line (`32b5384`).
 - The QuickJS bytecode cache fed unchecked files to `JS_ReadObject` (R5). Fixed in `e193535`: mark, length and FNV-1a checksum checked before reading; atomic writes.
 - Process-wide panic hook swapped during GPU start in both engines (V7). Read.
 
@@ -45,46 +48,50 @@ Other memory-safety relevant items:
 | Item | Status |
 |---|---|
 | Keyed-row state leak and resurrection (R1) | **Verified** by probe; **fixed** in `136cc4d` with a test. |
-| Quadratic state bookkeeping (R2) | **Verified**: 43.6 ms at 1 000 rows, 1.31 s at 8 000 (release probe, loaded machine). |
-| rustx-view rich-editor state in reused slots (V2) | Read. |
-| rustx-view image cache unbounded (V3) | Read. |
-| Editor undo holds 500 document copies (V5) | Read; 500 MB for a 1 MB document is computed, not measured. |
+| Quadratic state bookkeeping (R2) | Was 43.6 ms at 1 000 rows, 1.31 s at 8 000; **fixed** in `9f27d62` (sets and reverse maps). |
+| rustx-view rich-editor state in reused slots (V2) | **Fixed** `ff52105`. |
+| rustx-view image cache unbounded (V3) | **Fixed** `5eda341`: 256 MiB cap on unused images. |
+| Editor undo holds 500 document copies (V5) | **Fixed** `70c5c0f`: range snapshots, 64 MiB cap. |
 | `Remote` mailbox unbounded between frames | Read. |
-| LSP: rust-analyzer notifications pile up in an unbounded channel (L3) | Read. |
-| Linux clipboard zombie on write error (O2) | Read. |
-| Tray lost on panel restart (O3) | Read. |
+| LSP: rust-analyzer notifications pile up in an unbounded channel (L3) | **Fixed** `7fb2739`. |
+| Linux clipboard zombie on write error (O2) | **Fixed** `4ade2de`. |
+| Tray lost on panel restart (O3) | **Fixed** `0b326ca`. |
 | Windows subclass list never purged (O6) | Read. |
 | Window close | `shut_down` unmounts roots before the async runtime stops. A programmatic close calls `process::exit(0)` without saving placement. rustx-view exits with `process::exit(0)` after the loop. |
-| Soak (30 min) | **Never run.** No long-run memory or CPU test exists. |
+| Soak (30 min) | **Run** 2026-12-29 on `apps/monitor` (live charts, a frame a second), real X11 window, **debug** build, loaded machine (`target/soak/`): RSS 17.6 MB at start, 60 MB peak in the first minutes, then 23–25 MB to the end; slope over the second half −6.6 kB/min; threads 6 throughout; no crash. CPU averaged 54 % of one core, but in a debug build: not a release figure. A release soak is still to do. |
 | Deadlocks, races | None found. Single UI thread; workers write through mailboxes. Not stress-tested. |
 
 ## 4. Tests and CI
 
-### Run during the audit (Linux X11, debug unless stated, loaded machine)
+### Run in phase 4 (2026-12-29/30, Linux X11, debug, loaded machine: load 8–11)
 
 | Suite | Result |
 |---|---|
-| `rustx-compiler` | 381 passed, 0 failed, 3 ignored (with the comment fix present, then uncommitted) |
-| `rustx-lsp` | 142 passed |
-| `rustx-cli` | 134 passed |
-| `rustx-macro` | 19 passed |
-| VS Code extension | 81 passed |
-| `rustx-dom`, `rustx-runtime` | all passed |
-| `rustx-app` (facade, `native-core`) | all passed |
-| `rustx-native` (defaults `js`, `webgl`, `audio`) | all passed except `a_realtime_context_runs_its_clock` (10 s deadline; 9.40 s alone; failed twice in the full run) |
-| `cargo check -p rustx-native --no-default-features` | passed, 9 dead-code warnings |
-| `rustx-view`, `rustx-ui`, `rustx-os` | passed (view 47 + 2 ignored; ui 17; os lib 231 + 1 ignored; Linux integration files) |
-| `cargo check --workspace --exclude video-editor` | passed, 9 min 00 s |
-| Headless: zoo, hybrid, agent-manager | ok; other apps failed for environment reasons (disk full) and were not retried |
+| `rustx-compiler` | 384 passed, 0 failed, 3 ignored |
+| `rustx-lsp` | 213 passed, 1 ignored |
+| `rustx-cli` | 136 passed, 1 ignored |
+| `rustx-macro` | 19 passed, 1 ignored |
+| `rustx-dom` | 196 passed, 1 ignored |
+| `rustx-runtime` | 155 passed, 1 ignored |
+| `rustx-app` (facade) | 110 passed, 5 ignored |
+| `rustx-native` | 97 passed, 1 failed, 4 ignored. The failure is `a_realtime_context_runs_its_clock` (a 10 s wall-clock deadline) under load. |
+| `rustx-view` | 54 passed, 2 ignored |
+| `rustx-ui` | 19 passed |
+| `rustx-os` | 397 passed, 1 failed, 7 ignored. The failure is `linux_x11_records_frames_of_the_screen` (needs ≥ 5 frames a second; got 3) under load. |
+| `rustx-os --test drag_x11` | passed 6 times (real XDND drag between two X windows) |
+| Headless app scripts (`scripts/headless.sh`) | see `target/phase4/headless-all.txt`; summary in §7 |
+
+The two timing failures are deadlines measured with the machine at load
+9–11; both are to be rerun on a quiet machine before a release.
 
 ### Coverage gaps
 
-- 12 of 13 app headless scripts are `monkey 200` with no assertion; 5 apps have none, including the three.js app and the transparent-window app.
+- Headless scripts now assert what the pages show (`a52023b`, `8feb7b3`) for every app but video-editor.
 - App scenario tests (8 apps) run only on Windows.
 - No Linux or macOS `cargo test --workspace`.
 - rustx-view `gpu` never built in CI. GPU and WebGL paths never render in CI.
-- No performance or regression benchmark job. No soak.
-- No clippy run on the `native-core` configuration of `rustx-native`.
+- No performance or regression benchmark job; `bench/run.sh` covers 6 of 13 scenarios (`ed1abf0`). The soak is a manual script.
+- `native-core` clippy is clean (`44074a1`) and has a CI job (`1a8d70d`), which has not run yet.
 - Site `.mdx` examples are not compile-checked.
 
 ### CI state
@@ -108,36 +115,30 @@ Detail per feature: `docs/compatibility-matrix.md`.
 
 ## 6. Blockers before calling rustx "production"
 
-In order:
+Closed on this branch: R1 (`136cc4d`), R2 (`9f27d62`), R4 (`8bb86f0`, `a373012`), R5 (`e193535`), R11 (`54f0c7b`), L1 (`7e44755`), V8 (`79a8c31`), most of C1 (`d2a646f`), A2 (`eb3211c`).
 
-1. **R2** quadratic state bookkeeping.
-2. **L1** LSP double transpile on the read loop; the rest of **C1** (signatures once, a perf guard).
-3. **R4** idle wakeups (the 100 ms floor; the wake on remote writes is done); **V8** for the view engine.
-4. **R11** catch engine panics and shut down cleanly.
+Still open, in order:
 
-Closed on this branch: R1 (`136cc4d`), R5 (`e193535`), most of C1 (`d2a646f`).
-7. CI: Linux `cargo test --workspace`, app scenario tests on Linux, assertions in headless scripts, `native-core` clippy, rustx-view `gpu` build.
-8. A reproducible benchmark suite with raw data (`docs/benchmark-methodology.md`), including a 30-minute soak.
-9. macOS: run the platform layer on a Mac, or document macOS as unsupported.
-10. Docs that match the code: README showcase (A2), compatibility page re-measured on the native engine, stale platform headers (O4).
+1. **CI**: the new `linux-workspace` job (`1a8d70d`) has never run; app scenario tests still run on Windows only.
+2. **Timing tests** that fail under load (audio clock, X11 recording fps): rerun quiet, or widen their deadlines with a reason.
+3. A **release** soak and the benchmark scenarios still missing (resize, cold start, GPU, view).
+4. **macOS**: run the platform layer on a Mac, or document macOS as unsupported. Drag-out, glass, recording and the tray menu on macOS are type-checked only.
+5. **R3** (sub-root re-render, needs owner validation), **V4** (view restyle, needs a design), **R7** `prevent_default` and capture.
+6. A Blitz selector bug: `[aria-label=Pause]` misses a matching element after a React re-render (BUG.md; being fixed).
 
 ## 7. Verified vs not verified
 
-**Verified in the audit:** the test results above; R1, R2, R8 and C2 by
-probe; C1, L1, L6, V4 timings on a loaded machine; native-core vs native
-dependency counts; QuickJS absent from `native-core` and lazily started in
-`native`; npm library behaviour for React 18, Lucide, Recharts, shadcn
-Dialog and Tabs in headless runs; the CI failure cause.
+**Verified on this branch (tests or real runs, Linux X11):** the suites in
+§4; R1, R2, R8, C2 by probe and test; idle wakeups (R4: about 200 → 20–34
+voluntary switches in 20 s, counter; V8: 2 502 → 94, view); one JS timer
+thread (R6: 720 → 7 thread creations); localStorage debounce (R10: 2 003
+→ 3 syscalls); the soak (§3); drag-out over XDND into a real GTK window;
+glass corners, rim and sheen in a real window; checkbox `change`,
+`blob:` textures for three.js, headless secrets, quoted selectors.
 
-**Fixed on this branch since the audit:** C2 (`aff1eb0`), list item order
-(`b55d314`), window tint and corner radius (`60f937b`), R1 (`136cc4d`),
-mnemo `HashMap::get` and match-guard reads (`2a29cda`), most of C1
-(`d2a646f`), R5 (`e193535`), the wake half of R4 (`8bb86f0`). Each commit
-adds tests except `d2a646f`, whose evidence is byte-identical output.
-Not yet re-run in CI; no number from those commit messages was re-measured
-for this document.
+**Type-checked only:** every Windows and macOS addition of this branch
+(drag-out, recording, tray menu, glass, jump list).
 
-**Not verified:** anything on macOS; Windows-only code outside CI; Wayland
-specifics; rustx-view `gpu` build; WebGL and three.js rendering; React 19;
-Tiptap in a real window (IME, bidi); idle CPU and wakeup counts; R5, R6,
-R10, R11 behaviour at run time; GPU memory of any configuration.
+**Not verified:** anything run on macOS; Windows outside CI; Wayland
+specifics; rustx-view `gpu`; GPU memory; a release soak; React 19; IME and
+bidi in a real window.
