@@ -8,7 +8,9 @@ use blitz_traits::net::{Bytes, NetHandler, NetProvider, Request};
 /// The base every relative URL of the page resolves against.
 pub const ORIGIN: &str = "rustx://app/";
 
+/// The page's files, served from `root` (and `data:`, `http(s):` URLs).
 pub struct Files {
+    /// The application's folder.
     pub root: PathBuf,
 }
 

@@ -142,7 +142,10 @@ pub(crate) const HIDDEN_SCROLLBARS: &str = "\
 /// ```
 pub fn set_var(name: &str, value: &str) {
     let name = var_name(name);
-    crate::rustx_engine::style::set(&format!("var:{name}"), &format!(":root {{ {name}: {value}; }}"));
+    crate::rustx_engine::style::set(
+        &format!("var:{name}"),
+        &format!(":root {{ {name}: {value}; }}"),
+    );
 }
 
 /// The whole page's font, while the window is open: a family installed on
@@ -183,7 +186,10 @@ mod tests {
     #[test]
     fn a_font_face_is_one_rule_with_its_file() {
         assert_eq!(
-            FontFace::new("Inter", "fonts/Inter.ttf").weight(700).italic().css(),
+            FontFace::new("Inter", "fonts/Inter.ttf")
+                .weight(700)
+                .italic()
+                .css(),
             "@font-face { font-family: \"Inter\"; src: url(\"fonts/Inter.ttf\"); font-weight: 700; font-style: italic; font-display: block; }"
         );
     }

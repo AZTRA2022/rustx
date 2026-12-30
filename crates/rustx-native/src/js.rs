@@ -702,6 +702,41 @@ fn canvas_read<'js>(
     rquickjs::ArrayBuffer::new(ctx, pixels)
 }
 
+/// The canvas's pixels as a PNG file (`toDataURL`, `toBlob`).
+/// A canvas with nothing drawn yet is `width` × `height` transparent pixels.
+fn canvas_png<'js>(
+    ctx: Ctx<'js>,
+    id: f64,
+    width: f64,
+    height: f64,
+) -> rquickjs::Result<rquickjs::ArrayBuffer<'js>> {
+    let (bw, bh) = (
+        width.clamp(1.0, 4096.0) as u32,
+        height.clamp(1.0, 4096.0) as u32,
+    );
+    let file = with_doc(|doc| {
+        let inner = doc.html.inner();
+        let drawn = node_of(doc, id).and_then(|node| {
+            let (w, h) = crate::canvas::size_of(&inner, node)?;
+            Some((w, h, crate::canvas::read(&inner, node, 0, 0, w, h)))
+        });
+        let (w, h, pixels) = drawn.unwrap_or((bw, bh, vec![0; (bw * bh * 4) as usize]));
+        let mut file = Vec::new();
+        let mut encoder = png::Encoder::new(&mut file, w, h);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder
+            .write_header()
+            .ok()?
+            .write_image_data(&pixels)
+            .ok()?;
+        Some(file)
+    })
+    .flatten()
+    .unwrap_or_default();
+    rquickjs::ArrayBuffer::new(ctx, file)
+}
+
 fn bridge<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     ctx.globals().get("__rustx_js")
 }
@@ -977,6 +1012,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
         })?,
     )?;
     host.set("canvasRead", Function::new(ctx.clone(), canvas_read)?)?;
+    host.set("canvasPng", Function::new(ctx.clone(), canvas_png)?)?;
     host.set(
         "focus",
         Function::new(ctx.clone(), |id: f64| {
@@ -1486,7 +1522,7 @@ fn install_host(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     let stale = Function::new(ctx.clone(), || CLEAN.with(|c| c.set(false)))?;
     let wrap: Function = ctx.eval(
         r#"(host, stale) => {
-            const reads = new Set(["rect", "offset", "rects", "metrics", "computed", "supports", "now", "wake", "log", "text", "tag", "find", "viewport", "queryAll", "attr", "attrNames", "parentOf", "childrenOf", "familyOf", "fieldValue", "hit", "caretAt", "caretRect", "textSelection", "imageSize", "canvasRead", "measureText", "prefersDark", "clipboardText", "storageLoad", "readDropped", "randomBytes"]);
+            const reads = new Set(["rect", "offset", "rects", "metrics", "computed", "supports", "now", "wake", "log", "text", "tag", "find", "viewport", "queryAll", "attr", "attrNames", "parentOf", "childrenOf", "familyOf", "fieldValue", "hit", "caretAt", "caretRect", "textSelection", "imageSize", "canvasRead", "canvasPng", "measureText", "prefersDark", "clipboardText", "storageLoad", "readDropped", "randomBytes"]);
             for (const name of Object.keys(host)) {
                 const f = host[name];
                 if (typeof f !== "function" || reads.has(name)) continue;

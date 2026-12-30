@@ -38,6 +38,9 @@ rustdoc-args = [
 accessibility = [
     "dep:accesskit",
     "dep:accesskit_xplat",
+    # AT-SPI on Linux and the BSDs: without it the tree reaches no screen reader there.
+    "accesskit_xplat/accesskit_unix",
+    "accesskit_xplat/async-io",
     "blitz-dom/accessibility",
 ]
 custom-widget = ["blitz-dom/custom-widget"]

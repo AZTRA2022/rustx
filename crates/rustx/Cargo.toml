@@ -75,6 +75,10 @@ view-gpu = ["view", "rustx-view/gpu"]
 # the web engine, one without opens in rustx's own. `RUSTX_ENGINE=view` or
 # `RUSTX_ENGINE=native` forces one.
 compat = ["view", "native"]
+# Screen readers (AccessKit): `role`, `aria-label`, `aria-*`, the focus and
+# the text of the page reach the system's accessibility API. The tree is built
+# only while a screen reader is listening.
+a11y = ["native-core", "rustx-native/a11y"]
 # The system tray icon on Linux (D-Bus, through zbus: 67 crates). Windows
 # and macOS have it either way.
 tray = ["rustx-os/tray"]

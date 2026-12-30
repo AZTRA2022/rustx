@@ -37,6 +37,25 @@ pub(crate) fn convert_single_filter(filter: &StyloFilter) -> Option<FilterEffect
                 .resolve_to_absolute(&AbsoluteColor::BLACK)
                 .as_color_color(),
         ),
+        // rustx: `url(#liquid-glass)` is thick glass, which rustx-native draws
+        // for `backdrop-filter` (what is behind bent at the edges). Said as a
+        // displacement of that many pixels; any other reference is dropped.
+        StyloFilter::Url(url) if liquid_glass(url) => {
+            FilterEffect::DisplacementMap(anyrender::filters::displacement::DisplacementMapFilter {
+                scale: 24.0,
+                x_channel: anyrender::filters::displacement::ColorChannel::Red,
+                y_channel: anyrender::filters::displacement::ColorChannel::Green,
+            })
+        }
         StyloFilter::Url(_) => return None,
     })
+}
+
+/// `url(#liquid-glass)`, resolved against the page's address or not.
+fn liquid_glass(url: &style::values::computed::url::ComputedUrl) -> bool {
+    use style::values::computed::url::ComputedUrl;
+    match url {
+        ComputedUrl::Valid(url) => url.fragment() == Some("liquid-glass"),
+        ComputedUrl::Invalid(text) => text.ends_with("#liquid-glass"),
+    }
 }

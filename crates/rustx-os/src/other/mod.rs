@@ -391,10 +391,14 @@ pub mod screen {
 
 pub mod net {
     use crate::error::OsError;
-    use crate::net::Network;
+    use crate::net::{Interface, Network};
 
     pub fn network() -> Result<Network, OsError> {
         Err(OsError::Unsupported("the network state"))
+    }
+
+    pub fn interfaces() -> Result<Vec<Interface>, OsError> {
+        Err(OsError::Unsupported("the list of network interfaces"))
     }
 }
 

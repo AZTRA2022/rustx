@@ -38,6 +38,7 @@ shortcut-portal = ["rustx-os/shortcut-portal"]
 | `gpu` | off | Vello on wgpu where there is a GPU, the processor's painter otherwise |
 | `viewport3d` | off | `<Viewport3D>`, a surface the application draws with wgpu (`rustx::viewport3d`). Turns `gpu` on. See [Viewport3D](/docs/viewport3d) |
 | `tray` | off | the system tray icon on Linux, a D-Bus StatusNotifierItem through `zbus` (67 crates). Windows and macOS have it either way. Without it, `tray::Icon::new` returns an error that names the feature |
+| `a11y` | off | screen readers: the AccessKit tree of a native window (`role`, `aria-*`, focus), built only while a reader listens. AT-SPI on Linux, UI Automation on Windows, NSAccessibility on macOS |
 | `shortcut-portal` | off | global shortcuts under Wayland, through the desktop portal (`zbus`). X11 needs nothing more; under Wayland without it, `Shortcut::listen` returns an error that names the feature |
 
 Leaving `tray` and `shortcut-portal` out, measured on `apps/counter` (release,
@@ -95,19 +96,21 @@ features ask for.
 | feature | default | what it compiles in |
 |---|---|---|
 | `js`, `webgl`, `audio` | **on** | QuickJS-NG and the JavaScript DOM (`js/dom.js`), canvas 2D included; WebGL 1 and 2; the Web Audio API. Without it, a node handed to React stays empty and the program says once, on stderr: "this program was built without JavaScript (feature `js`): React nodes stay empty" |
-| `a11y` | off | Blitz's AccessKit tree, so screen readers can read the window. Off because it costs memory a counter-sized window does not need |
+| `a11y` | off | Blitz's AccessKit tree, so screen readers can read the window: `role`, `aria-label`, `aria-labelledby`, `aria-hidden`, `aria-expanded`, `aria-selected`, `aria-disabled`, the focus. AT-SPI on Linux, UI Automation on Windows, NSAccessibility on macOS. Off because it costs memory a counter-sized window does not need. `rustx-app`'s `a11y` turns it on |
 | `mem-trace` | off | the live heap at each start-up step, printed on stderr. For measuring, not for shipping |
 | `parallel-paint` | off | Vello's worker threads. `rustx-app`'s `parallel-paint` turns this on |
 | `media`, `gpu`, `viewport3d` | off | GStreamer for `<video>` and `<audio>`; Vello on wgpu; `<Viewport3D>`. `rustx-app`'s features of the same names turn them on |
 
-`rustx-app` does not forward `a11y` or `mem-trace`. Cargo merges the features
-every dependent asks for, so an application turns them on by naming the crate
-itself, beside `rustx`:
+Screen readers: `rustx = { package = "rustx-app", version = "{{rustx_version}}", features = ["a11y"] }`.
+
+`rustx-app` does not forward `mem-trace`. Cargo merges the features every
+dependent asks for, so an application turns it on by naming the crate itself,
+beside `rustx`:
 
 ```toml
 [dependencies]
 rustx = { package = "rustx-app", version = "{{rustx_version}}" }
-rustx-native = { version = "{{rustx_version}}", default-features = false, features = ["a11y"] }
+rustx-native = { version = "{{rustx_version}}", default-features = false, features = ["mem-trace"] }
 ```
 
 `default-features = false` there, or the crate's defaults (`js`, `webgl`,

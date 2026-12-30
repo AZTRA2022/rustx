@@ -209,3 +209,52 @@ fn color_scheme_queries_follow_the_window_scheme() {
         .to_string();
     assert_eq!(got, "true false");
 }
+
+/// `globalCompositeOperation`, `shadow*` and `createPattern` are drawn.
+#[test]
+fn canvas_composites_shadows_and_patterns() {
+    let got = run(
+        "const c = document.createElement('canvas'); c.width = 60; c.height = 20; document.body.appendChild(c); const g = c.getContext('2d');\
+         const px = (x, y) => Array.from(g.getImageData(x, y, 1, 1).data).join(',');\
+         g.fillStyle = '#f00'; g.fillRect(0, 0, 20, 20);\
+         g.globalCompositeOperation = 'destination-out'; g.fillRect(0, 0, 10, 20); g.globalCompositeOperation = 'source-over';\
+         out.push(px(5, 5), px(15, 5));\
+         g.save(); g.shadowColor = '#0000ff'; g.shadowOffsetX = 10; g.shadowBlur = 0; g.fillStyle = '#0f0'; g.fillRect(25, 0, 5, 20); g.restore();\
+         out.push(px(27, 5), px(37, 5), g.shadowOffsetX);\
+         const t = document.createElement('canvas'); t.width = 2; t.height = 1; const tg = t.getContext('2d'); tg.fillStyle = '#fff'; tg.fillRect(0, 0, 1, 1); tg.fillStyle = '#000'; tg.fillRect(1, 0, 1, 1);\
+         g.fillStyle = g.createPattern(t, 'repeat'); g.fillRect(40, 0, 20, 20);\
+         out.push(px(40, 3), px(41, 3), px(50, 9));\
+         g.shadowColor = '#000'; g.shadowBlur = 8; g.fillStyle = '#fff'; g.fillRect(0, 0, 1, 1); out.push(g.globalCompositeOperation)",
+    );
+    assert_eq!(
+        got,
+        "0,0,0,0 255,0,0,255 0,255,0,255 0,0,255,255 0 255,255,255,255 0,0,0,255 255,255,255,255 source-over"
+    );
+}
+
+/// `toDataURL` is a PNG of the pixels; a conic gradient turns.
+#[test]
+fn canvas_to_data_url_and_conic_gradients() {
+    let got = run(
+        "const c = document.createElement('canvas'); c.width = 20; c.height = 20; document.body.appendChild(c); const g = c.getContext('2d');\
+         const k = g.createConicGradient(0, 10, 10); k.addColorStop(0, '#f00'); k.addColorStop(0.5, '#00f'); k.addColorStop(1, '#f00');\
+         g.fillStyle = k; g.fillRect(0, 0, 20, 20);\
+         const px = (x, y) => g.getImageData(x, y, 1, 1).data;\
+         const right = px(19, 10), left = px(0, 10);\
+         out.push(right[0] > 200 && right[2] < 60, left[2] > 200 && left[0] < 60);\
+         const url = c.toDataURL(); out.push(url.startsWith('data:image/png;base64,iVBORw0KGgo'), url.length > 60, document.createElement('canvas').toDataURL().startsWith('data:image/png;base64,iVBOR'))",
+    );
+    assert_eq!(got, "true true true true true");
+}
+
+#[test]
+fn canvas_is_point_in_path_and_stroke() {
+    let got = run(
+        "const c = document.createElement('canvas'); const g = c.getContext('2d'); g.beginPath(); g.arc(50, 50, 20, 0, Math.PI * 2);\
+         out.push(g.isPointInPath(50, 50), g.isPointInPath(75, 50));\
+         g.lineWidth = 4; out.push(g.isPointInStroke(70, 50), g.isPointInStroke(50, 50));\
+         const p = new Path2D(); p.rect(0, 0, 10, 10); p.rect(2, 2, 6, 6); out.push(g.isPointInPath(p, 5, 5), g.isPointInPath(p, 5, 5, 'evenodd'));\
+         g.translate(100, 0); g.beginPath(); g.rect(0, 0, 10, 10); out.push(g.isPointInPath(105, 5), g.isPointInPath(5, 5))",
+    );
+    assert_eq!(got, "true false true false true false true false");
+}

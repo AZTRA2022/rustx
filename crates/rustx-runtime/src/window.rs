@@ -557,7 +557,11 @@ static ZOOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0)
 /// window::set_zoom(1.25);
 /// ```
 pub fn set_zoom(zoom: f32) {
-    let zoom = if zoom.is_finite() { zoom.clamp(0.25, 4.0) } else { 1.0 };
+    let zoom = if zoom.is_finite() {
+        zoom.clamp(0.25, 4.0)
+    } else {
+        1.0
+    };
     ZOOM.store(zoom.to_bits(), std::sync::atomic::Ordering::Release);
     crate::host::wake();
 }

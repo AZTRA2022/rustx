@@ -69,7 +69,7 @@ fn color(v: &Json, alpha: f32) -> Color {
 
 /// A paint: a CSS color, or `["lin", x0, y0, x1, y1, [[offset, color], …]]`
 /// / `["rad", x0, y0, r0, x1, y1, r1, stops]`.
-fn brush(v: &Json, alpha: f32) -> Brush {
+fn brush(v: &Json, alpha: f32, sources: &[Option<Source>]) -> Brush {
     let Some(parts) = v.as_array() else {
         return Brush::Solid(color(v, alpha));
     };
@@ -107,7 +107,142 @@ fn brush(v: &Json, alpha: f32) -> Brush {
             )
             .with_stops(stops(7).as_slice()),
         ),
+        // ["con", x, y, start angle, stops]: `createConicGradient`, from
+        // the angle clockwise (canvas space), a whole turn.
+        Some("con") => {
+            let start = num(&parts[3]) as f32;
+            Brush::Gradient(
+                Gradient::new_sweep(
+                    Point::new(num(&parts[1]), num(&parts[2])),
+                    start,
+                    start + std::f32::consts::TAU,
+                )
+                .with_stops(stops(4).as_slice()),
+            )
+        }
+        // ["pat", source, repetition, [a b c d e f]]: `createPattern`.
+        Some("pat") => {
+            let Some(Some(src)) = parts
+                .get(1)
+                .and_then(Json::as_u64)
+                .and_then(|i| sources.get(i as usize))
+            else {
+                return Brush::Solid(Color::TRANSPARENT);
+            };
+            let mut b = image_brush(src, true);
+            let rep = parts.get(2).and_then(Json::as_str).unwrap_or("repeat");
+            b.sampler.x_extend = if matches!(rep, "repeat" | "repeat-x") {
+                peniko::Extend::Repeat
+            } else {
+                peniko::Extend::Pad
+            };
+            b.sampler.y_extend = if matches!(rep, "repeat" | "repeat-y") {
+                peniko::Extend::Repeat
+            } else {
+                peniko::Extend::Pad
+            };
+            b.sampler.alpha = alpha;
+            Brush::Image(b)
+        }
         _ => Brush::Solid(Color::BLACK),
+    }
+}
+
+/// Where a pattern's picture sits: the transform of the fill that uses it.
+fn brush_transform(v: &Json) -> Option<Affine> {
+    let m = v.as_array()?.get(3)?.as_array()?;
+    (m.len() == 6).then(|| Affine::new([0, 1, 2, 3, 4, 5].map(|i| num(&m[i]))))
+}
+
+/// `globalCompositeOperation`.
+fn composite(op: &str) -> BlendMode {
+    let mix = |m| BlendMode::new(m, Compose::SrcOver);
+    let compose = |c| BlendMode::new(Mix::Normal, c);
+    match op {
+        "source-in" => compose(Compose::SrcIn),
+        "source-out" => compose(Compose::SrcOut),
+        "source-atop" => compose(Compose::SrcAtop),
+        "destination-over" => compose(Compose::DestOver),
+        "destination-in" => compose(Compose::DestIn),
+        "destination-out" => compose(Compose::DestOut),
+        "destination-atop" => compose(Compose::DestAtop),
+        "lighter" => compose(Compose::Plus),
+        "copy" => compose(Compose::Copy),
+        "xor" => compose(Compose::Xor),
+        "multiply" => mix(Mix::Multiply),
+        "screen" => mix(Mix::Screen),
+        "overlay" => mix(Mix::Overlay),
+        "darken" => mix(Mix::Darken),
+        "lighten" => mix(Mix::Lighten),
+        "color-dodge" => mix(Mix::ColorDodge),
+        "color-burn" => mix(Mix::ColorBurn),
+        "hard-light" => mix(Mix::HardLight),
+        "soft-light" => mix(Mix::SoftLight),
+        "difference" => mix(Mix::Difference),
+        "exclusion" => mix(Mix::Exclusion),
+        "hue" => mix(Mix::Hue),
+        "saturation" => mix(Mix::Saturation),
+        "color" => mix(Mix::Color),
+        "luminosity" => mix(Mix::Luminosity),
+        _ => BlendMode::default(),
+    }
+}
+
+/// The shadows' state (`shadowBlur`, `shadowColor`, `shadowOffsetX/Y`).
+#[derive(Clone, Copy)]
+struct Shadow {
+    blur: f64,
+    color: Color,
+    dx: f64,
+    dy: f64,
+}
+
+impl Shadow {
+    fn drawn(&self) -> bool {
+        self.color.components[3] > 0.0 && (self.blur > 0.0 || self.dx != 0.0 || self.dy != 0.0)
+    }
+}
+
+/// The shadow of one drawing `op`: its pixels alone, their alpha blurred
+/// (σ = `shadowBlur` / 2), in the shadow's colour, as a picture to put
+/// under it, moved by the offsets.
+fn shadow_of(op: &Json, w: u32, h: u32, sources: &[Option<Source>], s: Shadow) -> ImageBrush {
+    let alone = paint(w, h, std::slice::from_ref(op), sources);
+    let mut alpha: Vec<[f32; 4]> = alone
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| [0.0, 0.0, 0.0, p[3] as f32 / 255.0])
+        .collect();
+    crate::backdrop::blur_pixels(
+        &mut alpha,
+        w as usize,
+        h as usize,
+        s.blur / 2.0,
+        s.blur / 2.0,
+    );
+    let [r, g, b, a] = s.color.components;
+    let rgba: Vec<u8> = alpha
+        .iter()
+        .flat_map(|p| {
+            let k = p[3] * a;
+            [r * k, g * k, b * k, k].map(|c| (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)
+        })
+        .collect();
+    ImageBrush {
+        image: peniko::ImageData {
+            data: peniko::Blob::new(Arc::new(rgba)),
+            format: ImageFormat::Rgba8,
+            width: w,
+            height: h,
+            alpha_type: ImageAlphaType::AlphaPremultiplied,
+        },
+        sampler: ImageSampler {
+            x_extend: peniko::Extend::Pad,
+            y_extend: peniko::Extend::Pad,
+            quality: ImageQuality::Low,
+            alpha: 1.0,
+        },
     }
 }
 
@@ -169,15 +304,79 @@ pub(crate) fn paint(width: u32, height: u32, ops: &[Json], sources: &[Option<Sou
     renderer.render(
         |scene| {
             let mut layers = 0usize;
+            let whole = Rect::new(0.0, 0.0, w as f64, h as f64);
+            let mut blend = BlendMode::default();
+            let mut shadow = Shadow {
+                blur: 0.0,
+                color: Color::TRANSPARENT,
+                dx: 0.0,
+                dy: 0.0,
+            };
+            // The layer the last drawing was composited through, closed
+            // before the next command (a drawing arm may `continue`).
+            let mut composited = false;
             for op in ops {
+                if std::mem::take(&mut composited) {
+                    scene.pop_layer();
+                }
                 let Some(parts) = op.as_array() else { continue };
                 let alpha = || parts.get(2).and_then(Json::as_f64).unwrap_or(1.0) as f32;
-                match parts.first().and_then(Json::as_str) {
+                let kind = parts.first().and_then(Json::as_str);
+                // ["fx", composite, blur, colour, dx, dy]
+                if kind == Some("fx") {
+                    blend = composite(parts.get(1).and_then(Json::as_str).unwrap_or(""));
+                    shadow = Shadow {
+                        blur: parts.get(2).map(num).unwrap_or(0.0).max(0.0),
+                        color: parts
+                            .get(3)
+                            .map(|c| color(c, 1.0))
+                            .unwrap_or(Color::TRANSPARENT),
+                        dx: parts.get(4).map(num).unwrap_or(0.0),
+                        dy: parts.get(5).map(num).unwrap_or(0.0),
+                    };
+                    continue;
+                }
+                let copy =
+                    kind == Some("image") && parts.get(4).and_then(Json::as_bool) == Some(true);
+                if matches!(kind, Some("fill" | "stroke" | "text" | "image")) && !copy {
+                    if blend != BlendMode::default() {
+                        scene.push_layer(
+                            Fill::NonZero,
+                            blend,
+                            1.0,
+                            Affine::IDENTITY,
+                            &whole,
+                            None,
+                            None,
+                        );
+                        composited = true;
+                    }
+                    if shadow.drawn() {
+                        let picture = shadow_of(op, w, h, sources, shadow);
+                        scene.fill(
+                            Fill::NonZero,
+                            Affine::IDENTITY,
+                            picture.as_ref(),
+                            Some(Affine::translate((shadow.dx, shadow.dy))),
+                            &whole,
+                            AntiAliasing::Enabled,
+                        );
+                    }
+                }
+                match kind {
                     // ["fill", paint, alpha, rule, path]
                     Some("fill") => {
-                        let b = brush(&parts[1], alpha());
+                        let b = brush(&parts[1], alpha(), sources);
                         let shape = path(&parts[4]);
                         match &b {
+                            Brush::Image(img) => scene.fill(
+                                rule(&parts[3]),
+                                Affine::IDENTITY,
+                                img.as_ref(),
+                                brush_transform(&parts[1]),
+                                &shape,
+                                AntiAliasing::Enabled,
+                            ),
                             Brush::Gradient(g) => scene.fill(
                                 rule(&parts[3]),
                                 Affine::IDENTITY,
@@ -194,13 +393,12 @@ pub(crate) fn paint(width: u32, height: u32, ops: &[Json], sources: &[Option<Sou
                                 &shape,
                                 AntiAliasing::Enabled,
                             ),
-                            _ => {}
                         }
                     }
                     // ["text", paint, alpha, mode, line width, text, x, y,
                     //  font, align, baseline, [a b c d e f], max width]
                     Some("text") => {
-                        let paint = match brush(&parts[1], alpha()) {
+                        let paint = match brush(&parts[1], alpha(), sources) {
                             Brush::Solid(c) => anyrender::Paint::Solid(c),
                             Brush::Gradient(g) => anyrender::Paint::Gradient(g),
                             _ => continue,
@@ -254,7 +452,7 @@ pub(crate) fn paint(width: u32, height: u32, ops: &[Json], sources: &[Option<Sou
                     }
                     // ["stroke", paint, alpha, width, cap, join, miter, path]
                     Some("stroke") => {
-                        let b = brush(&parts[1], alpha());
+                        let b = brush(&parts[1], alpha(), sources);
                         let cap = match parts[4].as_str() {
                             Some("round") => Cap::Round,
                             Some("square") => Cap::Square,
@@ -271,6 +469,14 @@ pub(crate) fn paint(width: u32, height: u32, ops: &[Json], sources: &[Option<Sou
                             .with_miter_limit(num(&parts[6]).max(1.0));
                         let shape = path(&parts[7]);
                         match &b {
+                            Brush::Image(img) => scene.stroke(
+                                &stroke,
+                                Affine::IDENTITY,
+                                img.as_ref(),
+                                brush_transform(&parts[1]),
+                                &shape,
+                                AntiAliasing::Enabled,
+                            ),
                             Brush::Gradient(g) => scene.stroke(
                                 &stroke,
                                 Affine::IDENTITY,
@@ -287,7 +493,6 @@ pub(crate) fn paint(width: u32, height: u32, ops: &[Json], sources: &[Option<Sou
                                 &shape,
                                 AntiAliasing::Enabled,
                             ),
-                            _ => {}
                         }
                     }
                     // ["image", source, alpha, smooth, copy, [a,b,c,d,e,f], sx, sy, sw, sh, dx, dy, dw, dh]:
@@ -384,6 +589,9 @@ pub(crate) fn paint(width: u32, height: u32, ops: &[Json], sources: &[Option<Sou
                     }
                     _ => {}
                 }
+            }
+            if composited {
+                scene.pop_layer();
             }
             for _ in 0..layers {
                 scene.pop_layer();

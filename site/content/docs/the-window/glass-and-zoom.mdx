@@ -94,7 +94,7 @@ The frosted glass of macOS and Windows 11: what is behind the window is blurred 
 | Windows 10 | DWM, per-pixel alpha | `SetWindowCompositionAttribute` with `ACCENT_ENABLE_BLURBEHIND` (undocumented, found by name) | type-checked; not tested on a machine |
 | macOS | `setOpaque:NO`, clear background, premultiplied CGImage | [`NSVisualEffectView`](https://developer.apple.com/documentation/appkit/nsvisualeffectview), behind-window blending | type-checked; not tested on a machine |
 
-Where nothing blurs, a darker tint keeps the text readable. Inside the page, `backdrop-filter: blur(12px)` blurs the page's own content behind a box on every platform ([MDN](https://developer.mozilla.org/en-US/docs/Web/CSS/backdrop-filter)).
+Where nothing blurs, a darker tint keeps the text readable. Inside the page, glass boxes are drawn by the engine itself, on every platform: see [Glass inside the page](#glass-inside-the-page).
 
 ### End to end, per platform
 
@@ -172,9 +172,41 @@ Config::new("Notes")
 
 On **macOS 26 and later**, the system's own glass, [`NSGlassEffectView`](https://developer.apple.com/documentation/appkit/nsglasseffectview), is put behind the page with the window's corner radius (`rustx::os::window::glass_behind(pane, radius)`). An older macOS gets the frost of `blur_behind()`. Type-checked; not tested on a Mac.
 
-What is not drawn: the refraction of Apple's Liquid Glass, where what is behind bends at the edges. The engine never sees the desktop behind the window, so it cannot bend it. Inside the page, a box can still frost what the page drew behind it with `backdrop-filter: blur()`.
+The engine never sees the desktop behind the window, so the window's own pane cannot bend it: the refraction of Liquid Glass is drawn for boxes inside the page (below), over what the page drew.
 
 Tested on Linux X11 (XFCE's compositor): the corners are clipped, the rim and the sheen show. XFCE does not blur, so the pane there is tinted, not frosted. The `view` engine has the blur and the tint, not the sheen and the rim.
+
+## Glass inside the page
+
+A box with [`backdrop-filter`](https://developer.mozilla.org/en-US/docs/Web/CSS/backdrop-filter)
+shows what the page drew behind it, filtered, inside its rounded corners. Add
+`url(#liquid-glass)` to the list for thick glass: near the edge, what is behind
+bends outwards, red, green and blue part a little, and the rim catches the
+light from the top left.
+
+```css
+.card {
+  border-radius: 28px;
+  background: rgba(255, 255, 255, .14);          /* the tint */
+  border: 1px solid rgba(255, 255, 255, .45);
+  backdrop-filter: blur(10px) saturate(1.3) url(#liquid-glass);
+}
+```
+
+Or from Rust, with no CSS file: `rustx::style::set("glass", ".card { … }")`, or
+in Tailwind `backdrop-blur-md backdrop-saturate-150` (Tailwind has no class for
+`url(#liquid-glass)`: add it with `[backdrop-filter:blur(10px)_url(#liquid-glass)]`).
+
+What is drawn: `blur`, `saturate`, `brightness`, `contrast`, `grayscale`,
+`sepia`, `hue-rotate`, `invert`, `opacity`, in their order, and the
+`url(#liquid-glass)` lens. `drop-shadow` and other `url()`s are skipped. It is
+done on the frame's recording, before the painter (processor or GPU) sees it,
+so both draw it the same way.
+
+The cost: a 360 × 200 card is drawn again only when what is behind it, its
+place or its filters change; a still frame reuses the picture.
+
+Not done: the view engine (`rustx-view`) reads `backdrop-filter` and draws nothing for it yet.
 
 ## `zoom(f32)`
 

@@ -236,10 +236,10 @@ Each of these is read from the code (`crates/rustx-native`), not guessed.
 
 **Drawing**
 
-- **Canvas 2D gaps**: `createPattern` answers `null`, a conic gradient is
-  drawn as a linear one, and shadows and `globalCompositeOperation` are kept
-  but not applied. `toDataURL()` answers
-  `"data:,"` and `toBlob` gives `null`.
+- **Canvas 2D**: patterns, conic gradients, shadows and every
+  `globalCompositeOperation` are drawn; `toDataURL()` and `toBlob` give a PNG
+  whatever type is asked (a browser falls back to PNG too); `isPointInPath`
+  and `isPointInStroke` answer from the path (curves in 16 straight pieces).
 - **No GPU renderer by default.** Vello paints on the CPU unless the `gpu`
   feature is on (below); `parallel-paint` spreads the CPU painting over the cores.
 
@@ -251,8 +251,8 @@ Each of these is read from the code (`crates/rustx-native`), not guessed.
   `.ico` of `Config::icon` is for the stamped `.exe`.
 - **No developer tools.** Debug with [headless runs](/docs/tooling/headless),
   `RUSTX_JS_DEBUG` and `RUSTX_JS_LOG`.
-- **Accessibility is off by default.** The `a11y` feature of `rustx-native`
-  brings AccessKit back; `rustx-view` has its own `a11y` (see
+- **Accessibility is off by default.** `rustx`'s `a11y` feature brings
+  AccessKit back (`role` and `aria-*` included); `rustx-view` has its own `a11y` (see
   [features](/docs/tooling/features)).
 - **Measured on Linux only.** The native engine is built on winit and
   softbuffer, which support Windows and macOS, and the CI job `native` runs

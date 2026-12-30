@@ -67,6 +67,9 @@ pub fn css() -> String {
 /// The stylesheet, with or without its embedded Inter faces: an engine that
 /// already has the system's fonts can leave out the 300 KB of `woff2`.
 pub fn css_with(inter: bool) -> String {
+    // The faces go before the layer, not in it: Blitz loads the fonts of
+    // top-level `@font-face` rules only, and one inside `@layer` left
+    // `Inter` unresolved (text naming only it fell back to serif).
     let mut faces = String::new();
     for (bytes, range) in SUBSETS.iter().filter(|_| inter) {
         faces.push_str(&format!(
@@ -75,7 +78,7 @@ pub fn css_with(inter: bool) -> String {
         ));
     }
     format!(
-        "@layer rustx-base{{{faces}         :root{{--rx-bg:#fff;--rx-fg:#000;--rx-muted:#666;--rx-border:#eaeaea;--rx-accent:#0070f3;--rx-danger:#c62a2f}}         @media (prefers-color-scheme:dark){{:root{{--rx-bg:#000;--rx-fg:#fff;--rx-muted:#a1a1a1;--rx-border:#333;--rx-accent:#3291ff;--rx-danger:#ff6369}}}}         :root[data-rx-theme=light]{{--rx-bg:#fff;--rx-fg:#000;--rx-muted:#666;--rx-border:#eaeaea;--rx-accent:#0070f3;--rx-danger:#c62a2f}}         :root[data-rx-theme=dark]{{--rx-bg:#000;--rx-fg:#fff;--rx-muted:#a1a1a1;--rx-border:#333;--rx-accent:#3291ff;--rx-danger:#ff6369}}         html{{font-family:Inter,system-ui,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif;         -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}}         button:disabled{{opacity:.5}}}}"
+        "{faces}@layer rustx-base{{         :root{{--rx-bg:#fff;--rx-fg:#000;--rx-muted:#666;--rx-border:#eaeaea;--rx-accent:#0070f3;--rx-danger:#c62a2f}}         @media (prefers-color-scheme:dark){{:root{{--rx-bg:#000;--rx-fg:#fff;--rx-muted:#a1a1a1;--rx-border:#333;--rx-accent:#3291ff;--rx-danger:#ff6369}}}}         :root[data-rx-theme=light]{{--rx-bg:#fff;--rx-fg:#000;--rx-muted:#666;--rx-border:#eaeaea;--rx-accent:#0070f3;--rx-danger:#c62a2f}}         :root[data-rx-theme=dark]{{--rx-bg:#000;--rx-fg:#fff;--rx-muted:#a1a1a1;--rx-border:#333;--rx-accent:#3291ff;--rx-danger:#ff6369}}         html{{font-family:Inter,system-ui,\"Segoe UI\",Roboto,Helvetica,Arial,sans-serif;         -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}}         button:disabled{{opacity:.5}}}}"
     )
 }
 
@@ -117,7 +120,11 @@ mod tests {
         assert!(
             css.contains("font-family:Inter")
                 && css.contains("--rx-bg")
-                && css.starts_with("@layer rustx-base")
+                && css.contains("@layer rustx-base")
         );
+        // The faces before the layer: Blitz loads top-level `@font-face` only.
+        if let Some(face) = css.find("@font-face") {
+            assert!(face < css.find("@layer").unwrap());
+        }
     }
 }

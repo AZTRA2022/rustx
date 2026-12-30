@@ -90,6 +90,143 @@ pub fn online() -> Result<bool, OsError> {
     Ok(network()?.reach == Reach::Online)
 }
 
+/// Une carte réseau de la machine (la boucle locale exceptée), telle
+/// qu'elle est maintenant.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Interface {
+    /// Le nom du système : `wlo1`, `enp3s0` (Linux), `en0` (macOS),
+    /// `Wi-Fi` (Windows, son nom d'affichage).
+    pub name: String,
+    /// Ce qu'une personne lit, quand le système le dit : le modèle de la
+    /// carte sous Windows (`Intel(R) Wi-Fi 6 AX201`), le nom sinon.
+    pub description: String,
+    pub link: Link,
+    /// Montée et porteuse présente.
+    pub up: bool,
+    /// Celle par laquelle passe la route par défaut.
+    pub default_route: bool,
+    /// L'adresse matérielle, `aa:bb:cc:dd:ee:ff`.
+    pub mac: Option<String>,
+    pub ipv4: Vec<std::net::Ipv4Addr>,
+    pub ipv6: Vec<std::net::Ipv6Addr>,
+    /// La passerelle de sa route par défaut.
+    pub gateway: Option<std::net::IpAddr>,
+    pub mtu: Option<u32>,
+    /// Le débit négocié, en Mbit/s (celui du Wi-Fi est dans [`WiFi::rate_mbps`]
+    /// quand la carte ne le donne pas ici).
+    pub speed_mbps: Option<u64>,
+    /// Octets reçus et envoyés depuis que la carte est montée.
+    pub received_bytes: Option<u64>,
+    pub sent_bytes: Option<u64>,
+    /// Le réseau sans fil auquel elle est associée.
+    pub wifi: Option<WiFi>,
+}
+
+/// Le réseau Wi-Fi d'une carte.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WiFi {
+    /// Le nom du réseau. `None` quand le système le cache (macOS 14+ sans
+    /// la permission de localisation).
+    pub ssid: Option<String>,
+    /// Le point d'accès, `aa:bb:cc:dd:ee:ff`.
+    pub bssid: Option<String>,
+    pub frequency_mhz: Option<u32>,
+    pub channel: Option<u32>,
+    /// La puissance reçue, en dBm (−30 excellent, −90 inutilisable).
+    pub signal_dbm: Option<i32>,
+    /// La même, de 0 à 100, comme les icônes du système la montrent.
+    pub quality: Option<u8>,
+    /// `WPA2`, `WPA3`, `WPA2 WPA3`, `open`…, comme le système le dit.
+    pub security: Option<String>,
+    /// Le débit de la liaison, en Mbit/s.
+    pub rate_mbps: Option<u32>,
+}
+
+/// La bande d'une fréquence Wi-Fi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Band {
+    /// 2,4 GHz : porte loin, débit modeste, encombrée.
+    Ghz2_4,
+    Ghz5,
+    /// Wi-Fi 6E et 7.
+    Ghz6,
+    /// 802.11ad/ay.
+    Ghz60,
+}
+
+impl std::fmt::Display for Band {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(match self {
+            Self::Ghz2_4 => "2.4 GHz",
+            Self::Ghz5 => "5 GHz",
+            Self::Ghz6 => "6 GHz",
+            Self::Ghz60 => "60 GHz",
+        })
+    }
+}
+
+impl Band {
+    /// La bande de `mhz`, ou `None` hors des bandes Wi-Fi.
+    pub fn of(mhz: u32) -> Option<Self> {
+        match mhz {
+            2400..=2500 => Some(Self::Ghz2_4),
+            4900..=5895 => Some(Self::Ghz5),
+            5925..=7125 => Some(Self::Ghz6),
+            57000..=71000 => Some(Self::Ghz60),
+            _ => None,
+        }
+    }
+}
+
+impl WiFi {
+    /// La bande de sa fréquence.
+    pub fn band(&self) -> Option<Band> {
+        Band::of(self.frequency_mhz?)
+    }
+}
+
+/// Le canal IEEE d'une fréquence (802.11, annexe E).
+pub fn channel_of(mhz: u32) -> Option<u32> {
+    match mhz {
+        2484 => Some(14),
+        2412..=2472 => Some((mhz - 2407) / 5),
+        5955..=7115 => Some((mhz - 5950) / 5),
+        5000..=5895 => Some((mhz - 5000) / 5),
+        4910..=4980 => Some((mhz - 4000) / 5),
+        _ => None,
+    }
+}
+
+/// Une puissance en dBm sur 0–100 : −100 dBm est 0, −50 et au-delà 100
+/// (la règle de Windows et de NetworkManager).
+pub fn quality_of(dbm: i32) -> u8 {
+    ((dbm.clamp(-100, -50) + 100) * 2) as u8
+}
+
+/// Les cartes réseau de la machine, boucle locale exceptée : genre de
+/// lien, adresses, passerelle, débit, compteurs, et le Wi-Fi associé.
+///
+/// ```no_run
+/// for card in rustx_os::net::interfaces()? {
+///     if let Some(wifi) = &card.wifi {
+///         println!("{}: {:?} on {:?}, {:?} dBm", card.name, wifi.ssid, wifi.band(), wifi.signal_dbm);
+///     }
+/// }
+/// # Ok::<(), rustx_os::OsError>(())
+/// ```
+pub fn interfaces() -> Result<Vec<Interface>, OsError> {
+    crate::blocking::waiting("the list of network interfaces");
+    crate::platform::net::interfaces()
+}
+
+/// Le Wi-Fi auquel la machine est associée, s'il y en a un (celui de la
+/// route par défaut d'abord).
+pub fn wifi() -> Result<Option<WiFi>, OsError> {
+    let mut all = interfaces()?;
+    all.sort_by_key(|i| !i.default_route);
+    Ok(all.into_iter().find_map(|i| i.wifi))
+}
+
 // Les deux Unix ; Windows lit un `IfType` de l'IANA.
 #[cfg_attr(windows, allow(dead_code))]
 /// Le genre de lien que porte un nom d'interface Unix.
@@ -125,6 +262,42 @@ pub fn get(url: &str, agent: &str) -> Result<Vec<u8>, OsError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_frequency_has_a_band_and_a_channel() {
+        assert_eq!(Band::of(2437), Some(Band::Ghz2_4));
+        assert_eq!(channel_of(2437), Some(6));
+        assert_eq!(channel_of(2484), Some(14));
+        assert_eq!(Band::of(5180), Some(Band::Ghz5));
+        assert_eq!(channel_of(5180), Some(36));
+        assert_eq!(Band::of(5975), Some(Band::Ghz6));
+        assert_eq!(channel_of(5975), Some(5));
+        assert_eq!(Band::of(900), None);
+        assert_eq!(Band::Ghz2_4.to_string(), "2.4 GHz");
+    }
+
+    #[test]
+    fn a_signal_reads_as_a_percentage() {
+        assert_eq!(quality_of(-40), 100);
+        assert_eq!(quality_of(-59), 82);
+        assert_eq!(quality_of(-100), 0);
+        assert_eq!(quality_of(-120), 0);
+    }
+
+    #[test]
+    fn this_machine_lists_its_cards_or_refuses_by_name() {
+        match interfaces() {
+            Ok(all) => {
+                for card in &all {
+                    assert!(!card.name.is_empty());
+                    if let Some(w) = &card.wifi {
+                        assert!(w.quality.is_none_or(|q| q <= 100));
+                    }
+                }
+            }
+            Err(refused) => assert!(!refused.to_string().is_empty()),
+        }
+    }
 
     #[test]
     fn an_interface_name_says_what_kind_of_link_it_is() {

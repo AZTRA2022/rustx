@@ -44,6 +44,8 @@ pub fn enable_features() {
     ONCE.call_once(|| {
         style_config::set_pref!("layout.css.has-selector.enabled", true);
         style_config::set_pref!("layout.css.text-overflow.enabled", true);
+        // `filter: url(#…)`: only `url(#liquid-glass)` is drawn (see backdrop.rs).
+        style_config::set_pref!("layout.css.filter-urls.enabled", true);
     });
 }
 

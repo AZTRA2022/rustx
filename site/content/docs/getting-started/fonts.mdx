@@ -146,21 +146,16 @@ Two environment variables change this:
 | `RUSTX_FONTS=/a.ttf:/b.ttf` | the window uses **only** these files, and not the system's list. The first file's family becomes `sans-serif`, `system-ui`, `ui-sans-serif` and `serif`; any family whose name contains `Mono` becomes `monospace` and `ui-monospace` (the sans one if none does). A file that cannot be read is skipped with `rustx-native: cannot read font <path>` on stderr. For a device whose fonts are known: the smallest memory a window gets |
 | `RUSTX_INTER` | set to anything, the native engine puts the five Inter faces carried in the binary in its stylesheet |
 
-<Callout type="warn" title="Observed on Linux, 2026-12-15">
-Three things were seen in headless runs of the native engine that a page should
-not depend on until they are fixed:
+<Callout title="Fixed since 0.10">
+With `RUSTX_INTER` set, text that named `Inter` was drawn in the serif
+fallback: the faces sat inside the framework's `@layer`, and the engine loads
+fonts from top-level `@font-face` rules only. They are outside it now. Text
+that only inherits the framework's `html` font is drawn in it, with or without
+a page's own `@font-face` (`crates/rustx-native/tests/default_font.rs`).
 
-- with `RUSTX_INTER` set, an element that named `Inter` was still drawn in the
-  fallback face;
-- in a page that declared its own `@font-face`, text that only **inherited**
-  the framework's `html` font was drawn in the default serif face, while
-  elements that named a family were right;
-- a family name the engine cannot find, with no generic family after it in
-  the list, is drawn in the default **serif** face.
-
-The rule at the top of this page avoids all three: name the family on `html`
-or `body` yourself, ship the font with `@font-face` if it matters, and <Highlight>end
-every list with a generic family</Highlight>.
+As in a browser, a family the engine cannot find, with no generic family after
+it in the list, is drawn in the default **serif** face: <Highlight>end every
+list with a generic family</Highlight>.
 </Callout>
 
 ## Shipping a font with `@font-face`

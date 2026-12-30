@@ -662,6 +662,7 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                 let filter = convert_filters(&effects.filter.0, border_box).map(Arc::new);
                 let backdrop_filter =
                     convert_filters(&effects.backdrop_filter.0, border_box).map(Arc::new);
+                let has_backdrop_filter = backdrop_filter.is_some();
 
                 // Adjust effect layer clip by filter expansion area
                 //
@@ -694,6 +695,16 @@ impl<'dom, 'a> BlitzDomPainter<'dom, 'a> {
                     filter,
                     backdrop_filter,
                     |scene| {
+                        // rustx: the box's own shape (rounded corners), for the
+                        // picture of what is behind it, as a clip with nothing in it.
+                        if has_backdrop_filter {
+                            scene.push_clip_layer(
+                                peniko::Fill::NonZero,
+                                cx.transform,
+                                &cx.frame.border_box_path(),
+                            );
+                            scene.pop_layer();
+                        }
                         if paints_own_box {
                             cx.draw_background(scene);
                             cx.draw_inset_box_shadow(scene);

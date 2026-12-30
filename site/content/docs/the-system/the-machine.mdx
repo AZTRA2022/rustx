@@ -187,6 +187,60 @@ if link.link.metered() {
 promises that a particular server answers — only a call to that server
 says that.
 
+### Each card: Wi-Fi, band, signal, addresses
+
+`net::interfaces()` lists the machine's network cards (not the loopback),
+the one carrying the default route first:
+
+```rust
+pub struct Interface {
+    pub name: String,            // "wlo1", "en0", "Wi-Fi"
+    pub description: String,     // "Intel(R) Wi-Fi 6 AX201" on Windows, the name elsewhere
+    pub link: Link,
+    pub up: bool,
+    pub default_route: bool,
+    pub mac: Option<String>,     // "b8:ee:65:41:2f:05"
+    pub ipv4: Vec<Ipv4Addr>,
+    pub ipv6: Vec<Ipv6Addr>,
+    pub gateway: Option<IpAddr>,
+    pub mtu: Option<u32>,
+    pub speed_mbps: Option<u64>, // the negotiated speed of a cable
+    pub received_bytes: Option<u64>,
+    pub sent_bytes: Option<u64>,
+    pub wifi: Option<WiFi>,      // the network it is associated with
+}
+
+pub struct WiFi {
+    pub ssid: Option<String>,
+    pub bssid: Option<String>,
+    pub frequency_mhz: Option<u32>,
+    pub channel: Option<u32>,
+    pub signal_dbm: Option<i32>, // -30 excellent, -90 unusable
+    pub quality: Option<u8>,     // 0 to 100, as the system's icon shows it
+    pub security: Option<String>,// "WPA2", "WPA3", "open"…
+    pub rate_mbps: Option<u32>,
+}
+```
+
+`wifi.band()` is `Band::Ghz2_4`, `Ghz5`, `Ghz6` or `Ghz60` (displayed `"2.4 GHz"`…);
+`net::wifi()` is the associated Wi-Fi of the default route's card, if any;
+`net::channel_of(mhz)` and `net::quality_of(dbm)` are the conversions used.
+
+```rust
+if let Some(wifi) = rustx::os::net::wifi()? {
+    println!("{:?} on {}, {} %", wifi.ssid, wifi.band().map_or("?".into(), |b| b.to_string()),
+        wifi.quality.unwrap_or(0));
+}
+```
+
+`cargo run -p rustx-os --example net` prints what it reads on your machine.
+
+| | what is read |
+|---|---|
+| **Linux** | `/sys/class/net` (state, MAC, MTU, speed, counters), `getifaddrs`, `/proc/net/route` (gateway), `/proc/net/wireless` (signal), NetworkManager's `nmcli` or else `iw` (SSID, BSSID, frequency, channel, rate, security). Run on a laptop: SSID, 2437 MHz, channel 6, −60 dBm, WPA2, 130 Mbit/s |
+| **Windows** | `GetAdaptersAddresses`, `GetIfEntry2`, and the WLAN API (`WlanQueryInterface`, `WlanGetNetworkBssList` for the frequency and the power). Type-checked; not run on a machine |
+| **macOS** | `ifconfig`, `route -n get default`, `netstat -ib`, `networksetup` and `system_profiler SPAirPortDataType` (macOS 14 and later hide the SSID from an application without the location permission: `ssid` is then `None`). Type-checked, parsers tested on documented output; not run on a Mac |
+
 ## Platforms
 
 | | |

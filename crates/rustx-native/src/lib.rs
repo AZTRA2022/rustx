@@ -18,6 +18,7 @@
 mod apply;
 #[cfg(feature = "audio")]
 mod audio;
+mod backdrop;
 #[cfg(feature = "js")]
 mod canvas;
 mod damage;
@@ -46,6 +47,8 @@ mod ua;
 /// `<Viewport3D>`: a wgpu texture the application draws, shown in the page.
 #[cfg(feature = "viewport3d")]
 pub mod viewport3d;
+#[doc(hidden)]
+pub use net::Files;
 /// The user-agent stylesheets a native window starts with (Blitz's, then rustx's).
 pub use page::add_stylesheet;
 pub use ua::sheets as user_agent_sheets;

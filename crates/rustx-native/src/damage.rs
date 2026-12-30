@@ -1119,6 +1119,19 @@ fn record_with(
     scale: f64,
     draw: impl FnOnce(&mut Scene),
 ) -> Scene {
+    let mut scene = record_page(width, height, see_through, scale, draw);
+    // `backdrop-filter`: done on the recording, for both painters.
+    crate::backdrop::resolve(&mut scene, width, height);
+    scene
+}
+
+fn record_page(
+    width: u32,
+    height: u32,
+    see_through: Option<Surface>,
+    scale: f64,
+    draw: impl FnOnce(&mut Scene),
+) -> Scene {
     let mut scene = Scene::new();
     if let Some(surface) = see_through {
         let whole = Rect::new(0.0, 0.0, width as f64, height as f64);

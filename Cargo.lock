@@ -4082,6 +4082,7 @@ dependencies = [
 name = "rustx-native"
 version = "0.9.0"
 dependencies = [
+ "accesskit",
  "anyrender",
  "blitz-traits",
  "bytemuck",

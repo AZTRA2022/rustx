@@ -131,7 +131,11 @@ fn root(log: &Rc<RefCell<Vec<String>>>) -> Element {
 }
 
 fn matches(doc: &rustx_native::NativeDoc, selector: &str) -> bool {
-    doc.inner().query_selector(selector).ok().flatten().is_some()
+    doc.inner()
+        .query_selector(selector)
+        .ok()
+        .flatten()
+        .is_some()
 }
 
 #[test]
@@ -152,7 +156,10 @@ fn tab_with_nothing_focused_focuses_the_first_control_and_enter_clicks_it() {
     mount(&mut doc, move || root(&l));
     key(&mut doc, Key::Named(NamedKey::Tab), false);
     frame(&mut doc);
-    assert!(matches(&doc, "#first:focus"), "Tab focuses the first button");
+    assert!(
+        matches(&doc, "#first:focus"),
+        "Tab focuses the first button"
+    );
     key(&mut doc, Key::Named(NamedKey::Enter), false);
     frame(&mut doc);
     key(&mut doc, Key::Named(NamedKey::Tab), false);
@@ -187,7 +194,10 @@ fn focus_visible_after_the_keyboard_not_after_a_click() {
     click(&mut doc, 20.0, 20.0);
     frame(&mut doc);
     assert!(matches(&doc, "#first:focus"), "a click focuses the button");
-    assert!(!matches(&doc, "#first:focus-visible"), "no ring after a click");
+    assert!(
+        !matches(&doc, "#first:focus-visible"),
+        "no ring after a click"
+    );
     key(&mut doc, Key::Named(NamedKey::Tab), false);
     frame(&mut doc);
     assert!(matches(&doc, "#second:focus-visible"), "a ring after Tab");

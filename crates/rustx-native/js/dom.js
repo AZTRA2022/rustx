@@ -1433,8 +1433,14 @@
       this._gl = g.__rustx_webgl.create(this, version, attrs, webglHelpers);
       return this._gl;
     }
-    toDataURL() { return "data:,"; }
-    toBlob(cb) { cb && cb(null); }
+    // PNG, whatever type is asked (a browser falls back to PNG too).
+    _png() {
+      if (this._ctx) { flush(); this._ctx._flush(); }
+      if (!this.width || !this.height) return null;
+      return new Blob([new Uint8Array(host.canvasPng(this._id === undefined ? -1 : this._id, this.width, this.height))], { type: "image/png" });
+    }
+    toDataURL() { const b = this._png(); return b ? dataURLOf(b) : "data:,"; }
+    toBlob(cb) { const b = this._png(); if (cb) setTimeout(() => cb(b), 0); }
     setAttribute(name, value) {
       super.setAttribute(name, value);
       // Setting a size clears the canvas, as in a browser.
@@ -1446,13 +1452,15 @@
   // The 2D context: state here, pixels in Rust. Paths are kept in canvas
   // pixels (the transform applied as they are built), arcs as curves.
   const canvases = new Set();
+  const COMPOSITES = new Set(["source-over", "source-in", "source-out", "source-atop", "destination-over", "destination-in", "destination-out", "destination-atop", "lighter", "copy", "xor", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity"]);
   class CanvasRenderingContext2D {
     constructor(canvas) { this.canvas = canvas; this._reset(); }
     _reset() {
       this._ops = [];
       this._sources = [];
       this._stack = [];
-      this._s = { m: [1, 0, 0, 1, 0, 0], fill: "#000", stroke: "#000", lineWidth: 1, lineCap: "butt", lineJoin: "miter", miterLimit: 10, alpha: 1, font: "10px sans-serif", textAlign: "start", textBaseline: "alphabetic", clips: 0, dash: [] };
+      this._s = { m: [1, 0, 0, 1, 0, 0], fill: "#000", stroke: "#000", lineWidth: 1, lineCap: "butt", lineJoin: "miter", miterLimit: 10, alpha: 1, font: "10px sans-serif", textAlign: "start", textBaseline: "alphabetic", clips: 0, dash: [], comp: "source-over", sBlur: 0, sColor: "rgba(0, 0, 0, 0)", sX: 0, sY: 0 };
+      this._fxSaid = "source-over|0|rgba(0, 0, 0, 0)|0|0";
       this._path = [];
       this._dirty();
     }
@@ -1463,7 +1471,15 @@
       if (p && p._grad) {
         const g = p._grad;
         const a = this._pt(g[1], g[2]), b = this._pt(g[g[0] === "lin" ? 3 : 4], g[g[0] === "lin" ? 4 : 5]);
+        if (g[0] === "con") { const m = this._s.m, c = this._pt(g[1], g[2]); return ["con", c[0], c[1], g[3] + Math.atan2(m[1], m[0]), p._stops]; }
         return g[0] === "lin" ? ["lin", a[0], a[1], b[0], b[1], p._stops] : ["rad", a[0], a[1], g[3] * this._scale(), b[0], b[1], g[6] * this._scale(), p._stops];
+      }
+      if (p && p._pat) {
+        if (!this._sources) this._sources = [];
+        this._sources.push(p._pat);
+        const m = this._s.m, q = p._m;
+        const t = [m[0] * q[0] + m[2] * q[1], m[1] * q[0] + m[3] * q[1], m[0] * q[2] + m[2] * q[3], m[1] * q[2] + m[3] * q[3], m[0] * q[4] + m[2] * q[5] + m[4], m[1] * q[4] + m[3] * q[5] + m[5]];
+        return ["pat", this._sources.length - 1, p._rep, t];
       }
       return typeof p === "string" ? p : "#000";
     }
@@ -1478,9 +1494,19 @@
     get font() { return this._s.font; } set font(v) { this._s.font = v; }
     get textAlign() { return this._s.textAlign; } set textAlign(v) { this._s.textAlign = v; }
     get textBaseline() { return this._s.textBaseline; } set textBaseline(v) { this._s.textBaseline = v; }
-    globalCompositeOperation = "source-over";
+    // Compositing and shadows: said to the host as an ["fx", …] command
+    // before the next drawing that has them different from the last.
+    get globalCompositeOperation() { return this._s.comp; }
+    set globalCompositeOperation(v) { if (COMPOSITES.has(v)) this._s.comp = v; }
+    get shadowBlur() { return this._s.sBlur; } set shadowBlur(v) { if (v >= 0 && isFinite(v)) this._s.sBlur = +v; }
+    get shadowColor() { return this._s.sColor; } set shadowColor(v) { this._s.sColor = String(v); }
+    get shadowOffsetX() { return this._s.sX; } set shadowOffsetX(v) { if (isFinite(v)) this._s.sX = +v; }
+    get shadowOffsetY() { return this._s.sY; } set shadowOffsetY(v) { if (isFinite(v)) this._s.sY = +v; }
+    _fx() {
+      const s = this._s, key = `${s.comp}|${s.sBlur}|${s.sColor}|${s.sX}|${s.sY}`;
+      if (key !== this._fxSaid) { this._ops.push(["fx", s.comp, s.sBlur, s.sColor, s.sX, s.sY]); this._fxSaid = key; }
+    }
     imageSmoothingEnabled = true;
-    shadowBlur = 0; shadowColor = "transparent"; shadowOffsetX = 0; shadowOffsetY = 0;
     setLineDash(d) { this._s.dash = Array.isArray(d) ? d.slice() : []; }
     getLineDash() { return this._s.dash.slice(); }
     save() { this._stack.push({ ...this._s, m: this._s.m.slice(), clips: 0 }); }
@@ -1553,37 +1579,67 @@
     fill(a, b) {
       const path = a && a._path ? a._path : this._path;
       const rule = typeof a === "string" ? a : b || "nonzero";
-      this._ops.push(["fill", this._paint(this._s.fill), this._s.alpha, rule, path.slice()]); this._dirty();
+      this._fx(); this._ops.push(["fill", this._paint(this._s.fill), this._s.alpha, rule, path.slice()]); this._dirty();
     }
     stroke(p) {
       const path = p && p._path ? p._path : this._path;
-      this._ops.push(["stroke", this._paint(this._s.stroke), this._s.alpha, this._s.lineWidth * this._scale(), this._s.lineCap, this._s.lineJoin, this._s.miterLimit, path.slice()]); this._dirty();
+      this._fx(); this._ops.push(["stroke", this._paint(this._s.stroke), this._s.alpha, this._s.lineWidth * this._scale(), this._s.lineCap, this._s.lineJoin, this._s.miterLimit, path.slice()]); this._dirty();
     }
     clip(a, b) {
       const path = a && a._path ? a._path : this._path;
       this._ops.push(["clip", typeof a === "string" ? a : b || "nonzero", path.slice()]); this._s.clips++;
     }
     _rectPath(x, y, w, h) { const p = [x, y, x + w, y, x + w, y + h, x, y + h].map((v, i, all) => (i % 2 ? null : this._pt(all[i], all[i + 1]))).filter(Boolean); return ["M", ...p[0], "L", ...p[1], "L", ...p[2], "L", ...p[3], "Z"]; }
-    fillRect(x, y, w, h) { this._ops.push(["fill", this._paint(this._s.fill), this._s.alpha, "nonzero", this._rectPath(x, y, w, h)]); this._dirty(); }
-    strokeRect(x, y, w, h) { this._ops.push(["stroke", this._paint(this._s.stroke), this._s.alpha, this._s.lineWidth * this._scale(), this._s.lineCap, this._s.lineJoin, this._s.miterLimit, this._rectPath(x, y, w, h)]); this._dirty(); }
+    fillRect(x, y, w, h) { this._fx(); this._ops.push(["fill", this._paint(this._s.fill), this._s.alpha, "nonzero", this._rectPath(x, y, w, h)]); this._dirty(); }
+    strokeRect(x, y, w, h) { this._fx(); this._ops.push(["stroke", this._paint(this._s.stroke), this._s.alpha, this._s.lineWidth * this._scale(), this._s.lineCap, this._s.lineJoin, this._s.miterLimit, this._rectPath(x, y, w, h)]); this._dirty(); }
     clearRect(x, y, w, h) {
       const m = this._s.m;
       // The whole canvas cleared: what was drawn before is gone for good.
       if (m[1] === 0 && m[2] === 0 && this._s.clips === 0) {
         const [x0, y0] = this._pt(x, y), [x1, y1] = this._pt(x + w, y + h);
         if (Math.min(x0, x1) <= 0 && Math.min(y0, y1) <= 0 && Math.max(x0, x1) >= this.canvas.width && Math.max(y0, y1) >= this.canvas.height) {
-          this._ops = []; this._sources = []; this._dirty(); return;
+          this._ops = []; this._sources = []; this._fxSaid = "source-over|0|rgba(0, 0, 0, 0)|0|0"; this._dirty(); return;
         }
       }
       this._ops.push(["clear", this._rectPath(x, y, w, h)]); this._dirty();
     }
-    isPointInPath() { return false; }
-    isPointInStroke() { return false; }
+    // The path is kept in canvas pixels, and so is the point: curves cut in
+    // 16 straight pieces, then the winding rule.
+    isPointInPath(a, b, c, d) {
+      const [path, x, y, rule] = a && a._path ? [a._path, b, c, d] : [this._path, a, b, c];
+      let wind = 0, cross = 0;
+      for (const [x0, y0, x1, y1] of canvasSegments(path)) {
+        if ((y0 <= y) !== (y1 <= y)) {
+          const at = x0 + ((y - y0) * (x1 - x0)) / (y1 - y0);
+          if (at > x) { cross++; wind += y1 > y0 ? 1 : -1; }
+        }
+      }
+      return rule === "evenodd" ? cross % 2 === 1 : wind !== 0;
+    }
+    isPointInStroke(a, b, c) {
+      const [path, x, y] = a && a._path ? [a._path, b, c] : [this._path, a, b];
+      const half = (this._s.lineWidth * this._scale()) / 2;
+      for (const [x0, y0, x1, y1] of canvasSegments(path)) {
+        const dx = x1 - x0, dy = y1 - y0, len = dx * dx + dy * dy;
+        const t = len ? Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / len)) : 0;
+        if (Math.hypot(x - (x0 + t * dx), y - (y0 + t * dy)) <= half) return true;
+      }
+      return false;
+    }
     // Gradients and patterns.
     createLinearGradient(x0, y0, x1, y1) { return canvasGradient(["lin", x0, y0, x1, y1]); }
     createRadialGradient(x0, y0, r0, x1, y1, r1) { return canvasGradient(["rad", x0, y0, r0, x1, y1, r1]); }
-    createConicGradient(a, x, y) { return canvasGradient(["lin", x, y, x + 1, y]); }
-    createPattern() { return null; }
+    createConicGradient(a, x, y) { return canvasGradient(["con", x, y, a]); }
+    // The picture as it is now, as a browser takes it; drawn repeated in
+    // the user space of the fill or stroke that uses it.
+    createPattern(image, repetition) {
+      const src = this._source(image);
+      if (!src) return null;
+      const rep = repetition === null || repetition === "" || repetition === undefined ? "repeat" : String(repetition);
+      if (!["repeat", "repeat-x", "repeat-y", "no-repeat"].includes(rep)) throw Object.assign(new Error(`createPattern: "${rep}" is not a repetition`), { name: "SyntaxError" });
+      const ref = src.ref && src.ref.data ? src.ref : (image._id !== undefined ? { w: src.w, h: src.h, data: host.canvasRead(image._id, 0, 0, src.w, src.h) } : src.ref);
+      return { _pat: ref, _rep: rep, _m: [1, 0, 0, 1, 0, 0], setTransform(m) { if (m) this._m = [m.a ?? 1, m.b ?? 0, m.c ?? 0, m.d ?? 1, m.e ?? 0, m.f ?? 0]; } };
+    }
     // Text: laid out and drawn by the host (src/text.rs) in the context's
     // font, align, baseline and transform.
     measureText(text) {
@@ -1593,6 +1649,7 @@
     }
     _text(mode, text, x, y, maxWidth) {
       const s = this._s;
+      this._fx();
       this._ops.push(["text", this._paint(mode === "fill" ? s.fill : s.stroke), s.alpha, mode, s.lineWidth, String(text), Number(x), Number(y), s.font, s.textAlign, s.textBaseline, s.m.slice(), maxWidth === undefined ? 0 : Number(maxWidth)]);
       this._dirty();
     }
@@ -1615,6 +1672,7 @@
     _image(src, alpha, copy, m, sx, sy, sw, sh, dx, dy, dw, dh) {
       if (!this._sources) this._sources = [];
       this._sources.push(src.ref);
+      if (!copy) this._fx();
       this._ops.push(["image", this._sources.length - 1, alpha, !!this.imageSmoothingEnabled, copy, m, sx, sy, sw, sh, dx, dy, dw, dh]);
       this._dirty();
     }
@@ -1655,6 +1713,7 @@
       if (this._ops.length > 256 && this._s.clips === 0 && this._stack.every((st) => st.clips === 0)) {
         this._ops = [];
         this._sources = [];
+        this._fxSaid = "source-over|0|rgba(0, 0, 0, 0)|0|0";
         this._image({ ref: c._id }, 1, true, [1, 0, 0, 1, 0, 0], 0, 0, c.width, c.height, 0, 0, c.width, c.height);
         canvases.delete(this);
       }
@@ -1704,6 +1763,32 @@
       }
       return Promise.resolve(new ImageBitmap(pixels, w, h));
     } catch (e) { return Promise.reject(e); }
+  }
+  // A path's pieces as straight segments, every subpath closed.
+  function canvasSegments(p) {
+    const out = []; let sx = 0, sy = 0, x = 0, y = 0, i = 0;
+    const close = () => { if (x !== sx || y !== sy) out.push([x, y, sx, sy]); };
+    const curve = (pts) => {
+      for (let k = 1; k <= 16; k++) {
+        const t = k / 16, u = 1 - t;
+        const [nx, ny] = pts.length === 4
+          ? [u * u * x + 2 * u * t * pts[0] + t * t * pts[2], u * u * y + 2 * u * t * pts[1] + t * t * pts[3]]
+          : [u * u * u * x + 3 * u * u * t * pts[0] + 3 * u * t * t * pts[2] + t * t * t * pts[4], u * u * u * y + 3 * u * u * t * pts[1] + 3 * u * t * t * pts[3] + t * t * t * pts[5]];
+        out.push([x0c, y0c, nx, ny]); x0c = nx; y0c = ny;
+      }
+    };
+    let x0c = 0, y0c = 0;
+    while (i < p.length) {
+      const k = p[i];
+      if (k === "M") { close(); sx = x = p[i + 1]; sy = y = p[i + 2]; i += 3; }
+      else if (k === "L") { out.push([x, y, p[i + 1], p[i + 2]]); x = p[i + 1]; y = p[i + 2]; i += 3; }
+      else if (k === "Q") { x0c = x; y0c = y; curve(p.slice(i + 1, i + 5)); x = p[i + 3]; y = p[i + 4]; i += 5; }
+      else if (k === "C") { x0c = x; y0c = y; curve(p.slice(i + 1, i + 7)); x = p[i + 5]; y = p[i + 6]; i += 7; }
+      else if (k === "Z") { close(); x = sx; y = sy; i += 1; }
+      else i += 1;
+    }
+    close();
+    return out;
   }
   function canvasGradient(spec) {
     return { _grad: spec, _stops: [], addColorStop(offset, color) { this._stops.push([Number(offset), String(color)]); } };

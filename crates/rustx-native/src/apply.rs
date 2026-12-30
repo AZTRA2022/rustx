@@ -168,9 +168,17 @@ impl NativeDoc {
                 };
                 let mut m = inner.mutate();
                 let id = m.create_element(
-                    blitz_dom::QualName::new(None, blitz_dom::ns!(html), blitz_dom::local_name!("style")),
+                    blitz_dom::QualName::new(
+                        None,
+                        blitz_dom::ns!(html),
+                        blitz_dom::local_name!("style"),
+                    ),
                     vec![blitz_dom::Attribute {
-                        name: blitz_dom::QualName::new(None, blitz_dom::ns!(), blitz_dom::local_name!("id")),
+                        name: blitz_dom::QualName::new(
+                            None,
+                            blitz_dom::ns!(),
+                            blitz_dom::local_name!("id"),
+                        ),
                         value: "rustx-runtime-style".into(),
                     }],
                 );
@@ -179,7 +187,9 @@ impl NativeDoc {
                 id
             }
         };
-        let text = inner.get_node(style).and_then(|n| n.children.first().copied());
+        let text = inner
+            .get_node(style)
+            .and_then(|n| n.children.first().copied());
         let mut m = inner.mutate();
         match text {
             Some(text) => m.set_node_text(text, &css),

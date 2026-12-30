@@ -97,3 +97,4 @@ viewport3d = ["gpu", "blitz-dom/custom-widget", "blitz-paint/custom-widget", "bl
 
 [dev-dependencies]
 rustx-dom.workspace = true
+accesskit = "0.25"

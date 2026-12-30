@@ -29,7 +29,10 @@ fn a_sheet_set_from_rust_applies_at_the_next_frame_and_goes_when_removed() {
         || {
             Element::tag("div")
                 .attribute("id", AttributeValue::Text("box".into()))
-                .attribute("style", AttributeValue::Text("width: 100px; height: 10px".into()))
+                .attribute(
+                    "style",
+                    AttributeValue::Text("width: 100px; height: 10px".into()),
+                )
                 .build()
         },
         "app",
