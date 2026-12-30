@@ -48,9 +48,26 @@ When you need to read the generated Rust, it is written in the project's own
 target/rustx-pages/
 ```
 
-## No developer tools
+## Developer tools
 
-The engine has no developer tools. What it has instead:
+```toml
+rustx = { package = "rustx-app", version = "{{rustx_version}}", features = ["devtools"] }
+```
+
+With the `devtools` feature, **F12** in a native window opens the Chrome
+DevTools on its page, in the browser: the element tree, the computed styles,
+the box model, the element picker. They talk to a Chrome DevTools Protocol
+server the window starts on `127.0.0.1` (a free port; `BLITZ_CDP_PORT=9222`
+starts it at launch on that one), and the frontend is in the binary, so no
+Chrome install is needed to open it (any browser does). It is Blitz's CDP
+server, on rustx's fork. The page's JavaScript console and the debugger are
+not there: they are the next table. Leave the feature out of a release build:
+it adds about 4 MB and listens on a local port.
+
+Checked on Linux: `/json` lists the window's page, `DOM.getDocument` over the
+WebSocket returns its tree, the frontend is served.
+
+Beside them:
 
 | | |
 |---|---|
@@ -89,7 +106,7 @@ application beside the missing value. See [testing](/docs/tooling/testing).
 
 ## What is not there
 
-- **No DevTools.** There is no inspector: see [No developer tools](#no-developer-tools) for what replaces it.
+- **No JavaScript console or debugger in the DevTools.** The [developer tools](#developer-tools) inspect the page; scripts are debugged with `RUSTX_JS_DEBUG`, `RUSTX_JS_DUMP` and `RUSTX_JS_LOG`.
 - **No `.rsx` breakpoints.** Rust debuggers see the generated file, in which a
   block of markup of several lines is one line of Rust.
 - **No source maps for the bundle.** It is built with esbuild's `--minify` and

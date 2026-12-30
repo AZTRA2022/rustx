@@ -438,6 +438,19 @@ impl ApplicationHandler for Shell {
         if let WindowEvent::ScaleFactorChanged { scale_factor, .. } = &event {
             crate::damage::set_scale(*scale_factor);
         }
+        // F12: the Chrome DevTools on this window's page (the `devtools`
+        // feature; a debug tool, so not in a build without it).
+        #[cfg(feature = "devtools")]
+        if let WindowEvent::KeyboardInput { event: key, .. } = &event
+            && key.state.is_pressed()
+            && !key.repeat
+            && key.logical_key == winit::keyboard::Key::Named(winit::keyboard::NamedKey::F12)
+            && let Some(view) = self.app.windows.get(&window_id)
+        {
+            let doc_id = view.doc.inner().id();
+            self.app.open_devtools(doc_id);
+            return;
+        }
         let close = matches!(event, WindowEvent::CloseRequested);
         if close
             && self.remember

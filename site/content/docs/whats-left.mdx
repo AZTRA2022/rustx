@@ -56,7 +56,6 @@ yet, each read from `crates/rustx-native` (the list with the reasons is on
   features = ["media"] }`), which links GStreamer: without it a source fails
   with `MEDIA_ERR_SRC_NOT_SUPPORTED`. `MediaRecorder`, `captureStream` and
   `getUserMedia` are not written yet. The Web Audio API is on by default.
-- **No developer tools.**
 - **The native engine is run by a person on Linux only.** CI runs it on
   Windows (the workspace's tests, and `apps/counter` in a real window) and on
   macOS (`apps/counter` packaged, signed, installed and driven through its

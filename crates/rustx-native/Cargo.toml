@@ -79,6 +79,10 @@ audio = ["js", "dep:web-audio-api"]
 # libgstreamer1.0-0, gstreamer1.0-plugins-base/good, gstreamer1.0-libav).
 media = ["js", "dep:gstreamer", "dep:gstreamer-app", "dep:gstreamer-video"]
 a11y = ["blitz-shell/accessibility"]
+# F12 opens the Chrome DevTools on the page (elements, styles, layout), served
+# by a CDP server on 127.0.0.1 and its own embedded frontend, opened in the
+# browser. `BLITZ_CDP_PORT=9222` starts the server at launch instead.
+devtools = ["blitz-shell/devtools", "blitz-shell/embedded-devtools-frontend"]
 # Live heap at each start-up step, on stderr.
 mem-trace = []
 # Paint on every core but one (vello_cpu worker threads): large windows at

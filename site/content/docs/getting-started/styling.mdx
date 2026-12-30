@@ -294,5 +294,5 @@ To hide the bars of one panel only, without a script, CSS is enough:
 ## Checking a style
 
 - `RUSTX_HEADLESS="shot /tmp/a.png" cargo run` paints the window into a PNG,
-  the way the window paints it. There are no developer tools to inspect it. In page JavaScript, `getComputedStyle(element)` reads Stylo's
+  the way the window paints it. With the `devtools` feature, F12 opens the Chrome DevTools on the page to inspect it. In page JavaScript, `getComputedStyle(element)` reads Stylo's
   computed values property by property.

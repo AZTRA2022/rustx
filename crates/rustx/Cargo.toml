@@ -79,6 +79,8 @@ compat = ["view", "native"]
 # the text of the page reach the system's accessibility API. The tree is built
 # only while a screen reader is listening.
 a11y = ["native-core", "rustx-native/a11y"]
+# F12 opens the Chrome DevTools on the page (native engine).
+devtools = ["native-core", "rustx-native/devtools"]
 # Devices (`rustx::os::devices`): listening to a microphone, playing
 # sound (cpal: ALSA on Linux, WASAPI, CoreAudio), the camera's frames as
 # RGBA (zune-jpeg). Listing them and the volume need none of these.

@@ -39,6 +39,7 @@ shortcut-portal = ["rustx-os/shortcut-portal"]
 | `viewport3d` | off | `<Viewport3D>`, a surface the application draws with wgpu (`rustx::viewport3d`). Turns `gpu` on. See [Viewport3D](/docs/viewport3d) |
 | `tray` | off | the system tray icon on Linux, a D-Bus StatusNotifierItem through `zbus` (67 crates). Windows and macOS have it either way. Without it, `tray::Icon::new` returns an error that names the feature |
 | `a11y` | off | screen readers: the AccessKit tree of a native window (`role`, `aria-*`, focus), built only while a reader listens. AT-SPI on Linux, UI Automation on Windows, NSAccessibility on macOS |
+| `devtools` | off | F12 opens the Chrome DevTools on the page of a native window (elements, styles, box model), through a CDP server on `127.0.0.1` with its frontend embedded. About 4 MB; leave it out of a release |
 | `shortcut-portal` | off | global shortcuts under Wayland, through the desktop portal (`zbus`). X11 needs nothing more; under Wayland without it, `Shortcut::listen` returns an error that names the feature |
 
 Leaving `tray` and `shortcut-portal` out, measured on `apps/counter` (release,
@@ -97,6 +98,7 @@ features ask for.
 |---|---|---|
 | `js`, `webgl`, `audio` | **on** | QuickJS-NG and the JavaScript DOM (`js/dom.js`), canvas 2D included; WebGL 1 and 2; the Web Audio API. Without it, a node handed to React stays empty and the program says once, on stderr: "this program was built without JavaScript (feature `js`): React nodes stay empty" |
 | `a11y` | off | Blitz's AccessKit tree, so screen readers can read the window: `role`, `aria-label`, `aria-labelledby`, `aria-hidden`, `aria-expanded`, `aria-selected`, `aria-disabled`, the focus. AT-SPI on Linux, UI Automation on Windows, NSAccessibility on macOS. Off because it costs memory a counter-sized window does not need. `rustx-app`'s `a11y` turns it on |
+| `devtools` | off | Blitz's Chrome DevTools Protocol server (rustx's fork, `rustx-blitz-cdp-server`) and its embedded frontend; F12 opens it. `rustx-app`'s `devtools` turns it on |
 | `mem-trace` | off | the live heap at each start-up step, printed on stderr. For measuring, not for shipping |
 | `parallel-paint` | off | Vello's worker threads. `rustx-app`'s `parallel-paint` turns this on |
 | `media`, `gpu`, `viewport3d` | off | GStreamer for `<video>` and `<audio>`; Vello on wgpu; `<Viewport3D>`. `rustx-app`'s features of the same names turn them on |

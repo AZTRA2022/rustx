@@ -99,7 +99,9 @@ version = "=0.3.0-beta.7"
 default-features = false
 
 [dependencies.blitz-vibey-cdp-server]
-version = "=0.3.0-beta.7"
+package = "rustx-blitz-cdp-server"
+path = "../blitz-cdp-server"
+version = "=0.3.0-beta.9"
 optional = true
 default-features = false
 

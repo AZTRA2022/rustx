@@ -249,8 +249,9 @@ Each of these is read from the code (`crates/rustx-native`), not guessed.
   native window.
 - **The window's icon is `assets/icon.png`**, any PNG, found by its name. The
   `.ico` of `Config::icon` is for the stamped `.exe`.
-- **No developer tools.** Debug with [headless runs](/docs/tooling/headless),
-  `RUSTX_JS_DEBUG` and `RUSTX_JS_LOG`.
+- **Developer tools are a feature.** `devtools` makes F12 open the Chrome
+  DevTools on the page (elements, styles, layout); see
+  [debugging](/docs/tooling/debugging#developer-tools).
 - **Accessibility is off by default.** `rustx`'s `a11y` feature brings
   AccessKit back (`role` and `aria-*` included); `rustx-view` has its own `a11y` (see
   [features](/docs/tooling/features)).
@@ -270,8 +271,7 @@ Each gap above has a way round that stays inside the native engine:
 | a remote image | download it in Rust, show it as a `data:` URL or a granted file (`rustx::files::url`) |
 | a `contenteditable` editor | a `<textarea>` or `<input>`, which take typing |
 
-What has no way round yet (printing, developer tools, runs on Windows and
-macOS) is listed in [what's left](/docs/whats-left).
+What has no way round yet (printing, runs on Windows and macOS) is listed in [what's left](/docs/whats-left).
 
 ## What does not change between engines
 

@@ -11,13 +11,14 @@ published under their own names, with upstream's library names and versions:
 | softbuffer 0.4.8 | `rustx-softbuffer` | yes: `present_alpha(bool)` for see-through windows (see softbuffer/README.rustx.md) |
 | vello_cpu 0.5.0 | `rustx-vello-cpu` | yes (below) |
 | stylo_taffy, blitz-html, blitz-shell 0.3.0-beta.7 | `rustx-stylo-taffy`, `rustx-blitz-html`, `rustx-blitz-shell` | only their manifest: they depend on the forks above |
+| blitz-vibey-cdp-server 0.3.0-beta.7 | `rustx-blitz-cdp-server` 0.3.0-beta.9 | only its manifest: it depends on the blitz-dom fork; its tests (which pull upstream blitz) are left out. Behind blitz-shell's `devtools` |
 | anyrender_vello_cpu 0.20.0 | `rustx-anyrender-vello-cpu` | only its manifest |
 | wgpu_context 0.11.0 | `rustx-wgpu-context` | yes (below) |
 | anyrender_vello 0.17.0 | `rustx-anyrender-vello` | yes (below) |
 
 Each keeps upstream's licence files. Publish them in that order (a crate after
 what it depends on): taffy, stylo_taffy, softbuffer, blitz-dom, blitz-html, blitz-paint,
-blitz-shell, vello_cpu, anyrender_vello_cpu, wgpu_context, anyrender_vello.
+blitz-cdp-server, blitz-shell, vello_cpu, anyrender_vello_cpu, wgpu_context, anyrender_vello.
 
 A fork changed after it was published goes out under the next version
 (crates.io never takes a version twice): blitz-dom, blitz-html, blitz-paint
