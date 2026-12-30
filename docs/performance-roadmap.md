@@ -298,6 +298,7 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 - **Tests:** `cargo check -p rustx-os --target x86_64-pc-windows-msvc`; `cargo test -p rustx-os tasks`; Windows CI calls `offer`; Linux unit test on generated `.desktop` text (`desktop-file-validate` when present); macOS manual.
 
 ### F-DOC — rustx API documentation with usage
+- **State (2026-12-30):** facade examples 5 → 79 (`51f57c5` and following, doctests pass); `scripts/doc-coverage.py` reproduces the count; `#![warn(missing_docs)]` on `rustx-app` and `rustx-native` (`145166e`), enforced by the `docs` and `clippy` gates (`-D warnings`). Still missing docs (rustc count, `-W missing_docs`): rustx-view 156, rustx-runtime 92, rustx-dom 65, rustx-os 54, rustx-cli 45, rustx-compiler 41, rustx-lsp 41, rustx-ui 37. Some rustx-os docs are in French.
 - **Problem:** usage examples in rustdoc are almost absent: about 9 in about 1 700 public items. Documented share per crate (heuristic count of `///` on `pub` items):
 
   | crate | pub items | with `///` | with an example |
