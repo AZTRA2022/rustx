@@ -265,39 +265,88 @@ pub fn stage(archive: &Path) -> Result<PathBuf, OsError> {
 pub fn apply(staged: &Path) -> Result<usize, OsError> {
     crate::refuse_when_headless("apply an update")?;
     let into = beside_the_program()?;
-    let mut moved = 0;
+    let program = std::env::current_exe()
+        .map(unrenamed)
+        .map_err(|error| OsError::Failed(format!("this program's own path ({error})")))?;
+    let name = program
+        .file_name()
+        .ok_or_else(|| OsError::Failed("this program has no file name".to_string()))?;
+    let moved = apply_into(staged, &into, name)?;
+    let _ = std::fs::remove_dir_all(into.join(".rustx-update"));
+    Ok(moved)
+}
+
+/// [`apply`], into a given directory. All or nothing: when one file cannot
+/// be put in place, every file already moved goes back where it was, so a
+/// failed update leaves the old version whole, never half of each.
+fn apply_into(staged: &Path, into: &Path, program: &std::ffi::OsStr) -> Result<usize, OsError> {
     let mut files = Vec::new();
     walk(staged, staged, &mut files);
+    files.sort();
+    // An archive without this program (another application's, another
+    // platform's, a truncated one) would leave the old program beside new
+    // files: refused before anything moves.
+    if !files.iter().any(|f| f.as_os_str() == program) {
+        return Err(OsError::Failed(format!(
+            "the update does not contain {}: it is not this application's, or not \
+             this platform's. Nothing was installed",
+            program.to_string_lossy()
+        )));
+    }
+    // What was done, to undo it: (target, whether an old file was put aside).
+    let mut done: Vec<(PathBuf, bool)> = Vec::new();
+    let undo = |done: &[(PathBuf, bool)]| {
+        for (to, had_old) in done.iter().rev() {
+            let _ = std::fs::remove_file(to);
+            if *had_old {
+                let _ = std::fs::rename(aside(to), to);
+            }
+        }
+    };
     for relative in &files {
         let from = staged.join(relative);
         let to = into.join(relative);
-        if let Some(parent) = to.parent() {
-            std::fs::create_dir_all(parent).map_err(|error| {
-                OsError::Failed(format!("{} could not be made ({error})", parent.display()))
-            })?;
-        }
-        if to.exists() {
-            let aside = aside(&to);
-            let _ = std::fs::remove_file(&aside);
-            std::fs::rename(&to, &aside).map_err(|error| {
-                OsError::Failed(format!(
-                    "{} could not be moved out of the way ({error}). Is another copy of \
-                     this application running?",
+        let step = (|| {
+            if let Some(parent) = to.parent() {
+                std::fs::create_dir_all(parent).map_err(|error| {
+                    OsError::Failed(format!("{} could not be made ({error})", parent.display()))
+                })?;
+            }
+            let had_old = to.exists();
+            if had_old {
+                let aside = aside(&to);
+                let _ = std::fs::remove_file(&aside);
+                std::fs::rename(&to, &aside).map_err(|error| {
+                    OsError::Failed(format!(
+                        "{} could not be moved out of the way ({error}). Is another copy of \
+                         this application running?",
+                        to.display()
+                    ))
+                })?;
+            }
+            if let Err(error) = std::fs::rename(&from, &to) {
+                if had_old {
+                    let _ = std::fs::rename(aside(&to), &to);
+                }
+                return Err(OsError::Failed(format!(
+                    "{} could not be put in place ({error})",
                     to.display()
-                ))
-            })?;
+                )));
+            }
+            Ok(had_old)
+        })();
+        match step {
+            Ok(had_old) => done.push((to, had_old)),
+            Err(error) => {
+                undo(&done);
+                return Err(OsError::Failed(format!(
+                    "{error}. The update was undone: the installed version is unchanged"
+                )));
+            }
         }
-        std::fs::rename(&from, &to).map_err(|error| {
-            OsError::Failed(format!(
-                "{} could not be put in place ({error})",
-                to.display()
-            ))
-        })?;
-        moved += 1;
     }
     let _ = std::fs::remove_dir_all(staged);
-    let _ = std::fs::remove_dir_all(into.join(".rustx-update"));
-    Ok(moved)
+    Ok(done.len())
 }
 
 /// Delete what the last update renamed out of the way.
@@ -758,6 +807,82 @@ mod tests {
     }
 
     use super::*;
+
+    fn tree(root: &Path, files: &[(&str, &str)]) {
+        for (name, text) in files {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+    }
+
+    fn fresh(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rustx-apply-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn an_update_replaces_every_file_and_keeps_the_old_aside() {
+        let (staged, into) = (fresh("ok-new"), fresh("ok-app"));
+        tree(&into, &[("app", "old"), ("assets/a.css", "old")]);
+        tree(
+            &staged,
+            &[
+                ("app", "new"),
+                ("assets/a.css", "new"),
+                ("assets/b.css", "new"),
+            ],
+        );
+        assert_eq!(apply_into(&staged, &into, "app".as_ref()).unwrap(), 3);
+        assert_eq!(std::fs::read_to_string(into.join("app")).unwrap(), "new");
+        assert_eq!(
+            std::fs::read_to_string(into.join("assets/b.css")).unwrap(),
+            "new"
+        );
+        assert_eq!(
+            std::fs::read_to_string(into.join("app.rustx-old")).unwrap(),
+            "old"
+        );
+    }
+
+    #[test]
+    fn an_update_without_this_program_moves_nothing() {
+        let (staged, into) = (fresh("other-new"), fresh("other-app"));
+        tree(&into, &[("app", "old")]);
+        tree(&staged, &[("someone-else", "new")]);
+        let refused = apply_into(&staged, &into, "app".as_ref()).unwrap_err();
+        assert!(
+            refused.to_string().contains("does not contain app"),
+            "{refused}"
+        );
+        assert_eq!(std::fs::read_to_string(into.join("app")).unwrap(), "old");
+        assert!(!into.join("someone-else").exists());
+    }
+
+    #[test]
+    fn an_update_that_fails_halfway_is_undone() {
+        let (staged, into) = (fresh("half-new"), fresh("half-app"));
+        tree(&into, &[("app", "old"), ("data.txt", "old")]);
+        // `zz/x` comes last (the files are sorted) and cannot be made:
+        // `zz` is a file in the application's folder.
+        tree(&into, &[("zz", "a file")]);
+        tree(
+            &staged,
+            &[("app", "new"), ("data.txt", "new"), ("zz/x", "new")],
+        );
+        let failed = apply_into(&staged, &into, "app".as_ref());
+        assert!(failed.is_err());
+        assert!(failed.unwrap_err().to_string().contains("undone"));
+        assert_eq!(std::fs::read_to_string(into.join("app")).unwrap(), "old");
+        assert_eq!(
+            std::fs::read_to_string(into.join("data.txt")).unwrap(),
+            "old"
+        );
+        assert!(!into.join("app.rustx-old").exists());
+        assert_eq!(std::fs::read_to_string(into.join("zz")).unwrap(), "a file");
+    }
 
     const ANSWER: &str = r#"{
       "tag_name": "v1.10.0",

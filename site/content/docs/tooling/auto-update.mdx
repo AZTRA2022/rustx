@@ -269,6 +269,18 @@ release notes that names the archive and gives 64 hex digits, then the
 `<archive>.sha256` asset. <Highlight>A mismatch deletes the download and installs
 nothing.</Highlight>
 
+Putting the files in place is all or nothing. An archive that does not
+contain this program's own executable (another application's, another
+platform's) is refused before a file moves. When one file cannot be moved
+(a full disk, a file another process holds, a folder where a file should go),
+every file already moved goes back and the old one comes back from its
+`.rustx-old` name: the error ends with "The update was undone: the installed
+version is unchanged". The three cases are tests (`rustx-os`, `update::tests`).
+
+What this does not cover: a new version that installs cleanly and then fails
+to start. Its own start deletes the `.rustx-old` files, so going back means
+installing the previous release.
+
 ## Trying it without GitHub
 
 `RUSTX_UPDATE_API` replaces `https://api.github.com`. Anything that answers
