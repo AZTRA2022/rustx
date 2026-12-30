@@ -3,7 +3,6 @@ import Link from "next/link"
 import { siteConfig } from "@/lib/config"
 import { formatCompact, getRepoStats } from "@/lib/project-stats"
 import { Icons } from "@/components/icons"
-import { RainbowButton } from "@/components/magicui/rainbow-button"
 
 function GitHubMark(props: React.ComponentProps<"svg">) {
   return (
@@ -27,39 +26,31 @@ export async function GitHubLink() {
 
   if (!repo) {
     return (
-      <RainbowButton
-        asChild
-        size="sm"
-        variant="outline"
-        className="h-8 shadow-none"
+      <Link
+        href={siteConfig.links.repository}
+        target="_blank"
+        rel="noreferrer"
+        className="invert-block flex items-center gap-2 border-l border-border px-4 text-muted-foreground"
       >
-        <Link href={siteConfig.links.repository} target="_blank" rel="noreferrer">
-          <Icons.repository className="size-4" />
-          <span className="text-xs text-muted-foreground">the packages</span>
-        </Link>
-      </RainbowButton>
+        <Icons.repository className="size-4" />
+        <span className="hud-label">the packages</span>
+      </Link>
     )
   }
 
   const stars = formatCompact(repo.stars)
   return (
-    <RainbowButton
-      asChild
-      size="sm"
-      variant="outline"
-      className="h-8 shadow-none"
+    <Link
+      href={repo.url}
+      target="_blank"
+      rel="noreferrer"
+      aria-label={`rustx on GitHub, ${repo.stars} ${repo.stars === 1 ? "star" : "stars"}`}
+      className="invert-block flex items-center gap-2 border-l border-border px-4 text-muted-foreground"
     >
-      <Link
-        href={repo.url}
-        target="_blank"
-        rel="noreferrer"
-        aria-label={`rustx on GitHub, ${repo.stars} ${repo.stars === 1 ? "star" : "stars"}`}
-      >
-        <GitHubMark className="size-4" />
-        <span className="min-w-[3ch] text-left text-xs text-muted-foreground tabular-nums">
-          {stars}
-        </span>
-      </Link>
-    </RainbowButton>
+      <GitHubMark className="size-4" />
+      <span className="min-w-[3ch] text-left font-mono text-xs font-medium tabular-nums">
+        {stars}
+      </span>
+    </Link>
   )
 }

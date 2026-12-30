@@ -13,14 +13,7 @@ import { cn } from "@/lib/utils";
 import { highlightCode } from "@/lib/highlight-code";
 import { RUSTX_VERSION } from "@/lib/rustx-version";
 import { CopyButton } from "@/components/copy-button";
-import {
-  PageHeaderDescription,
-  PageHeaderHeading,
-} from "@/components/page-header";
-import { AnimatedShinyText } from "@/components/magicui/animated-shiny-text";
-import { AuroraText } from "@/components/magicui/aurora-text";
 import { BorderBeam } from "@/components/magicui/border-beam";
-import { DotPattern } from "@/components/magicui/dot-pattern";
 import { BentoCard, BentoGrid } from "@/components/magicui/bento-grid";
 import { LineShadowText } from "@/components/magicui/line-shadow-text";
 import { MagicCard } from "@/components/magicui/magic-card";
@@ -29,7 +22,6 @@ import { ArchitectureBeam } from "@/components/home/architecture-beam";
 import { CommunityStrip } from "@/components/home/community-strip";
 import {
   CtaWarp,
-  HeroRays,
   MeasureGrid,
   RevealParticles,
   SystemsGlobe,
@@ -41,7 +33,6 @@ import { LibraryMarquee } from "@/components/home/library-marquee";
 import {
   HoverLink,
   PulsatingLink,
-  ShimmerLink,
 } from "@/components/home/link-buttons";
 import { FrameShare, Measure } from "@/components/home/measurements";
 import {
@@ -58,8 +49,6 @@ import { TechCloud } from "@/components/home/tech-cloud";
 import windows_logo from "@/assets/windows.webp";
 import linux_logo from "@/assets/linux.webp";
 import apple_logo from "@/assets/apple.webp";
-import { FileName } from "@/components/file-icon"
-import { Brand } from "@/components/brand";
 
 const EXEMPLE = `let mut order = vec!["a".to_string(), "b".to_string(), "c".to_string()];
 
@@ -129,7 +118,6 @@ const OS = [
     logo: apple_logo,
   },
 ];
-const RUST_COLORS = ["#f97316", "#ea580c", "#f59e0b", "#ef4444"];
 
 const CARD_GLOW =
   "color-mix(in oklch, var(--color-foreground) 8%, transparent)";
@@ -202,81 +190,65 @@ export default async function HomePage() {
 
   return (
     <div className="flex flex-1 flex-col overflow-x-clip">
-      {/* Hero: dots and warm rays behind, the aurora on "Rust". */}
-      <section className="relative isolate overflow-hidden border-grid">
-        <DotPattern
-          width={20}
-          height={20}
-          cr={1}
-          className="-z-10 text-foreground/15 [mask-image:radial-gradient(ellipse_at_center,white,transparent_70%)]"
-        />
-        <HeroRays />
-        <div className="flex flex-col items-center gap-3 px-6 py-12 text-center md:py-16 lg:py-20 xl:gap-4">
-          <FadeIn>
-            {/* One capsule: the release, then the three systems it targets. */}
-            <Link
-              href="/changelog"
-              className="group inline-flex max-w-full items-center rounded-full border border-border bg-background/85 p-1 text-xs shadow-sm transition-colors hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              <Brand name="vscode" />
-              <ul
-                aria-label="Targets"
-                className="flex items-center gap-3 px-3 text-muted-foreground"
-              >
-                {OS.map((os) => (
-                  <li key={os.os} className="flex items-center gap-1.5">
-                    <Image
-                      alt=""
-                      src={os.logo}
-                      height={16}
-                      width={16}
-                      className="size-4 rounded-full ring-1 ring-border"
-                    />
-                    <AnimatedShinyText className="mx-0 text-muted-foreground dark:text-muted-foreground">
-                      {os.os}
-                    </AnimatedShinyText>
-                  </li>
-                ))}
-              </ul>
-              <ArrowRight
-                aria-hidden
-                className="mr-1.5 size-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none"
-              />
+      {/* Hero: a framed sheet, its section bar, the title set wide. */}
+      <section className="relative">
+        <div className="relative mx-auto max-w-[1280px] border-x border-border">
+          <span aria-hidden className="tick -top-[6px] -left-[6px] z-10" />
+          <span aria-hidden className="tick -top-[6px] -right-[6px] z-10" />
+          <div className="flex items-center justify-between gap-4 border-b border-border px-6 py-3 md:px-10">
+            <Link href="/changelog" className="hud-label text-muted-foreground hover:text-foreground">
+              rustx {RUSTX_VERSION}
+              <span className="mx-2 text-faint">/</span>
+              <span className="text-faint">native framework</span>
             </Link>
-          </FadeIn>
-          <FadeIn delay={0.08}>
-            <PageHeaderHeading>
-              Native software, written in{" "}
-              <AuroraText colors={RUST_COLORS}>Rust</AuroraText>, drawn by its
-              own engine.
-            </PageHeaderHeading>
-          </FadeIn>
-          <FadeIn delay={0.16}>
-            <PageHeaderDescription className="text-muted-foreground">
-              Pages in{" "}
-              <code className="font-mono">
-                <FileName>.rsx</FileName>
-              </code> — the syntax of
-              JSX, the language of Rust —, Routes by folders, and
-              npm libraries usable from tags. There is no JavaScript to write.
-              RustX Frameword extension on <Brand name="vscode" />
-            </PageHeaderDescription>
-          </FadeIn>
-          <FadeIn delay={0.24}>
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-              <ShimmerLink href="/docs/getting-started/installation">
-                Get started
-              </ShimmerLink>
-              <HoverLink href="/showcase">See the showcase</HoverLink>
-            </div>
-          </FadeIn>
+            <ul aria-label="Targets" className="hud-label hidden items-center gap-4 text-faint sm:flex">
+              {OS.map((os) => (
+                <li key={os.os} className="flex items-center gap-1.5">
+                  <Image alt="" src={os.logo} height={14} width={14} className="size-3.5 grayscale" />
+                  {os.os}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="px-6 py-16 md:px-10 md:py-24">
+            <FadeIn>
+              <h1 className="max-w-4xl font-display text-5xl leading-[1.02] tracking-[-0.035em] text-balance md:text-7xl">
+                Native software, written in{" "}
+                <span className="font-serif font-normal italic tracking-normal">Rust</span>,
+                drawn by its own engine.
+              </h1>
+            </FadeIn>
+            <FadeIn delay={0.08}>
+              <p className="mt-6 max-w-2xl text-lg leading-relaxed text-muted-foreground">
+                Pages in <code className="font-mono text-foreground">.rsx</code>, the syntax of
+                JSX in the language of Rust. Routes from folders, npm libraries from tags,
+                and no JavaScript to write. A VS Code extension reads them.
+              </p>
+            </FadeIn>
+            <FadeIn delay={0.16}>
+              <div className="mt-10 flex flex-wrap items-stretch gap-3">
+                <Link
+                  href="/docs/getting-started/installation"
+                  className="inline-flex h-11 items-center gap-2 bg-invert px-5 font-mono text-xs font-bold tracking-[0.12em] text-invert-foreground uppercase hover:opacity-85"
+                >
+                  Get started <ArrowRight aria-hidden className="size-3.5" />
+                </Link>
+                <Link
+                  href="/showcase"
+                  className="invert-block inline-flex h-11 items-center border border-border-strong px-5 font-mono text-xs font-bold tracking-[0.12em] uppercase"
+                >
+                  See the showcase
+                </Link>
+              </div>
+            </FadeIn>
+          </div>
         </div>
       </section>
 
       {/* A band of real feature names, moving with the scroll. */}
       <section
         aria-label="Features, each documented"
-        className="border-t border-grid py-6"
+        className="border-y border-border py-6"
       >
         <FeatureVelocity rows={FEATURES} />
       </section>

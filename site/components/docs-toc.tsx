@@ -107,15 +107,15 @@ export function DocsTableOfContents({
   }
 
   return (
-    <div className={cn("flex flex-col gap-2 p-4 pt-0 text-sm", className)}>
-      <p className="h-6 bg-background text-xs font-medium text-muted-foreground">
+    <div className={cn("flex flex-col pt-0 text-sm", className)}>
+      <p className="hud-label mb-3 flex h-6 items-center text-faint">
         On this page
       </p>
       {toc.map((item) => (
         <a
           key={item.url}
           href={item.url}
-          className="text-[0.8rem] text-muted-foreground no-underline transition-colors hover:text-foreground data-[active=true]:font-medium data-[active=true]:text-foreground data-[depth=3]:pl-4 data-[depth=4]:pl-6"
+          className="-ml-px border-l border-border py-1 pl-3 text-[0.8rem] text-muted-foreground no-underline transition-colors hover:text-foreground data-[active=true]:border-foreground data-[active=true]:text-foreground data-[depth=3]:pl-6 data-[depth=4]:pl-9"
           data-active={item.url === `#${activeHeading}`}
           data-depth={item.depth}
         >

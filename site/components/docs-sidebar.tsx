@@ -18,7 +18,6 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
 import { useCanScrollDown } from "@/hooks/use-can-scroll-down";
-import { BoxIcon } from "lucide-react";
 
 function readScrollState() {
   try {
@@ -127,15 +126,14 @@ export function DocsSidebar({
 
   return (
     <Sidebar
-      className="sticky top-[calc(var(--header-height)+0.6rem)] z-30 hidden h-[calc(100svh-10rem)] overflow-hidden overscroll-none bg-transparent [--sidebar-menu-width:--spacing(56)] lg:flex"
+      className="sticky top-(--header-height) z-30 hidden h-[calc(100svh-var(--header-height))] w-full overflow-hidden overscroll-none bg-transparent [--sidebar-menu-width:--spacing(56)] lg:flex"
       collapsible="none"
       {...props}
     >
-      <div className="absolute top-12 right-2 bottom-0 hidden h-full w-px bg-[linear-gradient(to_bottom,transparent_0%,var(--border)_10%,var(--border)_90%,transparent_100%)] lg:flex" />
       <SidebarContent
         ref={contentRef}
         data-docs-sidebar-content=""
-        className="w-(--sidebar-menu-width) scroll-fade scrollbar-none overflow-x-hidden pt-12 pl-2.5"
+        className="w-full scroll-fade scrollbar-none overflow-x-hidden pt-8 pr-4 pl-5"
       >
         {tree.children.map((item, index) => {
           if (item.type === "page") {
@@ -147,7 +145,7 @@ export function DocsSidebar({
                       <SidebarMenuButton
                         asChild
                         isActive={item.url === pathname}
-                        className="relative h-[30px] w-fit overflow-visible border border-transparent text-[0.8rem] font-medium data-[active=true]:border-accent data-[active=true]:bg-accent"
+                        className="relative h-8 w-full overflow-visible rounded-none px-3 text-[13px] font-normal text-muted-foreground hover:bg-transparent hover:text-foreground data-[active=true]:bg-invert data-[active=true]:font-medium data-[active=true]:text-invert-foreground"
                       >
                         <Link href={item.url}>{item.name}</Link>
                       </SidebarMenuButton>
@@ -165,20 +163,19 @@ export function DocsSidebar({
 
           return (
             <SidebarGroup key={item.$id ?? index}>
-              <SidebarGroupLabel className="font-medium text-bold gap-2 text-md text-muted-foreground">
-                <BoxIcon /> {item.name}
+              <SidebarGroupLabel className="hud-label h-7 rounded-none px-3 text-faint">
+                {item.name}
               </SidebarGroupLabel>
               <SidebarGroupContent>
-                <SidebarMenu className="gap-0.5">
+                <SidebarMenu className="gap-px">
                   {getPagesFromFolder(item).map((page) => (
-                    <SidebarMenuItem key={page.url} className="ml-4">
+                    <SidebarMenuItem key={page.url}>
                       <SidebarMenuButton
                         asChild
                         isActive={page.url === pathname}
-                        className="relative h-[30px] w-fit overflow-visible border border-transparent text-[0.8rem] font-medium data-[active=true]:border-accent data-[active=true]:bg-accent"
+                        className="relative h-8 w-full overflow-visible rounded-none px-3 text-[13px] font-normal text-muted-foreground hover:bg-transparent hover:text-foreground data-[active=true]:bg-invert data-[active=true]:font-medium data-[active=true]:text-invert-foreground"
                       >
                         <Link href={page.url}>
-                          <span className="absolute inset-0 flex w-(--sidebar-menu-width) bg-transparent" />
                           {page.name}
                         </Link>
                       </SidebarMenuButton>
