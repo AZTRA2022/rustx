@@ -603,7 +603,13 @@ fn image_fill(scene: &mut Scene, image: ImageData, rect: &Rect) {
         rect.width() / image.width.max(1) as f64,
         rect.height() / image.height.max(1) as f64,
     );
-    let brush = ImageBrush::new(image);
+    // Pixel for pixel (the usual case: the texture made at the frame's
+    // size), nearest sampling: the same picture, a cheaper paint.
+    let exact = (image.width as f64, image.height as f64) == (rect.width(), rect.height());
+    let mut brush = ImageBrush::new(image);
+    if exact {
+        brush.sampler.quality = peniko::ImageQuality::Low;
+    }
     scene.fill(
         Fill::NonZero,
         Affine::IDENTITY,

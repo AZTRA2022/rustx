@@ -262,6 +262,24 @@ fn fallback_frames_per_second() {
     }
     let seconds = started.elapsed().as_secs_f64();
     let gpu = viewport3d::gpu().unwrap();
+    // Where the time goes: the read-back alone, then the processor's
+    // painter alone (the same picture handed over as pixels).
+    let texture = cleared(&gpu, 640, 480, wgpu::Color::BLUE);
+    let at = std::time::Instant::now();
+    for _ in 0..10 {
+        viewport3d::read_back(&gpu.device, &gpu.queue, &texture).unwrap();
+    }
+    let read_ms = at.elapsed().as_secs_f64() * 100.0;
+    viewport3d::unregister_texture("fps");
+    viewport3d::on_frame("fps", |_| {
+        viewport3d::set_pixels("fps", 640, 480, vec![200; 640 * 480 * 4]).unwrap();
+    });
+    let at = std::time::Instant::now();
+    for _ in 0..10 {
+        frame();
+    }
+    let paint_ms = at.elapsed().as_secs_f64() * 100.0;
+    println!("fallback: read-back {read_ms:.1} ms a frame, processor's painter {paint_ms:.1} ms a frame");
     println!(
         "fallback: {} ({:?}): {n} frames 640x480 in {seconds:.2} s, {:.1} fps",
         gpu.adapter.get_info().name,
