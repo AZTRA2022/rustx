@@ -13,7 +13,13 @@
 
 use std::{num::NonZero, sync::Arc};
 
-use anyrender::{RenderContext, Scene, WindowHandle, WindowRenderer};
+use anyrender::{
+    AntiAliasing, BoxShadowKind, Filter, Glyph, GlyphPixelSnap, MaskMode, NormalizedCoord,
+    PaintRef, PaintScene, RegisterResourceError, RenderContext, ResourceId, Scene, WindowHandle,
+    WindowRenderer,
+};
+use kurbo::{Affine, Shape, Stroke, Vec2};
+use peniko::{BlendMode, Color, Fill, FontData, StyleRef};
 use softbuffer::{Context, Surface};
 
 use crate::damage::{Painted, Painter};
@@ -51,11 +57,179 @@ impl LeanRenderer {
     }
 }
 
-impl RenderContext for LeanRenderer {}
+/// Textures (`<Viewport3D>`, src/viewport3d.rs) are the GPU painter's: a
+/// window painted on the processor registers none, and a widget then reads
+/// its texture back itself.
+impl RenderContext for LeanRenderer {
+    fn try_register_custom_resource(
+        &mut self,
+        resource: Box<dyn std::any::Any>,
+    ) -> Result<ResourceId, RegisterResourceError> {
+        match &mut self.active {
+            #[cfg(feature = "gpu")]
+            Some(Backend::Gpu(gpu)) => gpu.try_register_custom_resource(resource),
+            Some(_) => {
+                drop(resource);
+                Err(anyrender::RegisterResourceErrorKind::Unimplemented.into())
+            }
+            None => Err(anyrender::RegisterResourceErrorKind::NotActive.into()),
+        }
+    }
+
+    fn unregister_resource(&mut self, resource_id: ResourceId) {
+        #[cfg(feature = "gpu")]
+        if let Some(Backend::Gpu(gpu)) = &mut self.active {
+            gpu.unregister_resource(resource_id);
+        }
+        let _ = resource_id;
+    }
+
+    fn renderer_specific_context(&self) -> Option<Box<dyn std::any::Any>> {
+        match &self.active {
+            #[cfg(feature = "gpu")]
+            Some(Backend::Gpu(gpu)) => gpu.renderer_specific_context(),
+            _ => None,
+        }
+    }
+}
+
+/// No painter to register anything with: a window painted on the processor.
+struct NoContext;
+impl RenderContext for NoContext {}
+
+/// What a frame is recorded into: the recording, and the painter's
+/// `RenderContext` beside it. Blitz hands a page's custom widgets the
+/// painter it paints with as their context, so a widget registering a
+/// texture while it paints reaches the GPU painter, not the recording
+/// (whose own context registers nothing).
+pub struct Recorder<'a> {
+    scene: &'a mut Scene,
+    context: &'a mut dyn RenderContext,
+}
+
+impl RenderContext for Recorder<'_> {
+    fn try_register_custom_resource(
+        &mut self,
+        resource: Box<dyn std::any::Any>,
+    ) -> Result<ResourceId, RegisterResourceError> {
+        self.context.try_register_custom_resource(resource)
+    }
+
+    fn unregister_resource(&mut self, resource_id: ResourceId) {
+        self.context.unregister_resource(resource_id)
+    }
+
+    fn renderer_specific_context(&self) -> Option<Box<dyn std::any::Any>> {
+        self.context.renderer_specific_context()
+    }
+}
+
+impl PaintScene for Recorder<'_> {
+    fn reset(&mut self) {
+        self.scene.reset()
+    }
+
+    fn push_layer(
+        &mut self,
+        fill: Fill,
+        blend: impl Into<BlendMode>,
+        alpha: f32,
+        transform: Affine,
+        clip: &impl Shape,
+        filter: Option<Arc<Filter>>,
+        backdrop_filter: Option<Arc<Filter>>,
+    ) {
+        self.scene
+            .push_layer(fill, blend, alpha, transform, clip, filter, backdrop_filter)
+    }
+
+    fn push_clip_layer(&mut self, fill: Fill, transform: Affine, clip: &impl Shape) {
+        self.scene.push_clip_layer(fill, transform, clip)
+    }
+
+    fn push_mask_layer(&mut self, fill: Fill, mode: MaskMode, transform: Affine, clip: &impl Shape) {
+        self.scene.push_mask_layer(fill, mode, transform, clip)
+    }
+
+    fn pop_layer(&mut self) {
+        self.scene.pop_layer()
+    }
+
+    fn stroke<'b>(
+        &mut self,
+        style: &Stroke,
+        transform: Affine,
+        brush: impl Into<PaintRef<'b>>,
+        brush_transform: Option<Affine>,
+        shape: &impl Shape,
+        anti_aliasing: AntiAliasing,
+    ) {
+        self.scene
+            .stroke(style, transform, brush, brush_transform, shape, anti_aliasing)
+    }
+
+    fn fill<'b>(
+        &mut self,
+        style: Fill,
+        transform: Affine,
+        brush: impl Into<PaintRef<'b>>,
+        brush_transform: Option<Affine>,
+        shape: &impl Shape,
+        anti_aliasing: AntiAliasing,
+    ) {
+        self.scene
+            .fill(style, transform, brush, brush_transform, shape, anti_aliasing)
+    }
+
+    fn draw_glyphs<'b, 's: 'b>(
+        &'s mut self,
+        font: &'b FontData,
+        font_size: f32,
+        pixel_snap: GlyphPixelSnap,
+        normalized_coords: &'b [NormalizedCoord],
+        embolden: Vec2,
+        style: impl Into<StyleRef<'b>>,
+        brush: impl Into<PaintRef<'b>>,
+        brush_alpha: f32,
+        transform: Affine,
+        glyph_transform: Option<Affine>,
+        glyphs: impl Iterator<Item = Glyph> + Clone,
+        anti_aliasing: AntiAliasing,
+    ) {
+        self.scene.draw_glyphs(
+            font,
+            font_size,
+            pixel_snap,
+            normalized_coords,
+            embolden,
+            style,
+            brush,
+            brush_alpha,
+            transform,
+            glyph_transform,
+            glyphs,
+            anti_aliasing,
+        )
+    }
+
+    fn draw_box_shadow(
+        &mut self,
+        transform: Affine,
+        box_shape: &anyrender::NonUniformRoundedRect,
+        offset: Vec2,
+        spread: f64,
+        std_dev: f64,
+        color: Color,
+        kind: BoxShadowKind,
+    ) {
+        self.scene
+            .draw_box_shadow(transform, box_shape, offset, spread, std_dev, color, kind)
+    }
+}
 
 impl WindowRenderer for LeanRenderer {
     type ScenePainter<'a>
-        = Scene
+        = Recorder<'a>
     where
         Self: 'a;
 
@@ -125,8 +299,14 @@ impl WindowRenderer for LeanRenderer {
         }
         crate::latency::paint_begun();
         let started = std::time::Instant::now();
-        let scene = crate::damage::record(self.width, self.height, |p| {
-            draw_fn(p);
+        let mut none = NoContext;
+        let context: &mut dyn RenderContext = match &mut self.active {
+            #[cfg(feature = "gpu")]
+            Some(Backend::Gpu(gpu)) => &mut **gpu,
+            _ => &mut none,
+        };
+        let scene = crate::damage::record(self.width, self.height, |scene| {
+            draw_fn(&mut Recorder { scene, context });
         });
         let recorded = started.elapsed();
         let active = match &mut self.active {
@@ -309,12 +489,58 @@ mod alpha {
     }
 }
 
+/// The spike behind `<Viewport3D>` (src/viewport3d.rs): a texture reaches
+/// the GPU painter as a `Paint::Resource` brush naming a `ResourceId`, and
+/// that brush has to survive the two recordings between a widget and Vello —
+/// Blitz appends the widget's scene to the page's (`append_scene`, a
+/// replay), and `Gpu::draw` replays the page's into Vello. anyrender 0.16's
+/// `Scene::convert_paint` keeps `Paint::Resource(id)` as it is (its
+/// `Paint::Custom` turns transparent; a resource does not), and `replay`
+/// hands it on with `as_ref`. Vello's painter (`VelloScenePainter::fill`)
+/// then looks the id up among the textures its window renderer registered.
+#[cfg(test)]
+mod resource_brush {
+    use anyrender::recording::RenderCommand;
+    use anyrender::{AntiAliasing, Paint, PaintRef, PaintScene, ResourceId, Scene};
+    use kurbo::{Affine, Rect};
+    use peniko::{Fill, ImageBrush};
+
+    #[test]
+    fn a_resource_brush_survives_record_and_replay() {
+        let id = ResourceId::new();
+        let brush = ImageBrush {
+            image: id,
+            sampler: Default::default(),
+        };
+        let mut widget = Scene::new();
+        widget.fill(
+            Fill::NonZero,
+            Affine::IDENTITY,
+            PaintRef::Resource(brush),
+            None,
+            &Rect::new(0.0, 0.0, 64.0, 32.0),
+            AntiAliasing::Enabled,
+        );
+        // Blitz: the widget's scene into the page's, moved to its box.
+        let mut page = Scene::new();
+        page.append_scene(widget, Affine::translate((10.0, 20.0)));
+        // The GPU painter: the page's recording replayed once more.
+        let mut drawn = Scene::new();
+        page.replay(&mut drawn, Affine::IDENTITY);
+        let [RenderCommand::Fill(fill)] = drawn.commands.as_slice() else {
+            panic!("one fill, got {:?}", drawn.commands);
+        };
+        assert_eq!(fill.brush, Paint::Resource(brush));
+        assert_eq!(fill.transform, Affine::translate((10.0, 20.0)));
+    }
+}
+
 /// Vello on wgpu, for a window whose machine has a GPU.
 #[cfg(feature = "gpu")]
 mod gpu {
     use std::sync::Arc;
 
-    use anyrender::{Scene, WindowHandle, WindowRenderer};
+    use anyrender::{RegisterResourceError, RenderContext, ResourceId, Scene, WindowHandle, WindowRenderer};
     use anyrender_vello::{AaConfig, VelloRendererOptions, VelloWindowRenderer};
     use kurbo::Affine;
 
@@ -322,6 +548,29 @@ mod gpu {
         renderer: VelloWindowRenderer,
         /// The last scene drawn: a frame equal to it is not drawn again.
         last: Option<Scene>,
+        /// Textures registered (`<Viewport3D>`): their pixels change with
+        /// no change to the scene, which names them by id only.
+        textures: usize,
+    }
+
+    impl RenderContext for Gpu {
+        fn try_register_custom_resource(
+            &mut self,
+            resource: Box<dyn std::any::Any>,
+        ) -> Result<ResourceId, RegisterResourceError> {
+            let id = self.renderer.try_register_custom_resource(resource)?;
+            self.textures += 1;
+            Ok(id)
+        }
+
+        fn unregister_resource(&mut self, resource_id: ResourceId) {
+            self.renderer.unregister_resource(resource_id);
+            self.textures = self.textures.saturating_sub(1);
+        }
+
+        fn renderer_specific_context(&self) -> Option<Box<dyn std::any::Any>> {
+            self.renderer.renderer_specific_context()
+        }
     }
 
     /// `RUSTX_RENDERER`: `cpu`, `gpu`, or unset (the GPU unless it is a
@@ -383,11 +632,19 @@ mod gpu {
             let started = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 // Area antialiasing, as the processor's painter: the same picture,
                 // and one set of shaders to compile instead of three.
-                let mut renderer = VelloWindowRenderer::with_options(
-                    VelloRendererOptions::new()
-                        .antialiasing_method(AaConfig::Area)
-                        .low_latency_present(true),
-                );
+                #[allow(unused_mut)]
+                let mut options = VelloRendererOptions::new()
+                    .antialiasing_method(AaConfig::Area)
+                    .low_latency_present(true);
+                // What the application asked of the device for its own
+                // drawing (`Config::wgpu_features`), before it exists.
+                #[cfg(feature = "viewport3d")]
+                {
+                    let (features, limits) = crate::viewport3d::requirements();
+                    options.features = features;
+                    options.limits = limits;
+                }
+                let mut renderer = VelloWindowRenderer::with_options(options);
                 renderer.resume(window, width.max(1), height.max(1), || {});
                 renderer.complete_resume().then_some(renderer)
             }));
@@ -422,6 +679,7 @@ mod gpu {
             Some(Gpu {
                 renderer,
                 last: None,
+                textures: 0,
             })
         }
 
@@ -430,9 +688,12 @@ mod gpu {
             self.last = None;
         }
 
-        /// Draw `scene` unless it is the picture already on screen.
+        /// Draw `scene` unless it is the picture already on screen. With a
+        /// texture registered it is drawn either way: the scene names the
+        /// texture, not its pixels, and those may have changed.
         pub(super) fn draw(&mut self, scene: Scene, width: u32, height: u32) -> bool {
-            if let Some(last) = &self.last
+            if self.textures == 0
+                && let Some(last) = &self.last
                 && crate::damage::changed(last, &scene, width as f64, height as f64).is_none()
             {
                 return false;
