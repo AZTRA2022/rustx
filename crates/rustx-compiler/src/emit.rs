@@ -119,7 +119,9 @@ fn expression(node: &Node, context: &Context<'_>) -> Result<TokenStream, Compile
         }
         // The framework's own 3D surface, unless the page declares a
         // component of that name.
-        Node::Tag(tag) if tag.name == crate::tags::VIEWPORT3D => viewport3d_expression(tag, context),
+        Node::Tag(tag) if tag.name == crate::tags::VIEWPORT3D => {
+            viewport3d_expression(tag, context)
+        }
         Node::Tag(tag) if crate::tags::looks_like_a_component(&tag.name) => {
             foreign_expression(tag, context)
         }
@@ -131,7 +133,10 @@ fn expression(node: &Node, context: &Context<'_>) -> Result<TokenStream, Compile
 /// element the native engine draws the application's wgpu texture in. The
 /// application finds it by its `id` (`rustx::viewport3d::on_frame("model",
 /// …)`), so an `id` is required, and it holds nothing.
-fn viewport3d_expression(tag: &TagNode, context: &Context<'_>) -> Result<TokenStream, CompileError> {
+fn viewport3d_expression(
+    tag: &TagNode,
+    context: &Context<'_>,
+) -> Result<TokenStream, CompileError> {
     if !tag.children.is_empty() {
         return Err(CompileError::flagged(
             tag.offset,

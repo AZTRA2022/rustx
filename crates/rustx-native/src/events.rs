@@ -76,7 +76,10 @@ impl EventHandler for Collect<'_> {
         };
         let doc = doc.inner();
         // Each kind is its own dispatch: stopping `input` leaves `change`.
-        let dispatches: Vec<u64> = names.iter().map(|_| crate::apply::next_dispatch()).collect();
+        let dispatches: Vec<u64> = names
+            .iter()
+            .map(|_| crate::apply::next_dispatch())
+            .collect();
         for (node, id, kind) in wanted {
             let at = names.iter().position(|n| *n == kind).unwrap_or(0);
             let (seq, dispatch) = (if kind == "input" { seq } else { 0 }, dispatches[at]);

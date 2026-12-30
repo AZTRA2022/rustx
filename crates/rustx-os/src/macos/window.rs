@@ -33,7 +33,7 @@ pub const AVAILABLE: bool = true;
 
 #[allow(unused_imports)]
 pub use real::{
-    blur_behind, glass_behind, close, drag, dress, frame_of, on_top, pointer, spread, spread_of,
+    blur_behind, close, drag, dress, frame_of, glass_behind, on_top, pointer, spread, spread_of,
 };
 
 // ─────────────── What is computed without a window ───────────────

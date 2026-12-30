@@ -8,9 +8,14 @@ fn a_headless_run_keeps_its_secrets_in_memory() {
     unsafe { std::env::set_var("RUSTX_HEADLESS", "frames 1") };
     rustx_os::secret::store("rustx test", "nobody", "s3cret").unwrap();
     assert_eq!(
-        rustx_os::secret::fetch("rustx test", "nobody").unwrap().as_deref(),
+        rustx_os::secret::fetch("rustx test", "nobody")
+            .unwrap()
+            .as_deref(),
         Some("s3cret")
     );
     rustx_os::secret::forget("rustx test", "nobody").unwrap();
-    assert_eq!(rustx_os::secret::fetch("rustx test", "nobody").unwrap(), None);
+    assert_eq!(
+        rustx_os::secret::fetch("rustx test", "nobody").unwrap(),
+        None
+    );
 }

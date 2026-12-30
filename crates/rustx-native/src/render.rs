@@ -147,7 +147,13 @@ impl PaintScene for Recorder<'_> {
         self.scene.push_clip_layer(fill, transform, clip)
     }
 
-    fn push_mask_layer(&mut self, fill: Fill, mode: MaskMode, transform: Affine, clip: &impl Shape) {
+    fn push_mask_layer(
+        &mut self,
+        fill: Fill,
+        mode: MaskMode,
+        transform: Affine,
+        clip: &impl Shape,
+    ) {
         self.scene.push_mask_layer(fill, mode, transform, clip)
     }
 
@@ -164,8 +170,14 @@ impl PaintScene for Recorder<'_> {
         shape: &impl Shape,
         anti_aliasing: AntiAliasing,
     ) {
-        self.scene
-            .stroke(style, transform, brush, brush_transform, shape, anti_aliasing)
+        self.scene.stroke(
+            style,
+            transform,
+            brush,
+            brush_transform,
+            shape,
+            anti_aliasing,
+        )
     }
 
     fn fill<'b>(
@@ -177,8 +189,14 @@ impl PaintScene for Recorder<'_> {
         shape: &impl Shape,
         anti_aliasing: AntiAliasing,
     ) {
-        self.scene
-            .fill(style, transform, brush, brush_transform, shape, anti_aliasing)
+        self.scene.fill(
+            style,
+            transform,
+            brush,
+            brush_transform,
+            shape,
+            anti_aliasing,
+        )
     }
 
     fn draw_glyphs<'b, 's: 'b>(
@@ -540,7 +558,9 @@ mod resource_brush {
 mod gpu {
     use std::sync::Arc;
 
-    use anyrender::{RegisterResourceError, RenderContext, ResourceId, Scene, WindowHandle, WindowRenderer};
+    use anyrender::{
+        RegisterResourceError, RenderContext, ResourceId, Scene, WindowHandle, WindowRenderer,
+    };
     use anyrender_vello::{AaConfig, VelloRendererOptions, VelloWindowRenderer};
     use kurbo::Affine;
 

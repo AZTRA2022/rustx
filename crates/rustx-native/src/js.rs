@@ -201,7 +201,11 @@ fn long_task_ms() -> f64 {
         std::env::var("RUSTX_LONG_TASK_MS")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(if cfg!(debug_assertions) { 60_000.0 } else { 10_000.0 })
+            .unwrap_or(if cfg!(debug_assertions) {
+                60_000.0
+            } else {
+                10_000.0
+            })
     })
 }
 
@@ -1694,7 +1698,10 @@ mod cache_tests {
             assert_eq!(ctx.globals().get::<_, i32>("__ok").unwrap(), 1);
         });
         let fresh = std::fs::read(&file).unwrap();
-        assert!(unseal(&fresh).is_some_and(|b| !b.starts_with(b"\x52not")), "rewritten");
+        assert!(
+            unseal(&fresh).is_some_and(|b| !b.starts_with(b"\x52not")),
+            "rewritten"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

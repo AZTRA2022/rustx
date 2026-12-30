@@ -304,8 +304,10 @@ pub fn register_texture(id: &str, texture: wgpu::Texture) -> Result<(), TextureE
 fn made_on(device: &wgpu::Device, texture: &wgpu::Texture) -> bool {
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
-    let same = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| copy_is_valid(device, texture)))
-        .unwrap_or(false);
+    let same = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        copy_is_valid(device, texture)
+    }))
+    .unwrap_or(false);
     std::panic::set_hook(before);
     same
 }
@@ -407,7 +409,8 @@ fn call<T: ?Sized>(
     take: impl Fn(&mut Entry) -> &mut Option<Box<T>>,
     run: impl FnOnce(&mut Box<T>),
 ) {
-    let Some(mut callback) = ENTRIES.with(|e| e.borrow_mut().get_mut(id).and_then(|e| take(e).take()))
+    let Some(mut callback) =
+        ENTRIES.with(|e| e.borrow_mut().get_mut(id).and_then(|e| take(e).take()))
     else {
         return;
     };
@@ -624,7 +627,8 @@ impl blitz_dom::Widget for Viewport3D {
         };
         let (tw, th) = (texture.width().max(1), texture.height().max(1));
         // The texture stretched over the element's box.
-        let stretch = Affine::scale_non_uniform(width as f64 / tw as f64, height as f64 / th as f64);
+        let stretch =
+            Affine::scale_non_uniform(width as f64 / tw as f64, height as f64 / th as f64);
         match self.mode {
             Mode::Window => {
                 if self.shown.is_none_or(|(_, n)| n != number) {
@@ -777,7 +781,11 @@ pub(crate) fn unpad(bytes: &[u8], width: u32, height: u32, padded: u32) -> Vec<u
 }
 
 /// `texture`'s pixels, RGBA, rows top to bottom. Waits for the GPU.
-pub fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> Option<Vec<u8>> {
+pub fn read_back(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+) -> Option<Vec<u8>> {
     let (width, height) = (texture.width(), texture.height());
     if width == 0 || height == 0 {
         return None;
@@ -837,7 +845,10 @@ mod tests {
         // 2x2 pixels, rows 12 bytes apart (8 of pixels, 4 of padding).
         let bytes: Vec<u8> = (0..24).collect();
         let out = unpad(&bytes, 2, 2, 12);
-        assert_eq!(out, [0, 1, 2, 3, 4, 5, 6, 7, 12, 13, 14, 15, 16, 17, 18, 19]);
+        assert_eq!(
+            out,
+            [0, 1, 2, 3, 4, 5, 6, 7, 12, 13, 14, 15, 16, 17, 18, 19]
+        );
     }
 
     #[test]

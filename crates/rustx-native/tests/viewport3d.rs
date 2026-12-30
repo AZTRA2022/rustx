@@ -108,7 +108,10 @@ fn a_cleared_texture_is_read_back_into_the_element_s_box() {
     let mut doc = page("clear");
     let pixels = paint(&mut doc);
     assert_eq!(
-        frames.borrow().first().map(|f| (f.width, f.height, f.scale)),
+        frames
+            .borrow()
+            .first()
+            .map(|f| (f.width, f.height, f.scale)),
         Some((40, 20, 1.0)),
         "the callback is told the element's size"
     );
@@ -140,7 +143,17 @@ fn read_back_returns_rows_without_padding() {
         shared_with_window: false,
     };
     // 3 pixels wide: 12 bytes a row, copied 256 apart.
-    let texture = cleared(&gpu, 3, 2, wgpu::Color { r: 0.0, g: 0.0, b: 1.0, a: 0.5 });
+    let texture = cleared(
+        &gpu,
+        3,
+        2,
+        wgpu::Color {
+            r: 0.0,
+            g: 0.0,
+            b: 1.0,
+            a: 0.5,
+        },
+    );
     let pixels = viewport3d::read_back(&gpu.device, &gpu.queue, &texture).unwrap();
     assert_eq!(pixels.len(), 3 * 2 * 4);
     for px in pixels.chunks_exact(4) {
@@ -180,11 +193,22 @@ fn pointer_input_reaches_the_application_in_element_coordinates() {
     let inputs = inputs.borrow();
     assert_eq!(inputs.len(), 2, "got {inputs:?}");
     assert!(
-        matches!(inputs[1], Input::Pointer { kind: viewport3d::PointerKind::Leave, .. }),
+        matches!(
+            inputs[1],
+            Input::Pointer {
+                kind: viewport3d::PointerKind::Leave,
+                ..
+            }
+        ),
         "got {inputs:?}"
     );
     let Input::Pointer {
-        kind, x, y, buttons, keys, ..
+        kind,
+        x,
+        y,
+        buttons,
+        keys,
+        ..
     } = &inputs[0]
     else {
         panic!("a pointer event, got {:?}", inputs[0]);
@@ -222,7 +246,17 @@ fn fallback_frames_per_second() {
         let gpu = viewport3d::gpu().expect("a wgpu adapter");
         count += 1;
         let shade = (count % 100) as f64 / 100.0;
-        let texture = cleared(&gpu, frame.width, frame.height, wgpu::Color { r: shade, g: 0.2, b: 0.4, a: 1.0 });
+        let texture = cleared(
+            &gpu,
+            frame.width,
+            frame.height,
+            wgpu::Color {
+                r: shade,
+                g: 0.2,
+                b: 0.4,
+                a: 1.0,
+            },
+        );
         viewport3d::register_texture("fps", texture).unwrap();
     });
     let html = blitz_html::HtmlDocument::from_html(
@@ -279,7 +313,9 @@ fn fallback_frames_per_second() {
         frame();
     }
     let paint_ms = at.elapsed().as_secs_f64() * 100.0;
-    println!("fallback: read-back {read_ms:.1} ms a frame, processor's painter {paint_ms:.1} ms a frame");
+    println!(
+        "fallback: read-back {read_ms:.1} ms a frame, processor's painter {paint_ms:.1} ms a frame"
+    );
     println!(
         "fallback: {} ({:?}): {n} frames 640x480 in {seconds:.2} s, {:.1} fps",
         gpu.adapter.get_info().name,
@@ -316,7 +352,8 @@ fn a_texture_of_another_device_is_refused() {
         let own = cleared(&gpu, frame.width, frame.height, wgpu::Color::GREEN);
         seen.borrow_mut()
             .push(viewport3d::register_texture("foreign", foreign));
-        seen.borrow_mut().push(viewport3d::register_texture("foreign", own));
+        seen.borrow_mut()
+            .push(viewport3d::register_texture("foreign", own));
     });
     paint(&mut doc);
     if viewport3d::gpu().is_none() {
@@ -378,4 +415,3 @@ fn a_viewport_written_in_the_page_s_html_is_drawn() {
     assert_eq!(pixel(&pixels, 10, 10), [0, 0, 200, 255], "inside the box");
     assert_eq!(pixel(&pixels, 50, 25), [255, 255, 255, 255], "outside it");
 }
-

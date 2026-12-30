@@ -1167,8 +1167,8 @@ fn record_with(
 /// Glass, under the page: light falling on the top of the pane, fading
 /// out before its middle.
 fn sheen(scene: &mut Scene, whole: Rect) {
-    let light = peniko::Gradient::new_linear((0.0, 0.0), (0.0, whole.height() * 0.45))
-        .with_stops([
+    let light =
+        peniko::Gradient::new_linear((0.0, 0.0), (0.0, whole.height() * 0.45)).with_stops([
             peniko::Color::from_rgba8(255, 255, 255, 30),
             peniko::Color::from_rgba8(255, 255, 255, 0),
         ]);
@@ -1351,9 +1351,21 @@ mod tests {
         let mut pixels = vec![0u8; 40 * 40 * 4];
         Painter::new().paint(scene, 40, 40, 0, &mut pixels);
         let at = |x: usize, y: usize| pixels[(y * 40 + x) * 4..(y * 40 + x) * 4 + 4].to_vec();
-        assert!(at(1, 0)[0] > 60, "the rim lights the page's blue edge: {:?}", at(1, 0));
-        assert!(at(1, 0)[0] > at(39, 20)[0], "top left brighter than the side");
-        assert!(at(20, 6)[0] > at(20, 30)[0], "sheen at the top: {:?} {:?}", at(20, 6), at(20, 30));
+        assert!(
+            at(1, 0)[0] > 60,
+            "the rim lights the page's blue edge: {:?}",
+            at(1, 0)
+        );
+        assert!(
+            at(1, 0)[0] > at(39, 20)[0],
+            "top left brighter than the side"
+        );
+        assert!(
+            at(20, 6)[0] > at(20, 30)[0],
+            "sheen at the top: {:?} {:?}",
+            at(20, 6),
+            at(20, 30)
+        );
         assert_eq!(at(20, 30)[0], 0, "no sheen low down");
     }
 

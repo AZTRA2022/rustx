@@ -21,8 +21,10 @@ use crate::error::OsError;
 pub fn store(service: &str, account: &str, secret: &str) -> Result<(), OsError> {
     named(service, account)?;
     if let Some(kept) = headless() {
-        kept.lock().unwrap_or_else(|e| e.into_inner())
-            .insert((service.to_string(), account.to_string()), secret.to_string());
+        kept.lock().unwrap_or_else(|e| e.into_inner()).insert(
+            (service.to_string(), account.to_string()),
+            secret.to_string(),
+        );
         return Ok(());
     }
     crate::blocking::waiting("the system's secret store");
@@ -41,7 +43,9 @@ pub fn fetch(service: &str, account: &str) -> Result<Option<String>, OsError> {
     named(service, account)?;
     if let Some(kept) = headless() {
         let kept = kept.lock().unwrap_or_else(|e| e.into_inner());
-        return Ok(kept.get(&(service.to_string(), account.to_string())).cloned());
+        return Ok(kept
+            .get(&(service.to_string(), account.to_string()))
+            .cloned());
     }
     crate::blocking::waiting("the system's secret store");
     crate::platform::secret::fetch(service, account)
@@ -56,7 +60,8 @@ pub fn fetch(service: &str, account: &str) -> Result<Option<String>, OsError> {
 pub fn forget(service: &str, account: &str) -> Result<(), OsError> {
     named(service, account)?;
     if let Some(kept) = headless() {
-        kept.lock().unwrap_or_else(|e| e.into_inner())
+        kept.lock()
+            .unwrap_or_else(|e| e.into_inner())
             .remove(&(service.to_string(), account.to_string()));
         return Ok(());
     }
@@ -96,4 +101,3 @@ mod tests {
         assert!(super::fetch("svc", "").is_err());
     }
 }
-

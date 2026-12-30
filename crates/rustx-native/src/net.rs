@@ -181,30 +181,30 @@ mod blob_tests {
     use blitz_dom::Document as _;
     use serde_json::json;
 
-/// three.js's GLTFLoader: a texture in the model is a `blob:` URL that
-/// ImageBitmapLoader fetches and hands to `createImageBitmap` as a Blob,
-/// with `imageOrientation: "flipY"`.
+    /// three.js's GLTFLoader: a texture in the model is a `blob:` URL that
+    /// ImageBitmapLoader fetches and hands to `createImageBitmap` as a Blob,
+    /// with `imageOrientation: "flipY"`.
     #[test]
-fn a_blob_url_is_fetched_and_decoded_into_a_bitmap() {
-    let html = blitz_html::HtmlDocument::from_html(
-        "<html><body><div id=app></div></body></html>",
-        blitz_dom::DocumentConfig {
-            ua_stylesheets: crate::ua::sheets(),
-            base_url: Some(super::ORIGIN.to_string()),
-            net_provider: Some(std::sync::Arc::new(super::Files {
-                root: std::env::temp_dir(),
-            })),
+    fn a_blob_url_is_fetched_and_decoded_into_a_bitmap() {
+        let html = blitz_html::HtmlDocument::from_html(
+            "<html><body><div id=app></div></body></html>",
+            blitz_dom::DocumentConfig {
+                ua_stylesheets: crate::ua::sheets(),
+                base_url: Some(super::ORIGIN.to_string()),
+                net_provider: Some(std::sync::Arc::new(super::Files {
+                    root: std::env::temp_dir(),
+                })),
+                ..Default::default()
+            },
+        );
+        let mut doc = crate::NativeDoc::new(html);
+        doc.inner_mut().set_viewport(blitz_traits::shell::Viewport {
+            window_size: (800, 600),
             ..Default::default()
-        },
-    );
-    let mut doc = crate::NativeDoc::new(html);
-    doc.inner_mut().set_viewport(blitz_traits::shell::Viewport {
-        window_size: (800, 600),
-        ..Default::default()
-    });
-    // 1×2 PNG: red above blue.
-    let png = "[137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,2,8,6,0,0,0,153,129,182,39,0,0,0,17,73,68,65,84,120,156,99,248,207,192,0,68,12,255,255,3,0,17,248,3,253,117,2,46,72,0,0,0,0,73,69,78,68,174,66,96,130]";
-    doc.set_scripts(vec![format!(
+        });
+        // 1×2 PNG: red above blue.
+        let png = "[137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,2,8,6,0,0,0,153,129,182,39,0,0,0,17,73,68,65,84,120,156,99,248,207,192,0,68,12,255,255,3,0,17,248,3,253,117,2,46,72,0,0,0,0,73,69,78,68,174,66,96,130]";
+        doc.set_scripts(vec![format!(
         "window.__rustx_react = {{ mount(name, container) {{ \
            const url = URL.createObjectURL(new Blob([new Uint8Array({png})], {{ type: 'image/png' }})); \
            fetch(url).then((r) => r.blob()).then((b) => createImageBitmap(b, {{ imageOrientation: 'flipY' }})) \
@@ -212,26 +212,26 @@ fn a_blob_url_is_fetched_and_decoded_into_a_bitmap() {
                    (e) => container.setAttribute('data-r', 'error ' + e.message)); \
          }}, unmount() {{}} }};"
     )]);
-    doc.apply(&[json!(["by", 1, "app"]), json!(["fm", 1, "P", {}, []])]);
-    let mut got = String::new();
-    for _ in 0..200 {
-        doc.run_js();
-        doc.inner_mut().handle_messages();
-        let inner = doc.inner();
-        let app = inner.get_element_by_id("app").unwrap();
-        got = inner
-            .get_node(app)
-            .unwrap()
-            .attr(blitz_dom::LocalName::from("data-r"))
-            .unwrap_or_default()
-            .to_string();
-        drop(inner);
-        if !got.is_empty() {
-            break;
+        doc.apply(&[json!(["by", 1, "app"]), json!(["fm", 1, "P", {}, []])]);
+        let mut got = String::new();
+        for _ in 0..200 {
+            doc.run_js();
+            doc.inner_mut().handle_messages();
+            let inner = doc.inner();
+            let app = inner.get_element_by_id("app").unwrap();
+            got = inner
+                .get_node(app)
+                .unwrap()
+                .attr(blitz_dom::LocalName::from("data-r"))
+                .unwrap_or_default()
+                .to_string();
+            drop(inner);
+            if !got.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        // Flipped: the blue row comes first.
+        assert_eq!(got, "1 2 0 255");
     }
-    // Flipped: the blue row comes first.
-    assert_eq!(got, "1 2 0 255");
-}
 }

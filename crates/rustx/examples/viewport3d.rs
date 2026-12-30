@@ -126,7 +126,11 @@ impl Cube {
 
     fn draw(&mut self, gpu: &Gpu, frame: Frame) {
         let (width, height) = (frame.width.max(1), frame.height.max(1));
-        if self.target.as_ref().is_none_or(|t| (t.2, t.3) != (width, height)) {
+        if self
+            .target
+            .as_ref()
+            .is_none_or(|t| (t.2, t.3) != (width, height))
+        {
             let texture = |format, usage| {
                 gpu.device.create_texture(&wgpu::TextureDescriptor {
                     label: None,
@@ -212,7 +216,8 @@ fn main() -> Result<(), rustx::Error> {
         let Some(gpu) = viewport3d::gpu() else {
             return;
         };
-        cube.get_or_insert_with(|| Cube::new(&gpu)).draw(&gpu, frame);
+        cube.get_or_insert_with(|| Cube::new(&gpu))
+            .draw(&gpu, frame);
     });
     viewport3d::on_input("cube", |input| println!("{input:?}"));
     viewport3d::set_continuous("cube", true);

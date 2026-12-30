@@ -69,7 +69,8 @@ pub use rustx_os::OsError;
 /// rather than for a page.
 pub use rustx_os::{
     about, attention, audio, autostart, bluetooth, capture, clipboard, color, devices, dialog,
-    drag, instance, menu, net, notify, print, screen, secret, shell, shortcut, system, terminal, tray,
+    drag, instance, menu, net, notify, print, screen, secret, shell, shortcut, system, terminal,
+    tray,
 };
 // Screen recording is `rustx::os::record`, not re-exported here:
 // `rustx::record(…)` is the `Value` builder, older and used by pages.
@@ -111,8 +112,8 @@ pub mod setup;
 pub mod viewport3d {
     pub use rustx_native::viewport3d::{
         FORMAT, Frame, Gpu, Input, Keys, PixelsError, PointerKind, TextureError, USAGES, gpu,
-        gpu_error, on_frame, on_input, read_back, register_texture, request_redraw,
-        set_continuous, set_pixels, unregister_texture, wgpu,
+        gpu_error, on_frame, on_input, read_back, register_texture, request_redraw, set_continuous,
+        set_pixels, unregister_texture, wgpu,
     };
 }
 
