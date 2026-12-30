@@ -199,8 +199,10 @@ jobs:
           set -u
           cargo build -p rustx-app --example viewport3d --features viewport3d
           RUSTX_RENDERER=gpu RUSTX_FRAME_LOG=1 timeout 120 xvfb-run -a target/debug/examples/viewport3d > gpu-window.log 2>&1 || true
-          grep -v "^rustx-native frame" gpu-window.log | head -20
-          grep -m3 "frame (gpu)" gpu-window.log
+          # Not a pipe into `head`: under bash's pipefail, grep's broken pipe
+          # fails the step.
+          sed -n '1,20p' gpu-window.log
+          grep -m3 "frame (gpu)" gpu-window.log || true
           test "$(grep -c 'frame (gpu)' gpu-window.log)" -ge 3 || { echo "the GPU painter drew fewer than three frames"; exit 1; }
           ! grep -q "panicked" gpu-window.log || { echo "the window panicked"; exit 1; }
 
