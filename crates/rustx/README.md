@@ -13,7 +13,7 @@ application, and no `build.rs` in your project.
 
 ```toml
 [dependencies]
-rustx = { package = "rustx-app", version = "0.10.0" }
+rustx = { package = "rustx-app", version = "1.0.0" }
 ```
 
 ## The whole of a `main.rs`
@@ -105,7 +105,7 @@ something anybody wants to debug.
 Linux (X11) is where rustx is developed and where CI runs the native
 engine, headless, against every example application. Windows is verified
 by CI. macOS is written and has never been run on a Mac. What `rustx-os`
-does on each is in that crate's readme. Rust 1.88 or newer, edition
+does on each is in that crate's readme. Rust 1.96 or newer, edition
 2024.
 
 Licensed under MIT or Apache-2.0, at your option.

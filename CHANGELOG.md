@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 1.0.0
+
+The API is stable from here: a change that breaks a program waits for 2.0.
+
+### Added
+
+- **Media streams in the page** (native engine, `js` feature): `navigator.mediaDevices.getUserMedia` (a camera through `rustx::os::camera`, a microphone with the `audio` feature), `getDisplayMedia` (the screen, through `rustx::os::record`), `enumerateDevices`, `MediaStream` and `MediaStreamTrack`, `<video>.srcObject`, `canvas.captureStream()` and `video.captureStream()`, `AudioContext.createMediaStreamSource` and `MediaStreamAudioDestinationNode.stream`, and `MediaRecorder` for sound (`audio/wav`). Tested in `crates/rustx-native/tests/streams.rs` with rustx-os's test-pattern camera, a canvas, the X11 screen and a realtime context. Pictures are not recorded (no video encoder); `timeslice`, `pause` and `requestData` refuse or wait for `stop`.
+- **`backdrop-filter` in the view engine**: the same code as the native engine's (moved to `backdrop` in rustx's fork of the processor painter, `rustx-anyrender-vello-cpu` 0.20.1), the liquid glass included. Tested in `rustx-view`'s `a_backdrop_filter_blurs_what_is_behind_the_card_only`.
+- **Dragging out of a native Wayland window**: `drag::start` on the connection winit opened, with its own seat, pointer and data device. Written and unit-tested; not run against a compositor.
+- **`Camera::ended()`**: why a capture ended by itself, or `None` while it runs.
+
+### Fixed
+
+- **A menu drawn in the page near the window's edge** opens above the point or to its left instead of leaving the window. `crates/rustx-native/tests/layout.rs`.
+- **Two windows playing sound took each other's news**: a source's `ended`, a context's `statechange` and a recorder's data were in one list for the whole program; each page's thread has its own.
+- **The minimum Rust is 1.96 for the native engine** (`rustx-app`, `rustx-native`): Blitz and Stylo need it. The manifests said 1.88, which failed to build there.
+
 ## 0.10.0
 
 ### Added

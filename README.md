@@ -13,7 +13,7 @@ React runs in an embedded QuickJS when the application has npm components.
 An `onClick` runs your Rust closure, and props cross the boundary as
 values, and callbacks that call back into Rust.
 
-> **State of the work.** The workspace is `0.10.0` and on crates.io. The
+> **State of the work.** The workspace is `1.0.0` and on crates.io. The
 > API can still move. Linux (X11) is where it is developed and where CI
 > runs the native engine; Windows is written and run in CI; macOS is
 > compiled in CI and its counter run there, never by a person. A system call that is not written for a
@@ -26,7 +26,7 @@ values, and callbacks that call back into Rust.
 cargo install rustx-cli      # rustx new, dev, build, run
 ```
 
-Rust 1.88 or newer, and nothing else: the window is drawn by rustx itself,
+Rust 1.96 or newer, and nothing else: the window is drawn by rustx itself,
 linked into the binary, so an application needs no runtime on the machine.
 An application that uses no npm library needs neither Node nor npm. For JavaScript libraries, Node and
 npm, like any project that uses them.
@@ -226,7 +226,7 @@ there, at length.
 
 ## The packages
 
-Eleven crates, all published at `0.10.0`.
+Eleven crates, all published at `1.0.0`.
 
 | | |
 |---|---|
@@ -252,7 +252,7 @@ you could have written by hand.
 ```sh
 rustup component add rust-analyzer
 cargo install rustx-lsp
-code --install-extension editors/vscode/rustx-framework-extension-0.10.0.vsix
+code --install-extension editors/vscode/rustx-framework-extension-1.0.0.vsix
 ```
 
 `.rsx` highlighting; the compiler's errors underlined at **their real
