@@ -35,7 +35,11 @@ use crate::state::{Cancel, InstanceId, Remote, current, forget_on_drop, mark_dir
 /// Who is showing a store's value. Shared with the registry, so that an
 /// unmounted component can be dropped from the list without knowing
 /// what the store holds.
-type Readers = Rc<RefCell<Vec<InstanceId>>>;
+///
+/// A set ordered by id, which is mount order: enrolling, forgetting and
+/// marking stay logarithmic for a store read by thousands of rows, where
+/// a list was searched in full by each of them.
+type Readers = Rc<RefCell<std::collections::BTreeSet<InstanceId>>>;
 
 /// The value, and who is showing it.
 ///
@@ -188,10 +192,7 @@ fn enrol<T>(shared: &Held<T>) {
     let Some(reader) = current() else {
         return;
     };
-    let mut readers = shared.readers.borrow_mut();
-    if !readers.contains(&reader) {
-        readers.push(reader);
-    }
+    shared.readers.borrow_mut().insert(reader);
 }
 
 /// Writing does not draw. It says "these ones, next frame".
@@ -468,7 +469,7 @@ fn held<T: 'static>(key: Key, initial: impl FnOnce() -> T) -> Rc<Held<T>> {
     let held = STORES.with(|stores| {
         let mut stores = stores.borrow_mut();
         let existing = stores.entry(key).or_insert_with(|| {
-            let readers: Readers = Rc::new(RefCell::new(Vec::new()));
+            let readers: Readers = Rc::new(RefCell::new(std::collections::BTreeSet::new()));
             Entry {
                 held: Rc::new(Held {
                     value: Arc::new(RwLock::new(initial())),
@@ -508,7 +509,7 @@ fn forget_unmounted_readers() {
     forget_on_drop(|gone| {
         STORES.with(|stores| {
             for entry in stores.borrow().values() {
-                entry.readers.borrow_mut().retain(|reader| *reader != gone);
+                entry.readers.borrow_mut().remove(&gone);
             }
         });
     });

@@ -5,6 +5,7 @@
 ### Performance
 
 - **Keyed lists move only what moved**: the keyed diff keeps the longest run of rows already in order and moves the rest, and finds repeated keys through a set. 1,000 keyed rows, release, mean of 20 diffs: a row dragged to the end 999 patches and 49.6 ms → 1 patch and 2.7 ms; a reversed list 50.0 → 5.4 ms (999 moves, as before); one row replaced 6.7 → 2.5 ms; an unchanged list 7.2 → 3.7 ms.
+- **A store read by thousands of rows**: its readers and the dirty list are sets, not lists searched in full. 8,000 readers, release, one run: enrolling 28.5 → 8.9 ms, a write and `take_dirty` 26.9 → 7.5 ms, unmounting them 41.3 → 7.8 ms.
 
 ## 0.8.0
 
