@@ -168,6 +168,9 @@ const COMPARISON = [
 
 // Each from the page or the changelog entry its source names.
 const BEFORE_AFTER = [
+  { what: "First frame of 10,000 rows, native engine", before: 13200, now: 618, beforeText: "13.2 s", nowText: "618 ms", source: "1.0 · fonts" },
+  { what: "One row's text changed among 10,000, native", before: 334.9, now: 19.9, beforeText: "334.9 ms", nowText: "19.9 ms", source: "1.0 · relayout" },
+  { what: "One row's text changed among 10,000, view engine", before: 157.2, now: 16.9, beforeText: "157.2 ms", nowText: "16.9 ms", source: "1.0 · restyle" },
   { what: "A click to the screen, median", before: 5.3, now: 1.9, beforeText: "5.3 ms", nowText: "1.9 ms", source: "0.7 · latency" },
   { what: "Scroll a 900×700 list by 40 px", before: 2.21, now: 0.63, beforeText: "2.21 ms", nowText: "0.63 ms", source: "performance" },
   { what: "A spinner over 1,500 cards: resolve per frame", before: 4.07, now: 0.45, beforeText: "4.07 ms", nowText: "0.45 ms", source: "performance" },
