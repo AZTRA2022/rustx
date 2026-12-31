@@ -61,7 +61,7 @@ pose les fichiers dans `components/ui/`, là où ils sont déjà.
   le dépôt n'est pas public. Poser `NEXT_PUBLIC_REPO_URL` le remplace, et
   `lib/config.ts` est le seul endroit à changer. Le compteur d'étoiles de
   shadcn a été retiré avec le lien.
-- **L'URL du site** est `https://rustx.dev` par défaut, et
+- **L’URL du site** est `https://www.rustx.dev` par défaut, et
   `NEXT_PUBLIC_APP_URL` la remplace. Elle sert aux métadonnées, au
   `sitemap.xml` et aux liens canoniques — rien ne la contacte.
 - **Les composants `ui/` qui demandaient autre chose que des paquets npm

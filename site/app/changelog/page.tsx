@@ -24,7 +24,7 @@ export const metadata: Metadata = {
   title: "Changelog",
   description:
     "What changed in each rustx release, newest first. Taken from the repository's CHANGELOG.md, logs and history.",
-  alternates: { types: { "application/rss+xml": [{ url: "/changelog/feed.xml", title: "rustx changelog" }] } },
+  alternates: { canonical: "/changelog", types: { "application/rss+xml": [{ url: "/changelog/feed.xml", title: "rustx changelog" }] } },
 };
 
 /**

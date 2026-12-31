@@ -18,6 +18,7 @@ export const metadata: Metadata = {
   title: "Blog",
   description: "Posts about the rustx releases and the work behind them.",
   alternates: {
+    canonical: "/blog",
     types: {
       "application/rss+xml": [{ url: "/blog/feed.xml", title: "rustx blog" }],
       "application/atom+xml": [{ url: "/blog/atom.xml", title: "rustx blog" }],

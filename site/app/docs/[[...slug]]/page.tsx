@@ -13,6 +13,8 @@ import { DocsCopyPage } from "@/components/docs-copy-page"
 import { DocsPageLinks } from "@/components/docs-page-links"
 import { DocsTableOfContents, DocsTocScroll } from "@/components/docs-toc"
 import { PageFeedback } from "@/components/page-feedback"
+import { JsonLd } from "@/components/json-ld"
+import { docsPageData } from "@/lib/structured-data"
 
 export const revalidate = false
 export const dynamic = "force-static"
@@ -82,6 +84,13 @@ export default async function Page(props: {
       data-slot="docs"
       className="flex scroll-mt-24 items-stretch text-[1.05rem] sm:text-[15px] xl:w-full xl:bg-[linear-gradient(to_left,transparent_calc(var(--sidebar-width)-1px),var(--border)_calc(var(--sidebar-width)-1px),var(--border)_var(--sidebar-width),transparent_var(--sidebar-width))]"
     >
+      <JsonLd
+        data={docsPageData({
+          url: page.url,
+          title: doc.title,
+          description: doc.description,
+        })}
+      />
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="h-(--top-spacing) shrink-0" />
         {/* The section bar: where the page sits, and the way out of it. */}

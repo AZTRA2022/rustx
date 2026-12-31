@@ -1,6 +1,6 @@
 export const siteConfig = {
   name: "Rustx",
-  url: process.env.NEXT_PUBLIC_APP_URL ?? "https://rustx.dev",
+  url: process.env.NEXT_PUBLIC_APP_URL ?? "https://www.rustx.dev",
   description:
     "Native software, written in Rust, drawn by its own engine. .rsx pages, a state in let mut, and npm libraries from tags.",
   links: {

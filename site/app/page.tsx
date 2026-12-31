@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
@@ -38,6 +39,8 @@ import { TechCloud } from "@/components/home/tech-cloud";
 import windows_logo from "@/assets/windows.webp";
 import linux_logo from "@/assets/linux.webp";
 import apple_logo from "@/assets/apple.webp";
+import { JsonLd } from "@/components/json-ld";
+import { softwareData } from "@/lib/structured-data";
 
 const EXEMPLE = `let mut order = vec!["a".to_string(), "b".to_string(), "c".to_string()];
 
@@ -225,11 +228,19 @@ const SYSTEM_PAGES = [
   "secrets",
 ];
 
+// The words people search for ("Rust GUI framework", "desktop app in
+// Rust") in the title results show, and the address engines keep.
+export const metadata: Metadata = {
+  title: { absolute: "Rustx — a native desktop GUI framework for Rust" },
+  alternates: { canonical: "/" },
+};
+
 export default async function HomePage() {
   const example = await highlightCode(EXEMPLE, "rust");
 
   return (
     <div className="flex flex-1 flex-col overflow-x-clip">
+      <JsonLd data={softwareData()} />
       {/* Hero: a framed sheet, its section bar, the title set wide. */}
       <section className="relative">
         <div className="relative mx-auto max-w-[1280px] border-x border-border">
@@ -582,8 +593,9 @@ export default async function HomePage() {
             <code className="font-mono">rustx-os</code> is one folder per
             system, and every pull request builds and tests it on a Windows, a
             macOS and a Linux runner. The native engine is built on winit and
-            softbuffer, which support all three; CI runs it on Linux, and
-            nobody has run it on Windows or a Mac yet.
+            softbuffer, which support all three, and CI runs it on all three:
+            headless on Linux, in a real window on Windows, packaged and
+            installed on macOS.
           </p>
           <HoverLink href="/docs/the-system/platforms">
             Written at all

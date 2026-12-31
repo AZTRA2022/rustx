@@ -14,9 +14,12 @@ import { BlurFade } from "@/components/magicui/blur-fade";
 import { MagicCard } from "@/components/magicui/magic-card";
 import { Ripple } from "@/components/magicui/ripple";
 import { RUSTX_VERSION } from "@/lib/rustx-version";
+import { JsonLd } from "@/components/json-ld";
+import { faqData } from "@/lib/structured-data";
 
 export const metadata: Metadata = {
   title: "FAQ",
+  alternates: { canonical: "/faq" },
   description:
     "Is rustx ready, what draws the window, which platforms work, does it need Node, fonts and dark mode, testing, and where the state lives. Answered from the repository, limits included.",
 };
@@ -31,7 +34,7 @@ const ANSWERS: Answer[] = [
   {
     question: "Is it ready for production?",
     paragraphs: [
-      `Sure, you can almost start to build yours apps. The workspace is at ${RUSTX_VERSION} and the API may still change , but don't worry. The native engine, now the default, is run in CI on Linux against every example application; nobody has run it on Windows or macOS. The webview engine is written and measured on Windows and run on Ubuntu and macOS runners.`,
+      `Sure, you can almost start to build yours apps. The workspace is at ${RUSTX_VERSION} and the API may still change , but don't worry. The native engine, now the default, is run in CI on Linux, Windows and macOS: headless against every example application on Linux, the workspace's tests and an application in a real window on Windows, and an application packaged, signed, installed and driven through its scenarios on macOS.`,
       "rustx package produces a folder, a .zip, a manifest with a digest per file, and the platform's installer; the application installs, updates and uninstalls itself. Signing is written for Windows and macOS; macOS notarisation has never been run against Apple's service.",
       "What has been tested is a set of real applications, written from the outside against the framework's sources. What is still open is on the what's left page, kept current.",
     ],
@@ -154,6 +157,7 @@ const STILL =
 export default function FaqPage() {
   return (
     <div className="flex flex-1 flex-col">
+      <JsonLd data={faqData(ANSWERS)} />
       <PageHeader className="relative isolate overflow-hidden">
         <Ripple
           aria-hidden="true"

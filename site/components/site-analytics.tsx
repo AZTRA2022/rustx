@@ -7,7 +7,7 @@ const OPT_OUT = "rustx-notrack"
 
 /**
  * Vercel Web Analytics, minus the browsers that opted out: the owner opens
- * `https://rustx.dev/?notrack` once on each device, and their visits are no
+ * `https://www.rustx.dev/?notrack` once on each device, and their visits are no
  * longer counted. Vercel cannot tell them apart from anyone else's.
  */
 function keep<E>(event: E): E | null {

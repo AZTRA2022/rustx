@@ -66,13 +66,15 @@ export function WordRotate({
     <div ref={ref} className="overflow-hidden py-2">
       <MotionConfig reducedMotion="user">
         <AnimatePresence mode="wait">
-          <motion.h1
+          {/* A span: a rotating word is not the page's title, and a second
+              <h1> at opacity 0 reads to a crawler as hidden text. */}
+          <motion.span
             key={words[currentIndex]}
-            className={cn(className)}
+            className={cn("block", className)}
             {...motionProps}
           >
             {words[currentIndex]}
-          </motion.h1>
+          </motion.span>
         </AnimatePresence>
       </MotionConfig>
     </div>

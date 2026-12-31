@@ -36,6 +36,7 @@ import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = {
   title: "Showcase",
+  alternates: { canonical: "/showcase" },
   description:
     "The applications of the repository: each exists to prove one thing, and says which.",
 };

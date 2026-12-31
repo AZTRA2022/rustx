@@ -1,0 +1,38 @@
+name: indexnow
+
+# After a change to the site reaches main, tell the engines that read
+# IndexNow (Bing, and through it DuckDuckGo, Yahoo and Ecosia; Yandex,
+# Seznam, Naver) to crawl its pages again. The key is public by design:
+# site/public/698657c4342de85aaa13c1ad445179e9.txt proves the site is ours.
+on:
+  push:
+    branches: [main]
+    paths: ["site/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for Vercel to serve the new build
+        run: |
+          for i in $(seq 1 40); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' https://www.rustx.dev/698657c4342de85aaa13c1ad445179e9.txt)
+            [ "$code" = 200 ] && break
+            sleep 30
+          done
+          # The key file exists from the first deploy on; give the build
+          # that triggered this run time to replace the previous one.
+          sleep 300
+      - name: Submit every URL of the sitemap
+        run: |
+          urls=$(curl -sfL https://www.rustx.dev/sitemap.xml | grep -o '<loc>[^<]*</loc>' | sed 's/<[^>]*>//g')
+          [ -n "$urls" ] || { echo "empty sitemap"; exit 1; }
+          body=$(printf '%s\n' "$urls" | jq -R . | jq -s '{host: "www.rustx.dev", key: "698657c4342de85aaa13c1ad445179e9", keyLocation: "https://www.rustx.dev/698657c4342de85aaa13c1ad445179e9.txt", urlList: .}')
+          echo "$(printf '%s\n' "$urls" | wc -l) URLs"
+          code=$(curl -s -o /tmp/answer -w '%{http_code}' -X POST https://api.indexnow.org/indexnow -H 'Content-Type: application/json; charset=utf-8' -d "$body")
+          cat /tmp/answer; echo; echo "IndexNow: $code"
+          [ "$code" = 200 ] || [ "$code" = 202 ]
