@@ -9,6 +9,7 @@
 pub mod carried;
 pub mod diff;
 mod element;
+mod list;
 pub mod route;
 pub mod state;
 pub mod store;
@@ -19,4 +20,5 @@ pub use element::{
     IntoForeignChild, Key, TagElement, into_element, into_foreign_child, take_prevented,
     take_stopped, taking_an_event,
 };
+pub use list::{OVERSCAN, virtual_list};
 pub use value::Value;

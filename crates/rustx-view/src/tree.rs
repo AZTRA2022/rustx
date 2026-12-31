@@ -48,6 +48,12 @@ pub struct Tree {
     pub version: u64,
     /// The text of `<style>` elements the runtime wrote, when it changed.
     pub styles_changed: bool,
+    /// When each slot last changed itself (its attributes, its children, the
+    /// text right in it), and when anything under it did: stamps of `clock`,
+    /// so a restyle and a layout redo only what changed since their own stamp.
+    own: Vec<u64>,
+    under: Vec<u64>,
+    clock: u64,
 }
 
 impl Tree {
@@ -64,6 +70,9 @@ impl Tree {
             title: None,
             version: 0,
             styles_changed: false,
+            own: Vec::new(),
+            under: Vec::new(),
+            clock: 0,
         };
         tree.root = tree.make("html", "");
         let body = tree.make("body", "");
@@ -82,16 +91,52 @@ impl Tree {
             text: text.into(),
             ..Default::default()
         };
-        match self.free.pop() {
+        let id = match self.free.pop() {
             Some(id) => {
                 self.nodes[id] = Some(node);
                 id
             }
             None => {
                 self.nodes.push(Some(node));
+                self.own.push(0);
+                self.under.push(0);
                 self.nodes.len() - 1
             }
+        };
+        self.touch(id);
+        id
+    }
+
+    /// `id` changed: stamped, and every node above it has a change under it.
+    /// A text node's change is its parent's (`:empty`, the parent's runs).
+    fn touch(&mut self, id: Id) {
+        self.clock += 1;
+        let id = match self.nodes[id].as_ref() {
+            Some(n) if n.is_text() => n.parent.unwrap_or(id),
+            _ => id,
+        };
+        self.own[id] = self.clock;
+        let mut at = Some(id);
+        while let Some(n) = at {
+            self.under[n] = self.clock;
+            at = self.parent_of(n);
         }
+    }
+
+    /// The stamp of the last change to the tree.
+    pub fn stamp(&self) -> u64 {
+        self.clock
+    }
+
+    /// The stamp of `id`'s last change of its own: its attributes, its
+    /// children, the text right in it.
+    pub fn changed_at(&self, id: Id) -> u64 {
+        self.own.get(id).copied().unwrap_or(u64::MAX)
+    }
+
+    /// The stamp of the last change at or under `id`.
+    pub fn changed_under(&self, id: Id) -> u64 {
+        self.under.get(id).copied().unwrap_or(u64::MAX)
     }
 
     pub fn get(&self, id: Id) -> &Node {
@@ -141,6 +186,7 @@ impl Tree {
         if let Some(v) = value {
             attrs.push((name.to_string(), v.to_string()));
         }
+        self.touch(id);
         self.version += 1;
     }
 
@@ -176,6 +222,7 @@ impl Tree {
     fn detach(&mut self, child: Id) {
         if let Some(parent) = self.get_mut(child).parent.take() {
             self.get_mut(parent).children.retain(|&c| c != child);
+            self.touch(parent);
         }
     }
 
@@ -183,6 +230,9 @@ impl Tree {
         self.detach(child);
         self.get_mut(child).parent = Some(parent);
         self.get_mut(parent).children.push(child);
+        // Moved: other ancestors, other siblings, for its whole subtree.
+        self.touch(parent);
+        self.touch(child);
     }
 
     fn insert_before(&mut self, parent: Id, child: Id, before: Id) {
@@ -191,6 +241,8 @@ impl Tree {
         let kids = &mut self.get_mut(parent).children;
         let at = kids.iter().position(|&c| c == before).unwrap_or(kids.len());
         kids.insert(at, child);
+        self.touch(parent);
+        self.touch(child);
     }
 
     /// A node and everything under it, gone for good.
@@ -285,6 +337,7 @@ impl Tree {
                 let id = self.node(*node)?;
                 if self.get(id).is_text() {
                     self.get_mut(id).text = text.clone();
+                    self.touch(id);
                 } else {
                     for c in self.get(id).children.clone() {
                         self.drop_subtree(c);
@@ -305,6 +358,7 @@ impl Tree {
                 let attrs = &mut self.get_mut(id).attrs;
                 attrs.retain(|(n, _)| n != name);
                 attrs.push((name.clone(), value.clone()));
+                self.touch(id);
             }
             Op::SetProperty {
                 node, name, value, ..
@@ -317,10 +371,12 @@ impl Tree {
                     Property::Flag(true) => attrs.push((name.clone(), String::new())),
                     Property::Text(text) => attrs.push((name.clone(), text.clone())),
                 }
+                self.touch(id);
             }
             Op::RemoveAttribute { node, name } => {
                 let id = self.node(*node)?;
                 self.get_mut(id).attrs.retain(|(n, _)| n != name);
+                self.touch(id);
             }
             Op::Append { parent, child } => {
                 let (parent, child) = (self.node(*parent)?, self.node(*child)?);

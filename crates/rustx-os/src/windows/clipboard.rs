@@ -32,6 +32,7 @@ pub struct Held;
 
 impl Drop for Held {
     fn drop(&mut self) {
+        // SAFETY: `Held` exists only after `OpenClipboard` succeeded, and is dropped once.
         unsafe {
             let _ = CloseClipboard();
         }
@@ -48,6 +49,7 @@ fn open() -> Result<Held, OsError> {
         || {
             // No window handle: this process owns the clipboard for
             // as long as the guard lives, which is one call.
+            // SAFETY: no window handle and no pointer; closed by `Held`.
             unsafe { OpenClipboard(None) }
                 .map(|()| Held)
                 .map_err(|error| {
@@ -71,9 +73,11 @@ fn open() -> Result<Held, OsError> {
 /// every time.
 pub fn text() -> Result<String, OsError> {
     let _open = open()?;
+    // SAFETY: a format number only; the clipboard is open (`_open`).
     if unsafe { IsClipboardFormatAvailable(CF_UNICODETEXT) }.is_err() {
         return Ok(String::new());
     }
+    // SAFETY: the clipboard is open and holds this format; the handle stays Windows', read through `Block`.
     let handle = unsafe { GetClipboardData(CF_UNICODETEXT) }
         .map_err(|error| OsError::Platform(error.message()))?;
     let block = Block::locked(handle)?;
@@ -100,12 +104,14 @@ pub fn set_text(text: &str) -> Result<(), OsError> {
 /// The image on the clipboard, if what is there is an image.
 pub fn image() -> Result<Image, OsError> {
     let _open = open()?;
+    // SAFETY: a format number only; the clipboard is open (`_open`).
     if unsafe { IsClipboardFormatAvailable(CF_DIB) }.is_err() {
         return Err(OsError::NoSuchDevice(
             "an image on the clipboard — what is there is not one".to_string(),
         ));
     }
     let handle =
+        // SAFETY: the clipboard is open and holds this format; the handle stays Windows', read through `Block`.
         unsafe { GetClipboardData(CF_DIB) }.map_err(|error| OsError::Platform(error.message()))?;
     let block = Block::locked(handle)?;
     read_dib(block.bytes())
@@ -139,11 +145,13 @@ pub fn set_custom(format: &str, bytes: &[u8]) -> Result<(), OsError> {
 pub fn custom(format: &str) -> Result<Vec<u8>, OsError> {
     let registered = register(format)?;
     let _open = open()?;
+    // SAFETY: a format number only; the clipboard is open (`_open`).
     if unsafe { IsClipboardFormatAvailable(registered) }.is_err() {
         return Err(OsError::NoSuchDevice(format!(
             "`{format}` on the clipboard — nothing has put that format there"
         )));
     }
+    // SAFETY: the clipboard is open and holds this format; the handle stays Windows', read through `Block`.
     let handle = unsafe { GetClipboardData(registered) }
         .map_err(|error| OsError::Platform(error.message()))?;
     let block = Block::locked(handle)?;
@@ -165,6 +173,7 @@ pub fn custom(format: &str) -> Result<Vec<u8>, OsError> {
 /// The number Windows gives this name.
 fn register(format: &str) -> Result<u32, OsError> {
     let name = HSTRING::from(format);
+    // SAFETY: `name` is an `HSTRING` that outlives the call.
     let registered = unsafe { RegisterClipboardFormatW(&name) };
     if registered == 0 {
         return Err(OsError::Platform(format!(
@@ -182,6 +191,7 @@ fn register(format: &str) -> Result<u32, OsError> {
 /// is freed on the way out only when the hand-over failed.
 fn put(format: u32, bytes: &[u8]) -> Result<(), OsError> {
     let _open = open()?;
+    // SAFETY: the clipboard is open (`_open`), as `EmptyClipboard` requires.
     unsafe { EmptyClipboard() }.map_err(|error| OsError::Platform(error.message()))?;
 
     // SAFETY: an allocation of a size this process chose. `GMEM_MOVEABLE`
@@ -207,8 +217,10 @@ fn put(format: u32, bytes: &[u8]) -> Result<(), OsError> {
         let _ = GlobalUnlock(block);
     }
 
+    // SAFETY: `block` is a movable allocation written above; on success Windows owns it.
     let given = unsafe { SetClipboardData(format, Some(HANDLE(block.0))) };
     if let Err(error) = given {
+        // SAFETY: the hand-over failed, so `block` is still ours, and freed once.
         unsafe {
             let _ = GlobalFree(Some(block));
         }

@@ -429,6 +429,34 @@ pub fn on_top(pane: Pane, above: bool) -> Result<(), OsError> {
         .map_err(|_| complaint("changing the window's rank"))
 }
 
+/// L'onglet de la barre des tâches, retiré ou remis : `WS_EX_TOOLWINDOW`
+/// ferait aussi disparaître le bouton, mais rétrécirait la barre de titre.
+pub fn skip_taskbar(pane: Pane, skip: bool) -> Result<(), OsError> {
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    };
+    use windows::Win32::UI::Shell::{ITaskbarList, TaskbarList};
+
+    let window = handle(pane)?;
+    // SAFETY: COM pour ce fil ; déjà initialisé, l'appel le dit et c'est
+    // sans conséquence.
+    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    let complaint =
+        |error: windows::core::Error| OsError::Platform(format!("the taskbar refused: {error}"));
+    // SAFETY: la classe documentée de la barre des tâches, son
+    // initialisation obligatoire, puis une poignée vivante.
+    unsafe {
+        let taskbar: ITaskbarList =
+            CoCreateInstance(&TaskbarList, None, CLSCTX_INPROC_SERVER).map_err(complaint)?;
+        taskbar.HrInit().map_err(complaint)?;
+        if skip {
+            taskbar.DeleteTab(window).map_err(complaint)
+        } else {
+            taskbar.AddTab(window).map_err(complaint)
+        }
+    }
+}
+
 pub fn drag(pane: Pane) -> Result<(), OsError> {
     let window = handle(pane)?;
     // La souris est tenue par Chromium, qui a reçu l'appui. Sans la
@@ -569,6 +597,7 @@ pub fn blur_behind(pane: Pane) -> Result<bool, OsError> {
         data: (&raw mut accent).cast(),
         size: size_of::<AccentPolicy>(),
     };
+    // SAFETY: `set` is `SetWindowCompositionAttribute`, called on a live window with `data` and `accent` it points to, both on this stack.
     Ok(unsafe { set(window, &mut data) }.as_bool())
 }
 

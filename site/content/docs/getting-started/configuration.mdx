@@ -86,10 +86,11 @@ See [engines](/docs/getting-started/engines) for what else the native engine doe
 The view engine (`crates/rustx-view/src/placement.rs`) applies the title,
 `.size()`, `.frameless()`, `.min_size`, `.max_size`, `.resizable`,
 `.centered`, `.position`, `.always_on_top`, `.remember_window` (saved when the
-window closes), `.transparent()` (no canvas, `html` or `body` background; the
-GPU path stays opaque), `.blur()`, and `assets/icon.png` as the window's icon.
-A window larger than its screen is shrunk and centred. `.zoom`, `.background`,
-`.tint`, `.corner_radius` and the sheen and rim of `.glass()` do nothing there yet.
+window closes), `.transparent()` (no canvas, `html` or `body` background, on
+the GPU path too), `.blur()`, `.zoom` (and `window::set_zoom`), `.background`
+(the canvas where the page draws none), `.tint`, `.corner_radius`, and
+`assets/icon.png` as the window's icon. A window larger than its screen is
+shrunk and centred. The sheen and rim of `.glass()` do nothing there yet.
 
 ```rust title="src/main.rs"
 use rustx::{App, Config};

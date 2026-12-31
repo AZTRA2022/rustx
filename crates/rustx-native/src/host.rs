@@ -183,7 +183,7 @@ fn attach_wayland(window: &dyn Window) {
 }
 
 /// The window as `rustx_os` names it.
-fn pane_of(window: &dyn Window) -> Option<rustx_os::window::Pane> {
+pub(crate) fn pane_of(window: &dyn Window) -> Option<rustx_os::window::Pane> {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     let pane = match window.window_handle().ok()?.as_raw() {
         RawWindowHandle::Xlib(h) => h.window as isize,
@@ -382,6 +382,12 @@ impl Shell {
             close |= crate::window::drain(view.window.as_ref());
         }
         if close {
+            // `window::shut()`: the place is kept as when the × closes it.
+            if self.remember
+                && let Some(view) = self.app.windows.values().next()
+            {
+                remember_now(&self.title, view.window.as_ref());
+            }
             rustx_runtime::engine::shut_down();
             std::process::exit(0);
         }

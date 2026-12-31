@@ -74,6 +74,7 @@ impl Drop for Shortcut {
         // combinaison en partant. Attendu, parce qu'un `Drop` qui rend
         // la main avant que les touches soient libres est un `Drop`
         // après lequel un second `listen` échoue.
+        // SAFETY: un message sans paramètre au fil que `live` a dit ; un fil déjà fini le refuse sans dommage.
         unsafe {
             let _ = PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0));
         }
@@ -92,6 +93,7 @@ fn live(
     say: std::sync::mpsc::Sender<Result<u32, OsError>>,
 ) {
     let id = 1;
+    // SAFETY: aucun pointeur : une combinaison pour ce fil, rendue plus bas sur le même fil.
     let asked = unsafe { RegisterHotKey(None, id, HOT_KEY_MODIFIERS(modifiers | NO_REPEAT), key) };
     if let Err(error) = asked {
         // La raison la plus fréquente, et de loin : quelqu'un d'autre
@@ -101,9 +103,11 @@ fn live(
         return;
     }
 
+    // SAFETY: aucun argument.
     let thread_id = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
     if say.send(Ok(thread_id)).is_err() {
         // Personne n'écoute : le `listen` a été abandonné entre-temps.
+        // SAFETY: la combinaison enregistrée plus haut par ce même fil.
         unsafe {
             let _ = UnregisterHotKey(None, id);
         }
@@ -112,12 +116,15 @@ fn live(
 
     let mut message = MSG::default();
     // `GetMessageW` rend 0 sur `WM_QUIT`, ce que le `Drop` poste.
+    // SAFETY: `message` est un local vivant que l'appel remplit.
     while unsafe { GetMessageW(&mut message, None, 0, 0) }.as_bool() {
         if message.message == WM_HOTKEY {
             pressed.fetch_add(1, Ordering::AcqRel);
+            crate::woken();
         }
     }
 
+    // SAFETY: la combinaison enregistrée plus haut par ce même fil.
     unsafe {
         let _ = UnregisterHotKey(None, id);
     }

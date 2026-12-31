@@ -173,6 +173,37 @@ async move {
 };
 ```
 
+## A `fn` of the page, called from the block
+
+A plain `fn` written beside the page may read and write the page's values,
+and the block may call it. The call is not made where the block runs: it is
+sent to the thread that draws and made at the top of the next frame, in
+order with the block's own writes.
+
+```rust
+let mut seen = 0;
+
+fn mark(by: u32) {
+    seen += by;
+}
+
+fn Watcher() -> Element {
+    async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            mark(1); // runs on the next frame, where `seen` lives
+        }
+    };
+    return <p>{seen}</p>;
+}
+```
+
+So such a call is a statement of its own, `mark(1);`: what it returns is not
+seen by the block, and `let n = count();` is refused with the way out. Its
+arguments are evaluated in the block and moved to the call. Only direct
+calls are seen: a `fn` that reaches a page value through another `fn` is
+not, and runs where the block runs.
+
 ## After an `.await`, there is no cell
 
 In a `let … .await` written in the body of a component, what follows the

@@ -295,3 +295,15 @@ fn html_entities_in_text_and_literal_attributes_are_decoded() {
     assert!(matches!(&tag.children[0], Node::Text(t) if t == "Dupont & Fils ’ A & co &unknown;"));
     assert!(matches!(&tag.attributes[0].value, AttributeSource::Literal(v) if v == "a & b"));
 }
+
+#[test]
+fn every_html4_entity_is_decoded() {
+    let node =
+        parse_one("<p>&eacute;&AElig;&alpha;&Omega;&hearts;&le;&sup2;&frac12;&zwnj;&yuml;</p>");
+    let Node::Tag(tag) = node else { panic!() };
+    assert!(
+        matches!(&tag.children[0], Node::Text(t) if t == "éÆαΩ♥≤²½\u{200c}ÿ"),
+        "{:?}",
+        tag.children[0]
+    );
+}

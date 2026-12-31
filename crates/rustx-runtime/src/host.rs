@@ -29,11 +29,16 @@ pub struct Config {
 /// How long the loop waits for a frame of its own before running one: the
 /// floor under work that nothing announces.
 ///
-/// It was 100 ms, and it was what carried a task's writes to the screen;
-/// those wake the engine now (`Remote::post`, `Poster::post`, window
-/// orders, network resources), so the floor is only a safety net, and an
-/// idle window wakes once a second instead of ten times.
-pub const FLOOR: Duration = Duration::from_secs(1);
+/// It was 100 ms, then 1 s, and it was what carried a task's writes to the
+/// screen. Everything the framework knows of announces itself now: a
+/// write from a task or a thread (`Remote::post`, `Poster::post`), a timer
+/// of the page, a picture or a remote file that landed, sound and video,
+/// a window order, a tray click and a shortcut press (`rustx_os::set_waker`).
+/// What is left under it is what nothing can announce: a page that
+/// polls on its own in a render or a frame callback (a clock read from
+/// `SystemTime`, a file looked at again) -- write that as a `task` that
+/// posts, and it lands at once.
+pub const FLOOR: Duration = Duration::from_secs(10);
 
 impl Config {
     pub fn new(title: &str, root: impl Into<PathBuf>) -> Self {

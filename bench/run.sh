@@ -4,7 +4,8 @@
 #   bench/run.sh [--profile dev|release|lean] [--runs N] [--idle S]
 #                [--frames K] [--no-build] [scenario ...]
 #
-# Scenarios (routes of bench/scenarios): empty counter list1k list10k theme text.
+# Scenarios (routes of bench/scenarios): empty counter list1k list10k theme text
+# virtual100k.
 # Default: all, profile dev, 10 runs, 10 s idle, 300 frames.
 #
 # Per run, windowed (X11 needed: $DISPLAY):
@@ -39,7 +40,7 @@ while [ $# -gt 0 ]; do
     *) scenarios+=("$1"); shift ;;
   esac
 done
-[ ${#scenarios[@]} -eq 0 ] && scenarios=(empty counter list1k list10k theme text)
+[ ${#scenarios[@]} -eq 0 ] && scenarios=(empty counter list1k list10k theme text virtual100k)
 
 route_of() { case $1 in empty) echo / ;; *) echo "/$1" ;; esac; }
 # What one benchmarked frame clicks: the scenario's one update.

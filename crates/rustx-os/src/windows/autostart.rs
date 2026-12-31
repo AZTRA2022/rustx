@@ -40,6 +40,7 @@ pub fn set(on: bool, name: &str) -> Result<(), OsError> {
         // Entre guillemets : un chemin avec un espace, sinon, est lu
         // comme plusieurs arguments.
         let line = wide(&format!("\"{}\"", exe.display()));
+        // SAFETY: `key` est ouverte, `value` terminé par zéro ; la tranche couvre exactement les octets de `line`, qui survit à l'appel.
         unsafe {
             RegSetValueExW(
                 key.0,
@@ -53,6 +54,7 @@ pub fn set(on: bool, name: &str) -> Result<(), OsError> {
             )
         }
     } else {
+        // SAFETY: `key` est ouverte et `value` est terminé par zéro.
         let removed = unsafe { RegDeleteValueW(key.0, PCWSTR(value.as_ptr())) };
         // Retirer ce qui n'y est pas n'est pas une panne : la case
         // était déjà décochée.
@@ -79,6 +81,7 @@ pub fn is_on(name: &str) -> bool {
     };
     let value = wide(name);
     let mut size = 0_u32;
+    // SAFETY: `key` est ouverte, `value` terminé par zéro ; seule la taille est demandée, dans un local.
     let asked = unsafe {
         RegQueryValueExW(
             key.0,
@@ -96,6 +99,7 @@ pub fn is_on(name: &str) -> bool {
 fn opened(rights: windows::Win32::System::Registry::REG_SAM_FLAGS) -> Result<Key, OsError> {
     let path = wide(RUN);
     let mut key = HKEY::default();
+    // SAFETY: `path` est terminé par zéro, `key` est un local que l'appel remplit.
     let opened = unsafe {
         RegOpenKeyExW(
             HKEY_CURRENT_USER,
@@ -120,6 +124,7 @@ struct Key(HKEY);
 
 impl Drop for Key {
     fn drop(&mut self) {
+        // SAFETY: la clé ouverte par `opened`, fermée une seule fois, ici.
         unsafe {
             let _ = RegCloseKey(self.0);
         }

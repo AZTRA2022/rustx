@@ -475,6 +475,31 @@ pub(crate) fn skip_comment(bytes: &[u8], index: usize) -> Option<usize> {
     }
 }
 
+/// Every comment, string and character literal of the Rust in `span`
+/// turned to spaces in `out` (a copy of `source`), byte for byte: offsets
+/// stay those of `source`. The span must be Rust: JSX text is prose, where
+/// `it's` or `http://` would read as a literal.
+pub(crate) fn blank_literals_in(source: &str, span: Span, out: &mut [u8]) {
+    let bytes = &source.as_bytes()[..span.end];
+    let mut index = span.start;
+    while index < bytes.len() {
+        let end = if let Some(after) = skip_comment(bytes, index) {
+            after
+        } else if let Ok(Some(after)) = skip_raw_string(&source[..span.end], index) {
+            after
+        } else if bytes[index] == b'"' {
+            skip_string(&source[..span.end], index).unwrap_or(bytes.len())
+        } else if bytes[index] == b'\'' {
+            skip_char_or_lifetime(bytes, index)
+        } else {
+            index += 1;
+            continue;
+        };
+        out[index..end].fill(b' ');
+        index = end;
+    }
+}
+
 pub(crate) fn is_word_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_' || byte >= 0x80
 }

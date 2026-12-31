@@ -28,6 +28,7 @@ fn media_devices(kind: Kind) -> Vec<Device> {
     let _started = crate::platform::media::started();
     let mut found = Vec::new();
 
+    // SAFETY: Media Foundation is started (`_started`); every out-pointer is a live local, `sources` is read for the `count` entries Windows wrote and freed once with `CoTaskMemFree`.
     unsafe {
         let mut asked = None;
         if MFCreateAttributes(&mut asked, 1).is_err() {
@@ -101,6 +102,7 @@ fn screens() -> Vec<Device> {
             cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32,
             ..Default::default()
         };
+        // SAFETY: `about` is a live local whose `cb` gives its size.
         let more = unsafe { EnumDisplayDevicesW(None, which, &mut about, 0) };
         if !more.as_bool() {
             break;
@@ -136,6 +138,7 @@ fn screens() -> Vec<Device> {
 pub fn explain() {
     let _started = crate::platform::media::started();
     for kind in [Kind::Camera, Kind::Microphone] {
+        // SAFETY: Media Foundation is started (`_started`); out-pointers are live locals, `sources` freed once.
         unsafe {
             let mut asked = None;
             let made = MFCreateAttributes(&mut asked, 1);
@@ -161,6 +164,7 @@ pub fn explain() {
 
 /// One string attribute of an activation.
 fn string_of(source: &IMFActivate, which: &windows::core::GUID) -> Option<String> {
+    // SAFETY: `text` is a live buffer whose length the slice carries; `length` is what Windows wrote, at most that.
     unsafe {
         let mut length = 0_u32;
         let mut text = [0_u16; 512];

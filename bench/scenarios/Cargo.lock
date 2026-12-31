@@ -2124,7 +2124,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rustx-anyrender-vello-cpu"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "anyrender",
  "bytemuck",
@@ -2139,7 +2139,7 @@ dependencies = [
 
 [[package]]
 name = "rustx-app"
-version = "0.9.0"
+version = "1.0.0"
 dependencies = [
  "rustx-dom",
  "rustx-macro",
@@ -2158,7 +2158,7 @@ dependencies = [
 
 [[package]]
 name = "rustx-blitz-dom"
-version = "0.3.0-beta.9"
+version = "0.3.0-beta.10"
 dependencies = [
  "app_units",
  "atomic_refcell",
@@ -2202,7 +2202,7 @@ dependencies = [
 
 [[package]]
 name = "rustx-blitz-html"
-version = "0.3.0-beta.9"
+version = "0.3.0-beta.10"
 dependencies = [
  "blitz-traits",
  "html5ever",
@@ -2212,7 +2212,7 @@ dependencies = [
 
 [[package]]
 name = "rustx-blitz-paint"
-version = "0.3.0-beta.9"
+version = "0.3.0-beta.10"
 dependencies = [
  "anyrender",
  "anyrender_svg",
@@ -2231,7 +2231,7 @@ dependencies = [
 
 [[package]]
 name = "rustx-blitz-shell"
-version = "0.3.0-beta.9"
+version = "0.3.0-beta.10"
 dependencies = [
  "android-activity",
  "anyrender",
@@ -2250,7 +2250,7 @@ dependencies = [
 
 [[package]]
 name = "rustx-compiler"
-version = "0.9.0"
+version = "1.0.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2258,11 +2258,11 @@ dependencies = [
 
 [[package]]
 name = "rustx-dom"
-version = "0.9.0"
+version = "1.0.0"
 
 [[package]]
 name = "rustx-macro"
-version = "0.9.0"
+version = "1.0.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2271,7 +2271,7 @@ dependencies = [
 
 [[package]]
 name = "rustx-native"
-version = "0.9.0"
+version = "1.0.0"
 dependencies = [
  "anyrender",
  "blitz-traits",
@@ -2299,19 +2299,21 @@ dependencies = [
 
 [[package]]
 name = "rustx-os"
-version = "0.9.0"
+version = "1.0.0"
 dependencies = [
  "block2",
  "flate2",
  "libc",
  "objc2",
+ "wayland-backend",
+ "wayland-client",
  "windows",
  "x11rb",
 ]
 
 [[package]]
 name = "rustx-runtime"
-version = "0.9.0"
+version = "1.0.0"
 dependencies = [
  "rustx-dom",
  "rustx-os",

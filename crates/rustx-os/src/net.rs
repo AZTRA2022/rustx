@@ -259,9 +259,117 @@ pub fn get(url: &str, agent: &str) -> Result<Vec<u8>, OsError> {
     crate::platform::http::get(url, agent)
 }
 
+/// What a `GET` answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answer {
+    /// 2xx, or 304 to a conditional request.
+    pub status: u16,
+    /// Names in lower case, in the order they came.
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+impl Answer {
+    /// The first header of this name (lower case).
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+/// A `GET` with request headers of its own (`If-None-Match`, …), answered
+/// with its status and headers. An error status other than 304 is an error.
+pub fn get_with(url: &str, agent: &str, headers: &[(&str, &str)]) -> Result<Answer, OsError> {
+    crate::platform::http::get_with(url, agent, headers)
+}
+
+/// `Name: value` per header, a line break in either refused: it would be a
+/// second header the caller never wrote.
+pub(crate) fn header_lines(headers: &[(&str, &str)]) -> Result<Vec<String>, OsError> {
+    headers
+        .iter()
+        .map(|(name, value)| {
+            if format!("{name}{value}").contains(['\r', '\n']) || name.contains(':') {
+                Err(OsError::Failed(format!(
+                    "the header `{name}` is not one line"
+                )))
+            } else {
+                Ok(format!("{name}: {value}"))
+            }
+        })
+        .collect()
+}
+
+/// The status and headers of the last response in `raw` (redirects write
+/// one block each, a blank line apart).
+pub(crate) fn parse_head(raw: &str) -> Option<(u16, Vec<(String, String)>)> {
+    let block = raw
+        .split("\r\n\r\n")
+        .flat_map(|block| block.split("\n\n"))
+        .filter(|block| block.trim_start().starts_with("HTTP/"))
+        .last()?;
+    let mut lines = block.trim_start().lines();
+    let status = lines.next()?.split_whitespace().nth(1)?.parse().ok()?;
+    let headers = lines
+        .filter_map(|line| line.split_once(':'))
+        .map(|(name, value)| (name.trim().to_ascii_lowercase(), value.trim().to_string()))
+        .collect();
+    Some((status, headers))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_last_response_of_a_redirect_is_the_one_read() {
+        let raw = "HTTP/1.1 301 Moved\r\nLocation: /b\r\n\r\nHTTP/2 304 \r\nETag: \"x\"\r\nCache-Control: max-age=60\r\n\r\n";
+        let (status, headers) = parse_head(raw).expect("a head");
+        assert_eq!(status, 304);
+        assert_eq!(
+            headers,
+            vec![
+                ("etag".to_string(), "\"x\"".to_string()),
+                ("cache-control".to_string(), "max-age=60".to_string())
+            ]
+        );
+        assert!(header_lines(&[("If-None-Match", "a\r\nX: y")]).is_err());
+    }
+
+    #[test]
+    fn a_conditional_get_is_answered_with_its_status_and_headers() {
+        use std::io::{Read as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let port = listener.local_addr().expect("an address").port();
+        std::thread::spawn(move || {
+            for _ in 0..2 {
+                let Ok((mut socket, _)) = listener.accept() else {
+                    return;
+                };
+                let mut request = [0_u8; 2048];
+                let read = socket.read(&mut request).unwrap_or(0);
+                let request = String::from_utf8_lossy(&request[..read]).to_ascii_lowercase();
+                let answer: &[u8] = if request.contains("if-none-match: \"v1\"") {
+                    b"HTTP/1.1 304 Not Modified\r\nETag: \"v1\"\r\nContent-Length: 0\r\n\r\n"
+                } else {
+                    b"HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nCache-Control: max-age=5\r\nContent-Length: 2\r\n\r\nhi"
+                };
+                let _ = socket.write_all(answer);
+            }
+        });
+        let url = format!("http://127.0.0.1:{port}/f");
+        let first = match get_with(&url, "test", &[]) {
+            Ok(answer) => answer,
+            // No curl and no wget: nothing to ask.
+            Err(refused) => return assert!(refused.to_string().contains("installed")),
+        };
+        assert_eq!((first.status, first.body.as_slice()), (200, &b"hi"[..]));
+        assert_eq!(first.header("cache-control"), Some("max-age=5"));
+        let second = get_with(&url, "test", &[("If-None-Match", "\"v1\"")]).expect("asked");
+        assert_eq!((second.status, second.body.len()), (304, 0));
+    }
 
     #[test]
     fn a_frequency_has_a_band_and_a_channel() {

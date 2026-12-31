@@ -235,7 +235,7 @@ impl Link {
         let Some(id) = json::number(&message, "id") else {
             return;
         };
-        traced(&format!("#{id} → {message}"));
+        traced(|| format!("#{id} → {message}"));
         let Ok(mut pending) = self.pending.lock() else {
             return;
         };
@@ -253,9 +253,10 @@ impl Link {
     }
 
     fn write(&self, body: &str, shared: &Shared) {
-        traced(&format!("→ {body}"));
+        traced(|| format!("→ {body}"));
         if let Ok(mut sent) = shared.sent.lock() {
-            sent.push_str(&format!("Content-Length: {}\r\n\r\n{body}", body.len()));
+            use std::fmt::Write as _;
+            let _ = write!(sent, "Content-Length: {}\r\n\r\n{body}", body.len());
             if sent.len() > KEPT {
                 // At a character boundary, or the `String` would not be one.
                 let mut from = sent.len() - KEPT;
@@ -474,7 +475,7 @@ impl Server {
         match Self::asking(&link, &self.shared, method, params, patience) {
             Asked::Answered(answer) => Some(answer),
             Asked::Gone if !already_revived => {
-                traced(&format!("{method} found the server gone; restarting"));
+                traced(|| format!("{method} found the server gone; restarting"));
                 if self.restart() {
                     self.asked_or_revived(method, params, patience, true)
                 } else {
@@ -534,21 +535,23 @@ impl Server {
         loop {
             match answer.recv_timeout(GLANCE) {
                 Ok(message) => {
-                    traced(&format!("{method} #{id} answered"));
+                    traced(|| format!("{method} #{id} answered"));
                     return Asked::Answered(message);
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Asked::Gone,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     let late = started.elapsed() >= patience;
                     if late || abandoned() {
-                        traced(&format!(
-                            "{method} #{id} {}",
-                            if late {
-                                "got nothing in time"
-                            } else {
-                                "was cancelled"
-                            }
-                        ));
+                        traced(|| {
+                            format!(
+                                "{method} #{id} {}",
+                                if late {
+                                    "got nothing in time"
+                                } else {
+                                    "was cancelled"
+                                }
+                            )
+                        });
                         if let Ok(mut pending) = link.pending.lock() {
                             pending.waiting.remove(&id);
                         }
@@ -790,9 +793,13 @@ fn options(projects: &[String]) -> String {
 /// Written because a session that answered nothing could not be told
 /// apart from a session that was never asked, and the difference took an
 /// afternoon of probing to find.
-fn traced(what: &str) {
-    if std::env::var("RUSTX_LSP_TRACE").is_ok() {
-        let what: String = what.chars().take(400).collect();
+///
+/// `what` is only built when tracing is on: a message can be a whole file
+/// (`didOpen`), formatted for nothing on every exchange otherwise.
+fn traced(what: impl FnOnce() -> String) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ON.get_or_init(|| std::env::var_os("RUSTX_LSP_TRACE").is_some()) {
+        let what: String = what().chars().take(400).collect();
         eprintln!("rustx-lsp: {what}");
     }
 }

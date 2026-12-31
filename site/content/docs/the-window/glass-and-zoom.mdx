@@ -37,7 +37,7 @@ Config::new("Notes")
 - Both imply `transparent()`.
 - With `transparent()`, the engine forces `html` and `body` to have no background, through an important rule in its user-agent sheet. So a template's `body { background: … }` no longer hides the desktop. Use `tint()` for a colour behind the whole page.
 
-These settings are drawn by the native engine (`native-core`, `native`). The `view` engine does not draw transparent windows yet.
+These settings are drawn by both engines: the native one (`native-core`, `native`) and `view`.
 
 ## `transparent()`
 
@@ -255,7 +255,7 @@ the next frame (a zoom setting, a "larger text" switch):
     }} />
 ```
 
-The native engine applies it; in the view engine it is the opening value only.
+Both engines apply it.
 
 ## References
 

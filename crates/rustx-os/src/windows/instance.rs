@@ -98,17 +98,20 @@ struct Window(HWND);
 // calls `SendMessageW` or any of the window-state functions that must
 // run on the thread that created the window.
 unsafe impl Send for Window {}
+// SAFETY: the same reason; the handle is only ever read.
 unsafe impl Sync for Window {}
 
 impl Only {
     pub fn one(name: &str) -> Result<Self, OsError> {
         let wide = wide(&format!("Local\\rustx-instance-{name}"));
+        // SAFETY: `wide` est terminé par zéro et survit à l'appel ; le handle est refermé par `Handle`.
         let mutex = unsafe { CreateMutexW(None, true, PCWSTR(wide.as_ptr())) }
             .map_err(|error| OsError::Platform(error.message()))?;
         // Créé *et* déjà pris par quelqu'un : l'autre instance tourne.
         // `CreateMutexW` rend quand même un handle valide, qu'il faut
         // refermer — d'où le `Handle` construit avant le refus.
         let held = Handle(mutex);
+        // SAFETY: aucun argument : l'erreur de ce fil, posée par l'appel juste au-dessus.
         if unsafe { windows::Win32::Foundation::GetLastError() } == ERROR_ALREADY_EXISTS {
             drop(held);
             return Err(OsError::Busy(format!(
@@ -139,6 +142,7 @@ impl Only {
 
 impl Drop for Only {
     fn drop(&mut self) {
+        // SAFETY: la fenêtre du fil de l'instance, vivante jusqu'à ce `WM_CLOSE` ; un message sans pointeur.
         unsafe {
             let _ = PostMessageW(Some(self.window.0), WM_CLOSE, WPARAM(0), LPARAM(0));
         }
@@ -153,6 +157,7 @@ pub fn hand_over(name: &str, arguments: &[String]) -> Result<(), OsError> {
     let class = wide(CLASS);
     let title = wide(name);
     let window =
+        // SAFETY: deux chaînes terminées par zéro qui survivent à l'appel.
         unsafe { FindWindowW(PCWSTR(class.as_ptr()), PCWSTR(title.as_ptr())) }.map_err(|_| {
             OsError::NoSuchDevice(format!(
                 "{name} — no instance is running, there is nobody to hand over to"
@@ -173,6 +178,7 @@ pub fn hand_over(name: &str, arguments: &[String]) -> Result<(), OsError> {
     // `SendMessageW` et non `PostMessageW` : `WM_COPYDATA` porte un
     // pointeur vers notre mémoire, et il faut que l'autre processus
     // l'ait lu avant que cette fonction rende la main.
+    // SAFETY: `data` et `bytes` qu'il pointe vivent jusqu'au retour de `SendMessageW`, qui attend que l'autre processus ait lu.
     unsafe {
         SendMessageW(
             window,
@@ -188,6 +194,7 @@ pub fn hand_over(name: &str, arguments: &[String]) -> Result<(), OsError> {
 fn live(title: String, say: std::sync::mpsc::Sender<Result<Window, OsError>>) {
     let class = wide(CLASS);
     let name = wide(&title);
+    // SAFETY: le module de ce processus, sans pointeur passé.
     let instance = match unsafe { GetModuleHandleW(None) } {
         Ok(instance) => instance,
         Err(error) => {
@@ -202,8 +209,10 @@ fn live(title: String, say: std::sync::mpsc::Sender<Result<Window, OsError>>) {
         lpszClassName: PCWSTR(class.as_ptr()),
         ..Default::default()
     };
+    // SAFETY: `description` et le nom de classe qu'elle pointe survivent à l'appel.
     unsafe { RegisterClassW(&description) };
 
+    // SAFETY: la classe enregistrée juste avant ; les noms sont terminés par zéro et survivent à l'appel.
     let window = unsafe {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
@@ -238,10 +247,12 @@ fn live(title: String, say: std::sync::mpsc::Sender<Result<Window, OsError>>) {
 
     let mut message = MSG::default();
     loop {
+        // SAFETY: `message` est un local vivant que l'appel remplit.
         let got = unsafe { GetMessageW(&mut message, None, 0, 0) };
         if got.0 <= 0 {
             break;
         }
+        // SAFETY: le message que `GetMessageW` vient de remplir, sur le fil de la fenêtre.
         unsafe {
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);

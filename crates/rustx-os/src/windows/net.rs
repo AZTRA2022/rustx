@@ -287,6 +287,7 @@ pub fn interfaces() -> Result<Vec<Interface>, OsError> {
         return Ok(Vec::new());
     }
     let mut buffer = vec![0u64; (size as usize).div_ceil(8)];
+    // SAFETY: `buffer` holds at least `size` bytes, aligned for the structure, and outlives the call.
     let written = unsafe {
         GetAdaptersAddresses(
             0,
@@ -329,6 +330,7 @@ pub fn interfaces() -> Result<Vec<Interface>, OsError> {
         while !unicast.is_null() {
             // SAFETY: la liste chaînée de cette entrée.
             let u = unsafe { &*unicast };
+            // SAFETY: `lpSockaddr` comes from the same list Windows wrote, and stays valid while `buffer` lives.
             match unsafe { ip_of(u.Address.lpSockaddr) } {
                 Some(std::net::IpAddr::V4(a)) => ipv4.push(a),
                 Some(std::net::IpAddr::V6(a)) => ipv6.push(a),

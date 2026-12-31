@@ -1426,3 +1426,39 @@ fn a_page_value_at_the_end_of_a_match_guard_is_read_not_written() {
     );
     assert!(has(&rust, "dash_present.get()"), "{rust}");
 }
+
+#[test]
+fn a_page_fn_called_from_an_async_loop_runs_on_the_thread_that_draws() {
+    // Found building an application: `helper` wrote `seen`, the loop
+    // called it, and the write never showed -- on a runtime worker the
+    // fn bound a second, empty `seen` of that thread's own.
+    let rust = rewrite_one(
+        "let mut seen = 0;\n\nfn helper(by: u32) { seen += by; }\n\nfn C() -> Element {\n    task(async move { loop { helper(2); tick(); } });\n    return <p>{seen}</p>;\n}",
+    );
+    assert!(
+        has(&rust, "rustx_dom::state::page_until(&__cancel)"),
+        "got {rust}"
+    );
+    assert!(
+        has(
+            &rust,
+            "{ let __args = (2,); __page.run(move || helper(__args.0)) }"
+        ),
+        "got {rust}"
+    );
+    assert!(
+        has(&rust, "tick();"),
+        "a call to another fn was touched: {rust}"
+    );
+}
+
+#[test]
+fn a_page_fn_whose_result_an_async_block_reads_is_refused_in_words() {
+    let said = transpile(
+        "let mut seen = 0;\n\nfn count() -> u32 { seen }\n\nfn C() -> Element {\n    task(async move { let n = count(); });\n    return <p>{seen}</p>;\n}",
+    )
+    .expect_err("should refuse");
+    let said = format!("{said:?}");
+    assert!(said.contains("`count`"), "got {said}");
+    assert!(said.contains("statement"), "got {said}");
+}

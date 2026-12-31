@@ -22,6 +22,7 @@ impl Drop for Started {
         let mut held = HELD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         *held = held.saturating_sub(1);
         if *held == 0 {
+            // SAFETY: the last guard is going: the `MFStartup` it balanced is undone once, under `HELD`.
             unsafe {
                 let _ = MFShutdown();
             }
@@ -33,6 +34,7 @@ impl Drop for Started {
 pub fn started() -> Started {
     let mut held = HELD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if *held == 0 {
+        // SAFETY: no pointer; balanced by the `MFShutdown` of the last guard, under `HELD`.
         unsafe {
             // A failure here is not fatal to the caller: what follows
             // will refuse in its own words, naming the device, which is

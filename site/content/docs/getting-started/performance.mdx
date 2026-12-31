@@ -107,6 +107,7 @@ run), `frames.csv` (every frame sample) and `summary.csv`.
 | `list10k` | 10,000 keyed rows; the first row's text changes |
 | `theme` | 1,000 cards (3,000 elements); the class all their colours depend on flips |
 | `text` | 2,000 paragraphs of about 300 characters; the first changes |
+| `virtual100k` | 100,000 rows through `rustx::virtual_list`; no update (a headless `scroll` times a wheel notch) |
 
 Machine B, `lean`, 10 runs each after a discarded one, 10 s idle, 300
 headless frames at 800×600, the window at 867×650. The machine was loaded:
@@ -128,8 +129,8 @@ built from commit `0ef85bd`, binary 15.6 MB.
 
 Each row costs 8 to 12 kB of private memory once
 shown (its node, its style, its laid-out and shaped text). Idle is the same
-whatever the page holds: about 4 wake-ups a second, the 1 s floor and the
-window system's own events, and no frame.
+whatever the page holds: a few wake-ups a second, the window system's own
+events, and no frame.
 
 **One update** (300 headless frames, each a click on the scenario's button
 and the frame it causes: handlers, style, layout and paint):
@@ -155,14 +156,40 @@ with the CPU spent by then):
 | `theme` | 3.03 s | 2.85 s |
 | `text` | 3.50 s | 3.32 s |
 
-<Callout title="What this run found">
-The first frame of a large page is slow: about 1.3 ms of CPU per row, so
-13 s before 10,000 rows appear, where an update of the same page takes
-89 ms and mounting its rows in the runtime takes 61 to 68 ms
-(`ops_cost.rs`). The cost is in the first frame's engine work, not in the
-runtime, and it is on the roadmap (`docs/performance-roadmap.md`). Until then, a page that shows thousands of
-rows at once should show the first screenful and add the rest after.
+<Callout title="What this run found, and what it was">
+The first frame of a large page was slow: about 1.3 ms of CPU per row, so
+13 s before 10,000 rows appeared, where mounting its rows in the runtime
+takes 61 to 68 ms (`ops_cost.rs`). Almost all of it was one call: for each
+text node, the font fallback was asked of fontconfig again, because
+fontique keeps a script's fallback only for the few locales it tracks, and
+the page's `<html lang="en">` is not one of them. The native engine now
+looks up the fallback of the common scripts once, when it opens
+(`crates/rustx-native/src/fonts.rs`); text under any `lang` finds it there.
 </Callout>
+
+**After the fix**, the same machine and profile, 5 runs each after a
+discarded one, 2 s idle, 100 headless frames, load average 2.2 before the
+run (`bench/results/2026-12-31-lean-Intel-R-Core-TM-i3-4000M-CPU-2-40GHz/`,
+built on top of commit `5ebcc8e` with the fix uncommitted). The "before"
+column is the run above, made on a more loaded machine, with 300 frames
+for an update rather than 100, and other changes landed between the two:
+read the update times as a direction, the first frames as the fix:
+
+| Scenario | first frame, before | first frame, after | CPU by then, after | one update, before → after (median) |
+|---|---|---|---|---|
+| `empty` | 180 ms | 139 ms | 102 ms | 0.02 → 0.02 ms |
+| `counter` | 220 ms | 149 ms | 115 ms | 1.85 → 0.32 ms |
+| `list1k` | 1.60 s | 261 ms | 206 ms | 11.4 → 4.0 ms |
+| `list10k` | 13.2 s | 618 ms | 569 ms | 88.5 → 42.5 ms |
+| `theme` | 3.03 s | 322 ms | 256 ms | 18.7 → 16.9 ms |
+| `text` | 3.50 s | 768 ms | 710 ms | 14.5 → 12.4 ms |
+| `virtual100k` | — | 147 ms | 118 ms | — |
+
+Measured the other way, so that load does not count: Blitz's first style
+and layout pass alone (`log-phase-times`), headless, release, the same
+build with and without the fix, one run each: `list1k` 553 → 48 ms,
+`list10k` 6.8 s → 474 ms. What is left of `list10k` is shaping the text
+of 10,000 rows (354 ms), layout (74 ms), style (19 ms).
 
 ## A click to the screen
 
@@ -221,13 +248,17 @@ bound it:
   them in its first frame, so a screenshot never misses one.
 
 **Idle is idle.** A still window sleeps until an event, a write from a
-task, a window order or a network image wakes it, with a 1 s floor. A
-running caret or animation wakes it only while it runs. `apps/counter`,
+task, a page timer, a window order, a network image, a tray click or a
+shortcut press wakes it. Under that, a 10 s floor runs a frame for a page
+that polls on its own in a render (a clock read from `SystemTime`): write
+that as a `task` that posts instead, and it lands at once. A running caret
+or animation wakes it only while it runs. `apps/counter`,
 debug, a real X11 window, 20 s idle after 5 s, two runs each:
 
 | Engine | before | now |
 |---|---|---|
 | native (floor tick 100 ms → 1 s) | about 200 voluntary context switches, 80–150 ms of CPU | 20–34 switches, 10 ms |
+| native (floor 1 s → 10 s, all threads counted) | 80 and 80 switches | 44 and 44, under 10 ms |
 | view (a wake every 16 ms → events and a 1 s floor) | 2,502 and 2,547 switches | 94 and 80 |
 
 ## Scrolling and animation
@@ -302,6 +333,22 @@ run each, the state bookkeeping alone (no layout or paint):
 | Re-render 8,000 keyed rows, one value each | 709 ms | 7.6 ms |
 | Re-render 1,000 keyed rows | 12 ms | 0.8 ms |
 | Remove 8,000 row components | 219 ms | 12 ms |
+
+**A list of 100,000 rows** through `rustx::virtual_list` mounts the rows
+in its box and 8 more on each side, 34 to 42 rows, whatever the length.
+Machine B, `lean`, headless 800×600, 100 wheel notches of 40 px over the
+list (`move 400 300; scroll 100 40`), each notch the scroll, the frame and
+its paint; first frame from the windowed run above:
+
+| | first frame | a wheel notch, median | worst | RSS |
+|---|---|---|---|---|
+| `list1k`, plain | 261 ms | 3.50 ms | 8.99 ms | 36.5 MB |
+| `list10k`, plain | 618 ms | 8.81 ms | 16.1 ms | 101.9 MB |
+| `virtual100k` | 147 ms | 1.54 ms | 3.93 ms | 29.2 MB |
+
+The plain lists scroll the window by copying pixels and render nothing;
+the virtual list renders its rows again each time the first row in view
+changes, and still costs less, since the page it lays out holds 40 rows.
 
 ## Threads, timers and storage
 

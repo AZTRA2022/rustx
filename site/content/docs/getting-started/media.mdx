@@ -18,7 +18,9 @@ the details.
 | a drawing, 2D or 3D | `<canvas>`, Canvas 2D or WebGL from a page script | the `js` feature (and `webgl`) |
 
 All of these are the **native engine**'s. The experimental `view` engine
-shows `<img>` from `assets/` and nothing else in this table yet
+shows `<img>` from `assets/`, an absolute file path, a `data:` URL and an `http(s)://`
+address (fetched again at each start: no disk cache), decoded off the
+window's thread, and nothing else in this table yet
 ([engines](/docs/getting-started/engines)).
 
 ## An image
@@ -145,7 +147,7 @@ await video.play();
 | `<video>.srcObject = stream` | shows the pictures (CSS sizes them, `object-fit` places them), plays the sound |
 | `canvas.captureStream(fps)`, `video.captureStream()` | a stream of what the canvas draws or the video plays; `track.requestFrame()` for `captureStream(0)` |
 | `AudioContext.createMediaStreamSource(stream)`, `createMediaStreamDestination().stream` | a stream into and out of a Web Audio graph |
-| `new MediaRecorder(stream)` | the sound, as `audio/wav`: `dataavailable` with a `Blob`, then `stop` |
+| `new MediaRecorder(stream)` | the sound, as `audio/wav`: `dataavailable` with a `Blob`, then `stop`; `start(timeslice)` hands a piece over every `timeslice` ms, `requestData()` one now, and `pause()`/`resume()` leave out what plays meanwhile. The pieces joined are one WAV, its header in the first |
 
 A webcam that sends MJPEG (most USB ones) is decoded with `rustx`'s
 `camera` feature; without it its track ends at the first frame and says

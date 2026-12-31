@@ -21,6 +21,7 @@ pub fn compile_directory(from: &Path, to: &Path) -> Result<Vec<PathBuf>, Compile
     collect(from, &mut sources)?;
     sources.sort();
 
+    let declared = crate::rewrite::mutating_declared();
     let mut written = Vec::new();
     for source_path in sources {
         let relative = source_path
@@ -28,18 +29,76 @@ pub fn compile_directory(from: &Path, to: &Path) -> Result<Vec<PathBuf>, Compile
             .unwrap_or(&source_path)
             .to_path_buf();
         let target = to.join(relative).with_extension("rs");
-
         let source = read(&source_path)?;
+
+        // A page whose text, compiler and declared methods are those of the
+        // last build is not translated again: its `.rs` and map are still
+        // what translating it would write.
+        let (key_path, map_path) = (
+            target.with_extension("rsx.key"),
+            target.with_extension("rsx.map"),
+        );
+        let key = cache_key(&source, &declared);
+        if key.as_ref().is_some_and(|key| {
+            std::fs::read_to_string(&key_path).is_ok_and(|there| there == *key)
+                && target.is_file()
+                && map_path.is_file()
+        }) {
+            written.push(target);
+            continue;
+        }
+
         let out = transpile(&source).map_err(|error| error.in_file(&source_path))?;
 
         if let Some(parent) = target.parent() {
             create_dir(parent)?;
         }
         write(&target, &out.rust)?;
-        write(&target.with_extension("rsx.map"), &out.map.to_text())?;
+        write(&map_path, &out.map.to_text())?;
+        match key {
+            Some(key) => write(&key_path, &key)?,
+            None => {
+                let _ = std::fs::remove_file(&key_path);
+            }
+        }
         written.push(target);
     }
     Ok(written)
+}
+
+/// What a page's translation depends on, hashed: its text, the methods
+/// declared mutating and the compiler's own source. `None` when that source
+/// cannot be read (an installed compiler without it): every page is then
+/// translated, as before the cache.
+fn cache_key(source: &str, declared: &str) -> Option<String> {
+    use std::hash::{Hash, Hasher};
+    let compiler = compiler_stamp()?;
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (compiler, declared, source).hash(&mut hasher);
+    Some(format!("{:016x}", hasher.finish()))
+}
+
+/// A hash of this crate's `src/`, read once a process: a compiler changed
+/// in a checkout without a new version still translates every page again.
+fn compiler_stamp() -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    static STAMP: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *STAMP.get_or_init(|| {
+        let mut files = Vec::new();
+        collect_with(
+            Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")),
+            "rs",
+            &mut files,
+        )
+        .ok()?;
+        files.sort();
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        env!("CARGO_PKG_VERSION").hash(&mut hasher);
+        for file in &files {
+            std::fs::read(file).ok()?.hash(&mut hasher);
+        }
+        (!files.is_empty()).then(|| hasher.finish())
+    })
 }
 
 /// The names of the methods in the application's own source that take `&mut self` and are not
@@ -201,13 +260,24 @@ pub fn compile_pages(from: &Path, to: &Path) -> Result<Vec<PathBuf>, CompileErro
 }
 
 fn collect(directory: &Path, into: &mut Vec<PathBuf>) -> Result<(), CompileError> {
+    collect_with(directory, "rsx", into)
+}
+
+fn collect_with(
+    directory: &Path,
+    wanted: &str,
+    into: &mut Vec<PathBuf>,
+) -> Result<(), CompileError> {
     let entries = std::fs::read_dir(directory).map_err(|error| io(directory, error))?;
     for entry in entries {
         let entry = entry.map_err(|error| io(directory, error))?;
         let path = entry.path();
         if path.is_dir() {
-            collect(&path, into)?;
-        } else if path.extension().is_some_and(|extension| extension == "rsx") {
+            collect_with(&path, wanted, into)?;
+        } else if path
+            .extension()
+            .is_some_and(|extension| extension == wanted)
+        {
             into.push(path);
         }
     }
@@ -346,9 +416,25 @@ pub fn modules_of(manifest: &Path) -> Vec<String> {
 /// `let clock = …` failed with `E0659` when two modules had a `fn clock`.
 /// Only the top level of `src/<module>.rs` or `src/<module>/mod.rs` is read.
 pub fn functions_in_several(manifest: &Path, modules: &[String]) -> Vec<(String, Vec<String>)> {
+    in_several(manifest, modules, &["fn"])
+}
+
+/// The public type names (`struct`, `enum`, `union`, `trait`, `type`) that
+/// two or more of these modules export, with the modules that export each.
+/// The pages' globs make such a name ambiguous (`E0659`) where a page writes
+/// it; rustc then names the two globs but not `#[rustx::main]`, which wrote them.
+pub fn types_in_several(manifest: &Path, modules: &[String]) -> Vec<(String, Vec<String>)> {
+    in_several(
+        manifest,
+        modules,
+        &["struct", "enum", "union", "trait", "type"],
+    )
+}
+
+fn in_several(manifest: &Path, modules: &[String], kinds: &[&str]) -> Vec<(String, Vec<String>)> {
     let mut seen: Vec<(String, Vec<String>)> = Vec::new();
     for module in modules {
-        for name in functions_in(&module_source(manifest, module), true) {
+        for name in items_in(&module_source(manifest, module), true, kinds) {
             match seen.iter_mut().find(|(already, _)| *already == name) {
                 Some((_, by)) if !by.contains(module) => by.push(module.clone()),
                 Some(_) => {}
@@ -369,9 +455,9 @@ pub fn root_functions_also_in_modules(manifest: &Path, modules: &[String]) -> Ve
         .unwrap_or_default();
     let exported: Vec<String> = modules
         .iter()
-        .flat_map(|module| functions_in(&module_source(manifest, module), true))
+        .flat_map(|module| items_in(&module_source(manifest, module), true, &["fn"]))
         .collect();
-    let mut found: Vec<String> = functions_in(&root, false)
+    let mut found: Vec<String> = items_in(&root, false, &["fn"])
         .into_iter()
         .filter(|name| name != "main" && exported.contains(name))
         .collect();
@@ -385,8 +471,9 @@ fn module_source(manifest: &Path, module: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The top-level `fn` names of a file, only the `pub` ones when asked.
-fn functions_in(source: &str, public_only: bool) -> Vec<String> {
+/// The top-level names of a file's items of these kinds (`fn`, `struct`…),
+/// only the `pub` ones when asked.
+fn items_in(source: &str, public_only: bool, kinds: &[&str]) -> Vec<String> {
     use proc_macro2::{Delimiter, TokenTree};
     let Ok(tokens) = source.parse::<proc_macro2::TokenStream>() else {
         return Vec::new();
@@ -397,7 +484,7 @@ fn functions_in(source: &str, public_only: bool) -> Vec<String> {
         let TokenTree::Ident(word) = token else {
             continue;
         };
-        if word != "fn" {
+        if !kinds.iter().any(|kind| word == kind) {
             continue;
         }
         // `pub fn`, `pub(crate) fn`, `pub async fn`, `pub const unsafe fn`…
@@ -496,6 +583,28 @@ mod several {
         .expect("a root");
         let root = super::root_functions_also_in_modules(&app, &["sim".into(), "ui".into()]);
         assert_eq!(root, vec!["only_here".to_string()]);
+        let _ = std::fs::remove_dir_all(&app);
+    }
+
+    #[test]
+    fn a_public_type_in_two_modules_is_found() {
+        let app = std::env::temp_dir().join(format!("rustx-several-types-{}", std::process::id()));
+        std::fs::create_dir_all(app.join("src")).expect("a directory");
+        std::fs::write(
+            app.join("src/a.rs"),
+            "pub struct Mask;\npub enum Kind {}\nstruct Hidden;\npub fn Mask2() {}",
+        )
+        .expect("a module");
+        std::fs::write(
+            app.join("src/b.rs"),
+            "pub(crate) type Mask = u8;\npub struct Hidden;\nimpl X { pub type Kind = u8; }",
+        )
+        .expect("a module");
+        let found = super::types_in_several(&app, &["a".into(), "b".into()]);
+        assert_eq!(
+            found,
+            vec![("Mask".to_string(), vec!["a".to_string(), "b".to_string()])]
+        );
         let _ = std::fs::remove_dir_all(&app);
     }
 }

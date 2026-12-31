@@ -4,7 +4,7 @@ use std::sync::Mutex;
 
 use rustx_os::window::{Dressing, Order, Spread, Switchable};
 use rustx_runtime::window::WindowOp;
-use winit::dpi::{LogicalPosition, LogicalSize};
+use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::monitor::Fullscreen;
 use winit::window::{Window, WindowLevel};
 
@@ -56,12 +56,25 @@ fn apply(w: &dyn Window, op: WindowOp) -> bool {
             w.set_max_surface_size(s.map(|(a, b)| LogicalSize::new(a, b).into()))
         }
         WindowOp::Resizable(r) => w.set_resizable(r),
-        // shortcut: the compositor places new windows; centering by hand waits for a monitor API pass.
-        WindowOp::Center => {}
+        // Wayland gives no monitor position and places windows itself:
+        // nothing to do there, as for `Position`.
+        WindowOp::Center => {
+            if let Some(monitor) = w.current_monitor()
+                && let (Some(at), Some(mode)) = (monitor.position(), monitor.current_video_mode())
+            {
+                w.set_outer_position(centered(at, mode.size(), w.outer_size()).into());
+            }
+        }
         WindowOp::Focus => w.focus_window(),
         WindowOp::Visible(v) => w.set_visible(v),
-        // shortcut: no portable winit call for these yet.
-        WindowOp::SkipTaskbar(_) => {}
+        WindowOp::SkipTaskbar(skip) => {
+            // Wayland has no protocol for it, and no handle to give.
+            if let Some(pane) = crate::host::pane_of(w)
+                && let Err(why) = rustx_os::window::skip_taskbar(pane, skip)
+            {
+                eprintln!("rustx: skip_taskbar: {why}");
+            }
+        }
         WindowOp::ClickThrough(through) => {
             let _ = w.set_cursor_hittest(!through);
         }
@@ -89,6 +102,20 @@ fn apply(w: &dyn Window, op: WindowOp) -> bool {
     false
 }
 
+/// Where a window of `outer` size sits in the middle of a monitor at `at`
+/// of `size`, every number physical.
+fn centered(
+    at: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    outer: PhysicalSize<u32>,
+) -> PhysicalPosition<i32> {
+    let half = |whole: u32, part: u32| (i64::from(whole) - i64::from(part)) / 2;
+    PhysicalPosition::new(
+        at.x + half(size.width, outer.width) as i32,
+        at.y + half(size.height, outer.height) as i32,
+    )
+}
+
 /// The window's logo: `icon.png` at the top of the application's files, if
 /// there is one (taskbar, Alt+Tab, title bar).
 pub(crate) fn icon(root: &std::path::Path) -> Option<winit::icon::Icon> {
@@ -112,4 +139,30 @@ pub(crate) fn icon(root: &std::path::Path) -> Option<winit::icon::Icon> {
     winit::icon::RgbaIcon::new(rgba, info.width, info.height)
         .ok()
         .map(Into::into)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_is_centred_on_its_monitor_and_may_overhang_a_small_one() {
+        let second = PhysicalPosition::new(1920, 0);
+        assert_eq!(
+            centered(
+                second,
+                PhysicalSize::new(2560, 1440),
+                PhysicalSize::new(800, 600)
+            ),
+            PhysicalPosition::new(1920 + 880, 420)
+        );
+        assert_eq!(
+            centered(
+                PhysicalPosition::new(0, 0),
+                PhysicalSize::new(800, 600),
+                PhysicalSize::new(1000, 700)
+            ),
+            PhysicalPosition::new(-100, -50)
+        );
+    }
 }

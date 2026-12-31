@@ -264,6 +264,26 @@ pub struct Sheet {
     by_class: HashMap<String, Vec<usize>>,
     by_tag: HashMap<String, Vec<usize>>,
     universal: Vec<usize>,
+    /// Which sheet this is, rules and all: a new number at each change, so a
+    /// restyle knows that what it matched before may match no more.
+    generation: u64,
+    /// Some rule has `+` or `~`: a change to an element restyles its siblings.
+    pub siblings: bool,
+    /// Some rule has `:focus-within`: a focus move restyles every ancestor.
+    pub focus_within: bool,
+}
+
+/// Sheets made, and changed, in this process.
+static GENERATIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Whether `test` holds for a part of the selector, `:is()` and `:not()` included.
+fn any_part(s: &Selector, test: &dyn Fn(&Simple, Combinator) -> bool) -> bool {
+    s.parts.iter().any(|(compound, joiner)| {
+        compound.iter().any(|simple| {
+            test(simple, *joiner)
+                || matches!(simple, Simple::Is(list) | Simple::Not(list) if list.iter().any(|s| any_part(s, test)))
+        })
+    })
 }
 
 fn strip_comments(css: &str) -> String {
@@ -334,9 +354,17 @@ impl Sheet {
             by_class: HashMap::new(),
             by_tag: HashMap::new(),
             universal: Vec::new(),
+            generation: 0,
+            siblings: false,
+            focus_within: false,
         };
         sheet.add(css);
         sheet
+    }
+
+    /// A number that changes whenever the rules do (`add`, a new sheet).
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
 
     /// More rules, after the ones there (later wins at equal specificity).
@@ -345,6 +373,16 @@ impl Sheet {
         let from = self.rules.len();
         self.read(&css, None);
         self.stateful = self.rules.iter().any(|r| r.selector.stateful);
+        self.generation = GENERATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        self.siblings = self.rules.iter().any(|r| {
+            any_part(&r.selector, &|_, j| {
+                matches!(j, Combinator::Adjacent | Combinator::Sibling)
+            })
+        });
+        self.focus_within = self
+            .rules
+            .iter()
+            .any(|r| any_part(&r.selector, &|s, _| matches!(s, Simple::FocusWithin)));
         for i in from..self.rules.len() {
             let subject = self.rules[i]
                 .selector

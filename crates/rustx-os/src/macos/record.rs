@@ -131,6 +131,7 @@ mod real {
     /// SAFETY: `surface` is a live `IOSurface` in `'BGRA'`.
     unsafe fn copy(surface: IOSurfaceRef, cut: (u32, u32, u32, u32)) -> Option<Image> {
         let (x, y, width, height) = cut;
+        // SAFETY: the caller guarantees a live `'BGRA'` `IOSurface`; it is locked before its memory is read and unlocked after.
         unsafe {
             if IOSurfaceLock(surface, LOCK_READ_ONLY, std::ptr::null_mut()) != 0 {
                 return None;

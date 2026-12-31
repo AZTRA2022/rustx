@@ -233,6 +233,7 @@ mod real {
         }
         if let Some((_, count)) = lock(held()).iter().find(|(each, _)| *each == id.id) {
             count.fetch_add(1, Ordering::AcqRel);
+            crate::woken();
         }
         NO_ERR
     }

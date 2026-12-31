@@ -125,3 +125,55 @@ fn a_changed_page_is_written_again() {
         "the page that changed is the page that was written: {written}"
     );
 }
+
+#[test]
+fn an_unchanged_page_is_not_translated_again() {
+    let room = room("cached");
+    let app = an_app(
+        &room,
+        "fn Page() -> Element {\n    return <p>hello</p>;\n}\n",
+    );
+    let out = room.join("out");
+    compile_app(&app, &out).expect("the first build");
+    let page = out.join("page.rs");
+    // A translation would write the page back: a marked copy that survives
+    // the second build was not translated again.
+    let marked = format!("// marked\n{}", std::fs::read_to_string(&page).unwrap());
+    std::fs::write(&page, &marked).unwrap();
+    compile_app(&app, &out).expect("the second build");
+    assert_eq!(std::fs::read_to_string(&page).unwrap(), marked);
+
+    // Without its map, or with its text changed, it is translated.
+    std::fs::remove_file(out.join("page.rsx.map")).unwrap();
+    compile_app(&app, &out).expect("the third build");
+    assert!(
+        !std::fs::read_to_string(&page)
+            .unwrap()
+            .contains("// marked")
+    );
+    assert!(out.join("page.rsx.map").is_file());
+}
+
+/// `cargo test --release -p rustx-compiler --test freshness -- --ignored --nocapture`:
+/// every app's pages translated cold, then again with nothing changed.
+#[test]
+#[ignore = "a measurement, run by hand"]
+fn the_apps_cold_then_unchanged() {
+    let apps = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps");
+    let (mut cold, mut warm, mut pages) = (0.0, 0.0, 0);
+    for entry in std::fs::read_dir(&apps).unwrap().flatten() {
+        let app = entry.path().join("app");
+        if !app.is_dir() {
+            continue;
+        }
+        let out = room(&format!("apps-{}", entry.file_name().to_string_lossy()));
+        let t = std::time::Instant::now();
+        let written = compile_app(&app, &out).expect("the app's pages compile");
+        cold += t.elapsed().as_secs_f64() * 1e3;
+        let t = std::time::Instant::now();
+        compile_app(&app, &out).expect("again");
+        warm += t.elapsed().as_secs_f64() * 1e3;
+        pages += written.len() - 1;
+    }
+    eprintln!("{pages} pages: cold {cold:.1} ms, unchanged {warm:.1} ms");
+}

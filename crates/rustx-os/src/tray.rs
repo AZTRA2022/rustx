@@ -121,6 +121,8 @@ impl Chosen {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         queue.push_back(id.into());
+        drop(queue);
+        crate::woken();
     }
 
     /// Lu par la page : le plus ancien non lu, une fois.

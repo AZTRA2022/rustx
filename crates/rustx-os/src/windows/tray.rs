@@ -82,7 +82,10 @@ pub struct Icon {
 #[derive(Clone, Copy)]
 struct Window(HWND);
 
+// SAFETY: voir plus haut : hors de son fil, la poignée ne sert qu'à
+// `PostMessageW`, que Windows permet depuis n'importe quel fil.
 unsafe impl Send for Window {}
+// SAFETY: la même raison ; la poignée n'est que lue.
 unsafe impl Sync for Window {}
 
 impl Icon {
@@ -190,6 +193,7 @@ impl Drop for Icon {
 
 /// Poster un message à la fenêtre de l'icône.
 fn post(window: Window, message: u32) -> Result<(), OsError> {
+    // SAFETY: `window` est la fenêtre de l'icône, vivante tant que `Icon` l'est ; un message sans paramètre.
     unsafe { PostMessageW(Some(window.0), message, WPARAM(0), LPARAM(0)) }
         .map_err(|error| OsError::Platform(error.message()))
 }
@@ -211,8 +215,10 @@ fn live(
     };
 
     let loaded = if icon.is_empty() {
+        // SAFETY: une icône système, sans module ni pointeur à nous.
         unsafe { LoadIconW(None, IDI_APPLICATION) }.unwrap_or_default()
     } else {
+        // SAFETY: `icon` est un chemin terminé par zéro qui survit à l'appel.
         match unsafe {
             LoadImageW(
                 None,
@@ -229,6 +235,7 @@ fn live(
                     "Windows n'a pas chargé l'icône : {}",
                     error.message()
                 ))));
+                // SAFETY: la fenêtre créée plus haut par ce fil, et pas encore détruite.
                 unsafe {
                     let _ = DestroyWindow(window);
                 }
@@ -238,10 +245,12 @@ fn live(
     };
 
     let data = described(window, loaded, &tooltip);
+    // SAFETY: `data` est une structure remplie, dont `cbSize` dit la version.
     if !unsafe { Shell_NotifyIconW(NIM_ADD, &data) }.as_bool() {
         let _ = say.send(Err(OsError::Platform(
             "Windows refused to put the icon in the system tray".to_string(),
         )));
+        // SAFETY: la fenêtre créée plus haut par ce fil, et pas encore détruite.
         unsafe {
             let _ = DestroyWindow(window);
         }
@@ -262,10 +271,12 @@ fn live(
     // l'erreur.
     let mut message = MSG::default();
     loop {
+        // SAFETY: `message` est un local vivant que l'appel remplit.
         let got = unsafe { GetMessageW(&mut message, None, 0, 0) };
         if got.0 <= 0 {
             break;
         }
+        // SAFETY: le message que `GetMessageW` vient de remplir, sur le fil de la fenêtre.
         unsafe {
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
@@ -290,6 +301,7 @@ fn removed(window: HWND) {
         uID: 1,
         ..Default::default()
     };
+    // SAFETY: `data` est une structure remplie qui nomme l'icône de cette fenêtre.
     if unsafe { Shell_NotifyIconW(NIM_DELETE, &data) }.as_bool() {
         SHOWN.fetch_sub(1, Ordering::Release);
     }
@@ -299,6 +311,7 @@ fn removed(window: HWND) {
 fn made_window(shared: &Arc<Shared>) -> Result<(HWND, Held), OsError> {
     let class = wide(std::ffi::OsStr::new("rustx-tray-window"));
     let instance =
+        // SAFETY: le module de ce processus, sans pointeur passé.
         unsafe { GetModuleHandleW(None) }.map_err(|error| OsError::Platform(error.message()))?;
 
     let description = WNDCLASSW {
@@ -310,8 +323,10 @@ fn made_window(shared: &Arc<Shared>) -> Result<(HWND, Held), OsError> {
     // Enregistrer deux fois la même classe rend 0 et met
     // `ERROR_CLASS_ALREADY_EXISTS` : ce n'est pas une erreur, c'est une
     // deuxième icône dans le même processus.
+    // SAFETY: `description` et le nom de classe qu'elle pointe survivent à l'appel.
     unsafe { RegisterClassW(&description) };
 
+    // SAFETY: la classe enregistrée juste avant ; le nom est terminé par zéro et survit à l'appel.
     let window = unsafe {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
@@ -422,15 +437,18 @@ unsafe extern "system" fn answered(
             // c'est exactement ce que faisait la première version, et
             // le test du `Drop` l'a dit.
             removed(window);
+            // SAFETY: la fenêtre qui reçoit ce message, sur son propre fil.
             unsafe {
                 let _ = DestroyWindow(window);
             }
             LRESULT(0)
         }
         WM_DESTROY => {
+            // SAFETY: rien d'autre qu'un message posté à la boucle de ce fil.
             unsafe { PostQuitMessage(0) };
             LRESULT(0)
         }
+        // SAFETY: les quatre valeurs reçues par ce `wndproc`, rendues telles quelles.
         _ => unsafe { DefWindowProcW(window, message, which, more) },
     }
 }
@@ -463,6 +481,7 @@ fn opened_menu(window: HWND) {
         return;
     }
 
+    // SAFETY: aucun argument ; le menu est détruit à la fin de cette fonction.
     let menu = match unsafe { CreatePopupMenu() } {
         Ok(menu) => menu,
         Err(_) => return,
@@ -470,6 +489,7 @@ fn opened_menu(window: HWND) {
     for (at, item) in items.iter().enumerate() {
         let number = at + 1;
         if item.label.is_empty() {
+            // SAFETY: `menu` vient d'être créé et n'est pas encore détruit.
             unsafe {
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
             }
@@ -480,12 +500,14 @@ fn opened_menu(window: HWND) {
         if let Some(checked) = item.checked {
             flags |= if checked { MF_CHECKED } else { MF_UNCHECKED };
         }
+        // SAFETY: `menu` est vivant et `label` est terminé par zéro et survit à l'appel.
         unsafe {
             let _ = AppendMenuW(menu, flags, number, PCWSTR(label.as_ptr()));
         }
     }
 
     let mut where_ = Default::default();
+    // SAFETY: `menu` et `window` sont vivants ; `where_` est un local que l'appel remplit.
     unsafe {
         let _ = GetCursorPos(&mut where_);
         // Sans cela, le menu ne se referme pas quand on clique
@@ -518,6 +540,7 @@ fn shown_balloon(window: HWND, what: &What) {
     };
     put(&mut data.szInfoTitle, &what.title);
     put(&mut data.szInfo, &what.body);
+    // SAFETY: `data` est une structure remplie qui nomme l'icône déjà posée.
     let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) };
 }
 

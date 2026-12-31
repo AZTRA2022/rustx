@@ -9,6 +9,7 @@
 //! | `/list10k` | 4, 10 000 elements |
 //! | `/theme` | 11, theme switch over 1 000 cards |
 //! | `/text` | 9, large text: 2 000 paragraphs |
+//! | `/virtual100k` | 100 000 rows through `rustx::virtual_list` |
 //!
 //! `RUSTX_BENCH_ROUTE` picks the route the window opens on;
 //! `RUSTX_BENCH_SIZE=<w>x<h>` its size (default 800x600).

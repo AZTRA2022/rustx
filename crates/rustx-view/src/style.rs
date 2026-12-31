@@ -31,7 +31,7 @@ pub enum Cursor {
 }
 
 /// The values a child takes from its parent.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Inherited {
     pub color: Color,
     pub font_size: f32,
@@ -123,7 +123,7 @@ pub struct Gradient {
 }
 
 /// One element's resolved style.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Computed {
     pub layout: Style,
     pub hidden: bool,

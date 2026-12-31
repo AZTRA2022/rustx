@@ -61,7 +61,14 @@ fn quietly<T>(loud: bool, f: impl FnOnce() -> Option<T>) -> Option<T> {
 
 impl Gpu {
     /// The GPU painter on `window`, or `None`: the processor paints then.
-    pub(crate) fn start(window: Arc<dyn WindowHandle>, width: u32, height: u32) -> Option<Gpu> {
+    /// `see_through`: a transparent window (`Config::transparent`), whose
+    /// alpha reaches the compositor.
+    pub(crate) fn start(
+        window: Arc<dyn WindowHandle>,
+        width: u32,
+        height: u32,
+        see_through: bool,
+    ) -> Option<Gpu> {
         let wanted = wanted();
         if wanted == Some(false) || (wanted.is_none() && !hardware_adapter()) {
             return None;
@@ -71,7 +78,17 @@ impl Gpu {
             let mut r = VelloWindowRenderer::with_options(
                 VelloRendererOptions::new()
                     .antialiasing_method(AaConfig::Area)
-                    .low_latency_present(true),
+                    .low_latency_present(true)
+                    .base_color(if see_through {
+                        peniko::Color::TRANSPARENT
+                    } else {
+                        peniko::Color::WHITE
+                    })
+                    .composite_alpha_mode(if see_through {
+                        anyrender::CompositeAlphaMode::Transparent
+                    } else {
+                        anyrender::CompositeAlphaMode::Auto
+                    }),
             );
             r.resume(window, width.max(1), height.max(1), || {});
             r.complete_resume().then_some(r)

@@ -23,7 +23,7 @@ pub mod http {
     // both -- which is a sentence somebody can act on, unlike "not
     // supported".
     #[allow(unused_imports)]
-    pub use crate::piped::{download, get};
+    pub use crate::piped::{download, get, get_with};
 
     // Kept so the shape of this module matches the others even when
     // nothing above is used.
@@ -249,6 +249,9 @@ pub mod window {
         Err(OsError::Unsupported(WHAT))
     }
     pub fn on_top(_pane: Pane, _above: bool) -> Result<(), OsError> {
+        Err(OsError::Unsupported(WHAT))
+    }
+    pub fn skip_taskbar(_pane: Pane, _skip: bool) -> Result<(), OsError> {
         Err(OsError::Unsupported(WHAT))
     }
     pub fn drag(_pane: Pane) -> Result<(), OsError> {

@@ -165,7 +165,7 @@ mod kept {
         size: usize,
     }
 
-    // Le pointeur ne sort jamais du verrou de `KEPT`.
+    // SAFETY: le pointeur ne sort jamais du verrou de `KEPT`.
     unsafe impl Send for Segment {}
 
     impl Segment {
@@ -179,8 +179,10 @@ mod kept {
                     std::io::Error::last_os_error()
                 )));
             }
+            // SAFETY: `id` is the segment just created; read-only attach, detached on every path that does not keep it.
             let addr = unsafe { libc::shmat(id, std::ptr::null(), libc::SHM_RDONLY) };
             if addr as isize == -1 {
+                // SAFETY: `id` is the segment just created; marking it for removal takes no pointer.
                 unsafe { libc::shmctl(id, libc::IPC_RMID, std::ptr::null_mut()) };
                 return Err(OsError::Platform(format!(
                     "the shared memory segment cannot be mapped: {}",
@@ -198,10 +200,12 @@ mod kept {
                     Ok(xid)
                 });
             // Attaché ou non, plus personne ne doit pouvoir le trouver.
+            // SAFETY: `id` is the segment created above; marking it for removal takes no pointer.
             unsafe { libc::shmctl(id, libc::IPC_RMID, std::ptr::null_mut()) };
             match attached {
                 Ok(xid) => Ok(Segment { xid, addr, size }),
                 Err(error) => {
+                    // SAFETY: `addr` was attached above and is not kept: detached once.
                     unsafe { libc::shmdt(addr) };
                     Err(error)
                 }

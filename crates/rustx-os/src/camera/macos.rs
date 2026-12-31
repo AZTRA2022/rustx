@@ -314,6 +314,7 @@ fn authorize() -> Result<(), OsError> {
 ///
 /// `array` must be an `NSArray`.
 unsafe fn elements(array: &AnyObject) -> Vec<Retained<AnyObject>> {
+    // SAFETY: the caller guarantees `array` is an `NSArray`; `count` and `objectAtIndex:` within it.
     unsafe {
         let count: usize = msg_send![array, count];
         (0..count)
@@ -331,6 +332,7 @@ unsafe fn elements(array: &AnyObject) -> Vec<Retained<AnyObject>> {
 ///
 /// `format` must be an `AVCaptureDeviceFormat`.
 unsafe fn size_of(format: &AnyObject) -> (u32, u32) {
+    // SAFETY: the caller guarantees `format` is an `AVCaptureDeviceFormat`; a null description is checked.
     unsafe {
         let description: *const FormatDescription = msg_send![format, formatDescription];
         if description.is_null() {
@@ -347,6 +349,7 @@ unsafe fn size_of(format: &AnyObject) -> (u32, u32) {
 ///
 /// `format` must be an `AVCaptureDeviceFormat`.
 unsafe fn rates_of(format: &AnyObject, fps: f64) -> (f64, bool) {
+    // SAFETY: the caller guarantees `format` is an `AVCaptureDeviceFormat`; each range is an `AVFrameRateRange`.
     unsafe {
         let ranges: Option<Retained<AnyObject>> = msg_send![format, videoSupportedFrameRateRanges];
         let Some(ranges) = ranges else {

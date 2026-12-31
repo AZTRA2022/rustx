@@ -169,6 +169,18 @@ pub fn on_top(pane: Pane, above: bool) -> Result<(), OsError> {
     crate::platform::window::on_top(pane, above)
 }
 
+/// Retirer la fenêtre de la barre des tâches, ou l'y remettre.
+///
+/// X11 : `_NET_WM_STATE_SKIP_TASKBAR`, que le gestionnaire lit. Windows :
+/// l'onglet de la barre des tâches (`ITaskbarList::DeleteTab`), sans
+/// toucher au style de la fenêtre. macOS : il n'y a pas de bouton par
+/// fenêtre, il y a l'icône du programme dans le Dock — c'est elle qui
+/// part (`NSApplicationActivationPolicyAccessory`), pour tout le
+/// programme.
+pub fn skip_taskbar(pane: Pane, skip: bool) -> Result<(), OsError> {
+    crate::platform::window::skip_taskbar(pane, skip)
+}
+
 /// Commencer un déplacement à la souris.
 ///
 /// Ce qu'une barre de titre à soi appelle quand on appuie dessus : le

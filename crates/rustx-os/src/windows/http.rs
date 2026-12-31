@@ -17,10 +17,10 @@ use std::path::Path;
 
 use windows::Win32::Networking::WinHttp::{
     URL_COMPONENTS, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE,
-    WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE,
-    WinHttpCloseHandle, WinHttpConnect, WinHttpCrackUrl, WinHttpOpen, WinHttpOpenRequest,
-    WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
-    WinHttpSetTimeouts,
+    WINHTTP_OPEN_REQUEST_FLAGS, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_RAW_HEADERS_CRLF,
+    WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle, WinHttpConnect, WinHttpCrackUrl, WinHttpOpen,
+    WinHttpOpenRequest, WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse,
+    WinHttpSendRequest, WinHttpSetTimeouts,
 };
 use windows::core::PCWSTR;
 
@@ -37,11 +37,33 @@ const TIMEOUT: i32 = 20_000;
 /// process is not a thing to do when a file will do.
 pub fn get(url: &str, agent: &str) -> Result<Vec<u8>, OsError> {
     let mut out = Vec::new();
-    request(url, agent, &mut |piece| {
+    request(url, agent, &[], &mut |piece| {
         out.extend_from_slice(piece);
         Ok(())
     })?;
     Ok(out)
+}
+
+/// A `GET` with request headers of its own, answered with its status and
+/// headers.
+pub fn get_with(
+    url: &str,
+    agent: &str,
+    headers: &[(&str, &str)],
+) -> Result<crate::net::Answer, OsError> {
+    let mut body = Vec::new();
+    let (status, raw) = request(url, agent, headers, &mut |piece| {
+        body.extend_from_slice(piece);
+        Ok(())
+    })?;
+    let headers = crate::net::parse_head(&raw)
+        .map(|(_, headers)| headers)
+        .unwrap_or_default();
+    Ok(crate::net::Answer {
+        status,
+        headers,
+        body,
+    })
 }
 
 /// The same, written to a file as it arrives, with the number of bytes
@@ -62,7 +84,7 @@ pub fn download(
     })?;
     let mut file = std::io::BufWriter::new(handle);
     let mut total = 0_u64;
-    request(url, agent, &mut |piece| {
+    request(url, agent, &[], &mut |piece| {
         file.write_all(piece).map_err(|error| {
             OsError::Platform(format!("{} could not be written ({error})", into.display()))
         })?;
@@ -80,12 +102,18 @@ pub fn download(
 }
 
 /// One `GET`, with each piece of the body handed to `take` as it
-/// arrives.
+/// arrives; its status and raw headers.
 fn request(
     url: &str,
     agent: &str,
+    headers: &[(&str, &str)],
     take: &mut dyn FnMut(&[u8]) -> Result<(), OsError>,
-) -> Result<(), OsError> {
+) -> Result<(u16, String), OsError> {
+    let extra: String = crate::net::header_lines(headers)?
+        .iter()
+        .map(|line| format!("{line}\r\n"))
+        .collect();
+    let extra: Vec<u16> = extra.encode_utf16().collect();
     let wide_url = wide(url);
     let mut host = [0_u16; 256];
     let mut path = [0_u16; 2048];
@@ -181,11 +209,20 @@ fn request(
     }
     let request = Handle(request);
 
-    // SAFETY: the request handle is live. No extra headers and no body,
-    // so every pointer here is the documented null and every length is
-    // zero.
-    unsafe { WinHttpSendRequest(request.0, None, None, 0, 0, 0) }
-        .map_err(|error| OsError::Platform(format!("{url} could not be asked for ({error})")))?;
+    // SAFETY: the request handle is live; the headers, when there are
+    // any, are a slice that outlives the call and carries its own length.
+    // No body, so the body pointer is the documented null.
+    unsafe {
+        WinHttpSendRequest(
+            request.0,
+            (!extra.is_empty()).then_some(extra.as_slice()),
+            None,
+            0,
+            0,
+            0,
+        )
+    }
+    .map_err(|error| OsError::Platform(format!("{url} could not be asked for ({error})")))?;
 
     // SAFETY: the request was sent; this waits for the headers. The
     // reserved parameter is the documented null.
@@ -209,6 +246,28 @@ fn request(
     }
     .map_err(|error| OsError::Platform(format!("{url} answered nothing readable ({error})")))?;
 
+    let mut raw = vec![0_u16; 8 * 1024];
+    let mut size = (raw.len() * 2) as u32;
+    // SAFETY: `raw` is a live buffer of `size` bytes, the call writes at
+    // most that many and says how many in `size`. Too small a buffer is
+    // an error, and the headers are then only missing, not wrong.
+    let head = match unsafe {
+        WinHttpQueryHeaders(
+            request.0,
+            WINHTTP_QUERY_RAW_HEADERS_CRLF,
+            PCWSTR::null(),
+            Some(raw.as_mut_ptr() as *mut _),
+            &mut size,
+            std::ptr::null_mut(),
+        )
+    } {
+        Ok(()) => from_wide(&raw, size as usize / 2),
+        Err(_) => String::new(),
+    };
+
+    if status == 304 {
+        return Ok((304, head));
+    }
     if !(200..300).contains(&status) {
         return Err(OsError::Platform(format!(
             "{url} answered {status}. {}",
@@ -242,7 +301,7 @@ fn request(
         }
         take(&buffer[..read as usize])?;
     }
-    Ok(())
+    Ok((status as u16, head))
 }
 
 /// A WinHTTP handle that closes itself.

@@ -319,33 +319,56 @@
     start(timeslice) {
       if (this.state !== "inactive") throw new DOMException("the recorder has started", "InvalidStateError");
       if (this._id === undefined) throw new DOMException("this recorder has stopped; make a new one", "InvalidStateError");
-      // shortcut: the crate encodes one file at stop; `timeslice` chunks are not cut.
-      void timeslice;
       try { A.recorderStart(this._id); } catch (e) { throw named(e, "InvalidStateError"); }
       this.state = "recording";
+      this._began = Date.now();
+      const slice = Number(timeslice);
+      if (slice > 0) this._slice = setInterval(() => this._deliver(), Math.max(slice, 10));
       setTimeout(() => fire(this, "start"), 0);
     }
     stop() {
       if (this.state === "inactive") return;
       this.state = "inactive";
+      clearInterval(this._slice);
+      // The rest is handed over when the audio thread says `stop:`.
       try { A.recorderStop(this._id); } catch (e) { reportError(e); }
     }
-    pause() { throw new DOMException("pausing a recording is not written; stop it and start another", "NotSupportedError"); }
-    resume() { throw new DOMException("pausing a recording is not written", "NotSupportedError"); }
-    requestData() { throw new DOMException("the recording is handed over at stop()", "NotSupportedError"); }
+    pause() {
+      if (this.state === "inactive") throw new DOMException("the recorder is not recording", "InvalidStateError");
+      if (this.state === "paused") return;
+      this.state = "paused";
+      A.recorderPause(this._id, true);
+      setTimeout(() => fire(this, "pause"), 0);
+    }
+    resume() {
+      if (this.state === "inactive") throw new DOMException("the recorder is not recording", "InvalidStateError");
+      if (this.state === "recording") return;
+      this.state = "recording";
+      A.recorderPause(this._id, false);
+      setTimeout(() => fire(this, "resume"), 0);
+    }
+    requestData() {
+      if (this.state === "inactive") throw new DOMException("the recorder is not recording", "InvalidStateError");
+      setTimeout(() => this._deliver(), 0);
+    }
+    // What was encoded since the last hand-over. The pieces join into one
+    // WAV, the header being in the first, as a browser's WebM pieces do.
+    _deliver() {
+      if (this._id === undefined) return;
+      const bytes = A.recorded(this._id);
+      fire(this, "dataavailable", { data: new Blob([bytes], { type: "audio/wav" }), timecode: Date.now() - this._began });
+    }
   }
-  // What the audio thread said of a recorder (`data:`, `stop:`, `error:`), from js/audio.js.
+  // What the audio thread said of a recorder (`stop:`, `error:`), from js/audio.js.
   g.__rustx_recorder_event = (kind, id) => {
     const r = recorders.get(id);
     if (!r) return;
-    if (kind === "data") {
-      const bytes = A.recorded(id);
-      if (bytes.byteLength) fire(r, "dataavailable", { data: new Blob([bytes], { type: "audio/wav" }), timecode: 0 });
-    } else if (kind === "stop") {
+    if (kind === "stop") {
+      r._deliver();
       recorders.delete(id); r._id = undefined; r.state = "inactive";
+      clearInterval(r._slice);
       fire(r, "stop");
     } else if (kind === "error") {
-      recorders.delete(id); r._id = undefined; r.state = "inactive";
       fire(r, "error", { error: new DOMException("the recording failed", "UnknownError") });
     }
   };

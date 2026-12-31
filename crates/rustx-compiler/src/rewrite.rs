@@ -33,6 +33,34 @@ struct Edit {
 /// untouched, so the rest of the pipeline runs on it unchanged.
 pub fn promote_state(source: &str) -> Result<String, CompileError> {
     let components = analyse(source)?;
+    let page_fns: Vec<String> = components
+        .iter()
+        .filter(|component| component.returns_jsx.is_empty() && !component.promoted.is_empty())
+        .map(|component| component.name.clone())
+        .collect();
+    PAGE_FNS.with(|held| *held.borrow_mut() = page_fns);
+    for component in &components {
+        for future in &component.remote_regions {
+            if let Some(call) = page_calls(source, *future)
+                .into_iter()
+                .find(|call| !call.statement)
+            {
+                let name = &source[call.name.start..call.name.end];
+                return Err(CompileError::flagged(
+                    call.name.start,
+                    format!(
+                        "`{name}` reaches a value of the page, and it is called here from \
+                         an `async` block, which runs on another thread. The call is sent \
+                         to the thread that draws and runs on the next frame, so it can only \
+                         be a statement of its own -- `{name}(…);` -- and what it returns \
+                         is not seen here. To use a result, compute it in the block, or \
+                         write the value from the block itself."
+                    ),
+                )
+                .resolve(source));
+            }
+        }
+    }
     let mut edits = Vec::new();
     for component in &components {
         edits.extend(edits_for(source, component));
@@ -575,8 +603,106 @@ fn future_parts(source: &str, component: &Component, span: Span) -> (String, Str
             .filter(|edit| !swallowed.iter().any(|write| contains(*write, edit.span))),
     );
 
+    let calls = page_calls(source, span);
+    if !calls.is_empty() {
+        preamble.push_str("let __page = rustx_dom::state::page_until(&__cancel); ");
+    }
+    for call in calls {
+        let name = &source[call.name.start..call.name.end];
+        if call.arguments == 0 {
+            edits.push(Edit {
+                span: Span {
+                    start: call.name.start,
+                    end: call.close + 1,
+                },
+                text: format!("__page.run(move || {name}())"),
+            });
+            continue;
+        }
+        // The arguments are evaluated here, in the block, where they were
+        // written; only the call itself travels.
+        let fields: Vec<String> = (0..call.arguments)
+            .map(|index| format!("__args.{index}"))
+            .collect();
+        edits.push(Edit {
+            span: Span {
+                start: call.name.start,
+                end: call.open + 1,
+            },
+            text: String::from("{ let __args = ("),
+        });
+        edits.push(Edit {
+            span: Span {
+                start: call.close,
+                end: call.close + 1,
+            },
+            text: format!(",); __page.run(move || {name}({})) }}", fields.join(", ")),
+        });
+    }
+
     let arguments = apply_relative(text, span.start, edits);
     (preamble, arguments.trim().to_string(), used)
+}
+
+thread_local! {
+    /// The plain `fn`s of the page being rewritten that reach one of its
+    /// values (see `promote_state`).
+    static PAGE_FNS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A call, inside a future, to a plain `fn` of the page that reaches a
+/// page value.
+struct PageCall {
+    name: Span,
+    open: usize,
+    close: usize,
+    arguments: usize,
+    /// Written as a statement, `f(…);` or a `match` arm, so nothing reads
+    /// what it returns.
+    statement: bool,
+}
+
+/// Such a `fn` binds the page's values where it runs, and in a future that
+/// is a runtime worker, with a second, empty set of them: its writes were
+/// lost without a word. So the call is posted to the thread that draws.
+// shortcut: direct calls only -- a fn that reaches a page value through
+// another fn is not seen; follow the calls when a page needs it.
+fn page_calls(source: &str, future: Span) -> Vec<PageCall> {
+    let names = PAGE_FNS.with(|held| held.borrow().clone());
+    let bytes = source.as_bytes();
+    let mut found = Vec::new();
+    for name in &names {
+        for word in crate::promote::words_in(source, name, future) {
+            if word.start > 0 && matches!(bytes[word.start - 1], b'.' | b':') {
+                continue;
+            }
+            let open = skip_spaces(bytes, word.end);
+            if bytes.get(open) != Some(&b'(') {
+                continue;
+            }
+            let Some((_, arguments, tail)) = arguments_of(&source[word.start..future.end]) else {
+                continue;
+            };
+            let close = future.end - tail.len() - 1;
+            let before = source[..word.start].trim_end();
+            let after = source[close + 1..].trim_start();
+            let statement = (after.starts_with(';') && !before.ends_with(is_operator))
+                || (before.ends_with("=>") && (after.starts_with(',') || after.starts_with('}')));
+            found.push(PageCall {
+                name: word,
+                open,
+                close,
+                arguments: arguments.len(),
+                statement,
+            });
+        }
+    }
+    found.sort_by_key(|call| call.name.start);
+    found
+}
+
+fn is_operator(last: char) -> bool {
+    "=(,+-*/%&|!<>[:?^".contains(last)
 }
 
 /// The arguments of a method call, as the text between its parentheses
@@ -884,12 +1010,14 @@ fn rewrite_handler(source: &str, component: &Component, handler: Span) -> Option
 
 /// Each `move |…|` closure in `body` that names one of `names` is given its
 /// own clones: `move |id| n.set(id)` → `{ let n = n.clone(); move |id| n.set(id) }`.
-/// shortcut: `move |` written inside a string literal is taken for a closure too;
-/// upgrade to a token scan if a page ever writes one.
+/// A `move |` written inside a string or a comment is not a closure: the
+/// search reads the body with those blanked. From the end back, so each edit
+/// leaves the offsets before it as they were.
 fn clone_into_nested_moves(body: &str, names: &[&str]) -> String {
+    let code = crate::promote::blank_literals(body);
     let mut out = body.to_string();
     let mut limit = out.len();
-    while let Some(start) = [out[..limit].rfind("move |"), out[..limit].rfind("move||")]
+    while let Some(start) = [code[..limit].rfind("move |"), code[..limit].rfind("move||")]
         .into_iter()
         .flatten()
         .max()
@@ -1002,6 +1130,15 @@ pub fn declare_mutating(names: impl IntoIterator<Item = String>) {
     if let Ok(mut held) = MUTATING.lock() {
         held.extend(names);
     }
+}
+
+/// The names declared so far, one per line: part of what a page's
+/// translation depends on (`build`'s cache key).
+pub(crate) fn mutating_declared() -> String {
+    MUTATING
+        .lock()
+        .map(|held| held.iter().map(|n| format!("{n}\n")).collect())
+        .unwrap_or_default()
 }
 
 fn is_mutating(name: &str) -> bool {

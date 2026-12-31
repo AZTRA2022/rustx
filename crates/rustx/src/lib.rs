@@ -54,7 +54,7 @@ pub use tokio::time;
 pub use rustx_dom::value::{ToValue, record};
 pub use rustx_dom::{
     AttributeValue, Element, Event, Handler, IntoElement, Key, TagElement, Value, into_element,
-    route, state, store, value,
+    route, state, store, value, virtual_list,
 };
 pub use rustx_os::OsError;
 /// What touches the machine rather than the page: the clipboard, file

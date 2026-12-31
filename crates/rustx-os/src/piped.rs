@@ -45,6 +45,38 @@ pub fn get(url: &str, agent: &str) -> Result<Vec<u8>, OsError> {
     Ok(out)
 }
 
+/// A `GET` with request headers of its own, answered with its status and
+/// headers (curl's `--dump-header`, the last response of the redirects).
+// shortcut: through `wget` the headers are sent but none are read (status
+// 200, no headers); read `--server-response` when a machine without curl
+// needs it.
+pub fn get_with(
+    url: &str,
+    agent: &str,
+    headers: &[(&str, &str)],
+) -> Result<crate::net::Answer, OsError> {
+    static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let head = std::env::temp_dir().join(format!(
+        "rustx-head-{}-{}",
+        std::process::id(),
+        SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let mut body = Vec::new();
+    let said = stream_giving_up_after(url, agent, STALLED, headers, Some(&head), &mut |piece| {
+        body.extend_from_slice(piece);
+        Ok(())
+    });
+    let raw = std::fs::read_to_string(&head).unwrap_or_default();
+    let _ = std::fs::remove_file(&head);
+    said?;
+    let (status, headers) = crate::net::parse_head(&raw).unwrap_or((200, Vec::new()));
+    Ok(crate::net::Answer {
+        status,
+        headers,
+        body,
+    })
+}
+
 /// The same, written to a file as it arrives, with the running total
 /// handed to `progress`.
 pub fn download(
@@ -94,7 +126,7 @@ fn stream(
     agent: &str,
     take: &mut dyn FnMut(&[u8]) -> Result<(), OsError>,
 ) -> Result<(), OsError> {
-    stream_giving_up_after(url, agent, STALLED, take)
+    stream_giving_up_after(url, agent, STALLED, &[], None, take)
 }
 
 /// How long a transfer may go without a byte before it is given up: a
@@ -106,9 +138,12 @@ fn stream_giving_up_after(
     url: &str,
     agent: &str,
     stalled: u32,
+    headers: &[(&str, &str)],
+    head: Option<&Path>,
     take: &mut dyn FnMut(&[u8]) -> Result<(), OsError>,
 ) -> Result<(), OsError> {
     refuse_an_odd_url(url)?;
+    let headers = crate::net::header_lines(headers)?;
 
     let mut missing = Vec::new();
     for client in CLIENTS {
@@ -131,9 +166,14 @@ fn stream_giving_up_after(
                     .arg("--speed-time")
                     .arg(stalled.to_string())
                     .arg("--user-agent")
-                    .arg(agent)
-                    .arg("--")
-                    .arg(url);
+                    .arg(agent);
+                for line in &headers {
+                    command.arg("--header").arg(line);
+                }
+                if let Some(head) = head {
+                    command.arg("--dump-header").arg(head);
+                }
+                command.arg("--").arg(url);
             }
             _ => {
                 command
@@ -141,9 +181,11 @@ fn stream_giving_up_after(
                     .arg("--output-document=-")
                     .arg(format!("--user-agent={agent}"))
                     .arg(format!("--timeout={}", stalled.min(20)))
-                    .arg("--tries=1")
-                    .arg("--")
-                    .arg(url);
+                    .arg("--tries=1");
+                for line in &headers {
+                    command.arg(format!("--header={line}"));
+                }
+                command.arg("--").arg(url);
             }
         }
         command.stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -299,6 +341,8 @@ mod tests {
             &format!("http://127.0.0.1:{port}/a.zip"),
             "test",
             2,
+            &[],
+            None,
             &mut |_| Ok(()),
         );
         assert!(said.is_err(), "a stalled transfer was taken as finished");

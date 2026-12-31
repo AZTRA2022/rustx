@@ -201,12 +201,14 @@ struct StreamParm {
 
 fn zeroed<T>() -> T {
     // Every structure above is plain integers, for which zero is a value.
+    // SAFETY: only called for the `repr(C)` structures above, all integers and arrays of them, for which zero is a value.
     unsafe { std::mem::zeroed() }
 }
 
 /// One `ioctl`, retried on `EINTR`, with the error said with its name.
 fn call<T>(fd: c_int, request: c_ulong, name: &str, arg: &mut T) -> Result<(), std::io::Error> {
     loop {
+        // SAFETY: `arg` is a live, exclusively borrowed structure of the type `request` names.
         let answer = unsafe { ioctl(fd, request, arg as *mut T as *mut c_void) };
         if answer != -1 {
             return Ok(());
@@ -451,6 +453,7 @@ pub fn open(id: &str, request: Request) -> Result<Box<dyn Capture>, OsError> {
         buffer.kind = BUF_TYPE_VIDEO_CAPTURE;
         buffer.memory = MEMORY_MMAP;
         call(fd, VIDIOC_QUERYBUF, "VIDIOC_QUERYBUF", &mut buffer).map_err(|e| refused(id, e))?;
+        // SAFETY: `fd` is the open device; offset and length are the ones `VIDIOC_QUERYBUF` gave; unmapped in `Drop`.
         let at = unsafe {
             mmap(
                 std::ptr::null_mut(),
@@ -487,6 +490,7 @@ impl Capture for V4l2 {
             events: POLLIN,
             revents: 0,
         };
+        // SAFETY: `wait` is a live local, and the count is one.
         let ready = unsafe {
             poll(
                 &mut wait,
@@ -521,6 +525,7 @@ impl Capture for V4l2 {
         }
         let mapped = &self.buffers[buffer.index as usize];
         let used = (buffer.bytesused as usize).min(mapped.length);
+        // SAFETY: the buffer the driver handed back is mapped at `at` for `length` bytes, and `used` is at most that.
         let data = unsafe { std::slice::from_raw_parts(mapped.at as *const u8, used) };
         let (width, height) = (self.format.width, self.format.height);
         let converted = match self.pixelformat {
@@ -560,6 +565,7 @@ impl Drop for V4l2 {
             &mut kind,
         );
         for mapped in &self.buffers {
+            // SAFETY: each mapping was made by `mmap` in `open` with this length, and is unmapped once.
             unsafe {
                 munmap(mapped.at, mapped.length);
             }

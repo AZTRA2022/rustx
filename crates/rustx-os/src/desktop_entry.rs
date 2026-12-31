@@ -1,8 +1,8 @@
-//! The one writer of freedesktop `.desktop` files in this crate: the
-//! installed application's entry (`install.rs`), its autostart copy
+//! The one writer of freedesktop `.desktop` files: the installed
+//! application's entry (`install.rs`), its autostart copy
 //! (`linux/autostart.rs`), the file and URL handlers (`linux/shell.rs`),
-//! and the `[Desktop Action …]` groups of the icon's menu
-//! (`linux/tasks.rs`).
+//! the `[Desktop Action …]` groups of the icon's menu (`linux/tasks.rs`),
+//! and the entries `rustx package` and `rustx build` write (`rustx-cli`).
 //!
 //! Written once so that `Exec=` is quoted the same way everywhere: a
 //! path with a space, a `%` or a `$` in it is one argument in every
@@ -52,7 +52,7 @@ fn argument(text: &str, always: bool) -> String {
 
 /// The value of `Exec=`: the program, always quoted, its arguments, and
 /// the field code (`%f`, `%u`, `%U`) when there is one.
-pub(crate) fn exec(program: &Path, arguments: &[String], field: Option<&str>) -> String {
+pub fn exec(program: &Path, arguments: &[String], field: Option<&str>) -> String {
     let mut line = argument(&program.display().to_string(), true);
     for each in arguments {
         line.push(' ');
@@ -68,7 +68,7 @@ pub(crate) fn exec(program: &Path, arguments: &[String], field: Option<&str>) ->
 
 /// A `[Desktop Entry]` group.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Entry<'a> {
+pub struct Entry<'a> {
     pub name: &'a str,
     /// Already made by [`exec`].
     pub exec: String,
@@ -80,7 +80,7 @@ pub(crate) struct Entry<'a> {
 }
 
 impl Entry<'_> {
-    pub(crate) fn text(&self) -> String {
+    pub fn text(&self) -> String {
         let mut out = String::from("[Desktop Entry]\nType=Application\n");
         out.push_str(&format!("Name={}\n", value(self.name)));
         out.push_str(&format!("Exec={}\n", self.exec));

@@ -873,21 +873,30 @@ fn walk(root: &Path, here: &Path, slug: &str, into: &mut Vec<deb::Entry>) -> Res
 /// the installed ones.
 pub fn desktop_entry(read: &build::Project, binary: &str, scheme: Option<&str>) -> String {
     let slug = crate::package::slug(&read.about.name);
-    let mut text = format!(
-        "[Desktop Entry]\nType=Application\nVersion=1.0\nName={name}\n",
-        name = read.about.name
-    );
+    entry_running(read, &Path::new("/opt").join(&slug).join(binary), scheme)
+}
+
+/// The same entry, with `program` as what it runs.
+fn entry_running(read: &build::Project, program: &Path, scheme: Option<&str>) -> String {
+    let slug = crate::package::slug(&read.about.name);
+    let mut keys = vec![("Version", "1.0".to_string())];
     if !read.about.description.trim().is_empty() {
-        text.push_str(&format!("Comment={}\n", read.about.description.trim()));
+        keys.push(("Comment", read.about.description.trim().to_string()));
     }
-    text.push_str(&format!("Exec=/opt/{slug}/{binary} %U\n"));
-    text.push_str(&format!("Icon={slug}\n"));
-    text.push_str("Terminal=false\nCategories=Utility;\n");
-    text.push_str(&format!("StartupWMClass={}\n", read.about.name));
+    keys.push(("Icon", slug));
+    keys.push(("Terminal", "false".to_string()));
+    keys.push(("Categories", "Utility;".to_string()));
+    keys.push(("StartupWMClass", read.about.name.clone()));
     if let Some(scheme) = scheme {
-        text.push_str(&format!("MimeType=x-scheme-handler/{scheme};\n"));
+        keys.push(("MimeType", format!("x-scheme-handler/{scheme};")));
     }
-    text
+    rustx_os::desktop_entry::Entry {
+        name: &read.about.name,
+        exec: rustx_os::desktop_entry::exec(program, &[], Some("%U")),
+        keys,
+        actions: &[],
+    }
+    .text()
 }
 
 /// What the script does, written out so a reader can do it by hand.
@@ -1128,10 +1137,8 @@ fn appimage(
             std::fs::copy(from, &to).map_err(fail)?;
         }
     }
-    let entry = desktop_entry(read, binary, None).replace(
-        &format!("Exec=/opt/{slug}/{binary} %U"),
-        &format!("Exec={binary} %U"),
-    );
+    // In an AppImage the program is found on `PATH`, not under `/opt`.
+    let entry = entry_running(read, Path::new(binary), None);
     std::fs::write(dir.join(format!("{slug}.desktop")), entry).map_err(fail)?;
     std::fs::copy(png, dir.join(format!("{slug}.png"))).map_err(fail)?;
     let run = dir.join("AppRun");
@@ -1307,7 +1314,10 @@ mod tests {
     #[test]
     fn the_desktop_entry_and_the_scripts_agree_on_where_the_binary_goes() {
         let entry = desktop_entry(&project(), "counter", None);
-        assert!(entry.contains("Exec=/opt/my-counter/counter %U"), "{entry}");
+        assert!(
+            entry.contains("Exec=\"/opt/my-counter/counter\" %U"),
+            "{entry}"
+        );
         assert!(entry.contains("Icon=my-counter\n"), "{entry}");
         let script = install_script(&project(), "counter");
         assert!(script.contains("prefix=/opt/my-counter"), "{script}");

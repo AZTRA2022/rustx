@@ -21,7 +21,10 @@ fn run(script: &str) -> String {
         "window.__rustx_react = {{ mount(name, container) {{ const out = []; (async () => {{ {script}; }})().catch((e) => out.push('error ' + e.name + ': ' + e.message)).finally(() => container.setAttribute('data-r', out.join(' '))); }}, unmount() {{}} }};"
     )]);
     doc.apply(&[json!(["by", 1, "app"]), json!(["fm", 1, "P", {}, []])]);
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    // 30 s and not 10: a realtime context took 9.4 s alone on a loaded
+    // machine, and failed under a full parallel test run. A test that
+    // finishes returns at once, so the margin costs nothing.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {
         doc.run_js();
         let inner = doc.inner();

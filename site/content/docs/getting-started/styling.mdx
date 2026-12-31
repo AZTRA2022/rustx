@@ -194,12 +194,12 @@ can count on, read from those crates:
 | text | `@font-face`, `font-*`, `line-height`, `letter-spacing`, `text-align`, `text-decoration`, `text-shadow`, `white-space` |
 | motion | `transition` and `@keyframes` with `animation`, advanced on every frame |
 | images | PNG, JPEG, GIF, WebP and SVG read from `assets/` or a `data:` URL, as `<img>` or `url(…)`. Not AVIF |
+| remote files | an `https://` stylesheet, image or font is fetched off the window's thread and kept on disk: reused while `Cache-Control: max-age` says it is fresh, asked again with its `ETag` or `Last-Modified` after that (a 304 keeps the copy), never written with `no-store`. Offline, the last copy is used |
 
 And what it does not:
 
 - **`position: sticky`** is laid out as `relative`: the element does not stick;
 - **`float`**: Blitz's `floats` feature is not enabled in `rustx-native`, so do not build a layout on floats;
-- **remote resources**: an `https://` stylesheet, image or font is not loaded;
 - **`src: local()`** in `@font-face`;
 - anything that needs a script to apply (see the callout above).
 

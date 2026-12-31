@@ -130,6 +130,11 @@ impl Session {
         if self.engine.dirty.any() || self.engine.pixels.is_empty() {
             self.engine.render_frame(self.size.0, self.size.1, 1.0);
         }
+        // A script sees the page with its pictures, as a window soon shows it.
+        if self.engine.view.wait_images() {
+            self.engine.dirty.layout = true;
+            self.engine.render_frame(self.size.0, self.size.1, 1.0);
+        }
     }
 
     pub fn frames(&mut self, n: usize) {

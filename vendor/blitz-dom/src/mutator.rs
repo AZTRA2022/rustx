@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::mem;
 use std::ops::{Deref, DerefMut, Range};
 
-use crate::layout::damage::ALL_DAMAGE;
+use crate::layout::damage::{ALL_DAMAGE, CONSTRUCT_BOX};
 use crate::net::{ResourceHandler, StylesheetHandler};
 use crate::node::{CanvasData, NodeFlags, SpecialElementData};
 use crate::stylo::DeviceChanges;
@@ -256,9 +256,12 @@ impl DocumentMutator<'_> {
 
             // Also insert damage on the parent element, since text content changes
             // affect the parent's layout (text may wrap differently, change size, etc.)
+            // rustx patch: its contents are rebuilt, not its own box
+            // (`propagate_damage_flags` then stops the rebuild at the first
+            // block-level box: one row's text no longer rebuilds its list).
             if let Some(parent_id) = parent_id {
                 let parent = &mut self.doc.nodes[parent_id];
-                parent.insert_damage(ALL_DAMAGE);
+                parent.insert_damage(ALL_DAMAGE - CONSTRUCT_BOX);
             }
 
             self.maybe_record_node(parent_id);

@@ -222,7 +222,7 @@ assets/
 | WOFF2, WOFF | yes |
 | TTF, OTF | yes, recognised by `format()`, by the file extension, or by the first bytes of the file |
 | `src: local("…")` | **no**: skipped, so put a `url()` in the same `src` list |
-| a remote `https://` URL | **no**: the native engine loads no remote resource |
+| a remote `https://` URL | yes, kept on disk as long as its `Cache-Control` allows, then revalidated |
 | a `data:` URL | yes |
 | `font-weight: 100 900` (a variable font) | yes |
 | `font-style`, `font-weight` per face | yes: the face is registered under the family name and the weight and style the rule declares |

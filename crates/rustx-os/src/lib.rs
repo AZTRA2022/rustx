@@ -60,6 +60,9 @@
 //! to send `AppKit` its messages. Nothing above this crate hears
 //! about any of them.
 
+// Every `unsafe` here says why it holds (`// SAFETY:`), and stays so.
+#![warn(clippy::undocumented_unsafe_blocks)]
+
 pub mod about;
 pub mod attention;
 pub mod audio;
@@ -74,9 +77,10 @@ pub mod data;
 pub mod devices;
 pub mod dialog;
 pub mod drag;
-// The `.desktop` text, written once (install, autostart, handlers, actions).
+// The `.desktop` text, written once (install, autostart, handlers, actions,
+// and `rustx package`'s entries).
 #[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
-pub(crate) mod desktop_entry;
+pub mod desktop_entry;
 pub mod digest;
 pub mod error;
 pub mod install;
@@ -146,6 +150,23 @@ mod linux_also_compiles;
 #[allow(dead_code)]
 #[path = "macos/mod.rs"]
 mod macos_also_compiles;
+
+/// What asks the program's loop to look again: installed by the engine,
+/// called when a tray click or a shortcut press lands, which a page reads
+/// by asking (`clicked()`, `pressed()`) and would otherwise see only when
+/// something else woke the window.
+static WAKER: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// Say how a tray click or a shortcut press asks for a frame.
+pub fn set_waker(wake: fn()) {
+    let _ = WAKER.set(wake);
+}
+
+pub(crate) fn woken() {
+    if let Some(wake) = WAKER.get() {
+        wake();
+    }
+}
 
 /// Refuse, in a run with no window (`RUSTX_HEADLESS`: tests, CI), what
 /// would change the machine it runs on: installing, removing, updating,

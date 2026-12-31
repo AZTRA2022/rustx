@@ -52,7 +52,8 @@ pub const AVAILABLE: bool = true;
 // `cfg(target_os = "linux")`.
 #[allow(unused_imports)]
 pub use real::{
-    blur_behind, close, demand_attention, drag, dress, on_top, pointer, spread, spread_of,
+    blur_behind, close, demand_attention, drag, dress, on_top, pointer, skip_taskbar, spread,
+    spread_of,
 };
 
 // ─────────────── Ce qui se calcule sans serveur ───────────────
@@ -222,6 +223,7 @@ mod real {
             _NET_WM_STATE_ABOVE,
             _NET_WM_STATE_HIDDEN,
             _NET_WM_STATE_DEMANDS_ATTENTION,
+            _NET_WM_STATE_SKIP_TASKBAR,
             _NET_FRAME_EXTENTS,
             WM_STATE,
             WM_CHANGE_STATE,
@@ -593,6 +595,19 @@ mod real {
         flush(display)
     }
 
+    pub fn skip_taskbar(pane: Pane, skip: bool) -> Result<(), OsError> {
+        let (display, window) = target(pane)?;
+        let change = if skip { Change::Add } else { Change::Remove };
+        state(
+            display,
+            window,
+            change,
+            display.atoms._NET_WM_STATE_SKIP_TASKBAR,
+            0,
+        )?;
+        flush(display)
+    }
+
     /// Marquer la fenêtre comme demandant l'attention : le gestionnaire
     /// la signale (clignement, couleur dans la barre des tâches) et retire
     /// la marque de lui-même quand elle prend le focus.
@@ -823,6 +838,9 @@ mod real {
         unreachable!("{ELSEWHERE}")
     }
     pub fn on_top(_pane: Pane, _above: bool) -> Result<(), OsError> {
+        unreachable!("{ELSEWHERE}")
+    }
+    pub fn skip_taskbar(_pane: Pane, _skip: bool) -> Result<(), OsError> {
         unreachable!("{ELSEWHERE}")
     }
     pub fn drag(_pane: Pane) -> Result<(), OsError> {

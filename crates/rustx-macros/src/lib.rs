@@ -187,6 +187,26 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
                     }
                 })
                 .collect();
+        // A type two opened modules export stays ambiguous (an alias that
+        // hid it only moved the error to the call). rustc's `E0659` names
+        // the two globs; this says that `#[rustx::main]` wrote them.
+        let pages_text: String = named
+            .iter()
+            .filter(|path| path.extension().is_some_and(|e| e == "rsx"))
+            .filter_map(|path| std::fs::read_to_string(path).ok())
+            .collect();
+        for (name, by) in rustx_compiler::build::types_in_several(&manifest, &modules) {
+            if mentions_word(&pages_text, &name) {
+                eprintln!(
+                    "note: `{name}` is a public type of the modules {}: `#[rustx::main]` opens each root module in the pages with `use <module>::*`, so a page that writes `{name}` gets `E0659 ... is ambiguous`. Write `{}::{name}` in the page, or rename one of them.",
+                    by.iter()
+                        .map(|m| format!("`{m}`"))
+                        .collect::<Vec<_>>()
+                        .join(" and "),
+                    by[0]
+                );
+            }
+        }
         // A `fn` of `main.rs` named like one an opened module exports: the
         // root's own, as `main.rs` itself would call it.
         let from_root: Vec<TokenStream2> =
@@ -380,6 +400,18 @@ pub fn main(attribute: TokenStream, item: TokenStream) -> TokenStream {
         }
     }
     .into()
+}
+
+/// `name` as a whole word somewhere in `text`.
+fn mentions_word(text: &str, name: &str) -> bool {
+    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    text.match_indices(name).any(|(at, _)| {
+        (at == 0 || !word(text.as_bytes()[at - 1]))
+            && text
+                .as_bytes()
+                .get(at + name.len())
+                .is_none_or(|b| !word(*b))
+    })
 }
 
 /// Compile the pages, turning a mistake in a `.rsx` into a sentence in
@@ -1051,6 +1083,15 @@ fn rename_in(attribute: TokenStream2) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_type_is_mentioned_only_as_a_whole_word() {
+        assert!(super::mentions_word("fn F(m: Mask) {}", "Mask"));
+        assert!(!super::mentions_word(
+            "fn F(m: PrivacyMask, n: Masks) {}",
+            "Mask"
+        ));
+    }
+
     /// The settings screen's Restart starts the updated copy and then leaves:
     /// without the `quit`, the old version kept running beside the new one.
     #[test]

@@ -139,6 +139,35 @@ impl BaseDocument {
         // Compute damage to propagate to parent
         let mut damage_for_parent = damage; // & RestyleDamage::RELAYOUT;
 
+        // rustx patch: a block-level box whose contents are rebuilt
+        // (`CONSTRUCT_FC`) and whose own box is not (`CONSTRUCT_BOX`) stays
+        // the same item of its container: the container re-lays it out, it
+        // does not re-collect its children. Forwarding `CONSTRUCT_FC` rebuilt
+        // every ancestor, and with them every row of a 10,000-row list on a
+        // one-row text change (420 ms). An inline box's contents are its
+        // container's inline layout, so they still go up.
+        if damage.contains(CONSTRUCT_FC)
+            && !damage.contains(CONSTRUCT_BOX)
+            && !self.nodes[node_id].is_anonymous()
+        {
+            // The computed display: an inline element inside its container's
+            // inline layout is never constructed as a box of its own, and
+            // keeps the default `display_constructed_as` (block).
+            let display = self.nodes[node_id]
+                .primary_styles()
+                .map(|s| s.get_box().display);
+            if let Some(display) = display
+                && display.outside() == DisplayOutside::Block
+                && matches!(
+                    display.inside(),
+                    DisplayInside::Flow | DisplayInside::FlowRoot | DisplayInside::Flex | DisplayInside::Grid
+                )
+            {
+                damage_for_parent.remove(CONSTRUCT_FC);
+                damage_for_parent.insert(CONSTRUCT_DESCENDENT);
+            }
+        }
+
         if reorder {
             damage.insert(CONSTRUCT_BOX);
             damage_for_parent.insert(CONSTRUCT_DESCENDENT);

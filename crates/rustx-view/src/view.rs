@@ -170,6 +170,14 @@ pub struct View {
     /// `Config::transparent`: the canvas, `html` and `body` let the desktop
     /// show through; the page's own boxes still paint.
     pub transparent: bool,
+    /// `Config::background`: the canvas where the page gives `html` and
+    /// `body` no background, from the first frame on.
+    pub canvas: Option<Color>,
+    /// `Config::tint`: a colour under the whole page, over what shows through.
+    pub tint: Option<Color>,
+    /// `Config::corner_radius`, in CSS pixels: the window's corners, which
+    /// clip everything the page paints.
+    pub corner_radius: f64,
     /// The caret's half of its blink.
     pub caret_on: bool,
     /// Where `<img src="/x.png">` is read from.
@@ -177,6 +185,44 @@ pub struct View {
     images: Images,
     /// An open `<select>`'s list.
     pub menu: Option<Menu>,
+    /// Each element's matched declarations as (address, length): the same
+    /// list as last time, from an unchanged parent, is the same style.
+    sigs: Vec<Vec<(usize, usize)>>,
+    /// The style clock when an element's style, or one under it, last changed.
+    style_under: Vec<u64>,
+    style_clock: u64,
+    /// The tree's stamp, the inputs and the pointer and focus of the last
+    /// restyle: a change since is what a restyle redoes.
+    styled: Option<(u64, Restyled, State)>,
+    /// What each element's last build made, reused while nothing at or under
+    /// it changed since.
+    built: Vec<Option<Built>>,
+    built_pass: u64,
+    free_leaves: Vec<usize>,
+    /// The Taffy nodes and leaves the element being built has made so far,
+    /// and whether it must be built again next time.
+    making: (Vec<NodeId>, Vec<usize>, bool),
+}
+
+/// Sheet generation, viewport, dark, transparent: any change restyles all.
+type Restyled = (u64, (f32, f32), bool, bool);
+
+/// An element's Taffy nodes from its last build.
+struct Built {
+    node: NodeId,
+    /// The nodes its build made itself (its own, its lines, its text leaves),
+    /// not those of the elements under it.
+    made: Vec<NodeId>,
+    leaves: Vec<usize>,
+    /// The tree's stamp and the style clock when it was built.
+    stamp: u64,
+    styled: u64,
+    /// Built again at each layout: an image (its file may change), an editor
+    /// (its document), a fixed box (the root holds it), an ellipsis (cut to
+    /// the width placed).
+    volatile: bool,
+    /// The last layout that built or kept it: older ones are gone from the page.
+    pass: u64,
 }
 
 /// How many bytes of decoded pixels the image cache keeps of images the
@@ -186,13 +232,92 @@ pub const IMAGE_BYTES: usize = 256 << 20;
 /// Decoded images by `src`, each with the file's size and modification
 /// time when read: a file written again (or one that was missing) is read
 /// again. Images the last layout did not use go, least recently used
-/// first, once the pixels pass `cap` bytes.
+/// first, once the pixels pass `cap` bytes. Read and decoded on a thread of
+/// their own: the window draws without an image until it lands.
 struct Images {
     map: HashMap<String, Cached>,
     bytes: usize,
     /// The layout running now; an entry's `used` is the last one that drew it.
     generation: u64,
     cap: usize,
+    /// Asked of the worker and not back yet, with the stamp asked for.
+    pending: HashMap<String, Stamp>,
+    jobs: Option<std::sync::mpsc::Sender<Job>>,
+    landed: (
+        std::sync::mpsc::Sender<Landed>,
+        std::sync::mpsc::Receiver<Landed>,
+    ),
+}
+
+/// A file's size and modification time; a URL's is fixed (read once).
+type Stamp = Option<(u64, std::time::SystemTime)>;
+type Landed = (String, Stamp, Option<peniko::ImageData>);
+
+/// Where an image's bytes are.
+enum Source {
+    File(std::path::PathBuf),
+    /// `data:`, or `http(s):`: read from `src` itself.
+    Url,
+}
+
+struct Job {
+    src: String,
+    source: Source,
+    stamp: Stamp,
+}
+
+/// An image's bytes: a file, a `data:` URL, or the network.
+// shortcut: network images are fetched at each start, with no disk cache
+// (rustx-native keeps one); add it when an app shows many remote images.
+fn image_bytes_of(src: &str, source: &Source) -> Option<Vec<u8>> {
+    match source {
+        Source::File(file) => std::fs::read(file).ok(),
+        Source::Url if src.starts_with("data:") => data_url(src),
+        Source::Url => rustx_os::net::get(src, "rustx-view").ok(),
+    }
+}
+
+/// The bytes of `data:[type][;base64],payload`.
+fn data_url(href: &str) -> Option<Vec<u8>> {
+    let (head, payload) = href.strip_prefix("data:")?.split_once(',')?;
+    if !head.ends_with(";base64") {
+        let mut out = Vec::with_capacity(payload.len());
+        let b = payload.as_bytes();
+        let mut i = 0;
+        while i < b.len() {
+            match payload.get(i + 1..i + 3).filter(|_| b[i] == b'%') {
+                Some(hex) if u8::from_str_radix(hex, 16).is_ok() => {
+                    out.push(u8::from_str_radix(hex, 16).ok()?);
+                    i += 3;
+                }
+                _ => {
+                    out.push(b[i]);
+                    i += 1;
+                }
+            }
+        }
+        return Some(out);
+    }
+    let mut out = Vec::with_capacity(payload.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in payload.bytes() {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            b'=' | b'\n' | b'\r' | b' ' => continue,
+            _ => return None,
+        } as u32;
+        acc = acc << 6 | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    Some(out)
 }
 
 struct Cached {
@@ -212,6 +337,9 @@ impl Images {
             bytes: 0,
             generation: 0,
             cap: IMAGE_BYTES,
+            pending: HashMap::new(),
+            jobs: None,
+            landed: std::sync::mpsc::channel(),
         }
     }
 
@@ -219,31 +347,95 @@ impl Images {
         self.map.get(src)?.data.as_ref()
     }
 
-    fn load(&mut self, src: &str, file: &std::path::Path) -> Option<&peniko::ImageData> {
-        let stamp = std::fs::metadata(file)
-            .ok()
-            .and_then(|m| Some((m.len(), m.modified().ok()?)));
+    /// What `src` shows now; a file changed since (or not read yet) is
+    /// asked of the worker, and the old picture stays until the new lands.
+    fn load(&mut self, src: &str, source: Source) -> Option<&peniko::ImageData> {
+        let stamp = match &source {
+            Source::File(file) => std::fs::metadata(file)
+                .ok()
+                .and_then(|m| Some((m.len(), m.modified().ok()?))),
+            Source::Url => Some((0, std::time::SystemTime::UNIX_EPOCH)),
+        };
         let fresh = self
             .map
             .get(src)
             .is_some_and(|c| c.stamp == stamp && (stamp.is_some() || c.data.is_none()));
-        if !fresh {
-            let data = std::fs::read(file).ok().and_then(|b| decode_image(&b));
-            self.bytes += image_bytes(&data);
-            if let Some(old) = self.map.insert(
-                src.to_string(),
-                Cached {
-                    data,
-                    stamp,
-                    used: 0,
-                },
-            ) {
-                self.bytes -= image_bytes(&old.data);
+        if !fresh && self.pending.get(src) != Some(&stamp) {
+            self.pending.insert(src.to_string(), stamp);
+            let job = Job {
+                src: src.to_string(),
+                source,
+                stamp,
+            };
+            if let Err(lost) = self.worker().send(job) {
+                // The worker is gone (it panicked): read here, as before it.
+                let job = lost.0;
+                let data = image_bytes_of(&job.src, &job.source).and_then(|b| decode_image(&b));
+                self.land((job.src, job.stamp, data));
             }
         }
         let c = self.map.get_mut(src)?;
         c.used = self.generation;
         c.data.as_ref()
+    }
+
+    /// The thread that reads and decodes, started with the first image.
+    fn worker(&mut self) -> &std::sync::mpsc::Sender<Job> {
+        let back = self.landed.0.clone();
+        self.jobs.get_or_insert_with(|| {
+            let (jobs, queue) = std::sync::mpsc::channel::<Job>();
+            let _ = std::thread::Builder::new()
+                .name("rustx-view images".into())
+                .spawn(move || {
+                    for job in queue {
+                        let data =
+                            image_bytes_of(&job.src, &job.source).and_then(|b| decode_image(&b));
+                        if back.send((job.src, job.stamp, data)).is_err() {
+                            return;
+                        }
+                        rustx_runtime::host::wake();
+                    }
+                });
+            jobs
+        })
+    }
+
+    fn land(&mut self, (src, stamp, data): Landed) {
+        if self.pending.get(&src) == Some(&stamp) {
+            self.pending.remove(&src);
+        }
+        self.bytes += image_bytes(&data);
+        let cached = Cached {
+            data,
+            stamp,
+            used: self.generation,
+        };
+        if let Some(old) = self.map.insert(src, cached) {
+            self.bytes -= image_bytes(&old.data);
+        }
+    }
+
+    /// Take in what the worker decoded; whether anything landed.
+    fn take_landed(&mut self) -> bool {
+        let mut any = false;
+        while let Ok(landed) = self.landed.1.try_recv() {
+            self.land(landed);
+            any = true;
+        }
+        any
+    }
+
+    /// Wait for every image asked for; whether any landed.
+    fn wait(&mut self) -> bool {
+        let mut any = self.take_landed();
+        while !self.pending.is_empty() {
+            match self.landed.1.recv() {
+                Ok(landed) => self.land(landed),
+                Err(_) => break,
+            }
+            any = true;
+        }
+        any
     }
 
     /// Past the cap, drop the images this layout did not use, the longest
@@ -569,10 +761,21 @@ impl View {
             fixed: Vec::new(),
             background: Color::WHITE,
             transparent: false,
+            canvas: None,
+            tint: None,
+            corner_radius: 0.0,
             caret_on: true,
             root_dir: std::path::PathBuf::from("."),
             images: Images::new(),
             menu: None,
+            sigs: Vec::new(),
+            style_under: Vec::new(),
+            style_clock: 0,
+            styled: None,
+            built: Vec::new(),
+            built_pass: 0,
+            free_leaves: Vec::new(),
+            making: (Vec::new(), Vec::new(), false),
         }
     }
 
@@ -586,16 +789,32 @@ impl View {
 
     /// The image `src` names, decoded once while its file stays the same.
     fn image(&mut self, src: &str) -> Option<&peniko::ImageData> {
+        if ["data:", "http://", "https://"]
+            .iter()
+            .any(|s| src.starts_with(s))
+        {
+            return self.images.load(src, Source::Url);
+        }
         let path = src.strip_prefix("file://").unwrap_or(src);
         let path = std::path::Path::new(path);
-        // shortcut: no `data:` URLs and no network images; add both when an app needs them.
-        // shortcut: decoded on the UI thread; a worker when large images stall a frame.
         let file = if path.is_absolute() && path.exists() {
             path.to_path_buf()
         } else {
             self.root_dir.join(src.trim_start_matches('/'))
         };
-        self.images.load(src, &file)
+        self.images.load(src, Source::File(file))
+    }
+
+    /// Take in the images decoded since; whether any landed (the page must
+    /// then be laid out again, at their sizes).
+    pub fn images_landed(&mut self) -> bool {
+        self.images.take_landed()
+    }
+
+    /// Wait until every image asked for has landed: a headless run and a
+    /// test see the page as it will be. Whether any landed.
+    pub fn wait_images(&mut self) -> bool {
+        self.images.wait()
     }
 
     /// Restyle after the pointer or the focus moved. When no box changes
@@ -605,21 +824,7 @@ impl View {
         if self.root.is_none() {
             return false;
         }
-        let old = std::mem::take(&mut self.styles);
-        self.restyle(tree);
-        // The root's window size is the layout's, not the sheets'.
-        if let (Some(Some(o)), Some(Some(n))) = (old.get(tree.root), self.styles.get_mut(tree.root))
-        {
-            n.layout = o.layout.clone();
-            n.clip = o.clip;
-            n.scroll = o.scroll;
-        }
-        let same = old.len() == self.styles.len()
-            && old.iter().zip(&self.styles).all(|(a, b)| match (a, b) {
-                (None, None) => true,
-                (Some(a), Some(b)) => same_box(a, b),
-                _ => false,
-            });
+        let same = !self.restyle(tree);
         if same {
             self.place(tree);
         }
@@ -630,17 +835,109 @@ impl View {
         self.styles.get(id).and_then(Option::as_ref)
     }
 
-    /// Every element's style, from the root down.
-    fn restyle(&mut self, tree: &Tree) {
-        self.styles.clear();
-        self.styles.resize_with(tree.capacity(), || None);
-        style::ROOT_FONT.with(|r| r.set(16.0));
-        let mut stack = vec![(tree.root, Inherited::default())];
+    /// The root's style with the window's box: its size, its scroll.
+    fn box_root(&self, mut c: Computed) -> Computed {
+        c.layout.size = Size {
+            width: length(self.viewport.0),
+            height: length(self.viewport.1),
+        };
+        c.layout.overflow = taffy::Point {
+            x: taffy::Overflow::Hidden,
+            y: taffy::Overflow::Scroll,
+        };
+        c.layout.scrollbar_width = 0.0;
+        c.clip = true;
+        c.scroll = (false, true);
+        c
+    }
+
+    /// Restyle what may have changed since the last restyle: an element that
+    /// changed, or whose pointer or focus state did, with everything under it
+    /// (descendant combinators); every child of an element whose children
+    /// changed (`:nth-child`, `:empty`); with a `+` or `~` rule, every sibling
+    /// of a changed element. A changed sheet, window size or theme restyles
+    /// all. Returns whether a box may have changed size or place.
+    fn restyle(&mut self, tree: &Tree) -> bool {
+        let cap = tree.capacity();
+        if self.styles.len() < cap {
+            self.styles.resize_with(cap, || None);
+            self.sigs.resize_with(cap, Vec::new);
+            self.style_under.resize(cap, 0);
+        }
+        let inputs = (
+            self.sheet.generation(),
+            self.viewport,
+            self.dark,
+            self.transparent,
+        );
+        let (since, mut full, moved) = match &self.styled {
+            Some((stamp, was, state)) if *was == inputs => {
+                // What the pointer and focus moved to or from.
+                let mut moved: std::collections::HashSet<Id> = std::collections::HashSet::new();
+                for (a, b) in [
+                    (&state.hover, &self.state.hover),
+                    (&state.active, &self.state.active),
+                ] {
+                    moved.extend(a.iter().filter(|n| !b.contains(n)));
+                    moved.extend(b.iter().filter(|n| !a.contains(n)));
+                }
+                let focus_moved = state.focus != self.state.focus
+                    || state.focus_visible != self.state.focus_visible;
+                if focus_moved {
+                    moved.extend(state.focus.into_iter().chain(self.state.focus));
+                }
+                (*stamp, focus_moved && self.sheet.focus_within, moved)
+            }
+            _ => (0, true, Default::default()),
+        };
+        // shortcut: a pointer or focus moved by the view (a menu, a field) and
+        // the tree's stamp are the only inputs watched; a caller that changes
+        // `sheet.rules` by hand must make a new sheet.
+        let mut on_path: std::collections::HashSet<Id> = std::collections::HashSet::new();
+        for &m in &moved {
+            let mut at = Some(m);
+            while let Some(n) = at.filter(|n| *n < cap && on_path.insert(*n)) {
+                at = tree.parent_of(n);
+            }
+        }
+        self.style_clock += 1;
+        let clock = self.style_clock;
+        let root_font = if full {
+            16.0
+        } else {
+            self.style(tree.root).map_or(16.0, |s| s.text.font_size)
+        };
+        style::ROOT_FONT.with(|r| r.set(root_font));
+        let own = |id: Id| tree.changed_at(id) > since || moved.contains(&id);
+        let siblings = self.sheet.siblings;
+        let mut boxes = false;
+        // (element, restyle all under it, its parent's inherited values changed)
+        let mut stack = vec![(tree.root, false, false)];
         let mut decls: Vec<&str> = Vec::new();
         let mut important: Vec<&str> = Vec::new();
-        while let Some((id, parent)) = stack.pop() {
+        while let Some((id, force, parent_changed)) = stack.pop() {
             let n = tree.get(id);
             if n.is_text() {
+                continue;
+            }
+            let changed_self = own(id);
+            let siblings_changed = n.parent.is_some_and(|p| tree.changed_at(p) > since);
+            let push_children = |stack: &mut Vec<(Id, bool, bool)>, force: bool, changed: bool| {
+                // With a `+` or `~` rule, a changed child restyles all of them.
+                let force = force || (siblings && n.children.iter().any(|&c| own(c)));
+                for &child in n.children.iter().rev() {
+                    stack.push((child, force, changed));
+                }
+            };
+            if !(full || force || changed_self || siblings_changed || parent_changed) {
+                if tree.changed_under(id) <= since && !on_path.contains(&id) {
+                    continue;
+                }
+                // Unchanged itself; something under it changed. A hidden
+                // element's subtree is not styled.
+                if self.styles[id].is_some() {
+                    push_children(&mut stack, false, false);
+                }
                 continue;
             }
             decls.clear();
@@ -661,43 +958,91 @@ impl View {
                 decls.push(inline);
             }
             decls.append(&mut important);
-            let mut c = style::compute(&n.tag, &decls, &parent, self.viewport);
-            if n.attr("hidden").is_some() || (n.tag == "input" && n.attr("type") == Some("hidden"))
-            {
-                c.hidden = true;
-            }
-            if is_check(tree, id) {
-                c.layout.size = Size {
-                    width: length(13.0),
-                    height: length(13.0),
+            let sig: Vec<(usize, usize)> = decls
+                .iter()
+                .map(|d| (d.as_ptr() as usize, d.len()))
+                .collect();
+            // The same declarations, from the same parent, on an element whose
+            // attributes did not change (the inline one among them): the same style.
+            let same = !full && !changed_self && !parent_changed && self.sigs[id] == sig;
+            let old = self.styles[id].take();
+            let new = if same && old.is_some() {
+                old.clone()
+            } else {
+                let parent = n
+                    .parent
+                    .and_then(|p| self.styles[p].as_ref())
+                    .map(|s| s.text.clone())
+                    .unwrap_or_default();
+                let mut c = style::compute(&n.tag, &decls, &parent, self.viewport);
+                if n.attr("hidden").is_some()
+                    || (n.tag == "input" && n.attr("type") == Some("hidden"))
+                {
+                    c.hidden = true;
+                }
+                if is_check(tree, id) {
+                    c.layout.size = Size {
+                        width: length(13.0),
+                        height: length(13.0),
+                    };
+                    c.layout.padding = taffy::Rect::zero();
+                    c.layout.border = taffy::Rect::zero();
+                    c.layout.margin = taffy::Rect {
+                        left: length(4.0),
+                        right: length(3.0),
+                        top: length(3.0),
+                        bottom: length(3.0),
+                    };
+                    c.text.cursor = style::Cursor::Default;
+                    c.background = None;
+                }
+                // A transparent window: `html` and `body` paint nothing, as the
+                // other engine's user-agent sheet forces.
+                if self.transparent && (id == tree.root || n.tag == "body") {
+                    c.background = None;
+                }
+                if id == tree.root {
+                    c = self.box_root(c);
+                }
+                (!c.hidden).then_some(c)
+            };
+            self.sigs[id] = sig;
+            if old != new {
+                boxes |= match (&old, &new) {
+                    (Some(a), Some(b)) => !same_box(a, b),
+                    _ => true,
                 };
-                c.layout.padding = taffy::Rect::zero();
-                c.layout.border = taffy::Rect::zero();
-                c.layout.margin = taffy::Rect {
-                    left: length(4.0),
-                    right: length(3.0),
-                    top: length(3.0),
-                    bottom: length(3.0),
-                };
-                c.text.cursor = style::Cursor::Default;
-                c.background = None;
+                let mut at = Some(id);
+                while let Some(a) = at.filter(|a| self.style_under[*a] != clock) {
+                    self.style_under[a] = clock;
+                    at = tree.parent_of(a);
+                }
             }
-            if c.hidden {
-                continue;
-            }
-            // A transparent window: `html` and `body` paint nothing, as the
-            // other engine's user-agent sheet forces.
-            if self.transparent && (id == tree.root || n.tag == "body") {
-                c.background = None;
-            }
+            let text_changed = old.as_ref().map(|s| &s.text) != new.as_ref().map(|s| &s.text);
             if id == tree.root {
-                style::ROOT_FONT.with(|r| r.set(c.text.font_size));
+                let font = new.as_ref().map_or(16.0, |s| s.text.font_size);
+                style::ROOT_FONT.with(|r| r.set(font));
+                // `rem` everywhere: all again.
+                full |= font != root_font;
             }
-            for &child in n.children.iter().rev() {
-                stack.push((child, c.text.clone()));
+            let visible = new.is_some();
+            if !visible && old.is_some() {
+                // Hidden now: nothing under it has a style.
+                for d in tree.descendants(id) {
+                    self.styles[d] = None;
+                }
             }
-            self.styles[id] = Some(c);
+            self.styles[id] = new;
+            if visible {
+                push_children(
+                    &mut stack,
+                    force || changed_self || siblings_changed,
+                    text_changed,
+                );
+            }
         }
+        self.styled = Some((tree.stamp(), inputs, self.state.clone()));
+        boxes
     }
 
     /// Restyle and lay the tree out for a window of `size` CSS pixels.
@@ -705,37 +1050,30 @@ impl View {
         self.viewport = size;
         let t0 = std::time::Instant::now();
         self.images.generation += 1;
+        self.images.take_landed();
         self.restyle(tree);
         let t_style = t0.elapsed();
-        self.taffy = TaffyTree::new();
-        self.owners.clear();
-        // What was shaped last time, for the leaves that come back unchanged.
-        self.shaped.clear();
-        for (key, text) in self.keys.drain(..).zip(self.texts.drain(..)) {
-            if let Some((_, layout)) = text
-                && !key.is_empty()
+        if self.built.len() < tree.capacity() {
+            self.built.resize_with(tree.capacity(), || None);
+        }
+        self.built_pass += 1;
+        self.fixed.clear();
+        if self.styles[tree.root].is_none() {
+            let html = style::compute("html", &[], &Inherited::default(), size);
+            self.styles[tree.root] = Some(self.box_root(html));
+        }
+        let root = self.build(tree, tree.root);
+        // What no element of the page holds any more: removed, hidden, or
+        // flowed into its parent's text.
+        for id in 0..self.built.len() {
+            if self.built[id]
+                .as_ref()
+                .is_some_and(|b| b.pass != self.built_pass)
+                && let Some(b) = self.built[id].take()
             {
-                self.shaped.insert(key, layout);
+                self.unmake(b);
             }
         }
-        self.leaves.clear();
-        self.fixed.clear();
-        let mut root_style = self.styles[tree.root]
-            .clone()
-            .unwrap_or_else(|| style::compute("html", &[], &Inherited::default(), size));
-        root_style.layout.size = Size {
-            width: length(size.0),
-            height: length(size.1),
-        };
-        root_style.layout.overflow = taffy::Point {
-            x: taffy::Overflow::Hidden,
-            y: taffy::Overflow::Scroll,
-        };
-        root_style.layout.scrollbar_width = 0.0;
-        root_style.clip = true;
-        root_style.scroll = (false, true);
-        self.styles[tree.root] = Some(root_style);
-        let root = self.build(tree, tree.root);
         for f in self.fixed.clone() {
             let _ = self.taffy.add_child(root, f);
         }
@@ -748,6 +1086,7 @@ impl View {
             self.style(tree.root)
                 .and_then(|s| s.background)
                 .or_else(|| self.style(body).and_then(|s| s.background))
+                .or(self.canvas)
                 .unwrap_or(if self.dark {
                     Color::BLACK
                 } else {
@@ -755,8 +1094,6 @@ impl View {
                 })
         };
         let t_build = t0.elapsed();
-        self.texts.clear();
-        self.texts.resize_with(self.leaves.len(), || None);
         let (fonts, layouts, leaves, texts, keys, shaped, rich) = (
             &mut self.fonts,
             &mut self.layouts,
@@ -920,6 +1257,8 @@ impl View {
             },
         );
         let t_flow = t0.elapsed();
+        // Shaped text no leaf took back.
+        self.shaped.clear();
         self.images.trim();
         self.place(tree);
         if std::env::var_os("RUSTX_FRAME_LOG").is_some() {
@@ -935,21 +1274,116 @@ impl View {
     }
 
     fn leaf(&mut self, leaf: Leaf, style: Style, node: Id, anonymous: bool) -> NodeId {
-        self.keys.push(match &leaf {
+        let key = match &leaf {
             Leaf::Text { runs, .. } | Leaf::Field { runs, .. } => shape_key(runs),
             _ => String::new(),
-        });
-        self.leaves.push(leaf);
-        let t = self
-            .taffy
-            .new_leaf_with_context(style, self.leaves.len() - 1)
-            .expect("taffy");
+        };
+        let i = match self.free_leaves.pop() {
+            Some(i) => {
+                self.keys[i] = key;
+                self.leaves[i] = leaf;
+                self.texts[i] = None;
+                i
+            }
+            None => {
+                self.keys.push(key);
+                self.leaves.push(leaf);
+                self.texts.push(None);
+                self.leaves.len() - 1
+            }
+        };
+        let t = self.taffy.new_leaf_with_context(style, i).expect("taffy");
         self.owners.insert(t, (node, anonymous));
+        self.making.0.push(t);
+        self.making.1.push(i);
         t
     }
 
-    /// The tree under `node` into Taffy nodes; returns the node made.
+    /// A Taffy node of the element being built.
+    fn made(&mut self, t: NodeId, node: Id, anonymous: bool) -> NodeId {
+        self.owners.insert(t, (node, anonymous));
+        self.making.0.push(t);
+        t
+    }
+
+    /// Drop the Taffy nodes an element's last build made; its shaped text
+    /// goes to `shaped`, for a leaf built again with the same runs.
+    fn unmake(&mut self, b: Built) {
+        for t in b.made {
+            let _ = self.taffy.remove(t);
+            self.owners.remove(&t);
+        }
+        for i in b.leaves {
+            let key = std::mem::take(&mut self.keys[i]);
+            if let Some((_, layout)) = self.texts[i].take()
+                && !key.is_empty()
+            {
+                self.shaped.insert(key, layout);
+            }
+            self.leaves[i] = Leaf::Image(None);
+            self.free_leaves.push(i);
+        }
+    }
+
+    /// Every element at or under `node` is still on the page, as last built.
+    fn keep(&mut self, tree: &Tree, node: Id) {
+        let mut stack = vec![node];
+        while let Some(n) = stack.pop() {
+            let node = tree.get(n);
+            if node.is_text() {
+                continue;
+            }
+            if let Some(Some(b)) = self.built.get_mut(n) {
+                b.pass = self.built_pass;
+            }
+            stack.extend(node.children.iter().copied());
+        }
+    }
+
+    /// The tree under `node` into Taffy nodes; returns the node made. An
+    /// element where nothing changed since its last build keeps its nodes,
+    /// and with them Taffy's cache of their sizes.
     fn build(&mut self, tree: &Tree, node: Id) -> NodeId {
+        if node != tree.root
+            && let Some(Some(b)) = self.built.get(node)
+            && !b.volatile
+            && tree.changed_under(node) <= b.stamp
+            && self.style_under[node] <= b.styled
+        {
+            let t = b.node;
+            self.keep(tree, node);
+            return t;
+        }
+        if let Some(old) = self.built.get_mut(node).and_then(Option::take) {
+            self.unmake(old);
+        }
+        let outer = std::mem::take(&mut self.making);
+        let t = self.build_fresh(tree, node);
+        let (made, leaves, under) = std::mem::replace(&mut self.making, outer);
+        let s = self.styles[node].as_ref();
+        let volatile = under
+            || s.is_some_and(|s| s.fixed || s.ellipsis)
+            || matches!(
+                tree.get(node).tag.as_str(),
+                "img" | "canvas" | "video" | "rx-editor"
+            );
+        self.making.2 |= volatile;
+        if node >= self.built.len() {
+            self.built.resize_with(node + 1, || None);
+        }
+        self.built[node] = Some(Built {
+            node: t,
+            made,
+            leaves,
+            stamp: tree.stamp(),
+            styled: self.style_clock,
+            volatile,
+            pass: self.built_pass,
+        });
+        t
+    }
+
+    fn build_fresh(&mut self, tree: &Tree, node: Id) -> NodeId {
         let n = tree.get(node);
         let computed = self.styles[node].as_ref().expect("styled");
         let layout = computed.layout.clone();
@@ -1056,8 +1490,7 @@ impl View {
             let (align, nowrap) = (text.align, text.nowrap);
             if runs.is_empty() {
                 let t = self.taffy.new_leaf(layout).expect("taffy");
-                self.owners.insert(t, (node, false));
-                return t;
+                return self.made(t, node, false);
             }
             return self.leaf(
                 Leaf::Text {
@@ -1131,8 +1564,7 @@ impl View {
             }
         }
         let t = self.taffy.new_with_children(layout, &kids).expect("taffy");
-        self.owners.insert(t, (node, false));
-        t
+        self.made(t, node, false)
     }
 
     /// Children, with those of `display: contents` elements in their place.
@@ -1174,7 +1606,7 @@ impl View {
         };
         let t = self.taffy.new_with_children(style, line).expect("taffy");
         line.clear();
-        self.owners.insert(t, (node, true));
+        self.made(t, node, true);
         kids.push(t);
     }
 
@@ -2062,12 +2494,30 @@ impl View {
 
     pub fn paint(&self, tree: &Tree, scene: &mut impl PaintScene, base: Affine) {
         let (w, h) = (self.viewport.0 as f64, self.viewport.1 as f64);
+        let whole = Rect::new(0.0, 0.0, w, h);
+        if self.corner_radius > 0.0 {
+            scene.push_clip_layer(
+                Fill::NonZero,
+                base,
+                &whole.to_rounded_rect(self.corner_radius),
+            );
+        }
+        if let Some(tint) = self.tint {
+            scene.fill(
+                Fill::NonZero,
+                base,
+                tint,
+                None,
+                &whole,
+                AntiAliasing::Enabled,
+            );
+        }
         scene.fill(
             Fill::NonZero,
             base,
             self.background,
             None,
-            &Rect::new(0.0, 0.0, w, h),
+            &whole,
             AntiAliasing::Enabled,
         );
         let window = Rect::new(0.0, 0.0, w, h);
@@ -2198,6 +2648,9 @@ impl View {
             scene.pop_layer();
         }
         self.paint_menu(scene, base);
+        if self.corner_radius > 0.0 {
+            scene.pop_layer();
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -3150,6 +3603,8 @@ mod tests {
             png_of(&file, 32);
             tree.apply(&[json!(["sa", 2, "src", file.to_str().unwrap()])]);
             view.layout(&tree, (400.0, 300.0));
+            assert!(view.wait_images(), "decoded off this thread");
+            view.layout(&tree, (400.0, 300.0));
             assert!(view.images.bytes <= view.images.cap);
             let src = file.to_str().unwrap();
             assert!(view.images.get(src).is_some(), "the image drawn now stays");
@@ -3160,13 +3615,22 @@ mod tests {
         let src = late.to_str().unwrap().to_string();
         tree.apply(&[json!(["sa", 2, "src", src.clone()])]);
         view.layout(&tree, (400.0, 300.0));
+        view.wait_images();
         assert!(view.images.get(&src).is_none());
         png_of(&late, 8);
         view.layout(&tree, (400.0, 300.0));
+        view.wait_images();
         assert_eq!(view.images.get(&src).map(|d| d.width), Some(8));
         png_of(&late, 16);
         view.layout(&tree, (400.0, 300.0));
+        view.wait_images();
         assert_eq!(view.images.get(&src).map(|d| d.width), Some(16));
+        // Laid out at its size once it landed.
+        view.layout(&tree, (400.0, 300.0));
+        assert_eq!(
+            view.rect_of(tree.of_runtime(2).unwrap()).map(|r| r.width()),
+            Some(16.0)
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -3193,6 +3657,44 @@ mod tests {
         );
         view.state.active = vec![b];
         assert!(!view.restyle_light(&tree));
+    }
+
+    #[test]
+    fn a_data_url_image_is_decoded_off_the_thread_and_laid_out() {
+        let dir = std::env::temp_dir().join(format!("rustx-view-data-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("p.png");
+        png_of(&file, 12);
+        const B64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let bytes = std::fs::read(&file).unwrap();
+        let mut b64 = String::new();
+        for chunk in bytes.chunks(3) {
+            let n = chunk
+                .iter()
+                .enumerate()
+                .fold(0u32, |n, (i, b)| n | (*b as u32) << (16 - 8 * i));
+            for i in 0..4 {
+                b64.push(if i <= chunk.len() {
+                    B64[(n >> (18 - 6 * i) & 63) as usize] as char
+                } else {
+                    '='
+                });
+            }
+        }
+        let tree = page(&[
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "img"]),
+            json!(["sa", 2, "src", format!("data:image/png;base64,{b64}")]),
+            json!(["ap", 1, 2]),
+        ]);
+        let mut view = View::new();
+        view.layout(&tree, (400.0, 300.0));
+        let img = tree.of_runtime(2).unwrap();
+        assert!(view.wait_images());
+        view.layout(&tree, (400.0, 300.0));
+        assert_eq!(view.rect_of(img).map(|r| r.width()), Some(12.0));
+        assert_eq!(data_url("data:,a%20b"), Some(b"a b".to_vec()));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
@@ -3552,6 +4054,208 @@ mod tests {
         assert_eq!(
             view.rect_of(tree.of_runtime(10).unwrap()).map(|r| r.y0),
             Some(-75.0)
+        );
+    }
+
+    fn painted(view: &View, tree: &Tree) -> Vec<u8> {
+        use anyrender::ImageRenderer as _;
+        let mut pixels = vec![0u8; 100 * 60 * 4];
+        anyrender_vello_cpu::VelloCpuImageRenderer::new(100, 60).render(
+            |s| view.paint(tree, s, kurbo::Affine::IDENTITY),
+            &mut pixels,
+        );
+        pixels
+    }
+
+    #[test]
+    fn the_window_plan_paints_its_canvas_tint_and_corners() {
+        let tree = page(&[json!(["by", 1, "app"])]);
+        let at = |p: &[u8], x: usize, y: usize| p[(y * 100 + x) * 4..][..4].to_vec();
+        // `Config::background`: the canvas where the page sets none.
+        let mut view = View::new();
+        view.canvas = Some(Color::from_rgb8(24, 24, 27));
+        view.layout(&tree, (100.0, 60.0));
+        assert_eq!(at(&painted(&view, &tree), 50, 30), vec![24, 24, 27, 255]);
+        // `Config::tint` and `corner_radius` on a see-through window.
+        let mut view = View::new();
+        view.transparent = true;
+        view.tint = Some(Color::from_rgba8(40, 40, 40, 160));
+        view.corner_radius = 12.0;
+        view.layout(&tree, (100.0, 60.0));
+        let p = painted(&view, &tree);
+        assert_eq!(at(&p, 0, 0)[3], 0, "the corner is clear");
+        assert_eq!(at(&p, 50, 30)[3], 160, "the tint under the page");
+    }
+
+    /// What a view laid out again and again after each change shows, and a
+    /// new view laying the same tree out once.
+    fn same_as_fresh(view: &View, tree: &Tree, sheet: &str, step: &str) {
+        let mut fresh = View::new();
+        fresh.sheet.add(sheet);
+        fresh.state = view.state.clone();
+        fresh.layout(tree, (400.0, 300.0));
+        let boxes = |v: &View| -> Vec<(Id, [i64; 4], bool)> {
+            v.placed
+                .iter()
+                .map(|p| {
+                    let r = p.rect;
+                    let q = |x: f64| (x * 100.0).round() as i64;
+                    (p.node, [q(r.x0), q(r.y0), q(r.x1), q(r.y1)], p.anonymous)
+                })
+                .collect()
+        };
+        assert_eq!(boxes(view), boxes(&fresh), "boxes after {step}");
+        for id in tree.descendants(tree.root) {
+            assert_eq!(
+                view.style(id),
+                fresh.style(id),
+                "style of {id} after {step}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_layout_after_changes_matches_a_fresh_one() {
+        let sheet = "body{margin:0} li{padding:2px} li:nth-child(2n){color:red} \
+            .on{padding:9px;font-size:20px} .on b{font-weight:700;margin-left:5px} \
+            .on + li{margin-top:7px} li:empty{height:3px} .row:hover{padding:12px} \
+            .flex{display:flex;gap:4px} p span{color:blue}";
+        let mut ops = vec![
+            json!(["by", 1, "app"]),
+            json!(["el", 2, "ul"]),
+            json!(["el", 3, "p"]),
+            json!(["tx", 4, "a "]),
+            json!(["el", 5, "span"]),
+            json!(["tx", 6, "flowing"]),
+            json!(["ap", 5, 6]),
+            json!(["ap", 3, 4]),
+            json!(["ap", 3, 5]),
+            json!(["ap", 1, 3]),
+        ];
+        for i in 0..8u64 {
+            let (li, tx, b) = (10 + i * 3, 11 + i * 3, 12 + i * 3);
+            ops.push(json!(["el", li, "li"]));
+            ops.push(json!(["sa", li, "class", "row"]));
+            ops.push(json!(["tx", tx, format!("row {i} ")]));
+            ops.push(json!(["el", b, "b"]));
+            ops.push(json!(["ap", li, tx]));
+            ops.push(json!(["ap", li, b]));
+            ops.push(json!(["ap", 2, li]));
+        }
+        ops.push(json!(["ap", 1, 2]));
+        let mut tree = page(&ops);
+        let mut view = View::new();
+        view.sheet.add(sheet);
+        view.layout(&tree, (400.0, 300.0));
+        same_as_fresh(&view, &tree, sheet, "the first layout");
+        let steps: Vec<(&str, Vec<serde_json::Value>)> = vec![
+            (
+                "a text",
+                vec![json!(["st", 14, "a much longer row text that wraps maybe"])],
+            ),
+            ("a class", vec![json!(["sa", 13, "class", "row on"])]),
+            (
+                "an inline style",
+                vec![json!(["sa", 19, "style", "width:50px"])],
+            ),
+            (
+                "a new row",
+                vec![json!(["el", 90, "li"]), json!(["ap", 2, 90])],
+            ),
+            (
+                "a row's text in it",
+                vec![json!(["tx", 91, "late"]), json!(["ap", 90, 91])],
+            ),
+            ("a row moved first", vec![json!(["ib", 2, 31, 10])]),
+            ("a row removed", vec![json!(["rm", 16])]),
+            ("hidden", vec![json!(["sa", 22, "hidden", ""])]),
+            ("shown again", vec![json!(["ra", 22, "hidden"])]),
+            ("a flex list", vec![json!(["sa", 2, "class", "flex"])]),
+            (
+                "the span's text",
+                vec![json!(["st", 6, "flowing on and on"])],
+            ),
+            ("the class back", vec![json!(["sa", 13, "class", "row"])]),
+        ];
+        for (step, ops) in steps {
+            assert!(tree.apply(&ops) > 0, "{step} changed nothing");
+            view.layout(&tree, (400.0, 300.0));
+            same_as_fresh(&view, &tree, sheet, step);
+        }
+        // The pointer on a row, then on another: restyled, laid out again.
+        for runtime in [10, 25] {
+            view.state.hover = vec![
+                tree.of_runtime(runtime).unwrap(),
+                tree.of_runtime(2).unwrap(),
+            ];
+            if !view.restyle_light(&tree) {
+                view.layout(&tree, (400.0, 300.0));
+            }
+            same_as_fresh(&view, &tree, sheet, "a hover");
+        }
+        // A narrower window.
+        view.layout(&tree, (200.0, 300.0));
+        let mut fresh = View::new();
+        fresh.sheet.add(sheet);
+        fresh.state = view.state.clone();
+        fresh.layout(&tree, (200.0, 300.0));
+        assert_eq!(
+            view.rect_of(tree.of_runtime(2).unwrap()),
+            fresh.rect_of(tree.of_runtime(2).unwrap())
+        );
+    }
+
+    /// `cargo test --release -p rustx-view --lib -- --ignored --nocapture ten_thousand_rows_edit`:
+    /// 10 000 rows; one row's text changed, then one row hovered, each timed
+    /// from the change to laid-out boxes.
+    #[test]
+    #[ignore]
+    fn ten_thousand_rows_edit() {
+        let mut ops = vec![json!(["by", 1, "app"]), json!(["el", 2, "ul"])];
+        for i in 0..10_000u64 {
+            let (li, tx) = (10 + i * 2, 11 + i * 2);
+            ops.push(json!(["el", li, "li"]));
+            ops.push(json!(["sa", li, "class", "row"]));
+            ops.push(json!(["tx", tx, format!("row {i}: some text in the row")]));
+            ops.push(json!(["ap", li, tx]));
+            ops.push(json!(["ap", 2, li]));
+        }
+        ops.push(json!(["ap", 1, 2]));
+        let mut tree = page(&ops);
+        let mut view = View::new();
+        view.sheet
+            .add("body{margin:0} .row{padding:2px} .row:hover{background:#eee}");
+        let ms = |t: std::time::Instant| t.elapsed().as_secs_f64() * 1000.0;
+        let t = std::time::Instant::now();
+        view.layout(&tree, (800.0, 600.0));
+        let first = ms(t);
+        let median = |mut v: Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            v[v.len() / 2]
+        };
+        let mut edits = Vec::new();
+        for k in 0..20u64 {
+            tree.apply(&[json!(["st", 11 + k * 500 * 2, format!("changed {k}")])]);
+            let t = std::time::Instant::now();
+            view.layout(&tree, (800.0, 600.0));
+            edits.push(ms(t));
+        }
+        let mut hovers = Vec::new();
+        for k in 0..20usize {
+            let li = tree.of_runtime(10 + k as u64 * 2).unwrap();
+            view.state.hover = vec![li, tree.of_runtime(2).unwrap()];
+            let t = std::time::Instant::now();
+            assert!(view.restyle_light(&tree));
+            hovers.push(ms(t));
+            assert_eq!(
+                view.style(li).unwrap().background,
+                Some(Color::from_rgb8(0xee, 0xee, 0xee))
+            );
+        }
+        println!(
+            "10000 rows: first layout {first:.1} ms; a row's text changed {:.2} ms; a row hovered {:.2} ms (medians of 20)",
+            median(edits),
+            median(hovers)
         );
     }
 }

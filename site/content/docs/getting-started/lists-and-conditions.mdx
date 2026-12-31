@@ -108,6 +108,41 @@ costs one insertion and not a thousand corrections</Highlight>.
 `apps/counter` shows it: each row of its keyed list holds its own count, and
 the *rotate* button moves the rows with their counts.
 
+## A very long list
+
+A list of thousands of rows costs its rows: each one is styled, laid out
+and shaped before the first frame. `rustx::virtual_list` mounts only the
+rows that show, and 8 more on each side:
+
+```rust
+fn Page() -> Element {
+    let files: Vec<String> = (0..100_000).map(|i| format!("file {i}")).collect();
+
+    return <main>
+        {rustx::virtual_list(files.len(), 28.0, 600.0, |i| <div className="row">{files[i].clone()}</div>)}
+    </main>;
+}
+```
+
+The arguments are the number of rows, the height of one row in pixels,
+the height of the box, and the function that draws row `i`. The box
+scrolls natively, with a scrollbar as long as the whole list; its
+`onScroll` moves the rows, and the page renders again only when the first
+row in view changes.
+
+- **Every row has the same height.** The list does not measure rows: it
+  gives each one the height it was told (a CSS grid row), and a row taller
+  than that spills over the next. Rows of different heights are not
+  supported yet.
+- **Rows are keyed** by their index, or by the `key` the row carries. A
+  row's `let mut` state lives while the row is mounted: scrolled far away
+  and back, it starts again. State that must survive goes in the page.
+- **Native engine.** The view engine sends no scroll offset: the list stays
+  on its first rows there.
+
+`bench/scenarios/app/virtual100k` is 100,000 rows this way. What it costs
+against a plain list is in [performance](/docs/getting-started/performance#lists-stores-and-the-hand-over-to-the-engine).
+
 <Callout type="warn" title="A loop that never ends blocks the frame">
 Rendering is synchronous: a page that does not return its `Element` draws
 nothing. Work that takes time goes in an `async` block or in a

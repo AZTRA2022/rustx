@@ -1302,28 +1302,74 @@ impl<T: 'static> Remote<T> {
     }
 
     fn post(&self, job: RemoteJob) {
-        let mut jobs = self
-            .mailbox
-            .jobs
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        match jobs.as_mut() {
-            Some(waiting) => {
-                waiting.push(job);
-                drop(jobs);
-                // A write from a task's thread is applied by a frame that
-                // nothing else would ask for: without this it waited for
-                // the engine's 100 ms floor tick.
-                if let Some(wake) = REMOTE_WAKER.get() {
-                    wake();
-                }
-            }
-            None => {
-                self.mailbox
-                    .refused
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        post_to(&self.mailbox, job);
+    }
+}
+
+fn post_to(mailbox: &Mailbox, job: RemoteJob) {
+    let mut jobs = mailbox
+        .jobs
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    match jobs.as_mut() {
+        Some(waiting) => {
+            waiting.push(job);
+            drop(jobs);
+            // A write from a task's thread is applied by a frame that
+            // nothing else would ask for: without this it waited for
+            // the engine's 100 ms floor tick.
+            if let Some(wake) = REMOTE_WAKER.get() {
+                wake();
             }
         }
+        None => {
+            mailbox
+                .refused
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+/// The thread that draws, reachable from a future.
+///
+/// What a plain `fn` of the page is called through when a `task(async
+/// { … })` calls it. The function binds the page's values where it
+/// runs, and those values live on the thread that draws: called on a
+/// runtime worker it would have found a second, empty set of them and
+/// written there, silently. Posted, it runs at the top of the next
+/// frame, in order with the block's own writes.
+#[derive(Clone)]
+pub struct Page {
+    mailbox: std::sync::Arc<Mailbox>,
+    until: Cancel,
+}
+
+/// The thread this is called on, for the future `until` belongs to.
+pub fn page_until(until: &Cancel) -> Page {
+    Page {
+        mailbox: mailbox(),
+        until: until.clone(),
+    }
+}
+
+impl Page {
+    /// Run `call` on the next frame, unless the task has gone by then.
+    /// What it returns is dropped there: the future has already moved on.
+    pub fn run<R>(&self, call: impl FnOnce() -> R + Send + 'static) {
+        let until = self.until.clone();
+        let mailbox = std::sync::Arc::clone(&self.mailbox);
+        post_to(
+            &self.mailbox,
+            Box::new(move || {
+                if until.is_cancelled() {
+                    mailbox
+                        .refused
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    return;
+                }
+                let _ = call();
+            }),
+        );
     }
 }
 
@@ -1455,5 +1501,32 @@ mod tests {
         drop_instance(InstanceId(20));
 
         assert_eq!(*seen.borrow(), vec![InstanceId(20), InstanceId(21)]);
+    }
+
+    #[test]
+    fn a_page_fn_run_from_another_thread_writes_the_page_value_only_when_posted() {
+        fn bump() {
+            let n = crate::store::shared("posted_bump", || 0u32);
+            n.update(|n| *n += 1);
+        }
+        open_remote();
+        let seen = || crate::store::shared("posted_bump", || 0u32).get();
+        assert_eq!(seen(), 0);
+
+        // The bug: called on a worker, the fn finds that thread's own value.
+        std::thread::spawn(bump).join().unwrap();
+        assert_eq!(seen(), 0, "a worker reached the page's value directly");
+
+        let cancel = Cancel::new();
+        let page = page_until(&cancel);
+        std::thread::spawn(move || page.run(bump)).join().unwrap();
+        apply_remote();
+        assert_eq!(seen(), 1, "the posted call did not land");
+
+        let page = page_until(&cancel);
+        cancel.cancel();
+        page.run(bump);
+        apply_remote();
+        assert_eq!(seen(), 1, "a call posted by a cancelled task ran");
     }
 }

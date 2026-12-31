@@ -208,6 +208,7 @@ impl X11 {
                         match link.wait_for_event() {
                             Ok(Event::KeyPress(e)) if e.detail == code => {
                                 count.fetch_add(1, Ordering::AcqRel);
+                                crate::woken();
                             }
                             Ok(_) => {}
                             Err(_) => break,

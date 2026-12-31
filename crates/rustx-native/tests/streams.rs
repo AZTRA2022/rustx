@@ -80,6 +80,19 @@ fn a_recorder_hands_over_a_wav_of_a_graph() {
     );
 }
 
+/// `start(timeslice)` hands a piece over every slice, `pause()` keeps what
+/// plays meanwhile out, and `requestData()` hands over what is there now.
+#[test]
+fn a_recorder_cuts_pieces_pauses_and_hands_over_on_request() {
+    let got = run(
+        "const c = new AudioContext(); const o = c.createOscillator(); const dest = c.createMediaStreamDestination(); o.connect(dest); o.start(); const r = new MediaRecorder(dest.stream); const sizes = []; const seen = []; let stopped = false; r.ondataavailable = (e) => sizes.push(e.data.size); r.onpause = () => seen.push('pause'); r.onresume = () => seen.push('resume'); r.onstop = () => { stopped = true; }; r.start(50); await new Promise((d) => setTimeout(d, 400)); out.push(sizes.length >= 3, sizes.filter((n) => n > 0).length >= 2); r.pause(); out.push(r.state); await new Promise((d) => setTimeout(d, 60)); const before = sizes.length; r.requestData(); await until(() => sizes.length > before); await new Promise((d) => setTimeout(d, 200)); const quiet = sizes.slice(before + 1); out.push(quiet.length > 0, quiet.every((n) => n === 0)); r.resume(); out.push(r.state); await new Promise((d) => setTimeout(d, 150)); out.push(sizes[sizes.length - 1] > 0 || sizes[sizes.length - 2] > 0); r.stop(); out.push(await until(() => stopped), seen.join(',')); try { r.requestData(); } catch (e) { out.push(e.name); } c.close()",
+    );
+    assert_eq!(
+        got,
+        "true true paused true true recording true true pause,resume InvalidStateError"
+    );
+}
+
 /// The screen, recorded: under X11 the stream shows its pictures. Elsewhere
 /// it does, or the refusal names why.
 #[test]

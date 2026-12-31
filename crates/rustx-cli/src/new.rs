@@ -267,10 +267,13 @@ fn wanted_version() -> &'static str {
 /// cannot bundle, which is the failure that says nothing useful.
 ///
 /// So the manifest declares them, and `npm install` in a fresh project
-/// is enough for `npx shadcn add button` to work. The heavier libraries
-/// a page might reach for — Convex, Supabase, a charting library —
-/// need no files beyond this: `npm install convex` and the generated
-/// entry point picks them up. shadcn was the one that needed more than
+/// is enough for `npx shadcn add button` to work. Another library a page
+/// might reach for (a charting library, say) needs no files beyond this:
+/// `npm install` it and the generated entry point picks it up. A client
+/// that talks to a server from JavaScript (Convex, Supabase) installs and
+/// bundles too, but the native engine has no `WebSocket` or
+/// `XMLHttpRequest`: that part belongs in Rust (see the compatibility
+/// page). shadcn was the one that needed more than
 /// a dependency, because it reads `components.json` and `tsconfig.json`
 /// before it writes anything.
 fn package_json(name: &str) -> String {

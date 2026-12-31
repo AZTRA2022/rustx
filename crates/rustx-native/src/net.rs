@@ -139,10 +139,6 @@ fn deliver(handler: Box<dyn NetHandler>, href: String, bytes: Vec<u8>) {
 /// A remote file, fetched once per process however many ask at the same
 /// time (a page asks for the same font sheet twice), and kept on disk: a
 /// page with Google Fonts names about ninety files, every start.
-///
-/// shortcut: the disk copy is never revalidated (no `Cache-Control`, no
-/// `ETag`); fine for fonts and images, which change their URL when they
-/// change. Upgrade when a page needs a remote file that changes in place.
 fn remote(url: &str) -> Result<Vec<u8>, String> {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex, OnceLock};
@@ -164,17 +160,147 @@ fn remote(url: &str) -> Result<Vec<u8>, String> {
                 h.finish()
             }))
         });
-        if let Some(body) = file.as_ref().and_then(|f| std::fs::read(f).ok()) {
-            return Ok(body);
-        }
-        let body = rustx_os::net::get(url, "rustx-native").map_err(|e| e.to_string())?;
-        if let Some(file) = file {
-            let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
-            let _ = std::fs::write(&file, &body);
-        }
-        Ok(body)
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        cached(url, file.as_deref(), now)
     })
     .clone()
+}
+
+/// The disk copy while `Cache-Control: max-age` says it is fresh; past
+/// that, asked again with its `ETag` / `Last-Modified`, and a 304 keeps
+/// it. `no-store` is never written, `no-cache` always asked. Offline, a
+/// stale copy is better than none.
+// shortcut: `Expires`, `Age` and the heuristic freshness of RFC 9111 are
+// not read; a file with no `max-age` is asked again at every start.
+fn cached(url: &str, file: Option<&std::path::Path>, now: u64) -> Result<Vec<u8>, String> {
+    let meta_file = file.map(|f| f.with_extension("meta"));
+    let kept = file.and_then(|f| std::fs::read(f).ok());
+    let meta = meta_file
+        .as_ref()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .map(|text| Meta::read(&text))
+        .unwrap_or_default();
+    if let Some(body) = &kept
+        && meta.fresh(now)
+    {
+        return Ok(body.clone());
+    }
+    let mut ask = Vec::new();
+    if kept.is_some() {
+        if let Some(tag) = &meta.etag {
+            ask.push(("If-None-Match", tag.as_str()));
+        }
+        if let Some(date) = &meta.last_modified {
+            ask.push(("If-Modified-Since", date.as_str()));
+        }
+    }
+    let answer = match rustx_os::net::get_with(url, "rustx-native", &ask) {
+        Ok(answer) => answer,
+        Err(error) => return kept.ok_or_else(|| error.to_string()),
+    };
+    let (body, mut fresh) = match (answer.status, kept) {
+        (304, Some(body)) => (body, Meta::of(&answer, now)),
+        (304, None) => return Err(format!("{url} answered 304 to a plain request")),
+        _ => (answer.body.clone(), Meta::of(&answer, now)),
+    };
+    // A 304 updates what the copy was stored with, and may say nothing of
+    // it: what it leaves out, the copy still has.
+    if answer.status == 304 {
+        fresh.etag = fresh.etag.or(meta.etag);
+        fresh.last_modified = fresh.last_modified.or(meta.last_modified);
+        if answer.header("cache-control").is_none() {
+            fresh.max_age = meta.max_age;
+            fresh.no_cache = meta.no_cache;
+        }
+    }
+    if let (Some(file), Some(meta_file)) = (file, meta_file) {
+        if fresh.no_store {
+            let _ = std::fs::remove_file(file);
+            let _ = std::fs::remove_file(meta_file);
+        } else {
+            let _ = std::fs::create_dir_all(file.parent().unwrap_or(file));
+            if answer.status != 304 {
+                let _ = std::fs::write(file, &body);
+            }
+            let _ = std::fs::write(meta_file, fresh.write());
+        }
+    }
+    Ok(body)
+}
+
+/// What the server said of a cached file, kept beside it as `key value`
+/// lines.
+#[derive(Default, Debug, PartialEq)]
+struct Meta {
+    stored: u64,
+    max_age: Option<u64>,
+    no_cache: bool,
+    no_store: bool,
+    etag: Option<String>,
+    last_modified: Option<String>,
+}
+
+impl Meta {
+    fn of(answer: &rustx_os::net::Answer, now: u64) -> Self {
+        let control = answer
+            .header("cache-control")
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        let directives: Vec<&str> = control.split(',').map(str::trim).collect();
+        Meta {
+            stored: now,
+            max_age: directives
+                .iter()
+                .find_map(|d| d.strip_prefix("max-age="))
+                .and_then(|n| n.trim_matches('"').parse().ok()),
+            no_cache: directives.contains(&"no-cache"),
+            no_store: directives.contains(&"no-store"),
+            etag: answer.header("etag").map(str::to_string),
+            last_modified: answer.header("last-modified").map(str::to_string),
+        }
+    }
+
+    fn fresh(&self, now: u64) -> bool {
+        !self.no_cache
+            && self
+                .max_age
+                .is_some_and(|age| now < self.stored.saturating_add(age))
+    }
+
+    fn read(text: &str) -> Self {
+        let mut meta = Meta::default();
+        for line in text.lines() {
+            let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+            match key {
+                "stored" => meta.stored = value.parse().unwrap_or(0),
+                "max-age" => meta.max_age = value.parse().ok(),
+                "no-cache" => meta.no_cache = true,
+                "etag" => meta.etag = Some(value.to_string()),
+                "last-modified" => meta.last_modified = Some(value.to_string()),
+                _ => {}
+            }
+        }
+        meta
+    }
+
+    fn write(&self) -> String {
+        let mut out = format!("stored {}\n", self.stored);
+        if let Some(age) = self.max_age {
+            out += &format!("max-age {age}\n");
+        }
+        if self.no_cache {
+            out += "no-cache\n";
+        }
+        if let Some(tag) = &self.etag {
+            out += &format!("etag {tag}\n");
+        }
+        if let Some(date) = &self.last_modified {
+            out += &format!("last-modified {date}\n");
+        }
+        out
+    }
 }
 
 /// `~/.cache/rustx/http` (or the system's own cache folder).
@@ -240,6 +366,87 @@ fn base64(s: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    /// What the test server answers, and how many times it was asked.
+    #[derive(Default)]
+    struct Served {
+        etag: &'static str,
+        body: &'static str,
+        control: &'static str,
+        asked: usize,
+        conditional: usize,
+    }
+
+    #[test]
+    fn a_cached_file_is_kept_while_fresh_then_revalidated() {
+        use std::io::{Read as _, Write as _};
+        use std::sync::{Arc, Mutex};
+        let served = Arc::new(Mutex::new(Served {
+            etag: "\"a\"",
+            body: "v1",
+            control: "max-age=10",
+            ..Default::default()
+        }));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let port = listener.local_addr().expect("an address").port();
+        let server = Arc::clone(&served);
+        std::thread::spawn(move || {
+            for socket in listener.incoming() {
+                let Ok(mut socket) = socket else { return };
+                let mut request = [0_u8; 2048];
+                let read = socket.read(&mut request).unwrap_or(0);
+                let request = String::from_utf8_lossy(&request[..read]).to_ascii_lowercase();
+                let mut s = server.lock().unwrap();
+                s.asked += 1;
+                let answer = if request.contains(&format!("if-none-match: {}", s.etag)) {
+                    s.conditional += 1;
+                    String::from("HTTP/1.1 304 Not Modified\r\nContent-Length: 0\r\n\r\n")
+                } else {
+                    format!(
+                        "HTTP/1.1 200 OK\r\nETag: {}\r\nCache-Control: {}\r\nContent-Length: {}\r\n\r\n{}",
+                        s.etag,
+                        s.control,
+                        s.body.len(),
+                        s.body
+                    )
+                };
+                let _ = socket.write_all(answer.as_bytes());
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("rustx-cache-test-{}", std::process::id()));
+        let file = dir.join("f");
+        let url = format!("http://127.0.0.1:{port}/f");
+        let got = |now| super::cached(&url, Some(&file), now).map(String::from_utf8);
+        let asked = || {
+            let s = served.lock().unwrap();
+            (s.asked, s.conditional)
+        };
+
+        match got(1000) {
+            Ok(Ok(body)) => assert_eq!(body, "v1"),
+            // No curl and no wget here: nothing can be asked.
+            Err(why) if why.contains("installed") => return,
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(got(1005).unwrap().unwrap(), "v1");
+        assert_eq!(asked(), (1, 0), "a fresh copy was asked for again");
+
+        assert_eq!(got(1020).unwrap().unwrap(), "v1");
+        assert_eq!(asked(), (2, 1), "a stale copy was not revalidated");
+        // The 304 kept the validator and restarted the clock.
+        assert_eq!(got(1025).unwrap().unwrap(), "v1");
+        assert_eq!(asked(), (2, 1));
+
+        {
+            let mut s = served.lock().unwrap();
+            s.etag = "\"b\"";
+            s.body = "v2";
+            s.control = "no-store";
+        }
+        assert_eq!(got(1040).unwrap().unwrap(), "v2");
+        assert!(!file.exists(), "a no-store answer was written to disk");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn pictures_are_told_from_other_files() {
         assert!(super::is_picture(b"\x89PNG\r\n"));

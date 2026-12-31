@@ -403,28 +403,27 @@ fn desktop_entry(exe: &Path, about: &About, icon: Option<&Path>) -> String {
         single_line(&about.name)
     };
 
-    let mut text = String::new();
-    text.push_str("[Desktop Entry]\n");
-    text.push_str("Type=Application\n");
-    text.push_str(&format!("Name={name}\n"));
+    let mut keys = Vec::new();
     if !about.description.is_empty() {
-        text.push_str(&format!("Comment={}\n", single_line(&about.description)));
+        keys.push(("Comment", about.description.clone()));
     }
-    text.push_str(&format!("Exec={}\n", exe.display()));
     if let Some(icon) = icon {
-        text.push_str(&format!("Icon={}\n", icon.display()));
+        keys.push(("Icon", icon.display().to_string()));
     }
-    text.push_str("Terminal=false\n");
+    keys.push(("Terminal", "false".to_string()));
     if !about.version.is_empty() {
-        text.push_str(&format!("X-AppVersion={}\n", single_line(&about.version)));
+        keys.push(("X-AppVersion", about.version.clone()));
     }
     if !about.publisher.is_empty() {
-        text.push_str(&format!(
-            "X-AppPublisher={}\n",
-            single_line(&about.publisher)
-        ));
+        keys.push(("X-AppPublisher", about.publisher.clone()));
     }
-    text
+    rustx_os::desktop_entry::Entry {
+        name: &name,
+        exec: rustx_os::desktop_entry::exec(exe, &[], None),
+        keys,
+        actions: &[],
+    }
+    .text()
 }
 
 /// A `.desktop` value may not hold a bare newline — one from a
@@ -572,7 +571,7 @@ mod tests {
         assert!(text.starts_with("[Desktop Entry]\n"));
         assert!(text.contains("Name=Mon app\n"));
         assert!(text.contains("Comment=Une description\n"));
-        assert!(text.contains("Exec=/opt/mon-app/mon-app\n"));
+        assert!(text.contains("Exec=\"/opt/mon-app/mon-app\"\n"));
         assert!(text.contains("Icon=/opt/mon-app/icon.png\n"));
         assert!(text.contains("X-AppVersion=1.2.3\n"));
         assert!(text.contains("X-AppPublisher=aztra\n"));

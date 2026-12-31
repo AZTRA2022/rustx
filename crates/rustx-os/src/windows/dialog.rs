@@ -55,10 +55,13 @@ pub fn open(ask: &Ask) -> Result<Vec<PathBuf>, DialogError> {
     dressed(&dialog, ask, options)?;
 
     shown(&dialog)?;
+    // SAFETY: le dialogue a été montré et fermé sur ce fil, dans l'appartement COM entré plus haut.
     let chosen = unsafe { dialog.GetResults() }.map_err(refused)?;
+    // SAFETY: `chosen` est le tableau que le dialogue vient de rendre.
     let how_many = unsafe { chosen.GetCount() }.map_err(refused)?;
     let mut paths = Vec::with_capacity(how_many as usize);
     for at in 0..how_many {
+        // SAFETY: `at` est inférieur au compte que le tableau a donné.
         let item = unsafe { chosen.GetItemAt(at) }.map_err(refused)?;
         paths.push(path_of(&item)?);
     }
@@ -73,10 +76,12 @@ pub fn save(ask: &Ask) -> Result<PathBuf, DialogError> {
     let dialog: IFileDialog = made(FileSaveDialog)?;
     dressed(&dialog, ask, FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT)?;
     if let Some(name) = &ask.named {
+        // SAFETY: le dialogue est vivant ; la chaîne est une `HSTRING` qui survit à l'appel.
         unsafe { dialog.SetFileName(&HSTRING::from(name.as_str())) }.map_err(refused)?;
     }
 
     shown(&dialog)?;
+    // SAFETY: le dialogue a été montré et fermé sur ce fil.
     let item = unsafe { dialog.GetResult() }.map_err(refused)?;
     path_of(&item)
 }
@@ -92,6 +97,7 @@ pub fn folder(ask: &Ask) -> Result<PathBuf, DialogError> {
     dressed(&dialog, &without, FOS_FORCEFILESYSTEM | FOS_PICKFOLDERS)?;
 
     shown(&dialog)?;
+    // SAFETY: le dialogue a été montré et fermé sur ce fil.
     let item = unsafe { dialog.GetResult() }.map_err(refused)?;
     path_of(&item)
 }
@@ -102,9 +108,11 @@ fn dressed(
     ask: &Ask,
     options: windows::Win32::UI::Shell::FILEOPENDIALOGOPTIONS,
 ) -> Result<(), DialogError> {
+    // SAFETY: un dialogue vivant et des options du type que l'appel attend.
     unsafe { dialog.SetOptions(options) }.map_err(refused)?;
 
     if !ask.title.is_empty() {
+        // SAFETY: le dialogue est vivant ; la chaîne est une `HSTRING` qui survit à l'appel.
         unsafe { dialog.SetTitle(&HSTRING::from(ask.title.as_str())) }.map_err(refused)?;
     }
 
@@ -128,6 +136,7 @@ fn dressed(
         })
         .collect();
     if !specs.is_empty() {
+        // SAFETY: `specs` pointe dans `kept`, qui vit jusqu'à la fin de cette fonction.
         unsafe { dialog.SetFileTypes(&specs) }.map_err(refused)?;
     }
 
@@ -135,8 +144,10 @@ fn dressed(
         let path = HSTRING::from(start_in.as_os_str());
         // Un dossier de départ qui n'existe pas n'est pas une raison de
         // refuser le dialogue : Windows l'ouvre là où il l'a laissé.
+        // SAFETY: `path` est une `HSTRING` qui survit à l'appel ; aucun contexte de liaison.
         if let Ok(folder) = unsafe { SHCreateItemFromParsingName::<_, _, IShellItem>(&path, None) }
         {
+            // SAFETY: le dialogue et l'élément sont vivants.
             let _ = unsafe { dialog.SetFolder(&folder) };
         }
     }
@@ -145,12 +156,14 @@ fn dressed(
 
 /// Ouvrir le dialogue et attendre. `Cancelled` quand il est fermé.
 fn shown(dialog: &IFileDialog) -> Result<(), DialogError> {
+    // SAFETY: aucun argument ; la poignée rendue n'est que lue.
     let owner = unsafe { GetForegroundWindow() };
     let owner = if owner.is_invalid() {
         None
     } else {
         Some(owner)
     };
+    // SAFETY: le dialogue est vivant ; le propriétaire est une fenêtre vivante ou aucune.
     match unsafe { dialog.Show(owner) } {
         Ok(()) => Ok(()),
         Err(error) if matches!(error.code().0, CANCELLED | ABORTED) => Err(DialogError::Cancelled),
@@ -160,6 +173,7 @@ fn shown(dialog: &IFileDialog) -> Result<(), DialogError> {
 
 /// Un objet COM du shell, par son identifiant de classe.
 fn made<T: Interface>(class: windows::core::GUID) -> Result<T, DialogError> {
+    // SAFETY: un identifiant de classe du shell, créé dans l'appartement entré par l'appelant.
     unsafe { CoCreateInstance(&class, None, CLSCTX_INPROC_SERVER) }.map_err(refused)
 }
 
@@ -169,10 +183,13 @@ fn made<T: Interface>(class: windows::core::GUID) -> Result<T, DialogError> {
 /// l'utilisateur pourrait choisir une bibliothèque ou un appareil
 /// photo, qui n'ont pas de chemin et dont il n'y aurait rien à faire.
 fn path_of(item: &IShellItem) -> Result<PathBuf, DialogError> {
+    // SAFETY: `item` est un élément que le dialogue a rendu.
     let wide = unsafe { item.GetDisplayName(SIGDN_FILESYSPATH) }.map_err(refused)?;
+    // SAFETY: `wide` est la chaîne terminée par zéro que `GetDisplayName` vient d'allouer.
     let path = unsafe { wide.to_string() }.map_err(|_| {
         DialogError::Platform("a path Windows did not write as valid UTF-16".to_string())
     })?;
+    // SAFETY: la chaîne allouée par `GetDisplayName`, libérée une seule fois, après sa dernière lecture.
     unsafe { windows::Win32::System::Com::CoTaskMemFree(Some(wide.0 as *const _)) };
     Ok(PathBuf::from(path))
 }
@@ -195,6 +212,7 @@ struct Apartment {
 
 impl Apartment {
     fn entered() -> Result<Self, DialogError> {
+        // SAFETY: entrer dans un appartement COM sur ce fil, ressorti par le `Drop` si c'est nous qui y sommes entrés.
         let entered = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         if entered.is_ok() {
             return Ok(Self { ours: true });
@@ -209,6 +227,7 @@ impl Apartment {
 impl Drop for Apartment {
     fn drop(&mut self) {
         if self.ours {
+            // SAFETY: l'appartement que `entered` a ouvert sur ce même fil.
             unsafe { CoUninitialize() };
         }
     }

@@ -49,7 +49,7 @@ window::set_resizable(false);
 window::center();
 window::focus();
 window::hide();  window::show();
-window::skip_taskbar(true);          // Windows and Linux
+window::skip_taskbar(true);          // Windows, X11; macOS: the Dock icon
 window::click_through(true);         // mouse events pass to what is behind
 
 let now = window::state();           // x, y, width, height, scale, maximized, minimized,
@@ -58,10 +58,16 @@ let now = window::state();           // x, y, width, height, scale, maximized, m
 
 `state()` is kept up to date by the loop and is read from any thread.
 
-In the native engine the setters above work, except `center()` and
-`skip_taskbar()`, which do nothing yet. `state()` is set when the window
-first shows and again each time it moves, is resized, or gains or loses
-focus.
+In the native engine the setters above work. `center()` puts the window
+in the middle of the monitor it is on; under Wayland, which gives no
+monitor position and places windows itself, it does nothing, as
+`set_position` does not. `skip_taskbar(true)` takes the window's button
+out of the taskbar: on Windows its tab, under X11 `_NET_WM_STATE_SKIP_TASKBAR`
+(read by the window manager), on macOS the program's Dock icon, since
+macOS has no button per window. Wayland has no protocol for it. The
+Windows and macOS calls are type-checked, not yet run. `state()` is set
+when the window first shows and again each time it moves, is resized, or
+gains or loses focus.
 
 ## A title per route
 

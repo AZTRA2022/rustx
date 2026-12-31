@@ -1060,11 +1060,28 @@ struct Local {
 /// call: the props are written by name, the arguments go by position,
 /// and only the declaration knows which position a name has. A
 /// component from another file is therefore not callable as a tag.
+///
+/// Kept for the next call on the same text: the parser asks once per
+/// region written inside braces, and a long page has hundreds (C1).
 pub fn component_signatures(source: &str) -> Vec<(String, Vec<String>)> {
-    components_of(source)
-        .into_iter()
-        .map(|(name, body)| (name, parameter_names(source, body.start)))
-        .collect()
+    type Signatures = Vec<(String, Vec<String>)>;
+    thread_local! {
+        static LAST: std::cell::RefCell<Option<(String, Signatures)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    LAST.with(|last| {
+        if let Some((text, found)) = last.borrow().as_ref()
+            && text == source
+        {
+            return found.clone();
+        }
+        let found: Signatures = components_of(source)
+            .into_iter()
+            .map(|(name, body)| (name, parameter_names(source, body.start)))
+            .collect();
+        *last.borrow_mut() = Some((source.to_string(), found.clone()));
+        found
+    })
 }
 
 /// Where the `async` of an `async fn … -> Element` sits, if it has one.
@@ -1193,8 +1210,27 @@ fn parameter_names(source: &str, body_start: usize) -> Vec<String> {
 }
 
 /// Every comment in the file, `//` and `/* */` alike, and every string
-/// literal: text that looks like code and is not.
-fn comments(source: &str) -> Vec<Span> {
+/// literal: text that looks like code and is not. Kept for the next call
+/// on the same text: each component asks for the whole file's (C1).
+fn comments(source: &str) -> std::rc::Rc<Vec<Span>> {
+    type Found = std::rc::Rc<Vec<Span>>;
+    thread_local! {
+        static LAST: std::cell::RefCell<Option<(String, Found)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    LAST.with(|last| {
+        if let Some((text, found)) = last.borrow().as_ref()
+            && text == source
+        {
+            return found.clone();
+        }
+        let found: Found = std::rc::Rc::new(comments_in(source));
+        *last.borrow_mut() = Some((source.to_string(), found.clone()));
+        found
+    })
+}
+
+fn comments_in(source: &str) -> Vec<Span> {
     let bytes = source.as_bytes();
     let mut spans = Vec::new();
     let mut index = 0;
@@ -1343,6 +1379,11 @@ fn handler_closures(source: &str, regions: &[Span]) -> Vec<Span> {
 /// sentence `{count} count` — all three on one line. Rewriting the last
 /// two ships a corrupted interface, so string literals, comments and
 /// JSX text are not searched at all.
+/// Every `name` written as code inside `span`: no string, no comment.
+pub(crate) fn words_in(source: &str, name: &str, span: Span) -> Vec<Span> {
+    occurrences(source, name, &code_spans(source, span, &[]))
+}
+
 fn occurrences(source: &str, name: &str, spans: &[Span]) -> Vec<Span> {
     let mut found = Vec::new();
     for span in spans {
@@ -1574,15 +1615,14 @@ fn names_used(source: &str, name: &str, spans: &[Span]) -> Vec<Span> {
 /// in this block or one around it? `let picked = …; d.kind = picked;` in a
 /// handler reads the local, not the page value of that name (B-078). The
 /// page's own `let mut picked` sits outside every brace and does not count.
-/// shortcut: braces in strings and comments are counted too, and a closure
-/// parameter of the name is not seen; a page that needs it renames the local.
+/// Braces and names inside strings and comments are not code: the scan reads
+/// the source with them blanked.
+/// shortcut: a closure parameter of the name is not seen; a page that needs
+/// it renames the local.
 fn shadowed_by_a_let(source: &str, name: &str, at: usize) -> bool {
-    let bytes = source.as_bytes();
-    let depth_at = bytes[..at].iter().fold(0i64, |d, b| match b {
-        b'{' => d + 1,
-        b'}' => d - 1,
-        _ => d,
-    });
+    let blanked = blanked(source);
+    let bytes = blanked.0.as_bytes();
+    let depth_at = i64::from(blanked.1[at]);
     // `inner`: braces closed between here and the scan (a block that ended);
     // `outer`: blocks this one sits in, passed on the way back.
     let (mut inner, mut outer) = (0i64, 0i64);
@@ -1611,6 +1651,77 @@ fn shadowed_by_a_let(source: &str, name: &str, at: usize) -> bool {
         }
     }
     false
+}
+
+/// `source` with the string and character literals and the comments of its
+/// Rust turned to spaces, byte for byte; JSX text and tags are left as they
+/// are, the Rust between their braces is blanked too.
+pub(crate) fn blank_literals(source: &str) -> String {
+    fn runs(source: &str, body: Span, regions: &[Span], out: &mut [u8]) {
+        let mut cursor = body.start;
+        for region in regions {
+            let rust = Span {
+                start: cursor,
+                end: region.start.max(cursor),
+            };
+            crate::scan::blank_literals_in(source, rust, out);
+            for braced in braced_spans(source, *region) {
+                let inner = crate::scan::find_jsx_range(source, braced.start, braced.end)
+                    .unwrap_or_default();
+                runs(source, braced, &inner, out);
+            }
+            cursor = region.end;
+        }
+        let rust = Span {
+            start: cursor,
+            end: body.end.max(cursor),
+        };
+        crate::scan::blank_literals_in(source, rust, out);
+    }
+    let mut out = source.as_bytes().to_vec();
+    let regions = crate::scan::find_jsx(source).unwrap_or_default();
+    let all = Span {
+        start: 0,
+        end: source.len(),
+    };
+    runs(source, all, &regions, &mut out);
+    // Every span filled starts and ends on an ASCII byte: still UTF-8.
+    String::from_utf8(out).unwrap_or_else(|_| source.to_string())
+}
+
+/// `source` with its literals and comments blanked (`blank_literals`), and
+/// the brace depth before each byte of it; kept for the next call on the
+/// same text: a page asks once per read, and counting from the start at
+/// each read made a long page quadratic (C1).
+fn blanked(source: &str) -> std::rc::Rc<(String, Vec<i32>)> {
+    type Blank = std::rc::Rc<(String, Vec<i32>)>;
+    thread_local! {
+        static LAST: std::cell::RefCell<Option<(String, Blank)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+    LAST.with(|last| {
+        let mut last = last.borrow_mut();
+        if let Some((text, blank)) = last.as_ref()
+            && text == source
+        {
+            return blank.clone();
+        }
+        let text = blank_literals(source);
+        let mut depth = Vec::with_capacity(text.len() + 1);
+        let mut d = 0i32;
+        depth.push(d);
+        for b in text.bytes() {
+            d += match b {
+                b'{' => 1,
+                b'}' => -1,
+                _ => 0,
+            };
+            depth.push(d);
+        }
+        let blank: Blank = std::rc::Rc::new((text, depth));
+        *last = Some((source.to_string(), blank.clone()));
+        blank
+    })
 }
 
 /// Is this occurrence the field of a struct, as `Entry { path: p }`

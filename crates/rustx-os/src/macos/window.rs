@@ -33,7 +33,8 @@ pub const AVAILABLE: bool = true;
 
 #[allow(unused_imports)]
 pub use real::{
-    blur_behind, close, drag, dress, frame_of, glass_behind, on_top, pointer, spread, spread_of,
+    blur_behind, close, drag, dress, frame_of, glass_behind, on_top, pointer, skip_taskbar, spread,
+    spread_of,
 };
 
 // ─────────────── What is computed without a window ───────────────
@@ -342,6 +343,20 @@ mod real {
         Ok(())
     }
 
+    /// `NSApplicationActivationPolicyAccessory` (no Dock icon) or
+    /// `Regular`: macOS has no button per window, only the program's.
+    pub fn skip_taskbar(pane: Pane, skip: bool) -> Result<(), OsError> {
+        window(pane)?;
+        let app = super::super::appkit::application()
+            .ok_or_else(|| OsError::Platform("NSApplication is not there to ask".to_string()))?;
+        let policy: isize = if skip { 1 } else { 0 };
+        // SAFETY: a documented setter, on the main thread (`window` checked).
+        unsafe {
+            let _: bool = msg_send![&*app, setActivationPolicy: policy];
+        }
+        Ok(())
+    }
+
     /// The pointer, in Quartz's global coordinates, and whether the
     /// left button is down.
     fn pointer_state() -> ((f64, f64), bool) {
@@ -588,6 +603,9 @@ mod real {
         unreachable!("{ELSEWHERE}")
     }
     pub fn on_top(_pane: Pane, _above: bool) -> Result<(), OsError> {
+        unreachable!("{ELSEWHERE}")
+    }
+    pub fn skip_taskbar(_pane: Pane, _skip: bool) -> Result<(), OsError> {
         unreachable!("{ELSEWHERE}")
     }
     pub fn drag(_pane: Pane) -> Result<(), OsError> {

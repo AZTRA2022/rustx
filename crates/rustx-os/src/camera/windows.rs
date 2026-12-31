@@ -64,6 +64,7 @@ struct Com(bool);
 impl Drop for Com {
     fn drop(&mut self) {
         if self.0 {
+            // SAFETY: balances the `CoInitializeEx` that succeeded on this thread in `open`.
             unsafe { CoUninitialize() };
         }
     }
@@ -72,8 +73,10 @@ impl Drop for Com {
 const STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 
 pub fn open(id: &str, request: Request) -> Result<Box<dyn Capture>, OsError> {
+    // SAFETY: COM for this thread, left again by `Com`'s drop only when this call entered it.
     let com = Com(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok());
     let started = crate::platform::media::started();
+    // SAFETY: COM and Media Foundation are up (`com`, `started`); every out-parameter is a live local, and each interface is used only after its creation succeeded.
     unsafe {
         let mut attributes = None;
         MFCreateAttributes(&mut attributes, 2).map_err(|e| failed(id, "attributes", e))?;
@@ -163,6 +166,7 @@ impl Capture for MediaFoundation {
     fn next(&mut self, _timeout: Duration) -> Result<Option<(u32, u32, Pixels)>, OsError> {
         let mut flags = 0u32;
         let mut sample = None;
+        // SAFETY: `reader` is live; `data` is read for the `length` bytes `Lock` gave, before `Unlock`.
         unsafe {
             self.reader
                 .ReadSample(STREAM, 0, None, Some(&mut flags), None, Some(&mut sample))
@@ -199,6 +203,7 @@ impl Capture for MediaFoundation {
 
 impl Drop for MediaFoundation {
     fn drop(&mut self) {
+        // SAFETY: the source this capture opened, shut down once.
         unsafe {
             let _ = self.source.Shutdown();
         }

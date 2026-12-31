@@ -419,7 +419,9 @@ pub struct Event {
     /// is the one inside it that was hit.
     pub current_id: String,
     /// What a library passed as a list of numbers, a slider's `[0.2]` or a
-    /// range's `[10, 40]`, which has no `value` to put it in.
+    /// range's `[10, 40]`, which has no `value` to put it in. For a
+    /// `scroll` event (native engine): `[scrollTop, scrollLeft]` of the
+    /// element that scrolled, read with [`Event::scroll_top`].
     pub numbers: Vec<f64>,
 }
 
@@ -662,6 +664,24 @@ impl Event {
     /// ```
     pub fn number(&self) -> Option<f64> {
         self.value.trim().parse().ok()
+    }
+
+    /// `event.target.scrollTop` of a `scroll` event: how far, in pixels,
+    /// the element that scrolled is scrolled down. 0 for any other event.
+    ///
+    /// ```
+    /// use rustx_dom::Event;
+    /// let scrolled = Event { numbers: vec![840.0, 0.0], ..Event::of("scroll") };
+    /// assert_eq!(scrolled.scroll_top(), 840.0);
+    /// assert_eq!(Event::of("click").scroll_top(), 0.0);
+    /// ```
+    pub fn scroll_top(&self) -> f64 {
+        // The numbers of a scroll event, not a field of its own: a new
+        // public field would break a struct literal written without `..`.
+        match self.kind.as_str() {
+            "scroll" => self.numbers.first().copied().unwrap_or(0.0),
+            _ => 0.0,
+        }
     }
 }
 

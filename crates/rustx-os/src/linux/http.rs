@@ -13,4 +13,4 @@
 //! nothing.
 
 #[allow(unused_imports)]
-pub use crate::piped::{download, get};
+pub use crate::piped::{download, get, get_with};

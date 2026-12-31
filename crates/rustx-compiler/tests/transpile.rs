@@ -122,3 +122,57 @@ fn two_mistakes_in_two_regions_are_both_reported() {
         transpile(fine).unwrap().rust
     );
 }
+
+/// A page of `n` components, each with its state, a handler and markup in
+/// braces: about 20 lines each.
+fn synthetic_page(n: usize) -> String {
+    let mut page = String::from("let mut shared: i32 = 0;\n\n");
+    for i in 0..n {
+        page.push_str(&format!(
+            "fn Card{i}(label: String) -> Element {{\n\
+             \x20   let mut count = 0;\n\
+             \x20   let mut open = false;\n\
+             \x20   let doubled = count * 2;\n\
+             \x20   return <div class=\"card\">\n\
+             \x20       <h2>{{label.clone()}}</h2>\n\
+             \x20       <button onClick={{move |_| {{ count += 1; shared += 1; }}}}>{{count}}</button>\n\
+             \x20       <button onClick={{move |_| open = !open}}>toggle</button>\n\
+             \x20       {{if open {{\n\
+             \x20           <ul>\n\
+             \x20               <li>{{doubled}}</li>\n\
+             \x20               <li>{{shared}}</li>\n\
+             \x20               <li>{{format!(\"{{}} items\", count)}}</li>\n\
+             \x20           </ul>\n\
+             \x20       }} else {{\n\
+             \x20           <p>closed</p>\n\
+             \x20       }}}}\n\
+             \x20   </div>;\n\
+             }}\n\n"
+        ));
+    }
+    page
+}
+
+/// `cargo test --release -p rustx-compiler --test transpile -- --ignored --nocapture`:
+/// C1's guard, a 2 000-line page under 100 ms.
+#[test]
+#[ignore = "a measurement, run in release"]
+fn a_two_thousand_line_page_transpiles_in_under_100_ms() {
+    let page = synthetic_page(100);
+    assert!(
+        page.lines().count() >= 2000,
+        "{} lines",
+        page.lines().count()
+    );
+    transpile(&page).expect("the page compiles");
+    let mut times: Vec<f64> = (0..5)
+        .map(|_| {
+            let t = std::time::Instant::now();
+            transpile(&page).expect("the page compiles");
+            t.elapsed().as_secs_f64() * 1e3
+        })
+        .collect();
+    times.sort_by(f64::total_cmp);
+    eprintln!("{} lines: median {:.1} ms", page.lines().count(), times[2]);
+    assert!(times[2] < 100.0, "{:.1} ms", times[2]);
+}

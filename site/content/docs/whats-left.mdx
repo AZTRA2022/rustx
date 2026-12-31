@@ -34,7 +34,7 @@ stateDiagram-v2
 
 ## What is still open
 
-- **An `async fn` written beside a page cannot reach a value of the page.** The compiler refuses this explicitly, and says where to declare the value. A page reads its values in an `async` block written *inside* the component, and an ordinary `async fn` takes what it needs as arguments. This is a limit, not a surprise.
+- **An `async fn` written beside a page cannot reach a value of the page.** The compiler refuses this explicitly, and says where to declare the value. A page reads its values in an `async` block written *inside* the component, and an ordinary `async fn` takes what it needs as arguments. This is a limit, not a surprise. (A plain `fn` beside the page is different: called from an `async` block, it is run on the thread that draws, on the next frame.)
 
 ## The native engine
 
@@ -52,10 +52,9 @@ yet, each read from `crates/rustx-native` (the list with the reasons is on
 - **`<video>` and `<audio>` need the `media` feature** (`rustx = { …,
   features = ["media"] }`), which links GStreamer: without it a source fails
   with `MEDIA_ERR_SRC_NOT_SUPPORTED`. The Web Audio API is on by default.
-- **`MediaRecorder` records sound, as WAV, in one piece.** A stream with pictures is
+- **`MediaRecorder` records sound only, as WAV.** A stream with pictures is
   refused (rustx carries no video encoder: record the frames in Rust with a
-  codec crate), `start(timeslice)` hands everything over at `stop()`, and
-  `pause()` and `requestData()` refuse.
+  codec crate).
 - **The native engine is run by a person on Linux only.** CI runs it on
   Windows (the workspace's tests, and `apps/counter` in a real window) and on
   macOS (`apps/counter` packaged, signed, installed and driven through its

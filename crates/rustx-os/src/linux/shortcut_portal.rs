@@ -246,6 +246,7 @@ impl Portal {
                         };
                         if from == session && which == id {
                             count.fetch_add(1, Ordering::AcqRel);
+                            crate::woken();
                         }
                     }
                 })

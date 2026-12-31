@@ -27,7 +27,6 @@ use web_audio_api::context::{
 use web_audio_api::media_devices::{
     self, MediaDeviceInfoKind, MediaStreamConstraints, MediaTrackConstraints,
 };
-use web_audio_api::media_recorder::{MediaRecorder, MediaRecorderOptions};
 use web_audio_api::media_streams::MediaStream;
 use web_audio_api::node::{
     AnalyserNode, AudioBufferSourceNode, AudioDestinationNode, AudioNode, AudioScheduledSourceNode,
@@ -168,7 +167,7 @@ struct Table {
     nodes: HashMap<u32, Entry>,
     /// `MediaStream`s: a microphone's, a stream destination's.
     streams: HashMap<u32, MediaStream>,
-    recorders: HashMap<u32, MediaRecorder>,
+    recorders: HashMap<u32, Recorder>,
 }
 
 thread_local! {
@@ -1015,7 +1014,7 @@ fn install_streams<'js>(ctx: &Ctx<'js>, audio: &Object<'js>) -> rquickjs::Result
         "recorder",
         Function::new(ctx.clone(), |ctx: Ctx<'js>, stream: u32, mime: String| {
             guarded(&ctx, |t| {
-                if !MediaRecorder::is_type_supported(&mime) {
+                if !mime.to_ascii_lowercase().starts_with("audio/wav") {
                     return Err(format!(
                         "NotSupportedError: {mime} is not recorded here; audio/wav is"
                     ));
@@ -1023,24 +1022,16 @@ fn install_streams<'js>(ctx: &Ctx<'js>, audio: &Object<'js>) -> rquickjs::Result
                 let stream = t
                     .streams
                     .get(&stream)
-                    .ok_or("InvalidStateError: the stream has ended")?;
-                let mut options = MediaRecorderOptions::default();
-                options.mime_type = mime;
-                let recorder = MediaRecorder::new(stream, options);
+                    .ok_or("InvalidStateError: the stream has ended")?
+                    .clone();
                 let id = t.id();
-                let to = sink();
-                recorder.set_ondataavailable(move |e| {
-                    to.lock()
-                        .unwrap_or_else(|p| p.into_inner())
-                        .recorded
-                        .push((id, e.blob.data));
-                    event(&to, format!("data:{id}"));
-                });
-                let to = sink();
-                recorder.set_onstop(move |_| event(&to, format!("stop:{id}")));
-                let to = sink();
-                recorder.set_onerror(move |_| event(&to, format!("error:{id}")));
-                t.recorders.insert(id, recorder);
+                t.recorders.insert(
+                    id,
+                    Recorder {
+                        stream,
+                        state: Arc::default(),
+                    },
+                );
                 Ok(id)
             })
         })?,
@@ -1049,21 +1040,51 @@ fn install_streams<'js>(ctx: &Ctx<'js>, audio: &Object<'js>) -> rquickjs::Result
         "recorderStart",
         Function::new(ctx.clone(), |ctx: Ctx<'js>, id: u32| {
             guarded(&ctx, |t| {
-                t.recorders
+                let recorder = t
+                    .recorders
                     .get(&id)
-                    .ok_or("InvalidStateError: the recorder is gone")?
-                    .start();
+                    .ok_or("InvalidStateError: the recorder is gone")?;
+                let track = recorder
+                    .stream
+                    .get_tracks()
+                    .first()
+                    .ok_or("InvalidStateError: the stream has no sound")?
+                    .clone();
+                recorder
+                    .state
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .active = true;
+                let state = Arc::clone(&recorder.state);
+                let to = sink();
+                std::thread::spawn(move || record(id, &track, &state, &to));
                 Ok(())
             })
         })?,
     )?;
-    // recorderStop(id): what is left is encoded (`data:`), then `stop:`.
+    // recorderPause(id, paused): what the stream plays meanwhile is skipped.
+    audio.set(
+        "recorderPause",
+        Function::new(ctx.clone(), |ctx: Ctx<'js>, id: u32, paused: bool| {
+            guarded(&ctx, |t| {
+                if let Some(recorder) = t.recorders.get(&id) {
+                    recorder
+                        .state
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .paused = paused;
+                }
+                Ok(())
+            })
+        })?,
+    )?;
+    // recorderStop(id): nothing is added after this; `stop:` follows.
     audio.set(
         "recorderStop",
         Function::new(ctx.clone(), |ctx: Ctx<'js>, id: u32| {
             guarded(&ctx, |t| {
                 if let Some(recorder) = t.recorders.remove(&id) {
-                    recorder.stop();
+                    finish(id, &recorder.state, &sink());
                 }
                 Ok(())
             })
@@ -1089,6 +1110,92 @@ fn install_streams<'js>(ctx: &Ctx<'js>, audio: &Object<'js>) -> rquickjs::Result
         })?,
     )?;
     Ok(())
+}
+
+/// A `MediaRecorder` of the page: the stream it records and what its
+/// encoding thread shares with the page.
+struct Recorder {
+    stream: MediaStream,
+    state: Arc<Mutex<Recording>>,
+}
+
+// Written here rather than with the crate's recorder, which hands its bytes
+// over only every 128 KiB and at stop, and cannot pause: `timeslice`,
+// `requestData()` and `pause()` need what was encoded up to now.
+#[derive(Default)]
+struct Recording {
+    active: bool,
+    paused: bool,
+}
+
+/// Encode `track` as one WAV (32-bit float, the header first) into the
+/// page's inbox, a render quantum at a time, until the page stops it or
+/// the stream ends.
+fn record(
+    id: u32,
+    track: &web_audio_api::media_streams::MediaStreamTrack,
+    state: &Mutex<Recording>,
+    to: &Sink,
+) {
+    let mut first = true;
+    for item in track.iter() {
+        let Ok(buffer) = item else {
+            event(to, format!("error:{id}"));
+            break;
+        };
+        // Held while the bytes go in, so nothing lands after `stop:`.
+        let held = state.lock().unwrap_or_else(|p| p.into_inner());
+        if !held.active {
+            return;
+        }
+        if held.paused {
+            continue;
+        }
+        let channels = buffer.number_of_channels();
+        let mut bytes = Vec::with_capacity(buffer.length() * channels * 4 + 44);
+        if first {
+            first = false;
+            bytes.extend(wav_header(channels as u16, buffer.sample_rate() as u32));
+        }
+        for frame in 0..buffer.length() {
+            for channel in 0..channels {
+                bytes.extend(buffer.get_channel_data(channel)[frame].to_le_bytes());
+            }
+        }
+        let mut inbox = to.lock().unwrap_or_else(|p| p.into_inner());
+        match inbox.recorded.last_mut() {
+            Some((of, waiting)) if *of == id => waiting.extend(bytes),
+            _ => inbox.recorded.push((id, bytes)),
+        }
+    }
+    finish(id, state, to);
+}
+
+/// The recording is over: said once, whoever saw it first.
+fn finish(id: u32, state: &Mutex<Recording>, to: &Sink) {
+    let mut held = state.lock().unwrap_or_else(|p| p.into_inner());
+    if std::mem::take(&mut held.active) {
+        event(to, format!("stop:{id}"));
+    }
+}
+
+/// The header of a WAV of unknown length (both sizes `0xFFFFFFFF`, the
+/// convention of a file still being written), 32-bit float samples.
+fn wav_header(channels: u16, rate: u32) -> Vec<u8> {
+    let mut header = Vec::with_capacity(44);
+    header.extend(b"RIFF");
+    header.extend(u32::MAX.to_le_bytes());
+    header.extend(b"WAVEfmt ");
+    header.extend(16u32.to_le_bytes());
+    header.extend(3u16.to_le_bytes()); // IEEE float
+    header.extend(channels.to_le_bytes());
+    header.extend(rate.to_le_bytes());
+    header.extend((rate * u32::from(channels) * 4).to_le_bytes());
+    header.extend((channels * 4).to_le_bytes());
+    header.extend(32u16.to_le_bytes());
+    header.extend(b"data");
+    header.extend(u32::MAX.to_le_bytes());
+    header
 }
 
 #[cfg(test)]

@@ -242,6 +242,11 @@ fires `onInput` on every key.
 `onDoubleClick` becomes `dblclick` for the DOM; the others are the name
 without its `on`, in lowercase.
 
+`onScroll` hears the element that scrolled, once a frame at most;
+`event.scroll_top()` is how far down it is, in pixels (native engine; the
+view engine sends 0). [A very long list](/docs/getting-started/lists-and-conditions#a-very-long-list)
+is built on it.
+
 ```rust title="app/events/page.rsx"
 let mut log = String::from("nothing yet");
 

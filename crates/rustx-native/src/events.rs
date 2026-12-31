@@ -76,6 +76,8 @@ impl EventHandler for Collect<'_> {
         // (`onClickCapture`), then the others from the target up.
         let (rids, listening) = (self.rids, self.listening);
         let mut wanted: Vec<(NodeId, u64, String)> = Vec::new();
+        // One key, refilled per node: a pointer move walks the whole chain.
+        let mut key = (0u64, String::new());
         for kind in names {
             let capture = format!("{kind}capture");
             for (n, kind) in chain
@@ -84,9 +86,11 @@ impl EventHandler for Collect<'_> {
                 .map(|n| (n, capture.as_str()))
                 .chain(chain.iter().map(|n| (n, *kind)))
             {
-                if let Some(id) = rids.get(n)
-                    && listening.contains(&(*id, kind.to_string()))
-                {
+                let Some(id) = rids.get(n) else { continue };
+                key.0 = *id;
+                key.1.clear();
+                key.1.push_str(kind);
+                if listening.contains(&key) {
                     wanted.push((*n, *id, kind.to_string()));
                 }
             }
@@ -176,6 +180,7 @@ fn record(doc: &blitz_dom::BaseDocument, event: &DomEvent, current: NodeId) -> J
     let mut mods = Modifiers::default();
     let mut value = crate::apply::field_value(doc, event.target).unwrap_or_default();
     let mut drag = None;
+    let mut numbers = Vec::new();
     match &event.data {
         DomEventData::Click(p)
         | DomEventData::DoubleClick(p)
@@ -208,6 +213,8 @@ fn record(doc: &blitz_dom::BaseDocument, event: &DomEvent, current: NodeId) -> J
             mods = k.modifiers;
         }
         DomEventData::Input(i) => value = i.value.clone(),
+        // `Event::scroll_top` reads it there.
+        DomEventData::Scroll(s) => numbers = vec![s.scroll_top, s.scroll_left],
         DomEventData::DragEnter(d)
         | DomEventData::DragOver(d)
         | DomEventData::DragLeave(d)
@@ -239,6 +246,7 @@ fn record(doc: &blitz_dom::BaseDocument, event: &DomEvent, current: NodeId) -> J
         "checked": crate::apply::field_checked(doc, event.target),
         "shift": shift, "control": control, "alt": alt, "meta": meta,
         "drag": drag,
+        "numbers": numbers,
     })
 }
 

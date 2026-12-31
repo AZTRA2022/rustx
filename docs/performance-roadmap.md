@@ -30,20 +30,21 @@ requests of the project owner.
 | P0 | — | New last list item before the static sibling after the list | **done** `b55d314` |
 | P0 | R1 | Keyed-row prefix bug | **done** `136cc4d` |
 | P0 | R2 | Quadratic state bookkeeping | **done** `9f27d62` (rows with state: 709 → 7.6 ms at 8k; removing 8k components: 219 → 12 ms) |
-| P0 | C1 | Superlinear transpile time | **partly done** `d2a646f` |
+| P0 | C1 | Superlinear transpile time | **done** `d2a646f`, then the rest (uncommitted): brace depth, comment spans and component signatures computed once per file; a 2 000-line synthetic page 250.9 → 62.7 ms (release; 4 000 lines 887.5 → 174.8 ms), output byte-identical on the 88 pages of `apps/` |
 | P0 | L1 | One transpile per LSP change, off the read loop | **done** `7e44755` (remote-files, debug: open + change 5.9 → 3.1 s; markup completion during a compile 2.9 s → 16 ms) |
-| P1 | R4 | Wake on remote writes; remove the 10 Hz floor | **partly done** `8bb86f0` (wake added; floor stays) |
+| P1 | R4 | Wake on remote writes; remove the 10 Hz floor | **done** `8bb86f0` (wake), tray clicks and shortcut presses wake too, floor 1 s → 10 s safety net (`apps/counter` native, debug, X11, 20 s idle: 80 → 44 voluntary switches) |
 | P1 | R5 | Atomic, validated QuickJS bytecode cache | **done** `e193535` |
 | P2 | — | `HashMap::get` and match-arm guards read as writes (mnemo, `BUG.md`) | **done** `2a29cda` |
 | P1 | R3 | Sub-root re-render and memoisation | **rejected** by the owner 2026-12-30: at most 1.7 ms of an 18.4 ms frame, high risk, props `Clone + 'static` (see §R3) |
 | P1 | L2–L7, D1 | LSP bridge and dev watcher | **done** L2+L3 `7fb2739`, L4 `2cff9b8`, L5+L6 `01f6550`, L7 `bc3f45c`, D1 `11897f5` (D1 list not shared through `rustx-compiler`: a test reads the macro's list instead; L4–L6 not tried against a live rust-analyzer) |
-| P1 | V1, V11 | View window plan; view `gpu` in CI | **done** V1 `3efe003` (zoom, background, tint, corner radius still not applied; GPU path opaque), V11 `d4eb2b3` (local `cargo clippy -p rustx-view --features gpu --all-targets -- -D warnings` clean) |
+| P1 | V1, V11 | View window plan; view `gpu` in CI | **done** V1 `3efe003`, then zoom (and `set_zoom`), background, tint, corner radius applied and a see-through GPU surface (uncommitted; GPU path type-checked only), V11 `d4eb2b3` (local `cargo clippy -p rustx-view --features gpu --all-targets -- -D warnings` clean) |
 | P2 | V2, V3, V5, V8 | View engine: editor state, image cache, undo memory, idle wake | **done** `ff52105`, `5eda341`, `70c5c0f`, `79a8c31` |
-| P2 | V4 | Incremental restyle / keep `TaffyTree` | open, needs a design (selector invalidation) |
+| P2 | V4 | Incremental restyle / keep `TaffyTree` | **done** (uncommitted): 10 000 rows, one row's text 157.2 → 16.9 ms, a hover 48.4 → 7.6 ms (release, loaded) |
+| P1 | N1 | Native engine: one row's text rebuilt every box of a 10 000-row list | **done** (uncommitted, `vendor/blitz-dom` damage): 334.9 → 19.9 ms median (release, loaded); a class change 2.7 → 3.4 ms (noise) |
 | P1 | O1 | Orphan jump list wired as `rustx::os::tasks` (Windows) | **done** `962eb79` |
 | P1 | B1, B2, B5 | Reproducible benchmark suite | **partly done** `ed1abf0` (6 of 13 scenarios scripted; see `docs/benchmark-methodology.md` §6) |
 | P1 | CI | Linux workspace tests, `native-core` clippy | **job added** `1a8d70d`, not run yet |
-| P1 | F1 | First frame of a large page: about 1.3 ms of CPU per row (`bench/results/2026-12-30-lean-…`: list1k 1.60 s, list10k 13.2 s, theme 3.03 s, text 3.50 s to the first frame, against 61–68 ms to mount 10k rows in the runtime and 89 ms per later update) | **open**, not profiled yet; found 2026-12-30 |
+| P1 | F1 | First frame of a large page: about 1.3 ms of CPU per row (`bench/results/2026-12-30-lean-…`: list1k 1.60 s, list10k 13.2 s, theme 3.03 s, text 3.50 s to the first frame, against 61–68 ms to mount 10k rows in the runtime and 89 ms per later update) | **fixed** 2026-12-31, not committed yet: the font fallback was asked of fontconfig once per text node (`lang="en"` is a locale fontique does not cache); looked up once per script in `crates/rustx-native/src/fonts.rs`. `bench/results/2026-12-31-lean-…`: list1k 1.60 s → 261 ms, list10k 13.2 s → 618 ms, theme 3.03 s → 322 ms, text 3.50 s → 768 ms (the before run was more loaded); same build A/B, Blitz's first resolve: list1k 553 → 48 ms, list10k 6.8 s → 474 ms. Left: text shaping, 35 µs a row |
 | P2 | many | See §P2 | open |
 | P3 | many | See §P3 | open |
 | P2 | — | Window tint and rounded corners from `Config` | **done** `60f937b` |
@@ -85,7 +86,7 @@ requests of the project owner.
 
 ### R4 (part) — A remote write wakes the engine — done `8bb86f0`
 - `Remote::post` calls a waker installed by the runtime (`host::wake`). Test `a_remote_write_wakes_the_engine_instead_of_waiting_for_its_floor_tick`.
-- Still open: the 100 ms floor thread, until every unannounced writer is audited.
+- Audited: task writes, posted jobs, page timers, pictures and remote files, sound, video, window orders announce themselves; tray clicks and shortcut presses now do too (`rustx_os::set_waker`). The floor stays at 10 s for a page that polls on its own in a render or a frame callback, which nothing can announce.
 
 ### R5 — Sealed, atomic QuickJS bytecode cache — done `e193535`
 - Mark, length and FNV-1a checksum; temp file then rename; refused files are deleted and recompiled. Tests in `js.rs`.
@@ -119,7 +120,8 @@ requests of the project owner.
 - **Measurement:** the same probe at 1k/4k/8k rows, release, median of 10 runs.
 - **Tests:** existing rustx-dom suites; an ignored timing test at 10 000 rows.
 
-### C1 — Superlinear transpile time (partly done, see above)
+### C1 — Superlinear transpile time (done)
+- **Done:** `shadowed_by_a_let` counted the brace depth from the file's start at every name read; `comments` and `component_signatures` were recomputed per component and per region. Each is now computed once per file text. 2 000-line synthetic page (`tests/transpile.rs`, ignored guard): 250.9 → 62.7 ms, release; 4 000 lines 887.5 → 174.8 ms. Output byte-identical on every `apps/**/*.rsx` (88 pages).
 - **Problem:** measured (release, best of 20, loaded machine) 13 ms for 287 lines, 2.9–3.6 s for 1 741 lines.
 - **Cause:** unbounded `find_word` in `occurrences`; `shared_of` and `component_signatures` recomputed per component and per region.
 - **Files:** `crates/rustx-compiler/src/promote.rs`, `parse.rs`, `transpile.rs`.
@@ -213,6 +215,13 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 
 ---
 
+### F1 — First frame of a large page — fixed 2026-12-31 (not committed)
+- **Profiled** with Blitz's `log-phase-times` and stack samples (`gdb`, no `perf` here): 99 % of the first resolve was `resolve_deferred_tasks` (inline layout), and inside it fontique's `fallback_families` calling `FcFontMatch` for every text node.
+- **Cause:** fontique caches a script's fallback only for the locales it tracks (`canonical_locale`: Arabic, Bengali, Devanagari, Ethiopic, Han, Hebrew, Tibetan variants). `<html lang="en">` makes `(Latn, en)` untracked, so it was never stored and fontconfig was asked again for each text node. An untracked key reads the script's default entry when there is one.
+- **Change:** `fonts::system()` builds the system font context as Blitz did, and looks up the default fallback of `Latn`, `Zyyy`, `Zinh`, `Cyrl`, `Grek` once.
+- **Measured:** see the status row; `site/content/docs/getting-started/performance.mdx` has the tables.
+- **Still to do:** other scripts under an untracked `lang` still pay per node (a fontique change: keep untracked keys); text shaping is now the first-frame cost (35 µs a short row).
+
 ## P2 — optimisation and compatibility
 
 | ID | Problem | Files | Solution | Diff. | Risk | Gain | Measurement / tests |
@@ -225,12 +234,12 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 | R11 | panics in frame/paint end the app | `crates/rustx-native/src/host.rs:279-297,342-450` | `catch_unwind`, `shut_down` after N failures | S | low | **done** `54f0c7b` | clean exit | headless panicking host function |
 | R12 | JS colour scheme stale; blocking `gsettings` | `js.rs:57-88,1357-1359` | read Blitz viewport scheme; notify `matchMedia` | S | low | **done** `495ce8f` | consistent theme | headless scheme toggle |
 | C3 | one error per compile | `transpile.rs:96-129` | parse recovery, `Vec<CompileError>` | M | medium | **done** `de3fa9e` (one per region; scan errors stay single) | fewer edit loops | two mistakes, two diagnostics |
-| C4 | every page recompiled per build | `crates/rustx-macros/src/lib.rs:88-110,396-466` | per-page hash cache | M | low-medium | **measured, not done**: touch one page of remote-files, uncontended: 5.6 s total, the remote-files unit 5.19 s, page compilation ≈ 0.21 s of it (C1 numbers); a cache would save < 0.5 s | time `cargo build` after touching one page |
+| C4 | every page recompiled per build | `crates/rustx-macros/src/lib.rs:88-110,396-466` | per-page hash cache | M | low-medium | **done** (uncommitted): a `.rsx.key` beside each output (compiler source, declared mutating methods, page); the 88 pages of `apps/`, release: cold 724.4 ms, unchanged 69.0 ms. Before: touch one page of remote-files, uncontended: 5.6 s total, the remote-files unit 5.19 s, page compilation ≈ 0.21 s of it (C1 numbers); a cache would save < 0.5 s | time `cargo build` after touching one page |
 | C5 | compiler unoptimised in monorepo | root `Cargo.toml:37-38` | opt-level override | XS | none | **done** `7e55e02` (opt-level 1): `pages` test, same machine, load 7–9 on 4 cores: opt 0 34 s CPU (29–42 s wall), opt 1 15 s (13–15 s), opt 2 12 s (11–12 s) but rebuild 45 s vs 29 s | time the `pages` test |
 | A1 | view CSS warnings for every engine | `rustx-macros/src/lib.rs:538`, `rustx-compiler/src/css.rs:538` | report only with `view` | S | low | **done** `bc7b3ab` | clean CI diagnostics count | `native-core` build prints none |
 | V2 | rich-editor state in reused slots | `rustx-view/src/lib.rs:318-342` | free the entry | XS | very low | **done** `ff52105` | remount editor, `undo()` no-op (test) |
-| V3 | image cache unbounded | `rustx-view/src/view.rs:485-498` | LRU, invalidation, async decode | M | low | **done** `5eda341`: 256 MiB cap on images the last layout did not use; size+mtime invalidation; decode still on the UI thread | 200 images under the cap (test) |
-| V4 | full restyle/new `TaffyTree` per change | `view.rs:504-604` | chain restyle; keep tree, `mark_dirty` | M–L | medium | open, needs a design: `:hover` invalidation through descendant and sibling combinators, and a Taffy tree kept across tree edits. 10 000-row layout 4 149.6 ms measured (one run, loaded) | 10 000-node hover bench |
+| V3 | image cache unbounded | `rustx-view/src/view.rs:485-498` | LRU, invalidation, async decode | M | low | **done** `5eda341`: 256 MiB cap on images the last layout did not use; size+mtime invalidation; decode now on a worker thread (uncommitted), `data:` and `http(s):` sources read | 200 images under the cap (test) |
+| V4 | full restyle/new `TaffyTree` per change | `view.rs:504-604` | chain restyle; keep tree, `mark_dirty` | M–L | medium | **done** (uncommitted): change stamps on the tree, restyle of the changed nodes and what their style feeds (siblings `+`/`~` and `:focus-within` restyle all), the Taffy tree kept, unchanged subtrees reused. 10 000 rows, release, loaded: one row's text 157.2 → 16.9 ms, a hover 48.4 → 7.6 ms, first layout 634.7 / 709.0 ms (noise). A differential test checks every box against a fresh layout | 10 000-node hover bench |
 | V5 | undo holds 500 document copies | `rustx-ui/src/editor.rs:409-418` | inverse ops, byte cap | M | medium | **done** `70c5c0f`: touched-range snapshots, 500 steps / 64 MiB; 1 000 edits of an 882 000-byte doc hold 828 000 bytes (was ~441 MB, computed) | memory under k × doc for 1 000 edits (test) |
 | V8 | view idle wake every 16 ms | `rustx-view/src/lib.rs:1946-1951` | deadline-driven loop (with R4) | M | medium | **done** `79a8c31`: `apps/counter` view, debug, X11, 20 s idle, voluntary context switches 2 502 / 2 547 → 94 / 80 | `/proc/*/task/*/status` voluntary switches, idle |
 | O2 (**done** `4ade2de`) | Linux clipboard can freeze the UI | `rustx-os/src/linux/clipboard.rs:106-134` | timeout, kill and wait | S | low | no freeze | fake `xclip` sleeping 10 s |
@@ -245,14 +254,14 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 ## P3 — developer experience and smaller items
 
 - **C6** memoised `pieces::expanded` (`emit.rs:499-566`). **C7** one `LineIndex`; CRLF-correct `as_written` (`transpile.rs:48-57`).
-- **L8** lazy trace formatting and no copy buffer (`downstream.rs:317-331`). **L9** `serde_json` + `lsp-types` with L2/L3.
+- **L8** lazy trace formatting and no copy buffer (`downstream.rs:317-331`) — **done**: the trace is built only when `RUSTX_LSP_TRACE` is set, the kept copy is written without a temporary. **L9** `serde_json` + `lsp-types` — **not done, on purpose**: the crate's own JSON reader covers what it reads; two dependencies for no measured gain.
 - **R13** `mark_dirty` set (**done**, with the store's readers: 8,000 readers, write + `take_dirty` 26.9 → 7.5 ms, unmount 41.3 → 7.8 ms); remove the leftover frame callback (`crates/rustx/src/lib.rs` `mount_when_ready`; **kept**: one `Cell` read per frame, and removing it needs a new public `on_frame` variant); cap tokio workers (**kept**: worker stacks are virtual memory, and a cap slows applications that do real async work; not measured); bound the `Remote` mailbox (**kept**: jobs are closures that cannot be merged, so a bound means losing or blocking writes, and `frame.rs` documents that every write lands); LIS in `compare_keyed` (**done**: 1,000 rows, one dragged to the end, 999 → 1 patch, 49.6 → 2.7 ms).
-- **R14** audio test deadline 30 s or skip in CI (`crates/rustx-native/tests/audio.rs:24-40`).
-- Native small items: cache `RUSTX_JS_PROFILE`; no per-node `String` in `Collect::handle_event`; save placement on programmatic close; re-entrancy flag on `DOC`; measure `M_ARENA_MAX=1`.
+- **R14** audio test deadline 30 s or skip in CI (`crates/rustx-native/tests/audio.rs:24-40`) — **done**: 30 s.
+- Native small items: cache `RUSTX_JS_PROFILE`; no per-node `String` in `Collect::handle_event` (**done**: one key per event); save placement on programmatic close (**done**: `window::shut()` keeps the place); re-entrancy flag on `DOC`; measure `M_ARENA_MAX=1`.
 - **V6** GPU resize by dimensions. **V7** one panic-hook wrapper (both engines). **V9** `HostError` instead of `expect`. **V10** shared paint crate for `damage.rs`/`window.rs` **[needs owner validation]**. IME cursor area (`rustx-view/src/lib.rs:715-727`).
-- **O5** Center/SkipTaskbar/Print. **O6** `SetWindowSubclass`. **O7** one `.desktop` writer (needed by F-MENU) — done in `rustx-os` `8d9b55c`; the two `rustx-cli` writers (`resources.rs`, `installer.rs`) are not migrated. **O8** MF guard.
-- `clippy::undocumented_unsafe_blocks` in `rustx-os` (313 unsafe blocks, 224 `SAFETY` comments).
-- Docs: `compatibility.mdx` re-measured on the native engine; Convex comment in `crates/rustx-cli/src/new.rs:271`; move `docs/superpowers/`; stale `hybrid` copy ("V8"; **done**: now "QuickJS").
+- **O5** Center/SkipTaskbar/Print (**Center, SkipTaskbar done** in the native engine; Print open). **O6** `SetWindowSubclass`. **O7** one `.desktop` writer (needed by F-MENU) — done in `rustx-os` `8d9b55c`; the two `rustx-cli` writers (`resources.rs`, `installer.rs`) now use `rustx_os::desktop_entry` too (**done**). **O8** MF guard.
+- `clippy::undocumented_unsafe_blocks` in `rustx-os` — **done**: 99 blocks and 4 `unsafe impl` without a `SAFETY` comment → 0 (370 blocks), the lint is on in `lib.rs` (clean on Linux, Windows and macOS targets).
+- Docs: `compatibility.mdx` re-measured on the native engine (**done**: 21 tests of `apps/zoo` and `apps/hybrid` pass); Convex comment in `crates/rustx-cli/src/new.rs:271`; move `docs/superpowers/`; stale `hybrid` copy ("V8"; **done**: now "QuickJS").
 
 ---
 

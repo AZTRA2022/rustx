@@ -242,6 +242,8 @@ struct Engine {
     placement: Option<placement::Placement>,
     /// `remember_window`: where the window is, kept when it closes.
     remember: bool,
+    /// `Config::zoom`, then `window::set_zoom`: CSS pixels drawn this much bigger.
+    zoom: f64,
 }
 
 impl Engine {
@@ -286,10 +288,20 @@ impl Engine {
             focus_return: Vec::new(),
             placement: None,
             remember: false,
+            zoom: 1.0,
         };
         let plan = rustx_runtime::window::planned();
         engine.remember = plan.remember;
         engine.view.transparent = plan.transparent;
+        engine.zoom = f64::from(plan.zoom);
+        engine.view.canvas = plan
+            .background
+            .map(|(r, g, b)| peniko::Color::from_rgb8(r, g, b));
+        engine.view.background = engine.view.canvas.unwrap_or(engine.view.background);
+        engine.view.tint = plan
+            .tint
+            .map(|(r, g, b, a)| peniko::Color::from_rgba8(r, g, b, a));
+        engine.view.corner_radius = f64::from(plan.corner_radius);
         engine.placement = Some(placement::Placement::new(&engine.config, plan));
         engine.view.root_dir = engine.config.root.clone();
         engine.load_sheets();
@@ -318,6 +330,15 @@ impl Engine {
         }
         if self.tree.version != self.version {
             self.version = self.tree.version;
+            self.dirty.layout = true;
+        }
+        // Pictures decoded off this thread: laid out at their sizes.
+        if self.view.images_landed() {
+            self.dirty.layout = true;
+        }
+        // `window::set_zoom`: laid out again at the new size.
+        if let Some(zoom) = rustx_runtime::window::take_zoom() {
+            self.zoom = f64::from(zoom);
             self.dirty.layout = true;
         }
         // Slots freed this frame may hold new elements already: nothing of
@@ -497,6 +518,7 @@ impl Engine {
     /// Restyle, lay out and paint what changed into `pixels`, at `w`x`h`
     /// device pixels: the window's frame, and a headless run's.
     fn render_frame(&mut self, w: u32, h: u32, scale: f64) {
+        let scale = scale * self.zoom;
         if (w, h) != self.size || scale != self.scale {
             self.size = (w, h);
             self.scale = scale;
@@ -561,11 +583,10 @@ impl Engine {
         let Some(window) = &self.window else { return };
         let size = window.surface_size();
         let (w, h) = (size.width.max(1), size.height.max(1));
-        let scale = window.scale_factor();
-        self.render_frame(w, h, scale);
+        self.render_frame(w, h, window.scale_factor());
         #[cfg(feature = "a11y")]
         if let Some(access) = &mut self.access {
-            access.update(&self.tree, &self.view, scale);
+            access.update(&self.tree, &self.view, self.scale);
         }
         #[cfg(feature = "gpu")]
         if self.gpu.is_some() {
@@ -1254,7 +1275,7 @@ impl Engine {
         for request in access.asked() {
             match request {
                 a11y::Request::Tree => {
-                    let scale = self.window.as_ref().map_or(1.0, |w| w.scale_factor());
+                    let scale = self.window.as_ref().map_or(1.0, |w| w.scale_factor()) * self.zoom;
                     if let Some(access) = &mut self.access {
                         access.update(&self.tree, &self.view, scale);
                     }
@@ -1857,7 +1878,7 @@ impl ApplicationHandler for Engine {
         {
             let size = window.surface_size();
             let handle: Arc<dyn anyrender::WindowHandle> = Arc::new(window.clone());
-            self.gpu = gpu::Gpu::start(handle, size.width, size.height);
+            self.gpu = gpu::Gpu::start(handle, size.width, size.height, self.view.transparent);
         }
         #[cfg(feature = "gpu")]
         let processor = self.gpu.is_none();
@@ -1926,7 +1947,7 @@ impl ApplicationHandler for Engine {
             WindowEvent::Ime(Ime::Preedit(text, _)) if text.is_empty() => {}
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
             WindowEvent::PointerMoved { position, .. } => {
-                let scale = self.window.as_ref().map_or(1.0, |w| w.scale_factor());
+                let scale = self.window.as_ref().map_or(1.0, |w| w.scale_factor()) * self.zoom;
                 self.pointer = (position.x / scale, position.y / scale);
                 self.pointer_moved();
             }
@@ -2151,6 +2172,18 @@ mod tests {
         assert_eq!(key_name(&Key::Named(NamedKey::Enter)), "Enter");
         assert_eq!(key_name(&Key::Character(" ".into())), " ");
         assert_eq!(key_name(&Key::Character("a".into())), "a");
+    }
+
+    #[test]
+    fn a_zoomed_window_lays_the_page_out_in_fewer_css_pixels() {
+        let mut engine = Engine::new(
+            Config::new("zoom", "."),
+            Hooks::default(),
+            vec!["app".into()],
+        );
+        engine.zoom = 2.0;
+        engine.render_frame(200, 100, 1.0);
+        assert_eq!(engine.view.viewport, (100.0, 50.0));
     }
 
     /// `cargo test --release -p rustx-view --lib -- --ignored --nocapture`:
