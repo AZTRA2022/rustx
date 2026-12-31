@@ -1353,6 +1353,11 @@ pub fn page_until(until: &Cancel) -> Page {
 }
 
 impl Page {
+    /// The cancellation of the task this page handle belongs to.
+    pub fn until(&self) -> &Cancel {
+        &self.until
+    }
+
     /// Run `call` on the next frame, unless the task has gone by then.
     /// What it returns is dropped there: the future has already moved on.
     pub fn run<R>(&self, call: impl FnOnce() -> R + Send + 'static) {

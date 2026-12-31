@@ -378,8 +378,12 @@ impl Shell {
 
     fn frame_unguarded(&mut self) {
         let mut close = false;
-        for view in self.app.windows.values() {
-            close |= crate::window::drain(view.window.as_ref());
+        for view in self.app.windows.values_mut() {
+            let asked = crate::window::drain(view.window.as_ref());
+            close |= asked.close;
+            if asked.print {
+                crate::print::page(view.doc.as_mut());
+            }
         }
         if close {
             // `window::shut()`: the place is kept as when the × closes it.

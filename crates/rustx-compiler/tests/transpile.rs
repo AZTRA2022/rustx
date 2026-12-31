@@ -176,3 +176,38 @@ fn a_two_thousand_line_page_transpiles_in_under_100_ms() {
     eprintln!("{} lines: median {:.1} ms", page.lines().count(), times[2]);
     assert!(times[2] < 100.0, "{:.1} ms", times[2]);
 }
+
+#[test]
+fn an_error_in_a_file_saved_with_crlf_points_at_what_was_written() {
+    // `\r\n` is two bytes; counting one per line put the offset of an
+    // error further down a little earlier for every line above it.
+    let lf = "let mut n = 0;\n\nfn Page() -> Element {\n    return <p class=>{n}</p>;\n}\n";
+    let crlf = lf.replace('\n', "\r\n");
+    let at = |source: &str| {
+        let error = transpile(source).expect_err("`class` has no value");
+        (
+            error.line,
+            source[error.offset..].chars().take(8).collect::<String>(),
+        )
+    };
+    assert_eq!(at(&crlf), at(lf), "the same place in both files");
+}
+
+#[test]
+fn tags_nested_twenty_deep_in_braces_transpile_at_once() {
+    // Each piece was expanded three times per level it sat under: 12
+    // levels took 58 ms, 20 would have taken minutes (C6). Expanded once
+    // each, it is linear; the bound is generous for a loaded CI machine.
+    let mut inner = String::from("<p>{n}</p>");
+    for _ in 0..20 {
+        inner = format!("<div>{{ if n > 0 {{ {inner} }} else {{ <span/> }} }}</div>");
+    }
+    let source = format!("let mut n = 1;\n\nfn Page() -> Element {{\n    return {inner};\n}}\n");
+    let started = std::time::Instant::now();
+    transpile(&source).expect("twenty levels transpile");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "took {:?}",
+        started.elapsed()
+    );
+}

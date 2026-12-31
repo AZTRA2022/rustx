@@ -303,7 +303,7 @@ impl Session {
     }
 }
 
-fn write_png(path: &str, w: u32, h: u32, pixels: &[u8]) -> Result<(), String> {
+pub(crate) fn write_png(path: &str, w: u32, h: u32, pixels: &[u8]) -> Result<(), String> {
     {
         let file = std::fs::File::create(path).map_err(|e| format!("{path}: {e}"))?;
         let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);

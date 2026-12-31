@@ -781,8 +781,12 @@ pub(crate) fn may_close() -> bool {
     GUARD.with(|held| held.borrow().as_ref().is_none_or(|guard| guard()))
 }
 
-/// Print the page this window shows, with the system's own dialog. Writing
-/// straight to a PDF is not here: the engines give no way to do it yet.
+/// Print the page this window shows, with the system's own dialog.
+///
+/// The engine paints the page as the window shows it and hands that
+/// picture to the system (`rustx_os::print::dialog`): one page, at the
+/// window's size. CSS page breaks and `@media print` are not applied, and
+/// writing straight to a PDF is not here.
 ///
 /// ```no_run
 /// # use rustx_runtime::window;

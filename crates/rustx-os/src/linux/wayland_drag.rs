@@ -148,6 +148,21 @@ pub fn start(drag: &Drag) -> Result<Dragging, OsError> {
     let link = LINK.get().ok_or(OsError::Unsupported(
         "dragging out of a native Wayland window the engine did not hand over",
     ))?;
+    // The press reaches winit's queue and this module's at once, read by
+    // two threads: a handler of the press can run before the press is read
+    // here. Wait a little for it (a held button sends no more).
+    for _ in 0..20 {
+        if link
+            .shared
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .pressed
+            .is_some()
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     let (serial, device) = {
         let shared = link.shared.lock().unwrap_or_else(|p| p.into_inner());
         let serial = shared.pressed.ok_or_else(|| {
@@ -255,20 +270,30 @@ impl Dispatch<wl_pointer::WlPointer, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_pointer::Event::Button {
-            serial,
-            state: WEnum::Value(pressed),
-            ..
-        } = event
-        {
-            let mut shared = state.shared.lock().unwrap_or_else(|p| p.into_inner());
-            held(
+        let mut shared = state.shared.lock().unwrap_or_else(|p| p.into_inner());
+        match event {
+            wl_pointer::Event::Button {
+                serial,
+                state: WEnum::Value(pressed),
+                ..
+            } => held(
                 &mut shared,
                 serial,
                 pressed == wl_pointer::ButtonState::Pressed,
-            );
+            ),
+            // A release away from the window is not heard: the one that
+            // ends a drag goes to the drag. What is held starts again from
+            // nothing each time the pointer comes or goes.
+            wl_pointer::Event::Enter { .. } | wl_pointer::Event::Leave { .. } => left(&mut shared),
+            _ => {}
         }
     }
+}
+
+/// The pointer came in or went out: no button of this window is held.
+fn left(shared: &mut Shared) {
+    shared.held = 0;
+    shared.pressed = None;
 }
 
 /// A press or a release: the serial is kept while any button is held.
@@ -381,6 +406,19 @@ mod tests {
         held(&mut s, 13, false);
         assert_eq!(s.pressed, None);
         held(&mut s, 14, false);
+        assert_eq!((s.pressed, s.held), (None, 0));
+    }
+
+    #[test]
+    fn a_release_the_window_never_heard_is_forgotten_when_the_pointer_comes_back() {
+        // The press that starts a drag is released into the drag: run under
+        // weston, the count stayed up, one more after every drag.
+        let mut s = Shared::default();
+        held(&mut s, 10, true);
+        left(&mut s);
+        assert_eq!((s.pressed, s.held), (None, 0));
+        held(&mut s, 11, true);
+        held(&mut s, 12, false);
         assert_eq!((s.pressed, s.held), (None, 0));
     }
 

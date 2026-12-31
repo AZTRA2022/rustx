@@ -142,7 +142,7 @@ The action offered is always **copy**: the files stay where they are.
 | | what it does | status |
 |---|---|---|
 | Linux X11 / XWayland | XDND v5 from its own connection: `text/uri-list` and `text/plain` | tested, against an XDND target window |
-| Linux Wayland (native) | `wl_data_device.start_drag` on the connection winit opened, with its own seat and pointer (the press's serial): `text/uri-list` and `text/plain` | written, not run (no compositor where it was written) |
+| Linux Wayland (native) | `wl_data_device.start_drag` on the connection winit opened, with its own seat and pointer (the press's serial): `text/uri-list` and `text/plain` | run under weston 13, into a GTK 3 window: text and `text/uri-list` dropped, two drags in a row |
 | Windows | `SHDoDragDrop`: `CF_HDROP` and `CF_UNICODETEXT` | type-checked |
 | macOS | `NSDraggingSession` with file `NSURL`s, an `NSURL` or an `NSString` | type-checked |
 

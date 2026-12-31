@@ -554,13 +554,31 @@ fn main() -> Result<(), rustx::Error> {
             .icon("assets/icon.ico")
             .permissions(&["network", "files"]),
     )?;
-    let me = store::load_me();
+    let mut me = store::load_me();
+    // A headless run (CI, `scripts/headless.sh`) neither serves the disk to
+    // the network (only to itself, on 127.0.0.1) nor announces itself there, and it browses a folder of
+    // its own instead of the machine: `App::new` has already moved into
+    // the run's sandbox, so the working directory is that folder.
+    let headless = std::env::var_os("RUSTX_HEADLESS").is_some();
+    if headless {
+        let here = std::env::current_dir().unwrap_or_else(|_| std::env::temp_dir());
+        let _ = std::fs::create_dir_all(here.join("Documents"));
+        let _ = std::fs::write(here.join("Documents/notes.txt"), "remote-files headless\n");
+        let _ = std::fs::write(here.join("rapport.pdf"), b"%PDF-1.4\n");
+        me.root = here.to_string_lossy().into_owned();
+    }
     share(&me);
     let wanted = std::env::var("RXFILES_PORT")
         .ok()
         .and_then(|p| p.parse().ok())
         .unwrap_or(7878);
     index::keep(me.root.clone().into());
+    if headless {
+        if let Some(p) = net::serve_here() {
+            let _ = PORT.set(p);
+        }
+        return app.run();
+    }
     if let Some(p) = net::serve(wanted) {
         let _ = PORT.set(p);
         discovery::run(

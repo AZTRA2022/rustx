@@ -103,8 +103,9 @@ something anybody wants to debug.
 ## Platforms
 
 Linux (X11) is where rustx is developed and where CI runs the native
-engine, headless, against every example application. Windows is verified
-by CI. macOS is written and has never been run on a Mac. What `rustx-os`
+engine, headless, against every example application. CI also runs it on
+Windows (the workspace's tests, an application in a real window) and on
+macOS (an application packaged, signed, installed and driven). What `rustx-os`
 does on each is in that crate's readme. Rust 1.96 or newer, edition
 2024.
 

@@ -67,10 +67,24 @@ fn prefers_dark() -> bool {
 }
 
 fn with_doc<R>(f: impl FnOnce(&mut NativeDoc) -> R) -> Option<R> {
-    let ptr = DOC.with(Cell::get);
+    // Taken out for the length of `f`: a host function that `f` reaches
+    // again finds no document instead of a second `&mut` to the same one.
+    let ptr = DOC.with(|d| d.replace(std::ptr::null_mut()));
+    if ptr.is_null() {
+        return None;
+    }
+    /// Puts the pointer back, also when `f` panics.
+    struct Back(*mut NativeDoc);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            DOC.with(|d| d.set(self.0));
+        }
+    }
+    let _back = Back(ptr);
     // SAFETY: set by `Js::call` to a `&mut NativeDoc` it holds, and only
-    // for the length of the call; every use is on this thread, one at a time.
-    (!ptr.is_null()).then(|| f(unsafe { &mut *ptr }))
+    // for the length of the call; on this thread, and not reachable again
+    // while `f` runs (taken out above).
+    Some(f(unsafe { &mut *ptr }))
 }
 
 fn start_time() -> Instant {
@@ -292,7 +306,9 @@ impl Js {
                 0.0
             })
         });
-        let profile = std::env::var_os("RUSTX_JS_PROFILE").is_some();
+        // Read once: this runs on every call into the page's script.
+        static PROFILE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let profile = *PROFILE.get_or_init(|| std::env::var_os("RUSTX_JS_PROFILE").is_some());
         let started = std::time::Instant::now();
         FORCED.with(|f| f.set((0, Duration::ZERO)));
         CLEAN.with(|c| c.set(false));

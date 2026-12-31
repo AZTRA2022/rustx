@@ -15,10 +15,19 @@ use windows::Win32::Media::MediaFoundation::{MF_VERSION, MFShutdown, MFStartup};
 static HELD: Mutex<usize> = Mutex::new(0);
 
 /// A guard on Media Foundation being up.
-pub struct Started;
+///
+/// `counted` is false when the start failed: that guard has no start to
+/// balance, and counting it would shut down a platform a later, working
+/// start brought up.
+pub struct Started {
+    counted: bool,
+}
 
 impl Drop for Started {
     fn drop(&mut self) {
+        if !self.counted {
+            return;
+        }
         let mut held = HELD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         *held = held.saturating_sub(1);
         if *held == 0 {
@@ -35,13 +44,14 @@ pub fn started() -> Started {
     let mut held = HELD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if *held == 0 {
         // SAFETY: no pointer; balanced by the `MFShutdown` of the last guard, under `HELD`.
-        unsafe {
-            // A failure here is not fatal to the caller: what follows
-            // will refuse in its own words, naming the device, which is
-            // more use than a start-up complaint nobody can place.
-            let _ = MFStartup(MF_VERSION, 0);
+        let up = unsafe { MFStartup(MF_VERSION, 0) };
+        // A failure here is not fatal to the caller: what follows will
+        // refuse in its own words, naming the device, which is more use
+        // than a start-up complaint nobody can place. It is not counted.
+        if up.is_err() {
+            return Started { counted: false };
         }
     }
     *held += 1;
-    Started
+    Started { counted: true }
 }

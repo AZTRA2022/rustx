@@ -46,16 +46,19 @@ fn as_written(error: CompileError, written: &str, rewritten: &[usize]) -> Compil
     };
 
     // The byte offset of (line, column) in the file that was written.
+    // Each line with its own ending, so a file saved with `\r\n` counts
+    // two bytes where `lines()` would have counted one.
     let mut offset = 0;
-    for (at, text) in written.lines().enumerate() {
+    for (at, whole) in written.split_inclusive('\n').enumerate() {
         if at + 1 == line {
+            let text = whole.trim_end_matches(['\n', '\r']);
             offset += text
                 .char_indices()
                 .nth(column.saturating_sub(1))
                 .map_or(text.len(), |(at, _)| at);
             break;
         }
-        offset += text.len() + 1;
+        offset += whole.len();
     }
 
     CompileError {

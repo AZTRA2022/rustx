@@ -360,21 +360,9 @@ impl Session {
     /// The window's pixels (RGBA, `size` of the viewport), painted by the
     /// same Vello CPU renderer the window uses.
     pub fn paint(&mut self) -> (u32, u32, Vec<u8>) {
-        use anyrender::ImageRenderer;
-        let (w, h) = self.doc.inner().viewport().window_size;
-        let scale = self.doc.inner().viewport().scale_f64();
-        self.doc.inner_mut().resolve_at_frame_time();
-        let mut inner = self.doc.inner_mut();
         // Recorded as the window's frame is, so what is done on the
         // recording (`backdrop-filter`) is in the picture too.
-        let scene = crate::damage::record(w, h, |p| {
-            blitz_paint::paint_scene(p, &mut inner, scale, w, h, 0, 0);
-        });
-        drop(inner);
-        let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
-        let mut pixels = vec![0u8; (w * h * 4) as usize];
-        renderer.render(|p| scene.replay(p, kurbo::Affine::IDENTITY), &mut pixels);
-        (w, h, pixels)
+        crate::print::paint(&mut self.doc)
     }
 
     /// Paint as the window does: what changed since the last frame (its

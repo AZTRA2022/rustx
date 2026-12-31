@@ -35,6 +35,7 @@ mod memtrace;
 mod net;
 mod page;
 mod pictures;
+mod print;
 mod render;
 mod select;
 #[doc(hidden)]

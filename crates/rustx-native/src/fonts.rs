@@ -65,21 +65,55 @@ pub(crate) fn context() -> Option<FontContext> {
 /// about 0.5 ms a node, 13 s before the first frame of 10 000 rows. Such a
 /// locale reads the script's default entry instead, when there is one:
 /// filled here, it is found.
-// shortcut: the scripts below only; text in another script under an
-// untracked `lang` still asks fontconfig per node. Fix in fontique (keep
-// untracked keys) when a page in such a script shows it.
+///
+/// The common scripts are looked up before the first frame; the others on a
+/// thread of their own just after, so that a page in Japanese or Arabic
+/// under `lang="en"` does not pay fontconfig per node either (2 000 rows of
+/// Japanese: 4.6 s before the first frame, see `docs/performance-roadmap.md`
+/// F1). The collection is shared for that: what the thread finds is written
+/// to the shared data, and the window's handle reads it on its next lookup.
+// shortcut: the scripts of the two lists only; a script in neither still
+// asks fontconfig per node under an untracked `lang`.
 fn system() -> FontContext {
     let mut collection = Collection::new(CollectionOptions {
-        shared: false,
+        shared: true,
         system_fonts: true,
     });
     collection.register_fonts(Blob::new(Arc::new(blitz_dom::BULLET_FONT) as _), None);
-    for script in [*b"Latn", *b"Zyyy", *b"Zinh", *b"Cyrl", *b"Grek"] {
-        let key = FallbackKey::new(Script::from_bytes(script), None);
-        collection.fallback_families(key).for_each(drop);
-    }
+    fill(
+        &mut collection,
+        &[*b"Latn", *b"Zyyy", *b"Zinh", *b"Cyrl", *b"Grek"],
+    );
+    let mut beside = collection.clone();
+    let _ = std::thread::Builder::new()
+        .name("rustx fonts".into())
+        .spawn(move || fill(&mut beside, LATER));
     FontContext {
         collection,
         source_cache: SourceCache::new_shared(),
+    }
+}
+
+/// The scripts looked up beside the window, after the first frame's.
+const LATER: &[[u8; 4]] = &[
+    *b"Hani", *b"Hira", *b"Kana", *b"Hang", *b"Arab", *b"Hebr", *b"Deva", *b"Beng", *b"Thai",
+    *b"Taml", *b"Telu", *b"Knda", *b"Mlym", *b"Gujr", *b"Guru", *b"Orya", *b"Sinh", *b"Khmr",
+    *b"Laoo", *b"Mymr", *b"Tibt", *b"Ethi", *b"Geor", *b"Armn", *b"Thaa", *b"Syrc", *b"Mong",
+    *b"Cher", *b"Tfng", *b"Brai", *b"Zsye", *b"Zsym",
+];
+
+/// Look up the default fallback of each script, and keep it where every
+/// handle of the collection finds it. All are asked before any is written,
+/// so the window's handle copies the shared data once rather than per script.
+fn fill(collection: &mut Collection, scripts: &[[u8; 4]]) {
+    let found: Vec<(FallbackKey, Vec<parley::fontique::FamilyId>)> = scripts
+        .iter()
+        .map(|script| {
+            let key = FallbackKey::new(Script::from_bytes(*script), None);
+            (key, collection.fallback_families(key).collect())
+        })
+        .collect();
+    for (key, families) in found {
+        collection.set_fallbacks(key, families.into_iter());
     }
 }

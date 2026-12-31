@@ -29,12 +29,20 @@ nothing about the DOM.
 
 ## Printing the window
 
-Not available. `rustx::window::print()` exists and does nothing: the engine
-has no print path for the page yet, and `@media print` is not applied. To
-put a screen on paper, write the document from your data (a PDF, an HTML
-file, an image) into [`rustx::data::cache()`](/docs/the-system/app-data)
-and hand that file to `print::dialog`, which prints it through the
-application the system associates with the format.
+`rustx::window::print()` opens the system's print dialog for the page as
+the window shows it. The engine paints the page once more, at the window's
+size, writes it as a PNG in the temporary folder, and hands it to
+`print::dialog`; the window keeps drawing while the dialog is open.
+
+```rust
+<button onClick={move |_| rustx::window::print()}>Print</button>
+```
+
+It is one picture of one page: CSS page breaks and `@media print` are not
+applied. For a document laid out for paper (several pages, a header on each),
+write it from your data (a PDF, an HTML file) into
+[`rustx::data::cache()`](/docs/the-system/app-data) and hand that file to
+`print::dialog`.
 
 The webview engine, removed in 0.7, printed the page through the system
 web view's dialog; see [upgrading](/docs/tooling/upgrading).

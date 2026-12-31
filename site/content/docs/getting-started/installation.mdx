@@ -21,10 +21,10 @@ For JavaScript libraries, you need <Brand name="node" /> and
 |---|---|---|
 | Linux | `libfontconfig1-dev` and `libxkbcommon-dev` (Debian and Ubuntu names), as the CI job `native` installs | an X11 or Wayland session, fontconfig, and at least one font |
 | Windows | Rust with the MSVC toolchain (Visual Studio Build Tools) | nothing |
-| macOS | the Xcode command line tools (`xcode-select --install`) | nothing to install; the native engine has not been run on a Mac yet |
+| macOS | the Xcode command line tools (`xcode-select --install`) | nothing to install |
 
-The native engine is run in CI on Linux only. It is built on winit and
-softbuffer, which support Windows and macOS, but nobody has run it there yet.
+The native engine is built on winit and softbuffer, and CI runs it on Linux,
+Windows and macOS.
 There is no web view to install on any system: see
 [engines](/docs/getting-started/engines).
 

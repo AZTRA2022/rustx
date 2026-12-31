@@ -317,11 +317,19 @@ fn spawn_future_for(
     // also when the future is abandoned without ever being polled.
     let finished = Finished(Arc::clone(&shared));
 
+    // The page this future was started from, so that an `async fn` written
+    // beside the page can reach the page's values from inside it (see
+    // [`on_page`]). A future started inside another one keeps that one's
+    // page: it was not started from the thread that draws.
+    let page = PAGE.try_with(Clone::clone).unwrap_or_else(|_| {
+        let until = until.clone().unwrap_or_default();
+        rustx_dom::state::page_until(&until)
+    });
     let handle = crate::runtime::handle();
-    let body = handle.spawn(async move {
+    let body = handle.spawn(PAGE.scope(page, async move {
         let _finished = finished;
         future.await;
-    });
+    }));
     let abandon = body.abort_handle();
 
     // A panic in a future arrives as a `JoinError`, and somebody has to
@@ -337,6 +345,48 @@ fn spawn_future_for(
         shared,
         abandon: Some(abandon),
         until,
+    }
+}
+
+tokio::task_local! {
+    /// The page the running future was started from.
+    static PAGE: rustx_dom::state::Page;
+}
+
+/// Run `build` on the thread that draws the page this future was started
+/// from, at the top of its next frame, and hand back what it returns.
+///
+/// What an `async fn` written beside a page becomes when it reaches one of
+/// the page's values: the handles to those values can only be made where
+/// the values live, so the function asks for them there before its first
+/// line, then reads them directly and posts its writes, exactly as an
+/// `async` block of the page does. `build` is given the task's
+/// cancellation, so the writes of a task that has gone are refused.
+///
+/// # Panics
+///
+/// Awaited outside a future rustx started (a `tokio::spawn` of its own, a
+/// thread of the application's), where there is no page to ask.
+pub async fn on_page<R: Send + 'static>(
+    build: impl FnOnce(&rustx_dom::state::Cancel) -> R + Send + 'static,
+) -> R {
+    let page = PAGE.try_with(Clone::clone).unwrap_or_else(|_| {
+        panic!(
+            "an `async fn` that reaches a value of the page was awaited outside \
+             a task of the page: call it from an `async` block, a `task` or an \
+             event handler of a component"
+        )
+    });
+    let (send, answer) = tokio::sync::oneshot::channel();
+    let until = page.until().clone();
+    page.run(move || {
+        let _ = send.send(build(&until));
+    });
+    match answer.await {
+        Ok(handles) => handles,
+        // The task went before the frame ran it: nothing will write
+        // through it, so it waits to be dropped with the task.
+        Err(_) => std::future::pending().await,
     }
 }
 

@@ -203,6 +203,9 @@ struct Engine {
     /// Paints only what changed since the last frame into `pixels`.
     painter: damage::Painter,
     pixels: Vec<u8>,
+    /// The size `pixels` was painted at: 800×600 and 600×800 have the same
+    /// length and different rows.
+    pixels_size: (u32, u32),
     /// Vello on wgpu, when the window has a GPU to paint on.
     #[cfg(feature = "gpu")]
     gpu: Option<gpu::Gpu>,
@@ -262,6 +265,7 @@ impl Engine {
             #[cfg(feature = "a11y")]
             access: None,
             pixels: Vec::new(),
+            pixels_size: (0, 0),
             pointer: (-1.0, -1.0),
             pressed_on: None,
             selecting: false,
@@ -538,9 +542,10 @@ impl Engine {
         let laid = started.elapsed();
         #[cfg(feature = "gpu")]
         if let Some(gpu) = &mut self.gpu {
-            if self.pixels.len() != (w * h * 4) as usize {
-                // `pixels` stands for the surface's size: the GPU keeps none.
-                self.pixels = vec![0; (w * h * 4) as usize];
+            if self.pixels_size != (w, h) {
+                // The GPU keeps no pixels here: only the size is remembered.
+                self.pixels_size = (w, h);
+                self.pixels = Vec::new();
                 gpu.resize(w, h);
             }
             let (tree, view) = (&self.tree, &self.view);
@@ -549,8 +554,9 @@ impl Engine {
             self.dirty = Dirty::default();
             return;
         }
-        let fresh = self.pixels.len() != (w * h * 4) as usize;
+        let fresh = self.pixels_size != (w, h);
         if fresh {
+            self.pixels_size = (w, h);
             self.pixels = vec![0; (w * h * 4) as usize];
             self.painter.forget();
         }
@@ -595,7 +601,10 @@ impl Engine {
         let Some(surface) = &mut self.surface else {
             return;
         };
-        let _ = surface.resize(NonZeroU32::new(w).unwrap(), NonZeroU32::new(h).unwrap());
+        let (Some(width), Some(height)) = (NonZeroU32::new(w), NonZeroU32::new(h)) else {
+            return;
+        };
+        let _ = surface.resize(width, height);
         let Ok(mut buffer) = surface.buffer_mut() else {
             return;
         };
@@ -764,6 +773,35 @@ impl Engine {
         self.redraw();
     }
 
+    /// `window::print()`: the page as the window shows it, as a PNG in the
+    /// temporary folder, handed to the system's print dialog beside the
+    /// window. One picture: CSS page breaks and `@media print` are not
+    /// applied.
+    fn print(&mut self) {
+        let Some(window) = &self.window else { return };
+        let size = window.surface_size();
+        let (w, h) = (size.width.max(1), size.height.max(1));
+        let scale = window.scale_factor() * self.zoom;
+        let (tree, view) = (&self.tree, &self.view);
+        let scene = damage::record(w, h, |s| view.paint(tree, s, kurbo::Affine::scale(scale)));
+        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        {
+            use anyrender::ImageRenderer;
+            let mut renderer = anyrender_vello_cpu::VelloCpuImageRenderer::new(w, h);
+            renderer.render(|p| scene.replay(p, kurbo::Affine::IDENTITY), &mut pixels);
+        }
+        let file = std::env::temp_dir().join(format!("rustx-print-{}.png", std::process::id()));
+        if let Err(why) = headless::write_png(&file.to_string_lossy(), w, h, &pixels) {
+            eprintln!("rustx-view: the page could not be printed: {why}");
+            return;
+        }
+        std::thread::spawn(move || {
+            if let Err(why) = rustx_os::print::dialog(&file) {
+                eprintln!("rustx-view: the page could not be printed: {why}");
+            }
+        });
+    }
+
     /// The caret shows again, from the start of its blink.
     fn blink(&mut self) {
         self.blink_from = Instant::now();
@@ -771,17 +809,42 @@ impl Engine {
     }
 
     fn ime(&self, on: bool) {
+        use winit::dpi::{LogicalPosition, LogicalSize};
         use winit::window::{ImeCapabilities, ImeEnableRequest, ImeRequest, ImeRequestData};
         let Some(w) = &self.window else { return };
-        let request = if on {
-            match ImeEnableRequest::new(ImeCapabilities::new(), ImeRequestData::default()) {
-                Some(r) => ImeRequest::Enable(r),
-                None => return,
-            }
-        } else {
-            ImeRequest::Disable
+        if !on {
+            let _ = w.request_ime_update(ImeRequest::Disable);
+            return;
+        }
+        // The field being typed in, so the system puts its candidate
+        // window under it rather than at the corner of the window.
+        let field = self
+            .view
+            .edit
+            .as_ref()
+            .map(|edit| edit.node)
+            .or_else(|| self.rich_focus())
+            .and_then(|node| self.view.rect_of(node));
+        let data = match field {
+            Some(rect) => ImeRequestData::default().with_cursor_area(
+                LogicalPosition::new(rect.x0 * self.zoom, rect.y0 * self.zoom).into(),
+                LogicalSize::new(rect.width() * self.zoom, rect.height() * self.zoom).into(),
+            ),
+            None => ImeRequestData::default(),
         };
-        let _ = w.request_ime_update(request);
+        // A capability asked for must come with its value, and the other
+        // way round (winit refuses the request otherwise).
+        let caps = if field.is_some() {
+            ImeCapabilities::new().with_cursor_area()
+        } else {
+            ImeCapabilities::new()
+        };
+        if let Some(enable) = ImeEnableRequest::new(caps, data.clone()) {
+            // Already on: the system says so, and the area is updated instead.
+            if w.request_ime_update(ImeRequest::Enable(enable)).is_err() {
+                let _ = w.request_ime_update(ImeRequest::Update(data));
+            }
+        }
     }
 
     /// Every element Tab can reach, in document order.
@@ -1867,8 +1930,10 @@ impl ApplicationHandler for Engine {
         let attributes = placement.attributes(&self.config);
         // The alpha byte reaches the compositor on macOS and Wayland too.
         softbuffer::present_alpha(placement.plan.transparent);
-        let window: Arc<dyn Window> =
-            Arc::from(event_loop.create_window(attributes).expect("a window"));
+        let window: Arc<dyn Window> = match event_loop.create_window(attributes) {
+            Ok(window) => Arc::from(window),
+            Err(e) => return fail(event_loop, format!("the window could not be made: {e}")),
+        };
         #[cfg(feature = "a11y")]
         {
             self.access = a11y::Access::new(window.as_ref());
@@ -1885,9 +1950,14 @@ impl ApplicationHandler for Engine {
         #[cfg(not(feature = "gpu"))]
         let processor = true;
         if processor {
-            let context = softbuffer::Context::new(window.clone()).expect("a display");
-            self.surface =
-                Some(softbuffer::Surface::new(&context, window.clone()).expect("a surface"));
+            let context = match softbuffer::Context::new(window.clone()) {
+                Ok(context) => context,
+                Err(e) => return fail(event_loop, format!("no display to paint on: {e}")),
+            };
+            match softbuffer::Surface::new(&context, window.clone()) {
+                Ok(surface) => self.surface = Some(surface),
+                Err(e) => return fail(event_loop, format!("no surface to paint on: {e}")),
+            }
         }
         // `prefers-color-scheme` follows the system.
         self.view.dark = window.theme() == Some(winit::window::Theme::Dark);
@@ -2004,8 +2074,16 @@ impl ApplicationHandler for Engine {
     }
 
     fn proxy_wake_up(&mut self, event_loop: &dyn ActiveEventLoop) {
+        let asked = self
+            .window
+            .as_ref()
+            .map(|w| window::drain(w.as_ref()))
+            .unwrap_or_default();
+        if asked.print {
+            self.print();
+        }
         if let Some(w) = &self.window
-            && window::drain(w.as_ref())
+            && asked.close
         {
             if self.remember {
                 placement::remember_now(&self.config.title, w.as_ref());
@@ -2031,6 +2109,18 @@ impl ApplicationHandler for Engine {
             self.redraw();
         }
     }
+}
+
+thread_local! {
+    /// Why the event loop was stopped, when it was stopped by a failure.
+    static FAILED: std::cell::RefCell<Option<HostError>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Stop the event loop, and have `run` answer with `why` instead of a
+/// panic in the middle of winit's callback.
+fn fail(event_loop: &dyn ActiveEventLoop, why: String) {
+    FAILED.with(|failed| *failed.borrow_mut() = Some(HostError(why)));
+    event_loop.exit();
 }
 
 fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
@@ -2064,6 +2154,9 @@ fn run(config: Config, hooks: Hooks) -> Result<Infallible, HostError> {
     event_loop
         .run_app(Box::new(engine))
         .map_err(|e| HostError(format!("the window could not run: {e}")))?;
+    if let Some(failed) = FAILED.with(|failed| failed.borrow_mut().take()) {
+        return Err(failed);
+    }
     std::process::exit(0)
 }
 
@@ -2184,6 +2277,47 @@ mod tests {
         engine.zoom = 2.0;
         engine.render_frame(200, 100, 1.0);
         assert_eq!(engine.view.viewport, (100.0, 50.0));
+    }
+
+    #[test]
+    fn a_window_turned_on_its_side_is_painted_afresh() {
+        // 800×600 and 600×800 are the same number of pixels: a buffer kept
+        // by its length was repainted in part, with rows of the old width.
+        let page = || {
+            let mut engine = Engine::new(
+                Config::new("side", "."),
+                Hooks::default(),
+                vec!["app".into()],
+            );
+            // A corner box: a row of the wrong width puts it elsewhere.
+            engine.tree.apply(&[
+                json!(["by", 1, "app"]),
+                json!(["el", 2, "div"]),
+                json!([
+                    "sa",
+                    2,
+                    "style",
+                    "position:absolute;left:0;top:0;width:20px;height:30px;background:#f00"
+                ]),
+                json!(["ap", 1, 2]),
+            ]);
+            engine.dirty.style = true;
+            engine.dirty.layout = true;
+            engine
+        };
+        let fresh = |w, h| {
+            let mut engine = page();
+            engine.render_frame(w, h, 1.0);
+            engine.pixels
+        };
+        let mut engine = page();
+        engine.render_frame(80, 60, 1.0);
+        engine.render_frame(60, 80, 1.0);
+        assert_eq!(engine.pixels_size, (60, 80));
+        assert!(
+            engine.pixels == fresh(60, 80),
+            "the turned window matches one opened at that size"
+        );
     }
 
     /// `cargo test --release -p rustx-view --lib -- --ignored --nocapture`:

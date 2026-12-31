@@ -45,18 +45,12 @@ fn hardware_adapter() -> bool {
 
 /// wgpu's set-up panics when it finds no device: caught, it means "no GPU".
 fn quietly<T>(loud: bool, f: impl FnOnce() -> Option<T>) -> Option<T> {
-    let before = (!loud).then(|| {
-        let before = std::panic::take_hook();
-        std::panic::set_hook(Box::new(|_| {}));
-        before
-    });
-    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
-        .ok()
-        .flatten();
-    if let Some(before) = before {
-        std::panic::set_hook(before);
-    }
-    out
+    let out = if loud {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+    } else {
+        rustx_runtime::panics::quietly(f)
+    };
+    out.ok().flatten()
 }
 
 impl Gpu {

@@ -35,12 +35,17 @@ pub fn promote_state(source: &str) -> Result<String, CompileError> {
     let components = analyse(source)?;
     let page_fns: Vec<String> = components
         .iter()
-        .filter(|component| component.returns_jsx.is_empty() && !component.promoted.is_empty())
+        .filter(|component| {
+            component.returns_jsx.is_empty()
+                && !component.promoted.is_empty()
+                && !component.asynchronous
+        })
         .map(|component| component.name.clone())
         .collect();
     PAGE_FNS.with(|held| *held.borrow_mut() = page_fns);
     for component in &components {
-        for future in &component.remote_regions {
+        let whole = component.asynchronous.then_some(component.body);
+        for future in component.remote_regions.iter().chain(whole.iter()) {
             if let Some(call) = page_calls(source, *future)
                 .into_iter()
                 .find(|call| !call.statement)
@@ -63,7 +68,11 @@ pub fn promote_state(source: &str) -> Result<String, CompileError> {
     }
     let mut edits = Vec::new();
     for component in &components {
-        edits.extend(edits_for(source, component));
+        if component.asynchronous {
+            edits.push(async_fn_edit(source, component));
+        } else {
+            edits.extend(edits_for(source, component));
+        }
     }
 
     // A value declared at the top of the page becomes the type that
@@ -513,6 +522,37 @@ fn future_task(
     format!(
         "rustx_dom::state::keep_at({slot}, || {{          let __cancel = rustx_dom::state::Cancel::new(); {preamble}         rustx_engine::task::spawn_future_until(__cancel, {arguments}) }})"
     )
+}
+
+/// The body of an `async fn` beside the page that reaches a page value.
+///
+/// The function runs on the runtime, and the page's values live on the
+/// thread that draws, which is the only place a handle to one can be made.
+/// So the body first asks that thread for the handles (`task::on_page`,
+/// at the top of the next frame), then runs as the `async` block of a
+/// component does: a read goes to where the value is, a write posts.
+fn async_fn_edit(source: &str, component: &Component) -> Edit {
+    let body = component.body;
+    let inner = Span {
+        start: body.start + 1,
+        end: body.end - 1,
+    };
+    let (preamble, rewritten, _) = future_parts(source, component, inner);
+    // Every handle the preamble binds, handed back as one tuple.
+    let names: Vec<&str> = preamble
+        .split("; ")
+        .filter_map(|statement| statement.trim().strip_prefix("let "))
+        .filter_map(|rest| rest.split(" = ").next())
+        .collect();
+    let tuple = format!("({},)", names.join(", "));
+    let text = format!(
+        "{{ let {tuple} = rustx_engine::task::on_page(move |__cancel: &rustx_dom::state::Cancel| \
+         {{ let __cancel = __cancel.clone(); {preamble}{tuple} }}).await; {rewritten} }}"
+    );
+    Edit {
+        span: body,
+        text: pad_to(text, &source[body.start..body.end]),
+    }
 }
 
 /// What a future needs around it: the handles it writes through (built before

@@ -526,9 +526,31 @@ pub(crate) mod pieces {
     pub fn expand(text: &str) -> (String, Origins) {
         let given = BOOK.with(|book| std::mem::take(&mut book.borrow_mut().given));
         let mut placed = Vec::new();
-        let out = expanded(text, &given, &mut placed, 0);
+        let mut memo = Memo::new();
+        let out = expanded(text, &given, &mut placed, 0, &mut memo);
         BOOK.with(|book| book.borrow_mut().given = given);
         (out, placed)
+    }
+
+    /// Each piece expanded once, with where its own nested parts landed
+    /// (relative to the piece). Without it a piece was expanded three times
+    /// per level it sat under (its text, its parts, its length), which is
+    /// exponential in how deep tags nest inside braces (C6).
+    type Memo = std::collections::HashMap<usize, (String, Origins)>;
+
+    fn piece(
+        n: usize,
+        given: &[(String, Origins)],
+        depth: usize,
+        memo: &mut Memo,
+    ) -> (String, Origins) {
+        if let Some(hit) = memo.get(&n) {
+            return hit.clone();
+        }
+        let mut nested = Vec::new();
+        let text = expanded(&given[n].0, given, &mut nested, depth + 1, memo);
+        memo.insert(n, (text.clone(), nested.clone()));
+        (text, nested)
     }
 
     fn expanded(
@@ -536,6 +558,7 @@ pub(crate) mod pieces {
         given: &[(String, Origins)],
         placed: &mut Origins,
         depth: usize,
+        memo: &mut Memo,
     ) -> String {
         let mut out = String::with_capacity(text.len());
         let mut rest = text;
@@ -547,10 +570,11 @@ pub(crate) mod pieces {
                 .count();
             let number: Option<usize> =
                 rest[at + NAME.len()..at + NAME.len() + digits].parse().ok();
-            match number.and_then(|n| given.get(n)).filter(|_| depth < 64) {
-                Some((code, origins)) => {
+            match number.filter(|n| *n < given.len()).filter(|_| depth < 64) {
+                Some(n) => {
+                    let (code, origins) = (&given[n].0, &given[n].1);
                     let base = out.len();
-                    let inner = expanded(code, given, &mut Vec::new(), depth + 1);
+                    let (inner, nested) = piece(n, given, depth, memo);
                     // What the parts of `code` became once its own
                     // stand-ins grew: each part moves by what the
                     // stand-ins before it added.
@@ -563,10 +587,11 @@ pub(crate) mod pieces {
                             .take_while(u8::is_ascii_digit)
                             .count();
                         let end = start + NAME.len() + digits;
-                        let n: Option<usize> = code[start + NAME.len()..end].parse().ok();
-                        let length = n.and_then(|n| given.get(n)).map_or(end - start, |(c, _)| {
-                            expanded(c, given, &mut Vec::new(), depth + 2).len()
-                        });
+                        let sub: Option<usize> = code[start + NAME.len()..end].parse().ok();
+                        let length = match sub.filter(|m| *m < given.len()) {
+                            Some(m) => piece(m, given, depth + 1, memo).0.len(),
+                            None => end - start,
+                        };
                         shift += length as isize - (end - start) as isize;
                         grown.push((end, shift));
                         from = end;
@@ -584,8 +609,6 @@ pub(crate) mod pieces {
                         ));
                     }
                     // The nested pieces place themselves too.
-                    let mut nested = Vec::new();
-                    expanded(code, given, &mut nested, depth + 1);
                     placed.extend(
                         nested
                             .into_iter()

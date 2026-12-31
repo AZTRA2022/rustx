@@ -48,6 +48,9 @@ pub struct Component {
     /// The `let`s whose value is awaited, which are asked for once and
     /// read on every render after.
     pub awaited: Vec<Awaited>,
+    /// An `async fn` beside the page that reaches a page value: its body
+    /// runs on the runtime, so it asks the page for handles first.
+    pub asynchronous: bool,
 }
 
 /// A `let` in a component whose value is awaited.
@@ -517,6 +520,7 @@ pub fn analyse(source: &str) -> Result<Vec<Component>, CompileError> {
             handler_tasks,
             unwritten,
             awaited,
+            asynchronous: false,
         });
     }
 
@@ -596,20 +600,12 @@ pub fn analyse(source: &str) -> Result<Vec<Component>, CompileError> {
         // and read it instead -- the right answer to a wrong question,
         // silently. Refused where it is written, with both ways out
         // named.
-        if let Some(at) = async_before(source, body.start) {
-            let held = &promoted[0].name;
-            return Err(CompileError::flagged(
-                at,
-                format!(
-                    "`{name}` is declared `async` and reaches `{held}`, a value of the \
-                     page. A page value lives on the thread that draws, and the runtime \
-                     runs an `async fn` elsewhere -- write this work inside the `async` \
-                     block of a component, where the page's values are reached for you, \
-                     or hand `{held}` in as a parameter."
-                ),
-            )
-            .resolve(source));
-        }
+        // An `async fn` is handed to the runtime, which runs it wherever it
+        // likes, and a page value lives on the thread that draws: binding it
+        // there would build a second, empty one. So the function asks the
+        // thread that draws for handles before its first line, and works
+        // through them as an `async` block does (`rewrite::async_fn_edit`).
+        let asynchronous = async_before(source, body.start).is_some();
         components.push(Component {
             name,
             body,
@@ -621,6 +617,7 @@ pub fn analyse(source: &str) -> Result<Vec<Component>, CompileError> {
             handler_tasks: Vec::new(),
             unwritten: Vec::new(),
             awaited: Vec::new(),
+            asynchronous,
         });
     }
     Ok(components)

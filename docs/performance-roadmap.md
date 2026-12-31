@@ -82,7 +82,7 @@ requests of the project owner.
 ### C1 (part) — Bounded name search, shared values read once — done `d2a646f`
 - `occurrences` searches within the span; `analyse` reads the page's shared values once.
 - Commit message: remote-files 1.77 s → 0.21 s per transpile; generated Rust byte-identical on all 89 pages in `apps/`. Not re-measured here.
-- Still open: `component_signatures` once per transpile (`parse.rs:314`), a perf guard test, a `LineIndex`.
+- `component_signatures` once per transpile: **done** (kept for the next call on the same text, `promote.rs`). Perf guard: **done** with C6 (`tags_nested_twenty_deep_in_braces_transpile_at_once`). One `LineIndex`: **not done, on purpose** (no measured cost).
 
 ### R4 (part) — A remote write wakes the engine — done `8bb86f0`
 - `Remote::post` calls a waker installed by the runtime (`host::wake`). Test `a_remote_write_wakes_the_engine_instead_of_waiting_for_its_floor_tick`.
@@ -220,7 +220,8 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 - **Cause:** fontique caches a script's fallback only for the locales it tracks (`canonical_locale`: Arabic, Bengali, Devanagari, Ethiopic, Han, Hebrew, Tibetan variants). `<html lang="en">` makes `(Latn, en)` untracked, so it was never stored and fontconfig was asked again for each text node. An untracked key reads the script's default entry when there is one.
 - **Change:** `fonts::system()` builds the system font context as Blitz did, and looks up the default fallback of `Latn`, `Zyyy`, `Zinh`, `Cyrl`, `Grek` once.
 - **Measured:** see the status row; `site/content/docs/getting-started/performance.mdx` has the tables.
-- **Still to do:** other scripts under an untracked `lang` still pay per node (a fontique change: keep untracked keys); text shaping is now the first-frame cost (35 µs a short row).
+- **Other scripts (2026-12-31, uncommitted):** 32 more scripts (Han, kana, Hangul, Arabic, Hebrew, Indic, Thai…) are looked up on a thread of their own when the window opens, in a shared collection. 2,000 rows of Japanese under `lang="en"`, release, i3: 4.6 s → 0.24 s to the first frame (Latin: 0.34–0.44 s). A script in neither list still pays per node.
+- **Still to do:** text shaping is now the first-frame cost (35 µs a short row).
 
 ## P2 — optimisation and compatibility
 
@@ -247,19 +248,19 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 | O4 (**done** `dd6477f`, headers only; no table generated from `AVAILABLE`) | platform docs misstate support | `rustx-os/src/lib.rs:25-46` and headers | rewrite; generate from `AVAILABLE` | S | none | correct docs | review |
 | A2 | README false dependency claims | `README.md:194-201` | correct | XS | none | accuracy | **done** `eb3211c` |
 | A3 | three.js test passes without WebGL | `apps/nemo-design/tests/app.rs:29` | fail when WebGL should exist; pixel check | S | none | real evidence | **done** `fbcba88`, run: WebGL available, 180 colours read back, check passes; with the canvas cleared before the read (local experiment) 1 colour, so it fails. The test itself still fails earlier: the scenario never reports `done` in 150 s (`robot_after_undo=false`, `playing=false`) after `THREE.GLTFLoader: Couldn't load texture blob:rustx://app/…` |
-| A4 | headless scripts assert nothing | `apps/*/headless.txt` | `expect`/`count` steps; scripts for 5 apps | S per app | none | real evidence | **done** `a52023b`, `8feb7b3`: all but video-editor (not built here: no GStreamer dev package); new scripts for agenda, camera-demo, nemo-design. Not written: glass-notes (owner's page in progress), remote-files (serves and announces on the LAN, no headless guard). Framework gaps left out with a comment: checkbox click does not reach `onChange` (multitask-hub); `blob:` texture in GLTFLoader (nemo-design monkey); `secret::store` not refused headless (vault-storage) |
+| A4 | headless scripts assert nothing | `apps/*/headless.txt` | `expect`/`count` steps; scripts for 5 apps | S per app | none | real evidence | **done** `a52023b`, `8feb7b3`: all but video-editor (not built here: no GStreamer dev package); new scripts for agenda, camera-demo, nemo-design. Not written: glass-notes (owner's page in progress). remote-files: **done** (a headless run serves 127.0.0.1 only and announces nothing). Framework gaps left out with a comment: checkbox click does not reach `onChange` (multitask-hub); `blob:` texture in GLTFLoader (nemo-design monkey); `secret::store` not refused headless (vault-storage) |
 
 ---
 
 ## P3 — developer experience and smaller items
 
-- **C6** memoised `pieces::expanded` (`emit.rs:499-566`). **C7** one `LineIndex`; CRLF-correct `as_written` (`transpile.rs:48-57`).
+- **C6** memoised `pieces::expanded` — **done**: each piece expanded once; 12 levels of tags in braces 58 → 2.5 ms, output byte-identical on 98 pages. **C7** CRLF-correct `as_written` — **done** (test `an_error_in_a_file_saved_with_crlf_points_at_what_was_written`); one `LineIndex` — not done, on purpose.
 - **L8** lazy trace formatting and no copy buffer (`downstream.rs:317-331`) — **done**: the trace is built only when `RUSTX_LSP_TRACE` is set, the kept copy is written without a temporary. **L9** `serde_json` + `lsp-types` — **not done, on purpose**: the crate's own JSON reader covers what it reads; two dependencies for no measured gain.
 - **R13** `mark_dirty` set (**done**, with the store's readers: 8,000 readers, write + `take_dirty` 26.9 → 7.5 ms, unmount 41.3 → 7.8 ms); remove the leftover frame callback (`crates/rustx/src/lib.rs` `mount_when_ready`; **kept**: one `Cell` read per frame, and removing it needs a new public `on_frame` variant); cap tokio workers (**kept**: worker stacks are virtual memory, and a cap slows applications that do real async work; not measured); bound the `Remote` mailbox (**kept**: jobs are closures that cannot be merged, so a bound means losing or blocking writes, and `frame.rs` documents that every write lands); LIS in `compare_keyed` (**done**: 1,000 rows, one dragged to the end, 999 → 1 patch, 49.6 → 2.7 ms).
 - **R14** audio test deadline 30 s or skip in CI (`crates/rustx-native/tests/audio.rs:24-40`) — **done**: 30 s.
-- Native small items: cache `RUSTX_JS_PROFILE`; no per-node `String` in `Collect::handle_event` (**done**: one key per event); save placement on programmatic close (**done**: `window::shut()` keeps the place); re-entrancy flag on `DOC`; measure `M_ARENA_MAX=1`.
-- **V6** GPU resize by dimensions. **V7** one panic-hook wrapper (both engines). **V9** `HostError` instead of `expect`. **V10** shared paint crate for `damage.rs`/`window.rs` **[needs owner validation]**. IME cursor area (`rustx-view/src/lib.rs:715-727`).
-- **O5** Center/SkipTaskbar/Print (**Center, SkipTaskbar done** in the native engine; Print open). **O6** `SetWindowSubclass`. **O7** one `.desktop` writer (needed by F-MENU) — done in `rustx-os` `8d9b55c`; the two `rustx-cli` writers (`resources.rs`, `installer.rs`) now use `rustx_os::desktop_entry` too (**done**). **O8** MF guard.
+- Native small items: cache `RUSTX_JS_PROFILE` (**done**); no per-node `String` in `Collect::handle_event` (**done**: one key per event); save placement on programmatic close (**done**: `window::shut()` keeps the place); re-entrancy flag on `DOC` (**done**: the pointer is taken out while a host function uses it); measure `M_ARENA_MAX=1` (**measured**, headless release, 10,000 rows, load 5, 3 runs each: 1.07 vs 1.03 s, peak RSS 145 MB both, frame median in the noise: kept).
+- **V6** resize by dimensions — **done**, CPU path too (a turned window was repainted with rows of the old width; test). **V7** one panic-hook wrapper — **done**: `rustx_runtime::panics::quietly`, quiet on its own thread only. **V9** `HostError` instead of `expect` — **done**. **V10** shared paint crate for `damage.rs`/`window.rs` **[needs owner validation]**. IME cursor area — **done** (the field's box).
+- **O5** Center/SkipTaskbar/Print (**all done**: Print paints the page to a PNG and opens `rustx_os::print::dialog`, both engines). **O6** `SetWindowSubclass` — **done** (type-checked for Windows). **O7** one `.desktop` writer (needed by F-MENU) — done in `rustx-os` `8d9b55c`; the two `rustx-cli` writers (`resources.rs`, `installer.rs`) now use `rustx_os::desktop_entry` too (**done**). **O8** MF guard — **done** (type-checked).
 - `clippy::undocumented_unsafe_blocks` in `rustx-os` — **done**: 99 blocks and 4 `unsafe impl` without a `SAFETY` comment → 0 (370 blocks), the lint is on in `lib.rs` (clean on Linux, Windows and macOS targets).
 - Docs: `compatibility.mdx` re-measured on the native engine (**done**: 21 tests of `apps/zoo` and `apps/hybrid` pass); Convex comment in `crates/rustx-cli/src/new.rs:271`; move `docs/superpowers/`; stale `hybrid` copy ("V8"; **done**: now "QuickJS").
 
@@ -294,7 +295,7 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
 - **Measurement:** delivered fps and frame latency at 1080p per platform.
 - **Tests:** Linux X11: 1 s at 10 fps gives ≥ 5 frames of screen size (skip without `$DISPLAY`); Windows CI: one Desktop Duplication frame; macOS manual.
 
-### F-MENU — Taskbar/dock icon context menu [steps 1–4 done: `962eb79`, `8d9b55c`, `ad5fd3a`, `8406723`; step 5 open]
+### F-MENU — Taskbar/dock icon context menu [steps 1–4 done: `962eb79`, `8d9b55c`, `ad5fd3a`, `8406723`; step 5 closed by decision]
 - **State:** step 2 `8d9b55c`: `tasks::app_id` (process AUMID + `SetAppID`), `RPC_E_CHANGED_MODE` tolerated and COM balanced; type-checked. The installer still stamps no AUMID on its shortcut. Step 3 `ad5fd3a`: Dock menu, type-checked for `x86_64-apple-darwin`. Step 4 `8d9b55c`, `8406723`: `desktop_entry.rs` + `linux/tasks.rs`, tested with `desktop-file-validate`. Step 5 not done.
 - **Problem:** the Windows jump list exists (`crates/rustx-os/src/tasks.rs`, `windows/tasks.rs`, 4 tests) but is never compiled (O1). No macOS dock menu, no Linux `.desktop` actions.
 - **Model kept:** each action relaunches the program with arguments; the running copy receives them through `instance` (`tasks.rs:11-21`).
@@ -303,7 +304,7 @@ See `docs/benchmark-methodology.md`. Difficulty M. Risk none. Gain: numbers that
   2. Windows: existing code, plus `SetCurrentProcessExplicitAppUserModelID` with the installer's AUMID; tolerate `RPC_E_CHANGED_MODE` from `CoInitializeEx`.
   3. macOS: add `applicationDockMenu:` to the winit-owned app delegate at run time (`class_addMethod`), on the main thread (`macos/appkit.rs:103`); items target a small Objective-C class (pattern `macos/menu.rs:73`) that forwards to the single-instance socket. Unverified until run on a Mac.
   4. Linux static: `[Desktop Action …]` groups written by one shared `desktop_entry(about, tasks)` in `rustx-os` (replaces the three writers, O7); `linux/tasks.rs::offer` rewrites a per-user `.desktop` and refuses otherwise.
-  5. Linux dynamic (optional, `tray` feature): `com.canonical.Unity.LauncherEntry` with a dbusmenu quicklist; also gives badge and progress (`linux/attention.rs:24-35`).
+  5. Linux dynamic (optional, `tray` feature): `com.canonical.Unity.LauncherEntry` with a dbusmenu quicklist; also gives badge and progress (`linux/attention.rs:24-35`). **Closed, not done on purpose**: badge and progress are published (`linux/launcher.rs`); the quicklist is not, because the `[Desktop Action]` groups of step 4 fill the same menu and docks that read both list every action twice.
 - **Difficulty:** S (Windows), M (Linux), M (macOS). **Risk:** low on Windows; medium on macOS (method injection into a winit class).
 - **Tests:** `cargo check -p rustx-os --target x86_64-pc-windows-msvc`; `cargo test -p rustx-os tasks`; Windows CI calls `offer`; Linux unit test on generated `.desktop` text (`desktop-file-validate` when present); macOS manual.
 

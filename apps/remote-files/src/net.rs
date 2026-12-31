@@ -831,8 +831,21 @@ pub fn serve(port: u16) -> Option<u16> {
 
 /// Servir `node` depuis `port`, ou le suivant libre.
 pub fn serve_node(port: u16, node: Arc<Node>) -> Option<u16> {
-    let (listener, port) =
-        (port..port + 20).find_map(|p| TcpListener::bind(("0.0.0.0", p)).ok().map(|l| (l, p)))?;
+    serve_on("0.0.0.0", port, node)
+}
+
+/// Serve the root to this machine only, on a port the system picks: what a
+/// headless run browses, with nothing offered to the network.
+pub fn serve_here() -> Option<u16> {
+    serve_on("127.0.0.1", 0, node().clone())
+}
+
+fn serve_on(host: &str, port: u16, node: Arc<Node>) -> Option<u16> {
+    let tries = if port == 0 { 0..1 } else { port..port + 20 };
+    let (listener, port) = tries
+        .clone()
+        .find_map(|p| TcpListener::bind((host, p)).ok())
+        .and_then(|l| l.local_addr().ok().map(|a| (l, a.port())))?;
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let node = node.clone();

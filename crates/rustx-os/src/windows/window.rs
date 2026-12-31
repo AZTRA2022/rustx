@@ -20,13 +20,13 @@ use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, GWL_STYLE, GWLP_WNDPROC, GetWindowLongPtrW, GetWindowRect, HTCAPTION,
-    HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, IsWindow, IsZoomed, NCCALCSIZE_PARAMS, SM_CXSCREEN,
-    SM_CYSCREEN, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SWP_FRAMECHANGED, SWP_NOMOVE,
-    SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, WM_NCCALCSIZE, WM_NCLBUTTONDOWN, WNDPROC, WS_CAPTION, WS_MAXIMIZEBOX,
-    WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
+    GWL_STYLE, GetWindowLongPtrW, GetWindowRect, HTCAPTION, HWND_NOTOPMOST, HWND_TOPMOST, IsIconic,
+    IsWindow, IsZoomed, NCCALCSIZE_PARAMS, SM_CXSCREEN, SM_CYSCREEN, SW_MAXIMIZE, SW_MINIMIZE,
+    SW_RESTORE, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
+    SendMessageW, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_NCCALCSIZE, WM_NCDESTROY,
+    WM_NCLBUTTONDOWN, WS_CAPTION, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
 };
 
 use crate::error::OsError;
@@ -102,26 +102,12 @@ fn forget(window: HWND) {
 // qu'on attrape pour retailler, et ce sont eux qui gerent la fenetre
 // agrandie -- puis rendre le haut au contenu.
 
-fn procedures() -> &'static std::sync::Mutex<Vec<(isize, isize)>> {
-    static DOUBLED: std::sync::OnceLock<std::sync::Mutex<Vec<(isize, isize)>>> =
-        std::sync::OnceLock::new();
-    DOUBLED.get_or_init(|| std::sync::Mutex::new(Vec::new()))
-}
+// Par `SetWindowSubclass` : comctl32 garde la chaine des procedures de
+// chaque fenetre, sans liste ni verrou ici, et la sous-classe s'en va
+// d'elle-meme a `WM_NCDESTROY`.
 
-fn procedure_of(window: HWND) -> Option<isize> {
-    let key = window.0 as isize;
-    held(procedures())
-        .iter()
-        .find(|(each, _)| *each == key)
-        .map(|(_, original)| *original)
-}
-
-/// La procedure d'origine, telle que `CallWindowProcW` la prend.
-fn original_as_procedure(original: isize) -> WNDPROC {
-    // SAFETY: `original` vient de `SetWindowLongPtrW(GWLP_WNDPROC, ...)`,
-    // qui rend exactement un pointeur de procedure de fenetre.
-    unsafe { std::mem::transmute::<isize, WNDPROC>(original) }
-}
+/// Le numero de cette sous-classe parmi celles de la fenetre.
+const NO_FRAME: usize = 0x7275_7374;
 
 /// La procedure que porte une fenetre sans cadre.
 unsafe extern "system" fn as_if_there_were_no_frame(
@@ -129,25 +115,20 @@ unsafe extern "system" fn as_if_there_were_no_frame(
     message: u32,
     w: WPARAM,
     l: LPARAM,
+    _id: usize,
+    _data: usize,
 ) -> LRESULT {
-    let Some(original) = procedure_of(window) else {
-        // Plus doublee : on ne peut qu'appeler le traitement par
-        // defaut, ce qui vaut mieux que de ne pas repondre.
-        use windows::Win32::UI::WindowsAndMessaging::DefWindowProcW;
-        // SAFETY: le traitement par defaut d'un message standard.
-        return unsafe { DefWindowProcW(window, message, w, l) };
-    };
-    let keep = original_as_procedure(original);
-
-    if message == WM_NCCALCSIZE && w.0 != 0 {
+    if message == WM_NCDESTROY {
+        // SAFETY: la sous-classe posee par `double` sur cette fenetre.
+        let _ = unsafe { RemoveWindowSubclass(window, Some(as_if_there_were_no_frame), NO_FRAME) };
+    } else if message == WM_NCCALCSIZE && w.0 != 0 {
         let parameters = l.0 as *mut NCCALCSIZE_PARAMS;
         if !parameters.is_null() {
             // SAFETY: Windows passe ici un `NCCALCSIZE_PARAMS` vivant,
             // c'est le contrat de ce message.
             let asked = unsafe { (*parameters).rgrc[0].top };
-            // SAFETY: la procedure d'origine de cette fenetre, avec les
-            // arguments qu'elle attend.
-            let answered = unsafe { CallWindowProcW(keep, window, message, w, l) };
+            // SAFETY: la suite de la chaine, avec les arguments du message.
+            let answered = unsafe { DefSubclassProc(window, message, w, l) };
             if answered.0 != 0 {
                 return answered;
             }
@@ -160,40 +141,22 @@ unsafe extern "system" fn as_if_there_were_no_frame(
             return LRESULT(0);
         }
     }
-
-    // SAFETY: idem.
-    unsafe { CallWindowProcW(keep, window, message, w, l) }
+    // SAFETY: la suite de la chaine, avec les arguments du message.
+    unsafe { DefSubclassProc(window, message, w, l) }
 }
 
-/// Doubler la procedure de cette fenetre, si ce n'est pas deja fait.
+/// Doubler la procedure de cette fenetre (sans effet si c'est deja fait :
+/// la meme procedure et le meme numero ne sont poses qu'une fois).
 fn double(window: HWND) {
-    if procedure_of(window).is_some() {
-        return;
-    }
-    // SAFETY: une poignee vivante, et une procedure de fenetre de ce
-    // module qui appelle celle qu'elle remplace.
-    let original = unsafe {
-        SetWindowLongPtrW(
-            window,
-            GWLP_WNDPROC,
-            as_if_there_were_no_frame as *const () as isize,
-        )
-    };
-    if original == 0 {
-        return;
-    }
-    held(procedures()).push((window.0 as isize, original));
+    // SAFETY: une poignee vivante, et une procedure de ce module qui
+    // passe la main a la suite de la chaine.
+    let _ = unsafe { SetWindowSubclass(window, Some(as_if_there_were_no_frame), NO_FRAME, 0) };
 }
 
 /// Lui rendre la sienne.
 fn undouble(window: HWND) {
-    let Some(original) = procedure_of(window) else {
-        return;
-    };
-    // SAFETY: la procedure que cette meme fenetre portait.
-    unsafe { SetWindowLongPtrW(window, GWLP_WNDPROC, original) };
-    let key = window.0 as isize;
-    held(procedures()).retain(|(each, _)| *each != key);
+    // SAFETY: retirer la sous-classe que `double` a posee, ou rien.
+    let _ = unsafe { RemoveWindowSubclass(window, Some(as_if_there_were_no_frame), NO_FRAME) };
 }
 
 /// La poignée, si c'en est une.

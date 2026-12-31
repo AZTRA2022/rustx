@@ -436,23 +436,45 @@ fn a_write_inside_a_kept_call_is_still_that_calls_own_rewrite() {
 }
 
 #[test]
-fn an_async_function_that_reaches_a_page_value_is_refused() {
-    // It cannot work and must not look as though it does: a page value
-    // lives on the thread that draws, and an `async fn` is run by the
-    // runtime, somewhere else. What reached the developer instead was
-    // four errors in a generated file.
-    let source = "let mut annule = false;\n\n\
+fn an_async_function_that_reaches_a_page_value_asks_the_page_for_it() {
+    // A page value lives on the thread that draws, and an `async fn` is
+    // run by the runtime, somewhere else. So the function asks the thread
+    // that draws for a handle before its first line, then reads through
+    // it and posts its writes, as an `async` block of the page does.
+    let source = "let mut annule = false;\nlet mut vus = 0;\n\n\
          async fn ouvrier() {\n    \
          if annule {\n        \
          return;\n    \
-         }\n}\n\n\
+         }\n    \
+         vus += 1;\n}\n\n\
          fn Page() -> Element {\n    \
-         return <p>{annule}</p>;\n}\n";
-    let refusal = transpile(source).expect_err("this cannot be transpiled");
-    let said = format!("{refusal:?}");
+         return <p>{annule}{vus}</p>;\n}\n";
+    let rust = transpile(source)
+        .expect("an async fn reaching a page value transpiles")
+        .rust;
     assert!(
-        said.contains("annule") && said.contains("ouvrier"),
-        "the refusal should name the value and the function: {said}"
+        rust.contains("rustx_engine::task::on_page"),
+        "the handles are asked of the page: {rust}"
+    );
+    assert!(
+        rust.contains("shared(\"annule\"") && rust.contains(".reach_until(&__cancel)"),
+        "the value is reached by its name: {rust}"
+    );
+    assert!(
+        rust.contains("annule.get()"),
+        "the read goes through the handle: {rust}"
+    );
+    assert!(rust.contains("vus.update("), "the write posts: {rust}");
+    // Every line below the function stays where it was written.
+    let lines_between = |text: &str| {
+        let from = text.find("fn ouvrier").expect("the function is kept");
+        let to = text.find("fn Page").expect("the page follows");
+        text[from..to].matches('\n').count()
+    };
+    assert_eq!(
+        lines_between(&rust),
+        lines_between(source),
+        "a line moved: {rust}"
     );
 }
 

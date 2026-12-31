@@ -20,13 +20,26 @@ pub(crate) fn install() {
 }
 
 /// Carry out what was asked. Returns whether the window was told to close.
-pub(crate) fn drain(w: &dyn Window) -> bool {
+pub(crate) fn drain(w: &dyn Window) -> Asked {
     let ops = std::mem::take(&mut *QUEUE.lock().unwrap_or_else(|p| p.into_inner()));
-    let mut close = false;
+    let mut asked = Asked::default();
     for op in ops {
-        close |= apply(w, op);
+        if matches!(op, WindowOp::Print) {
+            asked.print = true;
+            continue;
+        }
+        asked.close |= apply(w, op);
     }
-    close
+    asked
+}
+
+/// What was asked of the window that only its engine can do.
+#[derive(Default)]
+pub(crate) struct Asked {
+    /// `window::shut()`.
+    pub(crate) close: bool,
+    /// `window::print()`: the page is the engine's to paint.
+    pub(crate) print: bool,
 }
 
 fn apply(w: &dyn Window, op: WindowOp) -> bool {
@@ -66,7 +79,7 @@ fn apply(w: &dyn Window, op: WindowOp) -> bool {
         WindowOp::ClickThrough(through) => {
             let _ = w.set_cursor_hittest(!through);
         }
-        WindowOp::Print => {}
+        WindowOp::Print => {} // painted by the engine: see `drain`
         WindowOp::Order(order) => match order {
             Order::Dress(d) => w.set_decorations(d == Dressing::System),
             Order::Spread(how) => spread(how),

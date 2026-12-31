@@ -34,7 +34,7 @@ stateDiagram-v2
 
 ## What is still open
 
-- **An `async fn` written beside a page cannot reach a value of the page.** The compiler refuses this explicitly, and says where to declare the value. A page reads its values in an `async` block written *inside* the component, and an ordinary `async fn` takes what it needs as arguments. This is a limit, not a surprise. (A plain `fn` beside the page is different: called from an `async` block, it is run on the thread that draws, on the next frame.)
+Nothing outside the engines below.
 
 ## The native engine
 
@@ -55,18 +55,23 @@ yet, each read from `crates/rustx-native` (the list with the reasons is on
 - **`MediaRecorder` records sound only, as WAV.** A stream with pictures is
   refused (rustx carries no video encoder: record the frames in Rust with a
   codec crate).
-- **The native engine is run by a person on Linux only.** CI runs it on
-  Windows (the workspace's tests, and `apps/counter` in a real window) and on
-  macOS (`apps/counter` packaged, signed, installed and driven through its
-  scenarios); nobody has used it on a Mac.
-
-## Written, not yet run
-
-- **Dragging *out of* a native Wayland window.** [`drag::start`](/docs/the-system/dropped-files#dragging-out-of-the-window) starts it on the connection winit opened, with its own seat and pointer (the press's serial). It was written where no Wayland compositor runs, so it has not been run against one yet; its unit tests and its refusals have. XWayland (`WAYLAND_DISPLAY` unset) is the tested path.
 
 ## What the logs have closed
 
 For those who want to know what the two nights of bug hunting changed.
+
+**After 1.1** an `async fn` written beside a page reaches the page's values
+([how](/docs/async/reading-and-writing-state#an-async-fn-beside-the-page)):
+the compiler used to refuse it. `window::print()` opens the system's print
+dialog with a picture of the page (it did nothing). Text in Japanese, Chinese,
+Korean, Arabic and 28 other scripts under `lang="en"` no longer asks
+fontconfig per text node (2,000 rows of Japanese: 4.6 s → 0.24 s to the first
+frame). Tags nested deep inside braces no longer make the compiler
+exponential, and a window turned on its side is painted afresh. Dragging out
+of a native Wayland window was run under weston for the first time: it was
+refused when the page's handler ran before the press was read, and refused
+again after every drag; both are fixed, and text and files drop into a GTK
+window.
 
 **Before 1.0** the page's media streams were written (`getUserMedia`,
 `getDisplayMedia`, `captureStream`, `MediaRecorder` for sound), the view

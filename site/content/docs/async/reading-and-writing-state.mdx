@@ -242,3 +242,38 @@ fn Page() -> Element {
   ]}
   caption="Only the rest of the awaited expression leaves with the future; the next statement is drawn on the window thread."
 />
+
+## An `async fn` beside the page
+
+An `async fn` written in the same file reaches the page's values too, with
+nothing declared:
+
+```rust
+let mut total = 3;
+let mut seen = 0;
+
+async fn grow(by: i32) {
+    rustx::time::sleep(std::time::Duration::from_millis(50)).await;
+    seen = total;      // a read, direct
+    total += by;       // a write, posted
+}
+
+fn Page() -> Element {
+    task(async move {
+        grow(4).await;
+    });
+    return <p>{total} (was {seen})</p>;
+}
+```
+
+The runtime runs the function on one of its threads, and the values live on
+the thread that draws. So before its first line the function asks that
+thread for its handles, at the top of the next frame, and then behaves as an
+`async` block does: reads go to where the value is, writes wait for the
+frame. Two things follow:
+
+- the function starts one frame later than it is called;
+- it must be awaited from a task the page started (an `async` block, a
+  `task`, an event handler). Awaited from a `tokio::spawn` or a thread of
+  its own there is no page to ask, and it panics saying so.
+

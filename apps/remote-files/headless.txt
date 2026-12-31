@@ -1,0 +1,13 @@
+# Run by scripts/headless.sh: the native engine, no window.
+# A headless run serves its own folder on 127.0.0.1 only, and announces
+# nothing on the network (src/main.rs).
+frames 3
+wait 800
+frames 2
+# The machine's root: a folder and a file the run wrote there.
+expect body 'Documents'
+expect body 'rapport.pdf'
+expect body 'notes.txt'
+# 200 clicks on whatever a person could click, the same ones every run.
+monkey 200
+frames 2

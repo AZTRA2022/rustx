@@ -330,14 +330,7 @@ pub fn register_texture(id: &str, texture: wgpu::Texture) -> Result<(), TextureE
 /// refused too), and takes it for this instance's resource of the same
 /// number when there is one, which no check here can see.
 fn made_on(device: &wgpu::Device, texture: &wgpu::Texture) -> bool {
-    let before = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
-    let same = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        copy_is_valid(device, texture)
-    }))
-    .unwrap_or(false);
-    std::panic::set_hook(before);
-    same
+    rustx_runtime::panics::quietly(|| copy_is_valid(device, texture)).unwrap_or(false)
 }
 
 fn copy_is_valid(device: &wgpu::Device, texture: &wgpu::Texture) -> bool {
@@ -518,9 +511,7 @@ fn own_device() -> bool {
     };
     // wgpu panics when `WGPU_ADAPTER_NAME` names no adapter: one more
     // reason to try the fallback adapter, not to stop the program.
-    let before = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
-    let first = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let first = rustx_runtime::panics::quietly(|| {
         pollster::block_on(DeviceHandle::new_from_compatible_surface(
             instance(),
             None,
@@ -528,9 +519,8 @@ fn own_device() -> bool {
             limits.clone(),
         ))
         .map_err(|e| e.to_string())
-    }))
+    })
     .unwrap_or_else(|_| Err("WGPU_ADAPTER_NAME names no adapter".to_string()));
-    std::panic::set_hook(before);
     let handle = match first {
         Ok(handle) => Ok(handle),
         Err(first) => {

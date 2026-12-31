@@ -667,12 +667,7 @@ mod gpu {
                 }
             }
             // Asked for by name, the reason it fails is printed.
-            let quiet = wanted.is_none().then(|| {
-                let before = std::panic::take_hook();
-                std::panic::set_hook(Box::new(|_| {}));
-                before
-            });
-            let started = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let start = || {
                 // Area antialiasing, as the processor's painter: the same picture,
                 // and one set of shaders to compile instead of three.
                 #[allow(unused_mut)]
@@ -690,10 +685,12 @@ mod gpu {
                 let mut renderer = VelloWindowRenderer::with_options(options);
                 renderer.resume(window, width.max(1), height.max(1), || {});
                 renderer.complete_resume().then_some(renderer)
-            }));
-            if let Some(before) = quiet {
-                std::panic::set_hook(before);
-            }
+            };
+            let started = if wanted.is_none() {
+                rustx_runtime::panics::quietly(start)
+            } else {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(start))
+            };
             let Ok(Some(renderer)) = started else {
                 eprintln!("rustx-native: no GPU for this window; painting on the processor");
                 return None;
