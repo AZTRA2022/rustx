@@ -1,5 +1,4 @@
 import type { Metadata } from "next"
-import { Analytics } from "@vercel/analytics/next"
 
 import { META_THEME_COLORS, siteConfig } from "@/lib/config"
 import { DOCS_SIDEBAR_SCROLL_RESTORE_SCRIPT } from "@/lib/docs-sidebar-scroll"
@@ -7,6 +6,7 @@ import { fontVariables } from "@/lib/fonts"
 import { cn } from "@/lib/utils"
 import { ActiveThemeProvider } from "@/components/active-theme"
 import { MotionGovernor } from "@/components/motion-governor"
+import { SiteAnalytics } from "@/components/site-analytics"
 import { SiteFooter } from "@/components/site-footer"
 import { SiteHeader } from "@/components/site-header"
 import { ThemeProvider } from "@/components/theme-provider"
@@ -90,7 +90,7 @@ export default function RootLayout({
           </ActiveThemeProvider>
         </ThemeProvider>
         <MotionGovernor />
-        <Analytics />
+        <SiteAnalytics />
       </body>
     </html>
   )

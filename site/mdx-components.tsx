@@ -99,6 +99,31 @@ export const mdxComponents = {
   h4: heading("h4"),
   h5: heading("h5"),
   h6: heading("h6"),
+  // A Markdown image is imported at build time (fumadocs' remark-image): its
+  // `src` arrives as `{ src, width, height }`, not as a string.
+  img: ({
+    src,
+    width,
+    height,
+    className,
+    ...props
+  }: Omit<React.ComponentProps<"img">, "src"> & {
+    src?: string | { src: string; width?: number; height?: number }
+  }) => {
+    const picture = typeof src === "object" && src ? src : undefined
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={picture ? picture.src : (src as string | undefined)}
+        width={width ?? picture?.width}
+        height={height ?? picture?.height}
+        loading="lazy"
+        decoding="async"
+        className={cn("h-auto max-w-full rounded-md border", className)}
+        {...props}
+      />
+    )
+  },
   table: (props: React.ComponentProps<"table">) => (
     <div className="typeset-scroll scroll-fade-x scrollbar-none *:[table]:w-full">
       <table {...props} />

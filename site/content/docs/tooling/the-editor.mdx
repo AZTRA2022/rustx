@@ -30,7 +30,14 @@ cargo install --path crates/rustx-lsp --force        # or: from the clone, the s
 rustx-lsp < /dev/null; echo $?                       # prints nothing and 0: it is on the PATH
 ```
 
-The extension is built from the clone into a `.vsix`, then installed:
+The extension is on the Visual Studio Marketplace, as *Rustx Framework Extension*
+([the steps, with pictures](/docs/getting-started/editor-setup)):
+
+```sh
+code --install-extension AztraOpenSource.rustx-framework-extension
+```
+
+To try a change to the extension itself, build it from the clone into a `.vsix` and install that:
 
 ```sh
 cd editors/vscode

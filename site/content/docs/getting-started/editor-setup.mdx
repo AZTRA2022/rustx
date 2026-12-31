@@ -1,0 +1,103 @@
+---
+title: "Editor setup"
+description: "Install the rustx extension for VS Code and the rustx-lsp server: colours, errors in the .rsx, completion."
+---
+
+A `.rsx` file is Rust with markup. Without help, VS Code shows it as plain
+text, and a compiler error points into generated Rust. Two pieces fix that:
+
+- **the extension**, *Rustx Framework Extension*, on the Visual Studio
+  Marketplace: colours, tag pairs, snippets, and the client for the server;
+- **`rustx-lsp`**, the language server: it compiles the page as you type,
+  puts the errors on the `.rsx`, and completes tags, attributes and events. It
+  hands what is inside `{ … }` to <Brand name="rust-analyzer" />.
+
+<div className="flex flex-wrap items-center gap-3">
+  <a
+    href="vscode:extension/AztraOpenSource.rustx-framework-extension"
+    className="inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground no-underline"
+  >
+    Open in VS Code
+  </a>
+  <a
+    href="https://marketplace.visualstudio.com/items?itemName=AztraOpenSource.rustx-framework-extension"
+    className="inline-flex items-center rounded-md border px-4 py-2 text-sm font-medium no-underline"
+  >
+    Visual Studio Marketplace
+  </a>
+</div>
+
+**Open in VS Code** opens the extension's page in VS Code itself, if it is
+installed: the browser asks first whether it may open it.
+
+## 1. The server
+
+```sh
+cargo install rustx-lsp                  # into ~/.cargo/bin, which is on the PATH
+rustup component add rust-analyzer       # what answers inside the braces
+```
+
+`rustx-lsp` takes the version of `rustx-cli`. Install it again after
+`cargo install rustx-cli` installed a new version, so that both compile pages
+the same way.
+
+## 2. The extension
+
+Choose one of these:
+
+- the **Open in VS Code** button above, then **Install**;
+- in VS Code, <Kbd>Ctrl</Kbd> <Kbd>P</Kbd> (<Kbd>⌘</Kbd> <Kbd>P</Kbd> on macOS), then
+  paste `ext install AztraOpenSource.rustx-framework-extension`;
+- the **Extensions** view (<Kbd>Ctrl</Kbd> <Kbd>Shift</Kbd> <Kbd>X</Kbd>), search **rustx**;
+- the command line:
+
+```sh
+code --install-extension AztraOpenSource.rustx-framework-extension
+```
+
+The extension brings <Brand name="rust-analyzer">rust-lang.rust-analyzer</Brand>
+with it (an extension pack).
+
+![The extension's page in VS Code: Rustx Framework Extension, by Aztra Open Source, installed](/images/docs/vscode-extension.webp)
+
+## 3. Check that it works
+
+Open a project (`rustx new hello`, then **File → Open Folder…**) and its
+`app/page.rsx`.
+
+**The file has colours**: Rust as Rust, the tags as markup, and the
+braces in the middle as Rust again. The status bar reads **rustx**.
+
+![app/page.rsx in VS Code: let mut, fn Page, the tags, the style keys and the colours of the values, each in its own colour](/images/docs/vscode-highlight.webp)
+
+**An error is on the `.rsx`**, where it was written: close an `<h1>` with
+`</h2>`, and the underline is on the `</h2>` of the page, not in a generated file.
+
+![The hover on a closing tag: h1 is closed by h2, from rustx](/images/docs/vscode-error.webp)
+
+**Completion knows the tags**: type `<in` and the HTML tags come…
+
+![Completion after typing the start of a tag, in: input and ins, marked HTML](/images/docs/vscode-complete-tag.webp)
+
+**…and what a tag takes**: on `<button on`, the events, each with the handler
+it expects.
+
+![Completion after typing on inside a button tag: onAnimationEnd, onBlur, onChange, onClick and the other events](/images/docs/vscode-complete-attr.webp)
+
+Completion of Rust inside `{ … }` (your values, rustx's functions, your
+crates) comes from rust-analyzer. The first time, it waits until rust-analyzer
+has read the project, which can take a minute on a new project.
+
+## If something is missing
+
+| What you see | What to do |
+|---|---|
+| no colours, the language reads *Plain Text* | the extension is not installed or is disabled: **Extensions**, search **rustx** |
+| colours, but no errors and no completion | the server did not start: **View → Output → rustx** says why. Usually `rustx-lsp` is not on the `PATH`: run `cargo install rustx-lsp`, or set `rustx.server.path` to the binary |
+| errors on tags, nothing inside `{ … }` | rust-analyzer is missing or still loading: `rustup component add rust-analyzer`, or set `rustx.rustAnalyzer.path` |
+
+After changing a setting, run **rustx: Restart the language server** from
+the command palette (<Kbd>Ctrl</Kbd> <Kbd>Shift</Kbd> <Kbd>P</Kbd>).
+
+All the extension does, its settings and how the server works are on
+[the editor](/docs/tooling/the-editor).
