@@ -1,0 +1,36 @@
+---
+title: "rustx 1.1.0"
+description: "rustx::virtual_list(count, row_height, height, row)"
+date: "2026-12-31"
+---
+
+What changed in rustx 1.1.0. The [changelog](/changelog#1.1.0) lists every release.
+
+## Added
+
+- **`rustx::virtual_list(count, row_height, height, row)`**: a scrolling list that mounts only the rows in view and 8 more each side; it scrolls natively and moves its rows on `onScroll`. 100,000 rows: first frame 147 ms, a wheel notch 1.5 ms (lean, i3, `bench/scenarios/app/virtual100k`). Fixed row height; native engine. Tested in `crates/rustx-native/tests/virtual_list.rs`.
+- **`Event::scroll_top()`**: how far down the element of an `onScroll` is scrolled (native engine; carried in `Event::numbers`).
+
+- **`MediaRecorder.start(timeslice)`, `requestData()`, `pause()` and `resume()`** in the native engine: the WAV is handed over in pieces, every `timeslice` or on request, and a pause leaves out what plays meanwhile.
+- **`apps/liquid-glass`**: a window of liquid glass, after iOS's Control Center, with the desktop seen through it, live.
+- **`capture::under(area)`**: a rectangle of the desktop under this program's windows (X11 through the compositor's copies of the windows; Windows with `WDA_EXCLUDEFROMCAPTURE`, not run; refused on macOS and Wayland).
+
+## Fixed
+
+- **The first frame of a large page** (native engine) cost about 1.3 ms of CPU per row: the font fallback was asked of fontconfig again for every text node under `<html lang="en">` (or any `lang` fontique does not cache). It is looked up once per common script when the window opens. Lean, i3: 1,000 rows 1.60 s → 261 ms to the first frame, 10,000 rows 13.2 s → 618 ms, 2,000 paragraphs 3.50 s → 768 ms.
+- **The `.desktop` entries `rustx build` and `rustx package` write** quote `Exec=` by the Desktop Entry rules (a path with a space is one argument) and escape their values: they are written by `rustx_os::desktop_entry`, now public, like every other entry.
+- **An idle window wakes less**: a tray click and a global shortcut press now wake the window (`rustx_os::set_waker`), so the safety floor under work nothing announces goes from 1 s to 10 s (`apps/counter`, native, 20 s idle: 80 → 44 voluntary context switches).
+- **A remote file of a page** (native engine: an `https://` stylesheet, image or font) was kept on disk forever: it is now reused only while `Cache-Control: max-age` allows, revalidated with `If-None-Match` / `If-Modified-Since` after that, and never stored with `no-store`. `rustx_os::net::get_with` sends request headers and returns the status and headers.
+- **`window::center()` and `window::skip_taskbar()` in the native engine** did nothing: the window is centred on its monitor, and its taskbar button removed (Windows tab, X11 `_NET_WM_STATE_SKIP_TASKBAR`, macOS Dock icon; Windows and macOS type-checked, not run). `rustx_os::window::skip_taskbar` is new.
+- **A page `fn` called from an `async` block** wrote a second, empty copy of the page's values on the runtime's thread, so the write never showed. The call is now made on the thread that draws, on the next frame; a call whose result the block reads is refused in words.
+- **Pictures are decoded off the interface thread** (native engine, in a window): a `data:` URL or a page file that is a PNG, JPEG, WebP, GIF, BMP or ICO is decoded on worker threads and the window woken when it lands. A hundred thumbnails held the window for 3 s on an i3; the frame now only places them. Stylesheets, fonts and SVG stay synchronous, and the headless runner keeps every picture in its first frame.
+- **`rustx::files::url` on many files**: each file served resolved every grant on disk again; a grant is now resolved once, and a file under a folder already granted adds no grant.
+- **A picture decoded off the interface thread** could wait for the next input to be shown: the frame now takes it in as soon as it lands.
+- **`window::state()` and `window::on_event` in the native engine** stayed at nothing: the window's place, size, scale and focus are now set when it shows, and `Moved`, `Resized` and `Focused` are heard.
+- **`backdrop-filter` is faster**: the blur and the lens run on every core, and a box's distance to its edge is kept while its shape stays (a full-window glass pane: 140 ms of filters before, about 60 ms now, on an i3). The lens reads past the window's edge where the page draws there, and never from where nothing is drawn.
+- **`backdrop-filter` with many boxes**: a box's picture is drawn again only when what can show through it changed, or when the pixels behind it did; toggling one glass button no longer draws every glass box after it again. The painters are optimised in debug builds too (a dozen glass boxes: 4 to 7 s a frame before, about 0.3 s now).
+- **`name.with(|v| …)` in a page** on a value declared at the top of the file compiled to `name.get().with(…)`, which did not compile: a large list can now be looked into without copying it.
+- **One row's text in a long list** (native engine) rebuilt the boxes of every row: a text change now rebuilds its own block only (10 000 rows: 335 → 20 ms to style and lay out).
+- **The view engine restyles and lays out only what changed**: one row's text in 10 000 rows 157 → 17 ms, a hover 48 → 8 ms. It now applies `zoom` (and `window::set_zoom`), `background`, `tint` and `corner_radius`, draws transparent on the GPU path too, and shows `data:` and `http(s)://` pictures, decoded off the window's thread.
+- **An unchanged page is not translated again** at the next build (88 pages: 724 → 69 ms), and a long page translates in linear time (2 000 lines: 251 → 63 ms).
+- **The `.rsx` compiler** read a `}` or `move |` inside a string or a comment as code; every HTML 4 entity (`&eacute;`, `&mdash;`, …) is decoded; a type found in two modules glob-imported by `#[rustx::main]` (error E0659) gets a note naming the globs and `module::Name`.
