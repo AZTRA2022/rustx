@@ -20,7 +20,7 @@ bytemuck = "1"
 taffy = { package = "rustx-taffy", path = "../../vendor/taffy", version = "=0.16.1", default-features = false, features = ["std", "taffy_tree", "flexbox", "flexbox_balance", "grid", "block_layout", "content_size", "calc", "detailed_layout_info"] }
 parley = { version = "0.14", features = ["bytemuck"] }
 anyrender = "0.16"
-anyrender_vello_cpu = { package = "rustx-anyrender-vello-cpu", path = "../../vendor/anyrender_vello_cpu", version = "=0.20.1" }
+anyrender_vello_cpu = { package = "rustx-anyrender-vello-cpu", path = "../../vendor/anyrender_vello_cpu", version = "=0.20.2" }
 kurbo = "0.13.1"
 peniko = "0.6"
 # The fork, as rustx-native: one x11rb (0.14, winit's) in the build.

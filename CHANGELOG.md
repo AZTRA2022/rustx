@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.1.0
+
 ### Added
 
 - **`rustx::virtual_list(count, row_height, height, row)`**: a scrolling list that mounts only the rows in view and 8 more each side; it scrolls natively and moves its rows on `onScroll`. 100,000 rows: first frame 147 ms, a wheel notch 1.5 ms (lean, i3, `bench/scenarios/app/virtual100k`). Fixed row height; native engine. Tested in `crates/rustx-native/tests/virtual_list.rs`.

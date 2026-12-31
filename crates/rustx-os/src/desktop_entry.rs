@@ -73,7 +73,7 @@ pub struct Entry<'a> {
     /// Already made by [`exec`].
     pub exec: String,
     /// Any other keys, in order, values as they are to be written (they
-    /// go through [`value`]).
+    /// are escaped as the Desktop Entry rules ask).
     pub keys: Vec<(&'a str, String)>,
     /// The `[Desktop Action …]` groups: the menu on the application's icon.
     pub actions: &'a [Task],

@@ -15,7 +15,7 @@ is genuinely useful on its own.
 
 ```toml
 [dependencies]
-rustx-os = "1.0"
+rustx-os = "1.1"
 ```
 
 ```rust,ignore

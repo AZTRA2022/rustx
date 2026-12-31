@@ -494,7 +494,7 @@ fn Branch(e: Entry, depth: u32, last: bool) -> Element {
     let text = if on || depth == 0 { "text-[#e6e6e6]" } else { "text-[#8f8f8f]" };
     let badge = if on { "bg-[#3a3a3a] text-[#f2f2f2]" } else { "bg-[#1f1f1f] text-[#8f8f8f]" };
     let indent = format!("padding-left: {}px", 10 + depth * 29);
-    let line_x = format!("left: {}px", depth * 29 - 14);
+    let line_x = format!("left: {}px", (depth * 29).saturating_sub(14));
     return <div className="relative">
         {if depth > 0 {
             <span className="pointer-events-none absolute top-0 h-[19px] w-[12px] rounded-bl-[6px] border-b border-l border-[#333]" style={line_x.clone()}></span>
