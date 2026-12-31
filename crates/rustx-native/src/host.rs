@@ -229,7 +229,8 @@ fn blur(window: &dyn Window, plan: &rustx_runtime::window::Plan) {
     }
 }
 
-/// The window as it is now, for `rustx::window::state()`.
+/// The window when it first shows, for `rustx::window::state()`: its place,
+/// size and scale, none of the `is_*` questions.
 fn publish_state(window: &dyn Window) {
     let at = window.outer_position().unwrap_or_default();
     let size = window.surface_size();
@@ -242,12 +243,30 @@ fn publish_state(window: &dyn Window) {
         outer_width: outer.width,
         outer_height: outer.height,
         scale: window.scale_factor(),
-        maximized: window.is_maximized(),
-        minimized: window.is_minimized() == Some(true),
-        fullscreen: window.fullscreen().is_some(),
-        focused: window.has_focus(),
-        visible: window.is_visible() != Some(false),
+        focused: true,
+        visible: true,
+        ..Default::default()
     });
+}
+
+/// `state()` after a window event, from what the event says: asking the
+/// window itself from inside its event froze the macOS installer (CI,
+/// it ships, 2026-12-31), so nothing is asked here.
+fn publish_event(said: &rustx_runtime::window::Event) {
+    use rustx_runtime::window::Event;
+    let mut now = rustx_runtime::window::state();
+    match *said {
+        Event::Moved { x, y } => (now.x, now.y) = (x, y),
+        Event::Resized { width, height } => {
+            // The frame keeps its thickness.
+            now.outer_width = (now.outer_width + width).saturating_sub(now.width);
+            now.outer_height = (now.outer_height + height).saturating_sub(now.height);
+            (now.width, now.height) = (width, height);
+        }
+        Event::Focused(on) => now.focused = on,
+        Event::CloseRequested => {}
+    }
+    rustx_runtime::window::publish(now);
 }
 
 /// Put the new window where it was asked to be, never larger than its
@@ -493,9 +512,7 @@ impl ApplicationHandler for Shell {
             _ => None,
         };
         if let Some(said) = said {
-            if let Some(view) = self.app.windows.get(&window_id) {
-                publish_state(view.window.as_ref());
-            }
+            publish_event(&said);
             rustx_runtime::window::told(said);
         }
         if self.remember
