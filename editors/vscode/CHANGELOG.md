@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0
+
+Released with rustx 1.0.0, whose language server this is built against.
+
+- The language server builds its trace lines only when `RUSTX_LSP_TRACE`
+  is set: nothing is formatted per message otherwise.
+
 ## 0.7.0
 
 Released with rustx 0.7.0, whose language server this is built against.
