@@ -20,12 +20,17 @@ const AS_THE_APPLICATION: &str = "RUSTX_TEST_AS_THE_APPLICATION";
 #[test]
 fn a_named_value_crosses_a_real_restart() {
     let file: PathBuf = std::env::temp_dir().join(format!(
-        "rustx-carried-across-{}-{}.txt",
+        "rustx-carried-across-{}-{}-{}.txt",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|since| since.as_nanos())
-            .unwrap_or(0)
+            .unwrap_or(0),
+        {
+            // Two tests can read the same instant (Windows' clock is coarse).
+            static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        }
     ));
     let _ = fs::remove_file(&file);
 

@@ -50,16 +50,21 @@ fn conversation(given: &[&str], downstream: Option<Server>) -> Vec<String> {
 const PAGE: &str =
     "fn Page() -> Element {\n    let title = \"bonjour\";\n    return <p>{title}</p>;\n}\n";
 
-/// A page of a real application, so that it has a shadow.
-fn a_page() -> (std::path::PathBuf, String) {
-    let root = std::env::temp_dir().join(format!(
+/// A folder no other test of this run has: the tests run in parallel, and
+/// Windows' clock can give two of them the same instant, so one removed the
+/// other's page mid-test (CI, an empty definition answer).
+fn fresh_root() -> std::path::PathBuf {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    std::env::temp_dir().join(format!(
         "rustx-assistance-{}-{}",
         std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|since| since.as_nanos())
-            .unwrap_or(0)
-    ));
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ))
+}
+
+/// A page of a real application, so that it has a shadow.
+fn a_page() -> (std::path::PathBuf, String) {
+    let root = fresh_root();
     std::fs::create_dir_all(root.join("app")).expect("an app directory");
     std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"asked\"\n").expect("a manifest");
     let page = root.join("app").join("page.rsx");
@@ -336,14 +341,7 @@ fn a_completion_rust_was_not_ready_for_is_asked_again() {
 
 /// A page whose text is given, written where the server can find it.
 fn a_page_of(text: &str) -> (std::path::PathBuf, String) {
-    let root = std::env::temp_dir().join(format!(
-        "rustx-assistance-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|since| since.as_nanos())
-            .unwrap_or(0)
-    ));
+    let root = fresh_root();
     std::fs::create_dir_all(root.join("app")).expect("an app directory");
     std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"asked\"\n").expect("a manifest");
     let page = root.join("app").join("page.rsx");

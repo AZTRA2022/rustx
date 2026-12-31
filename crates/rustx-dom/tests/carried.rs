@@ -15,12 +15,17 @@ use rustx_dom::store::{self, shared};
 
 fn somewhere(what: &str) -> PathBuf {
     std::env::temp_dir().join(format!(
-        "rustx-carried-{what}-{}-{}.txt",
+        "rustx-carried-{what}-{}-{}-{}.txt",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|since| since.as_nanos())
-            .unwrap_or(0)
+            .unwrap_or(0),
+        {
+            // Two tests can read the same instant (Windows' clock is coarse).
+            static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        }
     ))
 }
 

@@ -873,7 +873,10 @@ fn walk(root: &Path, here: &Path, slug: &str, into: &mut Vec<deb::Entry>) -> Res
 /// the installed ones.
 pub fn desktop_entry(read: &build::Project, binary: &str, scheme: Option<&str>) -> String {
     let slug = crate::package::slug(&read.about.name);
-    entry_running(read, &Path::new("/opt").join(&slug).join(binary), scheme)
+    // A Linux path, written with `/` whatever system builds the package:
+    // `Path::join` puts `\` there on Windows.
+    let program = format!("/opt/{slug}/{binary}");
+    entry_running(read, Path::new(&program), scheme)
 }
 
 /// The same entry, with `program` as what it runs.

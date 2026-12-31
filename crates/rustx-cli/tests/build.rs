@@ -14,12 +14,17 @@ use rustx_cli::resources::{self, About};
 
 fn somewhere(what: &str) -> PathBuf {
     let path = std::env::temp_dir().join(format!(
-        "rustx-build-{what}-{}-{}",
+        "rustx-build-{what}-{}-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|since| since.as_nanos())
-            .unwrap_or(0)
+            .unwrap_or(0),
+        {
+            // Two tests can read the same instant (Windows' clock is coarse).
+            static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        }
     ));
     fs::create_dir_all(&path).expect("a directory to write into");
     path
