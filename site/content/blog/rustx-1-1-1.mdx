@@ -1,0 +1,28 @@
+---
+title: "rustx 1.1.1"
+description: "An async fn written beside a page reaches the page's values"
+date: "2026-12-31"
+---
+
+What changed in rustx 1.1.1. The [changelog](/changelog#1.1.1) lists every release.
+
+## Added
+
+- **An `async fn` written beside a page reaches the page's values**: before its first line it asks the thread that draws for handles (`rustx_engine::task::on_page`, the next frame), then reads them directly and posts its writes, as an `async` block of the page does. The compiler used to refuse it. Awaited outside a task of the page, it panics saying so.
+- **`window::print()` prints**: both engines paint the page as the window shows it, write it as a PNG in the temporary folder and open the system's print dialog for it (`rustx_os::print::dialog`), beside the window. One picture of one page; `@media print` is not applied. It did nothing before.
+- **`rustx_runtime::panics::quietly`**: run a closure, catching a panic without printing it, on this thread only. Both engines use it for wgpu's "no adapter" panics instead of swapping the process's panic hook around the call (a panic on another thread meanwhile went unprinted).
+
+## Fixed
+
+- **Text in Japanese, Chinese, Korean, Arabic, Hebrew, Indic scripts, Thai and 20 more, under an untracked `lang`** (`<html lang="en">`), asked fontconfig again per text node: 2,000 rows of Japanese took 4.6 s to the first frame (release, i3). Their fallbacks are looked up on a thread of their own when the window opens, in a shared font collection: 0.24 s.
+- **A window turned on its side** (800×600 to 600×800, view engine) was repainted in part over a buffer with rows of the old width; the buffer is kept by its size, not its length. The GPU path reconfigures its surface on such a change too, and keeps no full-size buffer.
+- **An error in a `.rsx` saved with CRLF line endings** was placed one byte earlier per line above it (the language server underlined the wrong characters).
+- **Tags nested deep inside braces** made the compiler exponential: each piece was expanded three times per level it sat under (12 levels: 58 ms; 20: minutes). Each is expanded once (12 levels: 2.5 ms); generated Rust is byte-identical on the 98 pages of `apps/` and `bench/`.
+- **The view engine's IME** puts the system's candidate window at the field being typed in, not at the corner of the window.
+- **The view engine no longer panics** when the window, the display connection or its surface cannot be made: `run` returns the `HostError` saying which.
+- **A host function of the page's script reached from another one** (native engine) could have held a second `&mut` to the document; the document is taken out for the length of each use, so a nested one finds none.
+- **Media Foundation (Windows)**: a failed `MFStartup` was counted, so a later working start could be shut down by its guard. Type-checked, not run.
+- **The frameless window's subclass (Windows)** goes through `SetWindowSubclass` and is removed on `WM_NCDESTROY`, instead of a process-wide list of replaced procedures read under a lock on every message. Type-checked, not run.
+- **`apps/remote-files` in a headless run** serves its own folder on 127.0.0.1 only and announces nothing on the network; it now has a `headless.txt` (CI runs it with the others).
+- **Dragging out of a native Wayland window**, run under weston for the first time, was refused ("a drag starts while a mouse button is held") when the page's `onPointerDown` ran before the press reached rustx's own reader, and every drag left a button counted as held. It waits up to 100 ms for the press, and forgets held buttons when the pointer comes or goes: text and files now drop into a GTK window.
+- `RUSTX_JS_PROFILE` is read once instead of on every call into the page's script.
