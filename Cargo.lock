@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "ab_glyph"
-version = "0.2.32"
+version = "0.2.33"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01c0457472c38ea5bd1c3b5ada5e368271cb550be7a4ca4a0b4634e9913f6cc2"
+checksum = "b197ad61b81eb8cd7e6feaab2e6c3bbca6c3a6f0ab37555c193658a7ff2bffe9"
 dependencies = [
  "ab_glyph_rasterizer",
  "owned_ttf_parser",
@@ -134,14 +134,14 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "agenda"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-app",
 ]
 
 [[package]]
 name = "agent-manager"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-app",
 ]
@@ -734,7 +734,7 @@ dependencies = [
 
 [[package]]
 name = "camera-demo"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-app",
  "rustx-os",
@@ -742,14 +742,14 @@ dependencies = [
 
 [[package]]
 name = "capture"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-app",
 ]
 
 [[package]]
 name = "catalogue"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-app",
 ]
@@ -881,7 +881,7 @@ dependencies = [
 
 [[package]]
 name = "counter"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-app",
 ]
@@ -1045,7 +1045,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.9",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1111,7 +1111,7 @@ checksum = "759826d540d3707afbe81a6bf65c19d99a57c83859d0b79679db04f0513c2a92"
 
 [[package]]
 name = "data-intel"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-app",
 ]
@@ -1662,7 +1662,7 @@ dependencies = [
 
 [[package]]
 name = "glass-notes"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-app",
 ]
@@ -2035,7 +2035,7 @@ checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
 name = "hybrid"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-app",
 ]
@@ -2488,7 +2488,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "liquid-glass"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-app",
 ]
@@ -2617,7 +2617,7 @@ dependencies = [
 
 [[package]]
 name = "monitor"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-app",
 ]
@@ -2640,7 +2640,7 @@ checksum = "956787520e75e9bd233246045d19f42fb73242759cc57fba9611d940ae96d4b0"
 
 [[package]]
 name = "multitask-hub"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-app",
 ]
@@ -2721,7 +2721,7 @@ dependencies = [
 
 [[package]]
 name = "nemo-design"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-app",
 ]
@@ -3241,7 +3241,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "ops-monitor"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-app",
  "sysinfo",
@@ -3295,9 +3295,9 @@ dependencies = [
 
 [[package]]
 name = "owned_ttf_parser"
-version = "0.25.1"
+version = "0.25.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "36820e9051aca1014ddc75770aab4d68bc1e9e632f0f5627c4086bc216fb583b"
+checksum = "9940e65afd456f5d960fb31337ddc19f3ab0d29683527145bde9b68d6a1cf17f"
 dependencies = [
  "ttf-parser",
 ]
@@ -3506,9 +3506,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "piper"
@@ -4063,7 +4063,7 @@ dependencies = [
 
 [[package]]
 name = "rustx-app"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-compiler",
  "rustx-dom",
@@ -4191,7 +4191,7 @@ dependencies = [
 
 [[package]]
 name = "rustx-cli"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "flate2",
  "rustx-compiler",
@@ -4201,7 +4201,7 @@ dependencies = [
 
 [[package]]
 name = "rustx-compiler"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4210,11 +4210,11 @@ dependencies = [
 
 [[package]]
 name = "rustx-dom"
-version = "1.1.0"
+version = "1.1.1"
 
 [[package]]
 name = "rustx-lsp"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-compiler",
  "syn 2.0.119",
@@ -4223,7 +4223,7 @@ dependencies = [
 
 [[package]]
 name = "rustx-macro"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4232,7 +4232,7 @@ dependencies = [
 
 [[package]]
 name = "rustx-native"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "accesskit",
  "anyrender",
@@ -4272,7 +4272,7 @@ dependencies = [
 
 [[package]]
 name = "rustx-os"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "block2 0.6.2",
  "cpal",
@@ -4290,7 +4290,7 @@ dependencies = [
 
 [[package]]
 name = "rustx-runtime"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-dom",
  "rustx-os",
@@ -4350,7 +4350,7 @@ dependencies = [
 
 [[package]]
 name = "rustx-ui"
-version = "1.1.0"
+version = "1.1.1"
 
 [[package]]
 name = "rustx-vello-cpu"
@@ -4370,7 +4370,7 @@ dependencies = [
 
 [[package]]
 name = "rustx-view"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "accesskit",
  "accesskit_xplat",
@@ -4466,9 +4466,9 @@ checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
 
 [[package]]
 name = "serde"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
  "serde_derive",
@@ -4476,18 +4476,18 @@ dependencies = [
 
 [[package]]
 name = "serde_core"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
 dependencies = [
  "serde_derive",
 ]
 
 [[package]]
 name = "serde_derive"
-version = "1.0.229"
+version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5803,7 +5803,7 @@ checksum = "b6c140620e7ffbb22c2dee59cafe6084a59b5ffc27a8859a5f0d494b5d52b6be"
 
 [[package]]
 name = "utility-hub"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-app",
 ]
@@ -5821,7 +5821,7 @@ dependencies = [
 
 [[package]]
 name = "vault-storage"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-app",
 ]
@@ -5913,7 +5913,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "video-editor"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-app",
 ]
@@ -7215,7 +7215,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zoo"
-version = "1.1.0"
+version = "1.1.1"
 dependencies = [
  "rustx-app",
 ]

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.1.1
+
 ### Added
 
 - **An `async fn` written beside a page reaches the page's values**: before its first line it asks the thread that draws for handles (`rustx_engine::task::on_page`, the next frame), then reads them directly and posts its writes, as an `async` block of the page does. The compiler used to refuse it. Awaited outside a task of the page, it panics saying so.

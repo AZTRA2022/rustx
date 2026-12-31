@@ -4,6 +4,10 @@
 use blitz_dom::Document as _;
 use rustx_dom::{AttributeValue, Element};
 
+/// The zoom asked for and the sheets set are the process's: a frame of one
+/// test took in what the other had just asked for. One test at a time.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn width_of(doc: &rustx_native::NativeDoc, id: &str) -> f32 {
     let inner = doc.inner();
     let node = inner.get_element_by_id(id).expect("the element");
@@ -12,6 +16,7 @@ fn width_of(doc: &rustx_native::NativeDoc, id: &str) -> f32 {
 
 #[test]
 fn a_sheet_set_from_rust_applies_at_the_next_frame_and_goes_when_removed() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
     let html = blitz_html::HtmlDocument::from_html(
         "<html><head></head><body style='margin:0'><div id=app></div></body></html>",
         blitz_dom::DocumentConfig {
@@ -61,6 +66,7 @@ fn a_sheet_set_from_rust_applies_at_the_next_frame_and_goes_when_removed() {
 
 #[test]
 fn set_zoom_draws_the_page_bigger_at_the_next_frame() {
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
     let html = blitz_html::HtmlDocument::from_html(
         "<html><head></head><body style='margin:0'><div id=app></div></body></html>",
         blitz_dom::DocumentConfig {
